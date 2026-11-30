@@ -701,15 +701,15 @@ export function CreateInvoiceWorkbench({
   );
   const isRestrictedPartnerForFranchisee = Boolean(
     isFranchiseeUser &&
-      (isNpPrefixedCustomer(company) ||
-        isDashbackCustomer(company, validExistingMonthInvoice))
+    (isNpPrefixedCustomer(company) ||
+      isDashbackCustomer(company, validExistingMonthInvoice))
   );
 
   const hasExistingInvoice = Boolean(submittedInvoiceId || validExistingMonthInvoice);
   const isPeriodCompletedLocked = Boolean(
     isMonthLocked ||
-      (validExistingMonthInvoice as any)?.isLocked ||
-      isRestrictedPartnerForFranchisee
+    (validExistingMonthInvoice as any)?.isLocked ||
+    isRestrictedPartnerForFranchisee
   );
   const isInvoiceLocked = Boolean(
     (hasExistingInvoice && !isEditingExistingInvoice) || isPeriodCompletedLocked
@@ -3200,6 +3200,31 @@ export function CreateInvoiceWorkbench({
     billableLineItemsSummary.billableLinesTotal,
   ]);
 
+  const hasZeroSecureCashSplit = useMemo(() => {
+    if (!isSecureCashParent || isEditingExistingInvoice || hasExistingInvoice || isPeriodCompletedLocked) {
+      return false;
+    }
+    return (
+      (parentLines.length > 0 && Number(parentLinesSubtotal.toFixed(2)) <= 0) ||
+      (linkedLines.length > 0 && Number(linkedLinesSubtotal.toFixed(2)) <= 0)
+    );
+  }, [
+    isSecureCashParent,
+    isEditingExistingInvoice,
+    hasExistingInvoice,
+    isPeriodCompletedLocked,
+    parentLines.length,
+    parentLinesSubtotal,
+    linkedLines.length,
+    linkedLinesSubtotal,
+  ]);
+
+  const isSubmitDisabled =
+    submitting ||
+    (isSecureCashParent ? (parentLines.length === 0 && linkedLines.length === 0) : lines.length === 0) ||
+    isZeroBillableLinesTotal ||
+    hasZeroSecureCashSplit;
+
   const adminFeeTotal = useMemo(() => {
     if (!includeAdminFee) return 0;
     return (Number(adminFeeQty) || 1) * (Number(adminFeeRate) || 0);
@@ -3602,10 +3627,6 @@ export function CreateInvoiceWorkbench({
 
     if (!isEditingExistingInvoice) {
       const lineValidation = validateInvoiceLineItemsTotal(lines);
-      const hasZeroSecureCashSplit =
-        isSecureCashParent &&
-        ((parentLines.length > 0 && Number(parentLinesSubtotal.toFixed(2)) <= 0) ||
-          (linkedLines.length > 0 && Number(linkedLinesSubtotal.toFixed(2)) <= 0));
       if (!lineValidation.valid || hasZeroSecureCashSplit) {
         setIsZeroLineTotalDialogOpen(true);
         return;
@@ -4430,10 +4451,6 @@ export function CreateInvoiceWorkbench({
 
     if (!isEditingExistingInvoice) {
       const lineValidation = validateInvoiceLineItemsTotal(lines);
-      const hasZeroSecureCashSplit =
-        isSecureCashParent &&
-        ((parentLines.length > 0 && Number(parentLinesSubtotal.toFixed(2)) <= 0) ||
-          (linkedLines.length > 0 && Number(linkedLinesSubtotal.toFixed(2)) <= 0));
       if (!lineValidation.valid || hasZeroSecureCashSplit) {
         setIsZeroLineTotalDialogOpen(true);
         return;
@@ -7876,7 +7893,7 @@ export function CreateInvoiceWorkbench({
                 <Button
                   type="button"
                   onClick={handleSubmitInvoice}
-                  disabled={submitting || (isSecureCashParent ? (parentLines.length === 0 && linkedLines.length === 0) : lines.length === 0)}
+                  disabled={isSubmitDisabled}
                   className="w-full h-10 bg-[#095c7b] hover:bg-[#07475f] text-white font-bold gap-2 shadow-sm text-xs"
                 >
                   {submitting ? (
@@ -7932,6 +7949,15 @@ export function CreateInvoiceWorkbench({
                   </span>
                 </div>
               ) : null}
+
+              {(isZeroBillableLinesTotal || hasZeroSecureCashSplit) && (
+                <div className="flex items-start gap-1.5 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded p-2 text-left leading-snug">
+                  <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                  <span>
+                    Line items total is $0.00. Increase a line item amount above $0.00 to enable invoice submission.
+                  </span>
+                </div>
+              )}
 
               <div className="text-center">
                 <Button
@@ -8282,7 +8308,7 @@ export function CreateInvoiceWorkbench({
                   type="button"
                   size="sm"
                   onClick={handleSubmitInvoice}
-                  disabled={submitting || (isSecureCashParent ? (parentLines.length === 0 && linkedLines.length === 0) : lines.length === 0)}
+                  disabled={isSubmitDisabled}
                   className="bg-[#095c7b] hover:bg-[#07475f] text-white text-xs font-bold shadow-sm px-4 gap-2 h-9"
                 >
                   {submitting ? (
