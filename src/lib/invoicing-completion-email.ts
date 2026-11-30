@@ -52,9 +52,15 @@ export async function sendInvoicingCompletionEmail(data: InvoicingCompletionEmai
       baseUrl: rawBaseUrl,
     } = data;
 
-    const to = 'accounts@mailplus.com.au';
+    const to = 'accounts@mailplus.com.au, Vira.Nathania@mailplus.com.au';
     const ccList: string[] = [];
-    if (submittedByEmail && submittedByEmail.includes('@')) {
+    if (
+      submittedByEmail &&
+      submittedByEmail.includes('@') &&
+      !['accounts@mailplus.com.au', 'vira.nathania@mailplus.com.au'].includes(
+        submittedByEmail.trim().toLowerCase()
+      )
+    ) {
       ccList.push(submittedByEmail.trim());
     }
     const cc = ccList.length > 0 ? ccList.join(', ') : undefined;
