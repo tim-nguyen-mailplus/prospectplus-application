@@ -607,6 +607,7 @@ export async function updateScfDetailsAction(
     contactPhone?: string;
     customerServiceEmail?: string;
     customerPhone?: string;
+    customerEmail?: string;
     accountsPhone?: string;
   },
   scfId?: string
@@ -647,6 +648,7 @@ export async function updateScfDetailsAction(
     if (data.abn !== undefined) leadUpdate.abn = data.abn;
     if (data.customerServiceEmail !== undefined) leadUpdate.customerServiceEmail = data.customerServiceEmail;
     if (data.customerPhone !== undefined) leadUpdate.customerPhone = data.customerPhone;
+    if (data.customerEmail !== undefined) leadUpdate.customerEmail = data.customerEmail;
     if (data.accountsPhone !== undefined) leadUpdate.accountsPhone = data.accountsPhone;
     
     if (Object.keys(leadUpdate).length > 0 && leadSnap.exists) {
@@ -660,7 +662,7 @@ export async function updateScfDetailsAction(
           companyName: fullLead?.companyName || '',
           email: (leadUpdate.customerServiceEmail ?? fullLead?.customerServiceEmail) || '',
           serviceEmail: (leadUpdate.customerServiceEmail ?? fullLead?.customerServiceEmail) || '',
-          accountsEmail: fullLead?.customerEmail || '',
+          accountsEmail: (leadUpdate.customerEmail ?? fullLead?.customerEmail) || '',
           phone: (leadUpdate.customerPhone ?? fullLead?.customerPhone) || '',
           accountsPhone: (leadUpdate.accountsPhone ?? fullLead?.accountsPhone) || '',
           website: fullLead?.websiteUrl || '',

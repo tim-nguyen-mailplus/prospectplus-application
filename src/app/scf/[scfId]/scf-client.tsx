@@ -44,10 +44,9 @@ export default function ScfClient({
   const [formData, setFormData] = useState({
     abn: lead.abn || '',
     contactName: contact?.name || '',
-    contactEmail: contact?.email || '',
-    contactPhone: contact?.phone || '',
-    customerServiceEmail: lead.customerServiceEmail || '',
-    customerPhone: lead.customerPhone || '',
+    customerServiceEmail: lead.customerServiceEmail || contact?.email || '',
+    customerPhone: lead.customerPhone || contact?.phone || '',
+    customerEmail: lead.customerEmail || '',
     accountsPhone: lead.accountsPhone || '',
   });
 
@@ -86,10 +85,9 @@ export default function ScfClient({
     setSavingContacts(true);
     const res = await updateScfDetailsAction(lead.id, contact?.id, {
       contactName: formData.contactName,
-      contactEmail: formData.contactEmail,
-      contactPhone: formData.contactPhone,
       customerServiceEmail: formData.customerServiceEmail,
       customerPhone: formData.customerPhone,
+      customerEmail: formData.customerEmail,
       accountsPhone: formData.accountsPhone,
     }, scf.id);
     setSavingContacts(false);
@@ -97,11 +95,10 @@ export default function ScfClient({
       setIsEditingContacts(false);
       if (contact) {
          contact.name = formData.contactName;
-         contact.email = formData.contactEmail;
-         contact.phone = formData.contactPhone;
       }
       lead.customerServiceEmail = formData.customerServiceEmail;
       lead.customerPhone = formData.customerPhone;
+      lead.customerEmail = formData.customerEmail;
       lead.accountsPhone = formData.accountsPhone;
     } else {
       alert(res.message || 'Failed to update contacts.');
@@ -501,14 +498,14 @@ export default function ScfClient({
                     {isEditingContacts ? (
                       <div className="space-y-1.5">
                         <Input value={formData.contactName} onChange={e => setFormData({...formData, contactName: e.target.value})} placeholder="Name" className="h-7 text-xs" />
-                        <Input value={formData.contactEmail} onChange={e => setFormData({...formData, contactEmail: e.target.value})} placeholder="Email" className="h-7 text-xs" />
-                        <Input value={formData.contactPhone} onChange={e => setFormData({...formData, contactPhone: e.target.value})} placeholder="Phone" className="h-7 text-xs" />
+                        <Input value={formData.customerServiceEmail} onChange={e => setFormData({...formData, customerServiceEmail: e.target.value})} placeholder="Service Email" className="h-7 text-xs" />
+                        <Input value={formData.customerPhone} onChange={e => setFormData({...formData, customerPhone: e.target.value})} placeholder="Service Phone" className="h-7 text-xs" />
                       </div>
                     ) : (
                       <div className="space-y-1">
                         <p className="font-bold text-slate-800 text-sm leading-snug">{contact?.name || 'N/A'}</p>
-                        <p className="text-xs text-slate-600 break-all leading-normal">{contact?.email || 'No email'}</p>
-                        <p className="text-xs text-slate-600 leading-normal">{contact?.phone || lead.customerPhone || 'No phone'}</p>
+                        <p className="text-xs text-slate-600 break-all leading-normal">{lead.customerServiceEmail || contact?.email || 'No email'}</p>
+                        <p className="text-xs text-slate-600 leading-normal">{lead.customerPhone || contact?.phone || 'No phone'}</p>
                       </div>
                     )}
                   </div>
@@ -518,13 +515,13 @@ export default function ScfClient({
                     <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">Accounts Payable</span>
                     {isEditingContacts ? (
                       <div className="space-y-1.5">
-                        <Input value={formData.customerServiceEmail} onChange={e => setFormData({...formData, customerServiceEmail: e.target.value})} placeholder="AP Email" className="h-7 text-xs" />
+                        <Input value={formData.customerEmail} onChange={e => setFormData({...formData, customerEmail: e.target.value})} placeholder="AP Email" className="h-7 text-xs" />
                         <Input value={formData.accountsPhone} onChange={e => setFormData({...formData, accountsPhone: e.target.value})} placeholder="AP Phone" className="h-7 text-xs" />
                       </div>
                     ) : (
                       <div className="space-y-1">
-                        <p className="text-xs font-semibold text-slate-700 break-all leading-normal">{lead.customerServiceEmail || 'Same as service contact'}</p>
-                        <p className="text-xs text-slate-500 leading-normal">{lead.accountsPhone || lead.customerPhone || '-'}</p>
+                        <p className="text-xs font-semibold text-slate-700 break-all leading-normal">{lead.customerEmail || 'No email'}</p>
+                        <p className="text-xs text-slate-500 leading-normal">{lead.accountsPhone || '-'}</p>
                       </div>
                     )}
                   </div>
@@ -532,7 +529,7 @@ export default function ScfClient({
 
                 {isEditingContacts && (
                   <div className="flex justify-end gap-2 pt-1 animate-in fade-in slide-in-from-top-1">
-                    <Button variant="outline" size="sm" onClick={() => { setIsEditingContacts(false); setFormData({...formData, contactName: contact?.name || '', contactEmail: contact?.email || '', contactPhone: contact?.phone || '', customerServiceEmail: lead.customerServiceEmail || '', customerPhone: lead.customerPhone || '', accountsPhone: lead.accountsPhone || ''}); }} disabled={savingContacts} className="h-7 text-xs">
+                    <Button variant="outline" size="sm" onClick={() => { setIsEditingContacts(false); setFormData({...formData, contactName: contact?.name || '', customerServiceEmail: lead.customerServiceEmail || contact?.email || '', customerPhone: lead.customerPhone || contact?.phone || '', customerEmail: lead.customerEmail || '', accountsPhone: lead.accountsPhone || ''}); }} disabled={savingContacts} className="h-7 text-xs">
                       Cancel
                     </Button>
                     <Button size="sm" onClick={handleSaveContacts} disabled={savingContacts} className="h-7 text-xs bg-primary text-white">
