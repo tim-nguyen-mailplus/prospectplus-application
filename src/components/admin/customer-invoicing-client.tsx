@@ -571,6 +571,8 @@ export function CustomerInvoicingClient() {
   const [allMonthCompletions, setAllMonthCompletions] = useState<Record<string, any>>({});
   const [allMonthReminders, setAllMonthReminders] = useState<Record<string, any>>({});
   const [isTrackerExpanded, setIsTrackerExpanded] = useState<boolean>(false);
+  const [isBreakdownExpanded, setIsBreakdownExpanded] = useState<boolean>(false);
+  const [isMoreFiltersOpen, setIsMoreFiltersOpen] = useState<boolean>(false);
   const [trackerSearchQuery, setTrackerSearchQuery] = useState<string>('');
   const [remindingFranchiseeKey, setRemindingFranchiseeKey] = useState<string | null>(null);
   const [isBulkReminding, setIsBulkReminding] = useState<boolean>(false);
@@ -1289,7 +1291,7 @@ export function CustomerInvoicingClient() {
           setMonthCompletion(data.completed ? data.completion : null);
         }
       }
-      if (!isFranchisee) {
+      if (userProfile && !isFranchisee) {
         const allRes = await fetch(
           `/api/invoices/complete-month?all=true&billingMonth=${encodeURIComponent(selectedMonth)}`
         );
@@ -1302,7 +1304,7 @@ export function CustomerInvoicingClient() {
     } catch (e) {
       console.error('Error checking monthly completion status:', e);
     }
-  }, [activeFranchiseeName, selectedMonth, isFranchisee]);
+  }, [activeFranchiseeName, selectedMonth, isFranchisee, userProfile]);
 
   useEffect(() => {
     fetchMonthCompletionStatus();
@@ -1945,7 +1947,7 @@ export function CustomerInvoicingClient() {
 
   // Admin Territory Completion Tracker Matrix (across all franchisees)
   const adminFranchiseeTrackerList = useMemo(() => {
-    if (isFranchisee || uniqueFranchisees.length === 0) return [];
+    if (!userProfile || isFranchisee || uniqueFranchisees.length === 0) return [];
     const byFranchisee: Record<
       string,
       {
@@ -2022,6 +2024,7 @@ export function CustomerInvoicingClient() {
         return a.name.localeCompare(b.name);
       });
   }, [
+    userProfile,
     isFranchisee,
     uniqueFranchisees,
     companies,
@@ -2043,6 +2046,22 @@ export function CustomerInvoicingClient() {
     ).length;
     return { total, completed, pending, readyButUnmarked, startedProspectPlus };
   }, [adminFranchiseeTrackerList]);
+
+  const filteredTrackerList = useMemo(() => {
+    const query = trackerSearchQuery.trim().toLowerCase();
+    return adminFranchiseeTrackerList.filter((item) => {
+      if (trackerStatusFilter === 'pending' && item.isCompleted) return false;
+      if (
+        trackerStatusFilter === 'started_prospect_plus' &&
+        (item.isCompleted || item.prospectPlusInvoicedCount === 0)
+      ) {
+        return false;
+      }
+      if (trackerStatusFilter === 'completed' && !item.isCompleted) return false;
+      if (query && !item.name.toLowerCase().includes(query)) return false;
+      return true;
+    });
+  }, [adminFranchiseeTrackerList, trackerStatusFilter, trackerSearchQuery]);
 
   const handleSendFranchiseeReminder = useCallback(
     async (target: {
@@ -2583,6 +2602,101 @@ export function CustomerInvoicingClient() {
     toast,
   ]);
 
+  const handleExportTrackerCsv = useCallback(() => {
+    if (!userProfile || isFranchisee) return;
+    if (filteredTrackerList.length === 0) {
+      toast({
+        title: 'No Territories to Export',
+        description: 'There are no franchisee territories matching your current tracker filter.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    const grant = exportAccess.getApprovedGrant('Franchisee Completion Tracker CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest(
+        'Franchisee Completion Tracker CSV',
+        `Month: ${selectedMonthLabel} • ${filteredTrackerList.length} territories`
+      );
+      return;
+    }
+
+    const headers = [
+      'Billing Month',
+      'Franchisee',
+      'Completion Status',
+      'Signed Customers',
+      'Invoiced Customers',
+      'Uninvoiced Customers',
+      'Completion (%)',
+      'Invoiced Total ($)',
+      'Invoiced via Prospect+',
+      'Completed At',
+      'Last Reminded At',
+      'Reminder Count',
+    ];
+
+    const rows = filteredTrackerList.map((item) => {
+      const statusLabel = item.isCompleted
+        ? 'Completed'
+        : item.invoicedCount > 0 && item.uninvoicedCount === 0
+          ? '100% Billed - Unmarked'
+          : 'Pending';
+
+      return [
+        escapeCsvCell(selectedMonthLabel),
+        escapeCsvCell(item.name),
+        escapeCsvCell(statusLabel),
+        escapeCsvCell(item.totalSigned),
+        escapeCsvCell(item.invoicedCount),
+        escapeCsvCell(item.uninvoicedCount),
+        escapeCsvCell(`${item.pct}%`),
+        escapeCsvCell(item.totalAmount.toFixed(2)),
+        escapeCsvCell(item.prospectPlusInvoicedCount),
+        escapeCsvCell(item.completion?.completedAt ? safeFormatDate(item.completion.completedAt) : ''),
+        escapeCsvCell(item.reminder?.lastRemindedAt ? safeFormatDate(item.reminder.lastRemindedAt) : ''),
+        escapeCsvCell(item.reminder?.reminderCount ?? 0),
+      ].join(',');
+    });
+
+    const csvContent = [headers.map((h) => escapeCsvCell(h)).join(','), ...rows].join('\n');
+    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const filterSlug = trackerStatusFilter.replace(/[^a-z0-9]+/gi, '_').toLowerCase();
+    const fileName = `franchisee_completion_tracker_${selectedMonth}_${filterSlug}_${format(
+      new Date(),
+      'yyyy-MM-dd'
+    )}.csv`;
+
+    link.href = url;
+    link.setAttribute('download', fileName);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+
+    toast({
+      title: 'Tracker CSV Exported',
+      description: `Exported ${filteredTrackerList.length.toLocaleString()} ${
+        filteredTrackerList.length === 1 ? 'territory' : 'territories'
+      } for ${selectedMonthLabel}.`,
+    });
+    if (grant) {
+      void exportAccess.consumeGrant(grant.id);
+    }
+  }, [
+    userProfile,
+    isFranchisee,
+    filteredTrackerList,
+    exportAccess,
+    selectedMonthLabel,
+    selectedMonth,
+    trackerStatusFilter,
+    toast,
+  ]);
+
   const firstUninvoicedCustomer = monthlyStats.uninvoicedList[0] || null;
 
   if (loading || loadingInvoices) {
@@ -2822,59 +2936,88 @@ export function CustomerInvoicingClient() {
         </div>
       )}
 
-      {/* Admin Franchisee Monthly Completion Tracker & One-Click Nudge Drawer */}
-      {!isFranchisee && adminFranchiseeTrackerList.length > 0 && (
-        <Card className="border-slate-200 shadow-sm bg-white overflow-hidden">
-          <div className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/70 border-b border-slate-100">
-            <div className="flex items-start sm:items-center gap-3">
-              <div className="h-9 w-9 rounded-xl bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center shrink-0">
-                <Bell className="h-4 w-4" />
+      {/* Admin Franchisee Monthly Completion Tracker & One-Click Nudge Drawer (Non-Franchisee Users Only) */}
+      {Boolean(userProfile) && !isFranchisee && adminFranchiseeTrackerList.length > 0 && (
+        <section
+          aria-label={`Franchisee Completion Tracker for ${selectedMonthLabel}`}
+          className="rounded-xl border border-slate-200/90 bg-white shadow-xs overflow-hidden"
+        >
+          {/* Header Bar */}
+          <div className="px-4 py-3.5 sm:px-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-slate-50/70 border-b border-slate-200/80">
+            <div className="flex items-start sm:items-center gap-3 min-w-0">
+              <div className="h-9 w-9 rounded-lg bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center shrink-0">
+                <Bell className="h-4 w-4" aria-hidden="true" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="text-sm font-bold text-slate-900">
+                  <h2 className="text-sm font-semibold text-slate-900 tracking-tight">
                     Franchisee Completion Tracker — {selectedMonthLabel}
-                  </h3>
-                  <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100 border-0 text-[10px] font-bold">
-                    {adminTrackerSummary.completed} / {adminTrackerSummary.total} Franchisees Completed
-                  </Badge>
-                  <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100 border-0 text-[10px] font-bold">
-                    {adminTrackerSummary.pending} Pending Completion
-                  </Badge>
-                  {adminTrackerSummary.startedProspectPlus > 0 && (
-                    <Badge className="bg-sky-100 text-[#095c7b] hover:bg-sky-100 border-0 text-[10px] font-bold">
-                      {adminTrackerSummary.startedProspectPlus} Started in Prospect+
-                    </Badge>
-                  )}
-                  {adminTrackerSummary.readyButUnmarked > 0 && (
-                    <Badge className="bg-rose-100 text-rose-800 hover:bg-rose-100 border-0 text-[10px] font-bold">
-                      {adminTrackerSummary.readyButUnmarked} Invoiced &amp; Unsubmitted
-                    </Badge>
-                  )}
+                  </h2>
+                  <div className="flex items-center gap-1.5 flex-wrap tabular-nums">
+                    <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 ring-1 ring-inset ring-emerald-600/20">
+                      {adminTrackerSummary.completed} / {adminTrackerSummary.total} Completed
+                    </span>
+                    <span className="inline-flex items-center rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-inset ring-amber-600/20">
+                      {adminTrackerSummary.pending} Pending
+                    </span>
+                    {adminTrackerSummary.startedProspectPlus > 0 && (
+                      <span className="inline-flex items-center rounded-md bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-[#095c7b] ring-1 ring-inset ring-[#095c7b]/20">
+                        {adminTrackerSummary.startedProspectPlus} Started in Prospect+
+                      </span>
+                    )}
+                    {adminTrackerSummary.readyButUnmarked > 0 && (
+                      <span className="inline-flex items-center rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-800 ring-1 ring-inset ring-rose-600/20">
+                        {adminTrackerSummary.readyButUnmarked} Invoiced &amp; Unsubmitted
+                      </span>
+                    )}
+                  </div>
                 </div>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Per-franchisee customer invoicing counts and completion task status for {selectedMonthLabel}. Click &ldquo;View Territories&rdquo; to inspect each franchisee.
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Per-franchisee invoicing progress and monthly sign-off status for {selectedMonthLabel}.
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-2 flex-wrap shrink-0">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={handleExportTrackerCsv}
+                disabled={filteredTrackerList.length === 0}
+                title="Export visible franchisee completion tracker records to CSV"
+                className="h-8 text-xs font-semibold border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900"
+              >
+                {exportAccess.canExport || exportAccess.getApprovedGrant('Franchisee Completion Tracker CSV') ? (
+                  <>
+                    <Download className="h-3.5 w-3.5 mr-1.5 text-[#095c7b]" aria-hidden="true" />
+                    Export CSV ({filteredTrackerList.length})
+                  </>
+                ) : (
+                  <>
+                    <Lock className="h-3.5 w-3.5 mr-1.5 text-amber-600" aria-hidden="true" />
+                    Request Export ({filteredTrackerList.length})
+                  </>
+                )}
+              </Button>
+
               {adminTrackerSummary.pending > 0 && (
                 <Button
+                  type="button"
                   size="sm"
                   variant="outline"
                   disabled={isBulkReminding}
                   onClick={handleBulkRemindPending}
-                  className="h-8 text-xs border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-semibold"
+                  className="h-8 text-xs border-amber-300 bg-amber-50/90 hover:bg-amber-100 text-amber-900 font-semibold"
                 >
                   {isBulkReminding ? (
                     <>
-                      <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                      <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" aria-hidden="true" />
                       Sending Reminders...
                     </>
                   ) : (
                     <>
-                      <Send className="h-3.5 w-3.5 mr-1.5 text-amber-700" />
+                      <Send className="h-3.5 w-3.5 mr-1.5 text-amber-700" aria-hidden="true" />
                       Remind All Pending ({adminTrackerSummary.pending})
                     </>
                   )}
@@ -2882,19 +3025,21 @@ export function CustomerInvoicingClient() {
               )}
 
               <Button
+                type="button"
                 size="sm"
                 variant="ghost"
                 onClick={() => setIsTrackerExpanded((prev) => !prev)}
-                className="h-8 text-xs font-semibold text-[#095c7b] hover:bg-sky-50"
+                aria-expanded={isTrackerExpanded}
+                className="h-8 text-xs font-semibold text-[#095c7b] hover:bg-sky-50 hover:text-[#07475f]"
               >
                 {isTrackerExpanded ? (
                   <>
-                    <ChevronUp className="h-4 w-4 mr-1" />
+                    <ChevronUp className="h-4 w-4 mr-1" aria-hidden="true" />
                     Hide Territories
                   </>
                 ) : (
                   <>
-                    <ChevronDown className="h-4 w-4 mr-1" />
+                    <ChevronDown className="h-4 w-4 mr-1" aria-hidden="true" />
                     View Territories ({adminFranchiseeTrackerList.length})
                   </>
                 )}
@@ -2903,64 +3048,94 @@ export function CustomerInvoicingClient() {
           </div>
 
           {isTrackerExpanded && (
-            <CardContent className="p-4 sm:p-5 space-y-3">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <div className="inline-flex items-center bg-slate-100 rounded-lg p-0.5 text-xs">
+            <div className="divide-y divide-slate-100">
+              {/* Filter & Search Toolbar */}
+              <div className="px-4 py-3 sm:px-5 bg-white flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <div
+                    role="tablist"
+                    aria-label="Filter territories by completion status"
+                    className="inline-flex items-center bg-slate-100/90 rounded-lg p-0.5 text-xs tabular-nums flex-wrap"
+                  >
                     <button
                       type="button"
+                      role="tab"
+                      aria-selected={draftInvoicingState.trackerStatusFilter === 'pending'}
                       onClick={() => setDraftInvoicingState((prev) => ({ ...prev, trackerStatusFilter: 'pending' }))}
-                      className={`px-3 py-1 rounded-md font-semibold transition-colors ${draftInvoicingState.trackerStatusFilter === 'pending'
-                        ? 'bg-white text-amber-800 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                        }`}
+                      className={`px-3 py-1.5 rounded-md font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${
+                        draftInvoicingState.trackerStatusFilter === 'pending'
+                          ? 'bg-white text-amber-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
                     >
                       Pending Completion ({adminTrackerSummary.pending})
                     </button>
                     <button
                       type="button"
-                      onClick={() => setDraftInvoicingState((prev) => ({ ...prev, trackerStatusFilter: 'started_prospect_plus' }))}
-                      className={`px-3 py-1 rounded-md font-semibold transition-colors ${draftInvoicingState.trackerStatusFilter === 'started_prospect_plus'
-                        ? 'bg-white text-[#095c7b] shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                        }`}
+                      role="tab"
+                      aria-selected={draftInvoicingState.trackerStatusFilter === 'started_prospect_plus'}
+                      onClick={() =>
+                        setDraftInvoicingState((prev) => ({
+                          ...prev,
+                          trackerStatusFilter: 'started_prospect_plus',
+                        }))
+                      }
+                      className={`px-3 py-1.5 rounded-md font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${
+                        draftInvoicingState.trackerStatusFilter === 'started_prospect_plus'
+                          ? 'bg-white text-[#095c7b] shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
                     >
                       Started in Prospect+ ({adminTrackerSummary.startedProspectPlus})
                     </button>
                     <button
                       type="button"
+                      role="tab"
+                      aria-selected={draftInvoicingState.trackerStatusFilter === 'completed'}
                       onClick={() => setDraftInvoicingState((prev) => ({ ...prev, trackerStatusFilter: 'completed' }))}
-                      className={`px-3 py-1 rounded-md font-semibold transition-colors ${draftInvoicingState.trackerStatusFilter === 'completed'
-                        ? 'bg-white text-emerald-800 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                        }`}
+                      className={`px-3 py-1.5 rounded-md font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${
+                        draftInvoicingState.trackerStatusFilter === 'completed'
+                          ? 'bg-white text-emerald-800 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
                     >
                       Completed ({adminTrackerSummary.completed})
                     </button>
                     <button
                       type="button"
+                      role="tab"
+                      aria-selected={draftInvoicingState.trackerStatusFilter === 'all'}
                       onClick={() => setDraftInvoicingState((prev) => ({ ...prev, trackerStatusFilter: 'all' }))}
-                      className={`px-3 py-1 rounded-md font-semibold transition-colors ${draftInvoicingState.trackerStatusFilter === 'all'
-                        ? 'bg-white text-[#095c7b] shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                        }`}
+                      className={`px-3 py-1.5 rounded-md font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${
+                        draftInvoicingState.trackerStatusFilter === 'all'
+                          ? 'bg-white text-[#095c7b] shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
                     >
                       All ({adminTrackerSummary.total})
                     </button>
                   </div>
+
                   <div className="relative">
-                    <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-2" />
+                    <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-2.5" aria-hidden="true" />
                     <Input
                       value={trackerSearchQuery}
                       onChange={(e) => setTrackerSearchQuery(e.target.value)}
+                      onKeyDown={(e) =>
+                        onFilterKeyDown(e, () => {
+                          applyFilters();
+                          setCurrentPage(1);
+                        })
+                      }
                       placeholder="Search franchisee..."
-                      className="h-7.5 w-48 pl-7 pr-6 text-xs bg-white border-slate-200"
+                      aria-label="Search franchisee territories"
+                      className="h-8 w-52 pl-8 pr-7 text-xs bg-white border-slate-200 focus-visible:ring-[#095c7b]"
                     />
                     {trackerSearchQuery && (
                       <button
                         type="button"
                         onClick={() => setTrackerSearchQuery('')}
-                        className="absolute right-2 top-2 text-slate-400 hover:text-slate-600"
+                        className="absolute right-2 top-2 text-slate-400 hover:text-slate-700 focus-visible:outline-none focus-visible:text-slate-900"
                         aria-label="Clear franchisee search"
                       >
                         <X className="h-3.5 w-3.5" />
@@ -2968,182 +3143,242 @@ export function CustomerInvoicingClient() {
                     )}
                   </div>
                 </div>
-                <ApplyFiltersButton
-                  onApply={() => {
-                    applyFilters();
-                    setCurrentPage(1);
-                  }}
-                  hasUnappliedFilters={hasUnappliedFilters}
-                  isLoading={loading || loadingInvoices}
-                />
-                <span className="text-[11px] text-slate-500">
-                  Clicking &ldquo;Notify Franchisee&rdquo; sends an HTML email reminder and an in-app Bell notification with a direct completion link.
-                </span>
+
+                <div className="flex items-center justify-between xl:justify-end gap-3 flex-wrap">
+                  <p className="text-[11px] text-slate-500">
+                    <strong className="font-semibold text-slate-700">Notify</strong> sends an HTML email reminder &amp; in-app Bell link.
+                  </p>
+                  <ApplyFiltersButton
+                    onApply={() => {
+                      applyFilters();
+                      setCurrentPage(1);
+                    }}
+                    hasUnappliedFilters={hasUnappliedFilters}
+                    isLoading={loading || loadingInvoices}
+                  />
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-[360px] overflow-y-auto pr-1">
-                {(() => {
-                  const filteredTrackerList = adminFranchiseeTrackerList.filter((item) => {
-                    if (trackerStatusFilter === 'pending' && item.isCompleted) return false;
-                    if (
-                      trackerStatusFilter === 'started_prospect_plus' &&
-                      (item.isCompleted || item.prospectPlusInvoicedCount === 0)
-                    ) {
-                      return false;
-                    }
-                    if (trackerStatusFilter === 'completed' && !item.isCompleted) return false;
-                    if (trackerSearchQuery.trim()) {
-                      return item.name.toLowerCase().includes(trackerSearchQuery.trim().toLowerCase());
-                    }
-                    return true;
-                  });
-                  if (filteredTrackerList.length === 0) {
-                    return (
-                      <div className="col-span-full py-6 text-center text-xs text-slate-500">
-                        No franchisees match the selected filter.
-                      </div>
-                    );
-                  }
-                  return filteredTrackerList.map((item) => {
-                    const isSelectedFran = filters.franchisee === item.name;
-                    const isRemindingThis = remindingFranchiseeKey === item.name;
-
-                    return (
-                      <div
-                        key={item.name}
-                        className={`rounded-xl border p-3 flex flex-col justify-between gap-2.5 transition-all ${item.isCompleted
-                          ? 'border-emerald-200 bg-emerald-50/30'
-                          : item.invoicedCount > 0 && item.uninvoicedCount === 0
-                            ? 'border-rose-200 bg-rose-50/40'
-                            : 'border-slate-200 bg-white hover:border-slate-300'
-                          } ${isSelectedFran ? 'ring-2 ring-[#095c7b]' : ''}`}
+              {/* Territory Grid */}
+              <div className="p-4 sm:p-5 bg-slate-50/40">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 max-h-[420px] overflow-y-auto pr-1">
+                  {filteredTrackerList.length === 0 ? (
+                    <div className="col-span-full py-10 px-4 text-center rounded-xl border border-dashed border-slate-200 bg-white">
+                      <p className="text-sm font-medium text-slate-700">
+                        No franchisee territories match your current filter.
+                      </p>
+                      <p className="text-xs text-slate-500 mt-1">
+                        Clear your search query or switch to the All tab to inspect every territory.
+                      </p>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setTrackerSearchQuery('');
+                          setDraftInvoicingState((prev) => ({ ...prev, trackerStatusFilter: 'all' }));
+                          applyFilters((prev) => ({ ...prev, trackerStatusFilter: 'all' }));
+                        }}
+                        className="mt-3 h-8 text-xs font-semibold"
                       >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                applyFilters((prev) => ({
-                                  ...prev,
-                                  filters: {
-                                    ...prev.filters,
-                                    franchisee:
-                                      prev.filters.franchisee === item.name ? 'all' : item.name,
-                                    customerId: 'all',
-                                  },
-                                }));
-                                setCurrentPage(1);
-                              }}
-                              className="text-left font-bold text-xs text-slate-900 hover:text-[#095c7b] truncate block max-w-[200px]"
-                              title={`Click to filter by ${item.name}`}
-                            >
-                              {item.name}
-                            </button>
-                            <p className="text-[11px] text-slate-500 mt-0.5">
-                              {item.invoicedCount} / {item.totalSigned} invoiced ({item.pct}%)
-                              {item.totalAmount > 0 ? ` • $${item.totalAmount.toFixed(0)}` : ''}
-                              {item.prospectPlusInvoicedCount > 0 && (
-                                <span className="text-[#095c7b] font-medium">
-                                  {' '}• {item.prospectPlusInvoicedCount} via Prospect+
-                                </span>
+                        Show All Territories
+                      </Button>
+                    </div>
+                  ) : (
+                    filteredTrackerList.map((item) => {
+                      const isSelectedFran = filters.franchisee === item.name;
+                      const isRemindingThis = remindingFranchiseeKey === item.name;
+                      const isReadyUnmarked = !item.isCompleted && item.invoicedCount > 0 && item.uninvoicedCount === 0;
+
+                      return (
+                        <div
+                          key={item.name}
+                          className={`rounded-xl border p-3.5 flex flex-col justify-between gap-3 transition-all duration-150 bg-white ${
+                            item.isCompleted
+                              ? 'border-emerald-200/90 bg-emerald-50/15'
+                              : isReadyUnmarked
+                                ? 'border-rose-200 bg-rose-50/20'
+                                : 'border-slate-200 hover:border-slate-300 hover:shadow-xs'
+                          } ${isSelectedFran ? 'ring-2 ring-[#095c7b] border-[#095c7b]' : ''}`}
+                        >
+                          {/* Top Row: Territory Name & Status Badge */}
+                          <div className="space-y-2">
+                            <div className="flex items-start justify-between gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  applyFilters((prev) => ({
+                                    ...prev,
+                                    filters: {
+                                      ...prev.filters,
+                                      franchisee:
+                                        prev.filters.franchisee === item.name ? 'all' : item.name,
+                                      customerId: 'all',
+                                    },
+                                  }));
+                                  setCurrentPage(1);
+                                }}
+                                className="text-left font-semibold text-xs sm:text-sm text-slate-900 hover:text-[#095c7b] truncate block min-w-0 focus-visible:outline-none focus-visible:underline"
+                                title={`Filter customer table by ${item.name}`}
+                              >
+                                {item.name}
+                              </button>
+
+                              {item.isCompleted ? (
+                                <Badge className="bg-emerald-600 text-white border-0 text-[10px] font-semibold px-2 py-0.5 shrink-0">
+                                  <CheckCircle2 className="h-3 w-3 mr-1" aria-hidden="true" />
+                                  Completed
+                                </Badge>
+                              ) : isReadyUnmarked ? (
+                                <Badge className="bg-rose-600 text-white border-0 text-[10px] font-semibold px-2 py-0.5 shrink-0">
+                                  100% Billed • Unmarked
+                                </Badge>
+                              ) : (
+                                <Badge
+                                  variant="outline"
+                                  className="bg-amber-50 text-amber-800 border-amber-200 text-[10px] font-semibold px-2 py-0.5 shrink-0"
+                                >
+                                  Pending
+                                </Badge>
                               )}
-                            </p>
+                            </div>
+
+                            {/* Metrics + Progress Bar */}
+                            <div className="space-y-1.5">
+                              <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums">
+                                <div className="text-slate-600 truncate">
+                                  <span className="font-semibold text-slate-800">
+                                    {item.invoicedCount}
+                                  </span>{' '}
+                                  / {item.totalSigned} invoiced
+                                  {item.totalAmount > 0 && (
+                                    <span className="text-slate-700 font-medium">
+                                      {' '}• ${item.totalAmount.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                                    </span>
+                                  )}
+                                  {item.prospectPlusInvoicedCount > 0 && (
+                                    <span className="text-[#095c7b] font-semibold">
+                                      {' '}• {item.prospectPlusInvoicedCount} via Prospect+
+                                    </span>
+                                  )}
+                                </div>
+                                <span
+                                  className={`font-bold shrink-0 ${
+                                    item.isCompleted
+                                      ? 'text-emerald-700'
+                                      : isReadyUnmarked
+                                        ? 'text-rose-700'
+                                        : 'text-slate-700'
+                                  }`}
+                                >
+                                  {item.pct}%
+                                </span>
+                              </div>
+
+                              <div
+                                className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden"
+                                role="progressbar"
+                                aria-valuenow={item.pct}
+                                aria-valuemin={0}
+                                aria-valuemax={100}
+                                aria-label={`${item.name} invoicing completion`}
+                              >
+                                <div
+                                  className={`h-full rounded-full transition-all duration-300 ${
+                                    item.isCompleted
+                                      ? 'bg-emerald-500'
+                                      : isReadyUnmarked
+                                        ? 'bg-rose-500'
+                                        : 'bg-[#095c7b]'
+                                  }`}
+                                  style={{ width: `${Math.min(100, Math.max(0, item.pct))}%` }}
+                                />
+                              </div>
+                            </div>
                           </div>
 
-                          {item.isCompleted ? (
-                            <Badge className="bg-emerald-600 text-white border-0 text-[10px] px-2 py-0 shrink-0">
-                              <CheckCircle2 className="h-3 w-3 mr-1" />
-                              Completed
-                            </Badge>
-                          ) : item.invoicedCount > 0 && item.uninvoicedCount === 0 ? (
-                            <Badge className="bg-rose-600 text-white border-0 text-[10px] px-2 py-0 shrink-0">
-                              100% Billed • Unmarked
-                            </Badge>
-                          ) : (
-                            <Badge
-                              variant="outline"
-                              className="bg-amber-50 text-amber-800 border-amber-200 text-[10px] px-2 py-0 shrink-0"
-                            >
-                              Pending
-                            </Badge>
-                          )}
-                        </div>
+                          {/* Card Footer: Timestamp & Actions */}
+                          <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
+                            <div className="text-[11px] text-slate-500 truncate min-w-0">
+                              {item.isCompleted && item.completion?.completedAt ? (
+                                <span className="text-emerald-700 font-medium">
+                                  Done {safeFormatDate(item.completion.completedAt)}
+                                </span>
+                              ) : item.reminder?.lastRemindedAt ? (
+                                <span className="text-amber-800 font-medium">
+                                  Reminded {safeFormatDate(item.reminder.lastRemindedAt)}
+                                  {item.reminder.reminderCount > 1
+                                    ? ` (${item.reminder.reminderCount}×)`
+                                    : ''}
+                                </span>
+                              ) : (
+                                <span>No reminder sent</span>
+                              )}
+                            </div>
 
-                        <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100">
-                          <div className="text-[10px] text-slate-500 truncate">
-                            {item.isCompleted && item.completion?.completedAt ? (
-                              <span className="text-emerald-700 font-medium">
-                                Done {safeFormatDate(item.completion.completedAt)}
-                              </span>
-                            ) : item.reminder?.lastRemindedAt ? (
-                              <span className="text-amber-700 font-medium">
-                                Reminded {safeFormatDate(item.reminder.lastRemindedAt)}
-                                {item.reminder.reminderCount > 1
-                                  ? ` (${item.reminder.reminderCount}x)`
-                                  : ''}
-                              </span>
-                            ) : (
-                              <span>No reminder sent yet</span>
-                            )}
-                          </div>
-
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => {
-                                applyFilters((prev) => ({
-                                  ...prev,
-                                  filters: {
-                                    ...prev.filters,
-                                    franchisee:
-                                      prev.filters.franchisee === item.name ? 'all' : item.name,
-                                    customerId: 'all',
-                                  },
-                                }));
-                                setCurrentPage(1);
-                              }}
-                              className="h-7 px-2 text-[11px] text-slate-600 hover:text-[#095c7b]"
-                            >
-                              {isSelectedFran ? 'Clear Filter' : 'Filter'}
-                            </Button>
-
-                            {!item.isCompleted && (
+                            <div className="flex items-center gap-1.5 shrink-0">
                               <Button
                                 type="button"
                                 size="sm"
-                                variant="outline"
-                                disabled={isRemindingThis}
-                                onClick={() => handleSendFranchiseeReminder(item)}
-                                className="h-7 px-2.5 text-[11px] border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b] hover:text-white font-semibold"
+                                variant={isSelectedFran ? 'secondary' : 'outline'}
+                                onClick={() => {
+                                  applyFilters((prev) => ({
+                                    ...prev,
+                                    filters: {
+                                      ...prev.filters,
+                                      franchisee:
+                                        prev.filters.franchisee === item.name ? 'all' : item.name,
+                                      customerId: 'all',
+                                    },
+                                  }));
+                                  setCurrentPage(1);
+                                }}
+                                className={`h-7 px-2.5 text-[11px] font-semibold ${
+                                  isSelectedFran
+                                    ? 'bg-[#095c7b] text-white hover:bg-[#07475f]'
+                                    : 'border-slate-200 text-slate-700 hover:bg-slate-50 hover:text-[#095c7b]'
+                                }`}
                               >
-                                {isRemindingThis ? (
-                                  <Loader2 className="h-3 w-3 animate-spin" />
-                                ) : (
-                                  <>
-                                    <Bell className="h-3 w-3 mr-1" />
-                                    Notify Franchisee
-                                  </>
-                                )}
+                                <Filter className="h-3 w-3 mr-1" aria-hidden="true" />
+                                {isSelectedFran ? 'Filtered' : 'Filter'}
                               </Button>
-                            )}
+
+                              {!item.isCompleted && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={isRemindingThis}
+                                  onClick={() => handleSendFranchiseeReminder(item)}
+                                  className="h-7 px-2.5 text-[11px] border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b] hover:text-white font-semibold transition-colors duration-150"
+                                >
+                                  {isRemindingThis ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                                  ) : (
+                                    <>
+                                      <Bell className="h-3 w-3 mr-1" aria-hidden="true" />
+                                      Notify
+                                    </>
+                                  )}
+                                </Button>
+                              )}
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    );
-                  });
-                })()}
+                      );
+                    })
+                  )}
+                </div>
               </div>
-            </CardContent>
+            </div>
           )}
-        </Card>
+        </section>
       )}
 
       {/* Unified 4-Column Financial & Territory Summary Strip */}
       <section
         aria-label={`Monthly invoicing summary for ${selectedMonthLabel}`}
-        className="rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden"
+        className="rounded-xl border border-slate-200/90 bg-white shadow-xs overflow-hidden"
       >
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 lg:divide-x divide-slate-200">
           {/* Column 1: Signed Customers */}
@@ -3154,16 +3389,16 @@ export function CustomerInvoicingClient() {
               setCurrentPage(1);
             }}
             className={`text-left p-4 sm:p-5 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] focus-visible:ring-inset ${
-              filters.invoiceStatus === 'all' ? 'bg-sky-50/40' : 'hover:bg-slate-50/70'
+              filters.invoiceStatus === 'all' ? 'bg-sky-50/50' : 'hover:bg-slate-50/70'
             }`}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-600">
                 Signed Customers
               </span>
               <Building2 className="h-4 w-4 text-[#095c7b] shrink-0" aria-hidden="true" />
             </div>
-            <div className="text-2xl font-extrabold text-slate-900 mt-1.5 tabular-nums">
+            <div className="text-2xl font-bold text-slate-900 mt-1.5 tabular-nums">
               {loading ? <Skeleton className="h-8 w-16" /> : filteredMonthlyStats.totalSigned.toLocaleString()}
             </div>
             <p className="text-xs text-slate-500 mt-0.5">Active signed accounts</p>
@@ -3181,12 +3416,12 @@ export function CustomerInvoicingClient() {
             }`}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-amber-700">
+              <span className="text-xs font-semibold uppercase tracking-wider text-amber-800">
                 Needs Invoicing ({selectedMonthLabel})
               </span>
               <Clock className="h-4 w-4 text-amber-600 shrink-0" aria-hidden="true" />
             </div>
-            <div className="text-2xl font-extrabold text-amber-600 mt-1.5 tabular-nums">
+            <div className="text-2xl font-bold text-amber-700 mt-1.5 tabular-nums">
               {loading || loadingInvoices ? (
                 <Skeleton className="h-8 w-16" />
               ) : (
@@ -3208,13 +3443,13 @@ export function CustomerInvoicingClient() {
             }`}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
+              <span className="text-xs font-semibold uppercase tracking-wider text-emerald-800">
                 Invoiced ({selectedMonthLabel})
               </span>
               <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" aria-hidden="true" />
             </div>
             <div className="flex items-baseline gap-2 mt-1.5 tabular-nums">
-              <span className="text-2xl font-extrabold text-emerald-600">
+              <span className="text-2xl font-bold text-emerald-700">
                 {loading || loadingInvoices ? (
                   <Skeleton className="h-8 w-16" />
                 ) : (
@@ -3222,7 +3457,7 @@ export function CustomerInvoicingClient() {
                 )}
               </span>
               {!loading && !loadingInvoices && filteredMonthlyStats.totalInvoicedAmount > 0 && (
-                <span className="text-xs font-semibold text-emerald-700">
+                <span className="text-xs font-semibold text-emerald-800">
                   (${filteredMonthlyStats.totalInvoicedAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})
                 </span>
               )}
@@ -3236,7 +3471,7 @@ export function CustomerInvoicingClient() {
           <div className="p-4 sm:p-5 flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-600">
                   {isFranchisee ? 'Franchise Territory' : 'Active Scope'}
                 </span>
                 <Store className="h-4 w-4 text-[#095c7b] shrink-0" aria-hidden="true" />
@@ -3273,299 +3508,371 @@ export function CustomerInvoicingClient() {
           </div>
         </div>
 
-        {/* Compact Inline Invoice Type Breakdown Bar */}
-        {invoiceTypeBreakdown.items.length > 0 && (
-          <div className="px-4 py-2.5 bg-slate-50/70 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-semibold text-slate-500 mr-1">
-                {selectedMonthLabel} by Type:
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  applyFilters((prev) => ({
-                    ...prev,
-                    filters: { ...prev.filters, invoiceType: 'all' },
-                  }));
-                  setCurrentPage(1);
-                }}
-                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors tabular-nums ${
-                  filters.invoiceType === 'all'
-                    ? 'border-[#095c7b] bg-[#095c7b] text-white'
-                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                <span>All Types</span>
-                <span className="opacity-85">
-                  ${invoiceTypeBreakdown.allTypesTotalAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+        {/* Collapsible Revenue Breakdown Toggle Bar */}
+        {(invoiceTypeBreakdown.items.length > 0 ||
+          partnerProgramBreakdown.items.length > 0 ||
+          invoiceSourceBreakdown.items.length > 0) && (
+          <div className="border-t border-slate-200 bg-slate-50/70">
+            <div className="px-4 py-2.5 sm:px-5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2 min-w-0 tabular-nums">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  Breakdown
                 </span>
-              </button>
-
-              {invoiceTypeBreakdown.items.map((item) => {
-                const isSelected = filters.invoiceType === item.type;
-                return (
-                  <button
-                    key={item.type}
-                    type="button"
-                    onClick={() => {
-                      applyFilters((prev) => ({
-                        ...prev,
-                        filters: {
-                          ...prev.filters,
-                          invoiceType: prev.filters.invoiceType === item.type ? 'all' : item.type,
-                        },
-                      }));
-                      setCurrentPage(1);
-                    }}
-                    className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors tabular-nums ${
-                      isSelected
-                        ? 'border-[#095c7b] bg-[#095c7b] text-white'
-                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
-                    }`}
-                  >
-                    <span>{item.type}</span>
-                    <span className="opacity-85">
-                      ${item.totalAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({item.count})
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="text-[11px] text-slate-600 tabular-nums">
-              Total:{' '}
-              <strong className="text-slate-900">
-                ${invoiceTypeBreakdown.activeTotalAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </strong>{' '}
-              ({invoiceTypeBreakdown.activeTotalCount})
-            </div>
-          </div>
-        )}
-
-        {/* Partner Program Breakdown Bar for Invoiced Customers */}
-        {partnerProgramBreakdown.items.length > 0 && (
-          <div className="px-4 py-2.5 bg-emerald-50/40 border-t border-slate-200 flex flex-col gap-1.5 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] font-semibold text-emerald-800 mr-1">
-                  {selectedMonthLabel} Invoiced by Partner Program:
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    applyFilters((prev) => ({
-                      ...prev,
-                      filters: { ...prev.filters, partnerProgram: 'all' },
-                    }));
-                    setCurrentPage(1);
-                  }}
-                  className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors tabular-nums ${
-                    filters.partnerProgram === 'all'
-                      ? 'border-emerald-700 bg-emerald-700 text-white'
-                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <span>All Programs</span>
-                  <span className="opacity-85">
-                    ${partnerProgramBreakdown.allTotalAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({partnerProgramBreakdown.allCount})
+                {invoiceTypeBreakdown.items.length > 0 && (
+                  <span className="text-slate-600">
+                    All Types:{' '}
+                    <strong className="text-slate-900">
+                      ${invoiceTypeBreakdown.allTypesTotalAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </strong>
                   </span>
-                </button>
+                )}
+                {partnerProgramBreakdown.items.length > 0 && (
+                  <span className="text-slate-600">
+                    <span className="text-slate-300 mx-1">·</span>
+                    Invoiced:{' '}
+                    <strong className="text-emerald-800">
+                      ${partnerProgramBreakdown.allTotalAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </strong>{' '}
+                    ({partnerProgramBreakdown.allCount})
+                  </span>
+                )}
+                {filters.invoiceType !== 'all' && (
+                  <span className="inline-flex items-center rounded bg-[#095c7b]/10 px-2 py-0.5 text-[11px] font-semibold text-[#095c7b]">
+                    Type: {filters.invoiceType}
+                  </span>
+                )}
+                {filters.partnerProgram !== 'all' && (
+                  <span className="inline-flex items-center rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                    Program: {filters.partnerProgram}
+                  </span>
+                )}
+                {filters.invoiceSource !== 'all' && (
+                  <span className="inline-flex items-center rounded bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-[#095c7b]">
+                    Source: {filters.invoiceSource === 'prospectplus_app' ? 'Prospect+' : 'NetSuite Sync'}
+                  </span>
+                )}
+              </div>
 
-                {partnerProgramBreakdown.items.map((item) => {
-                  const isSelected = filters.partnerProgram === item.program;
-                  const isDashbackItem = item.program === 'Dashback';
-                  return (
-                    <button
-                      key={item.program}
-                      type="button"
-                      onClick={() => {
-                        applyFilters((prev) => ({
-                          ...prev,
-                          filters: {
-                            ...prev.filters,
-                            partnerProgram: prev.filters.partnerProgram === item.program ? 'all' : item.program,
-                          },
-                        }));
-                        setCurrentPage(1);
-                      }}
-                      title={
-                        isDashbackItem
-                          ? 'Dashback invoices are generated automatically in NetSuite and synced to Prospect+ (not created by the franchisee).'
-                          : undefined
-                      }
-                      className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors tabular-nums ${
-                        isSelected
-                          ? isDashbackItem
-                            ? 'border-purple-700 bg-purple-700 text-white'
-                            : 'border-emerald-700 bg-emerald-700 text-white'
-                          : isDashbackItem
-                            ? 'border-purple-200 bg-purple-50/70 text-purple-900 hover:bg-purple-100'
-                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
-                      }`}
-                    >
-                      <span>{item.program}</span>
-                      {isDashbackItem && (
-                        <span
-                          className={`rounded px-1 py-0 text-[9.5px] font-bold uppercase tracking-wide ${
-                            isSelected
-                              ? 'bg-white/20 text-white'
-                              : 'bg-purple-200/70 text-purple-900'
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => setIsBreakdownExpanded((prev) => !prev)}
+                aria-expanded={isBreakdownExpanded}
+                className="h-7 px-2.5 text-xs font-semibold text-[#095c7b] hover:bg-sky-50 hover:text-[#07475f] shrink-0"
+              >
+                {isBreakdownExpanded ? (
+                  <>
+                    <ChevronUp className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+                    Hide Breakdowns
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+                    Type, Program &amp; Source
+                  </>
+                )}
+              </Button>
+            </div>
+
+            {isBreakdownExpanded && (
+              <div className="divide-y divide-slate-200/80 border-t border-slate-200/80">
+                {/* Inline Invoice Type Breakdown Bar */}
+                {invoiceTypeBreakdown.items.length > 0 && (
+                  <div className="px-4 py-2.5 sm:px-5 bg-white flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-semibold text-slate-600 mr-1">
+                        By Type:
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          applyFilters((prev) => ({
+                            ...prev,
+                            filters: { ...prev.filters, invoiceType: 'all' },
+                          }));
+                          setCurrentPage(1);
+                        }}
+                        className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors tabular-nums ${
+                          filters.invoiceType === 'all'
+                            ? 'border-[#095c7b] bg-[#095c7b] text-white'
+                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <span>All Types</span>
+                        <span className="opacity-85">
+                          ${invoiceTypeBreakdown.allTypesTotalAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                      </button>
+
+                      {invoiceTypeBreakdown.items.map((item) => {
+                        const isSelected = filters.invoiceType === item.type;
+                        return (
+                          <button
+                            key={item.type}
+                            type="button"
+                            onClick={() => {
+                              applyFilters((prev) => ({
+                                ...prev,
+                                filters: {
+                                  ...prev.filters,
+                                  invoiceType: prev.filters.invoiceType === item.type ? 'all' : item.type,
+                                },
+                              }));
+                              setCurrentPage(1);
+                            }}
+                            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors tabular-nums ${
+                              isSelected
+                                ? 'border-[#095c7b] bg-[#095c7b] text-white'
+                                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            <span>{item.type}</span>
+                            <span className="opacity-85">
+                              ${item.totalAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({item.count})
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="text-[11px] text-slate-600 tabular-nums">
+                      Total:{' '}
+                      <strong className="text-slate-900">
+                        ${invoiceTypeBreakdown.activeTotalAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </strong>{' '}
+                      ({invoiceTypeBreakdown.activeTotalCount})
+                    </div>
+                  </div>
+                )}
+
+                {/* Partner Program Breakdown Bar for Invoiced Customers */}
+                {partnerProgramBreakdown.items.length > 0 && (
+                  <div className="px-4 py-2.5 sm:px-5 bg-emerald-50/30 flex flex-col gap-1.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] font-semibold text-emerald-800 mr-1">
+                          By Partner Program:
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            applyFilters((prev) => ({
+                              ...prev,
+                              filters: { ...prev.filters, partnerProgram: 'all' },
+                            }));
+                            setCurrentPage(1);
+                          }}
+                          className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors tabular-nums ${
+                            filters.partnerProgram === 'all'
+                              ? 'border-emerald-700 bg-emerald-700 text-white'
+                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                           }`}
                         >
-                          NS Auto
+                          <span>All Programs</span>
+                          <span className="opacity-85">
+                            ${partnerProgramBreakdown.allTotalAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({partnerProgramBreakdown.allCount})
+                          </span>
+                        </button>
+
+                        {partnerProgramBreakdown.items.map((item) => {
+                          const isSelected = filters.partnerProgram === item.program;
+                          const isDashbackItem = item.program === 'Dashback';
+                          return (
+                            <button
+                              key={item.program}
+                              type="button"
+                              onClick={() => {
+                                applyFilters((prev) => ({
+                                  ...prev,
+                                  filters: {
+                                    ...prev.filters,
+                                    partnerProgram: prev.filters.partnerProgram === item.program ? 'all' : item.program,
+                                  },
+                                }));
+                                setCurrentPage(1);
+                              }}
+                              title={
+                                isDashbackItem
+                                  ? 'Dashback invoices are generated automatically in NetSuite and synced to Prospect+ (not created by the franchisee).'
+                                  : undefined
+                              }
+                              className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors tabular-nums ${
+                                isSelected
+                                  ? isDashbackItem
+                                    ? 'border-purple-700 bg-purple-700 text-white'
+                                    : 'border-emerald-700 bg-emerald-700 text-white'
+                                  : isDashbackItem
+                                    ? 'border-purple-200 bg-purple-50/70 text-purple-900 hover:bg-purple-100'
+                                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                              }`}
+                            >
+                              <span>{item.program}</span>
+                              {isDashbackItem && (
+                                <span
+                                  className={`rounded px-1 py-0 text-[9.5px] font-bold uppercase tracking-wide ${
+                                    isSelected
+                                      ? 'bg-white/20 text-white'
+                                      : 'bg-purple-200/70 text-purple-900'
+                                  }`}
+                                >
+                                  NS Auto
+                                </span>
+                              )}
+                              <span className="opacity-85">
+                                ${item.totalAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({item.count})
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="text-[11px] text-slate-600 tabular-nums">
+                        Invoiced Total:{' '}
+                        <strong className="text-slate-900">
+                          ${partnerProgramBreakdown.activeTotalAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </strong>{' '}
+                        ({partnerProgramBreakdown.activeTotalCount})
+                      </div>
+                    </div>
+
+                    {partnerProgramBreakdown.hasDashback && (
+                      <p className="text-[11px] text-purple-800 flex items-center gap-1.5">
+                        <Sparkles className="h-3 w-3 text-purple-600 shrink-0" aria-hidden="true" />
+                        <span>
+                          Dashback invoices are generated automatically in NetSuite and synced to Prospect+ — these invoices are not created by the franchisee.
                         </span>
-                      )}
-                      <span className="opacity-85">
-                        ${item.totalAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({item.count})
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {/* Invoice Origin / Source Breakdown Bar */}
+                {invoiceSourceBreakdown.items.length > 0 && (
+                  <div className="px-4 py-2.5 sm:px-5 bg-sky-50/30 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-semibold text-[#095c7b] mr-1">
+                        By Source:
                       </span>
-                    </button>
-                  );
-                })}
-              </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          applyFilters((prev) => ({
+                            ...prev,
+                            filters: { ...prev.filters, invoiceSource: 'all' },
+                          }));
+                          setCurrentPage(1);
+                        }}
+                        className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors tabular-nums ${
+                          filters.invoiceSource === 'all'
+                            ? 'border-[#095c7b] bg-[#095c7b] text-white'
+                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <span>All Sources</span>
+                        <span className="opacity-85">
+                          ${invoiceSourceBreakdown.allTotalAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({invoiceSourceBreakdown.allCount})
+                        </span>
+                      </button>
 
-              <div className="text-[11px] text-slate-600 tabular-nums">
-                Invoiced Total:{' '}
-                <strong className="text-slate-900">
-                  ${partnerProgramBreakdown.activeTotalAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </strong>{' '}
-                ({partnerProgramBreakdown.activeTotalCount})
-              </div>
-            </div>
+                      {invoiceSourceBreakdown.items.map((item) => {
+                        const isSelected = filters.invoiceSource === item.source;
+                        return (
+                          <button
+                            key={item.source}
+                            type="button"
+                            onClick={() => {
+                              applyFilters((prev) => ({
+                                ...prev,
+                                filters: {
+                                  ...prev.filters,
+                                  invoiceSource: prev.filters.invoiceSource === item.source ? 'all' : item.source,
+                                },
+                              }));
+                              setCurrentPage(1);
+                            }}
+                            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors tabular-nums ${
+                              isSelected
+                                ? 'border-[#095c7b] bg-[#095c7b] text-white'
+                                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            <span>{item.label}</span>
+                            <span className="opacity-85">
+                              ${item.totalAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({item.count})
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
 
-            {partnerProgramBreakdown.hasDashback && (
-              <p className="text-[11px] text-purple-800 flex items-center gap-1.5">
-                <Sparkles className="h-3 w-3 text-purple-600 shrink-0" />
-                <span>
-                  Dashback invoices are generated automatically in NetSuite and synced to Prospect+ — these invoices are not created by the franchisee.
-                </span>
-              </p>
+                    <div className="text-[11px] text-slate-600 tabular-nums">
+                      Source Total:{' '}
+                      <strong className="text-slate-900">
+                        ${invoiceSourceBreakdown.activeTotalAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </strong>{' '}
+                      ({invoiceSourceBreakdown.activeTotalCount})
+                    </div>
+                  </div>
+                )}
+              </div>
             )}
-          </div>
-        )}
-
-        {/* Invoice Origin / Source Breakdown Bar */}
-        {invoiceSourceBreakdown.items.length > 0 && (
-          <div className="px-4 py-2.5 bg-sky-50/40 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-semibold text-[#095c7b] mr-1">
-                {selectedMonthLabel} Invoiced by Source:
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  applyFilters((prev) => ({
-                    ...prev,
-                    filters: { ...prev.filters, invoiceSource: 'all' },
-                  }));
-                  setCurrentPage(1);
-                }}
-                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors tabular-nums ${
-                  filters.invoiceSource === 'all'
-                    ? 'border-[#095c7b] bg-[#095c7b] text-white'
-                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                <span>All Sources</span>
-                <span className="opacity-85">
-                  ${invoiceSourceBreakdown.allTotalAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({invoiceSourceBreakdown.allCount})
-                </span>
-              </button>
-
-              {invoiceSourceBreakdown.items.map((item) => {
-                const isSelected = filters.invoiceSource === item.source;
-                return (
-                  <button
-                    key={item.source}
-                    type="button"
-                    onClick={() => {
-                      applyFilters((prev) => ({
-                        ...prev,
-                        filters: {
-                          ...prev.filters,
-                          invoiceSource: prev.filters.invoiceSource === item.source ? 'all' : item.source,
-                        },
-                      }));
-                      setCurrentPage(1);
-                    }}
-                    className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors tabular-nums ${
-                      isSelected
-                        ? 'border-[#095c7b] bg-[#095c7b] text-white'
-                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
-                    }`}
-                  >
-                    <span>{item.label}</span>
-                    <span className="opacity-85">
-                      ${item.totalAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({item.count})
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="text-[11px] text-slate-600 tabular-nums">
-              Source Total:{' '}
-              <strong className="text-slate-900">
-                ${invoiceSourceBreakdown.activeTotalAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </strong>{' '}
-              ({invoiceSourceBreakdown.activeTotalCount})
-            </div>
           </div>
         )}
       </section>
 
-      {/* Filter Toolbar */}
-      <Card className="border-slate-200 shadow-sm">
-        <CardHeader className="pb-3 border-b border-slate-100 bg-slate-50/50 rounded-t-xl">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      {/* Streamlined Filter Toolbar */}
+      <Card className="border-slate-200/90 shadow-xs bg-white">
+        <CardHeader className="py-3.5 px-4 sm:px-5 border-b border-slate-100 bg-slate-50/50 rounded-t-xl">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <div className="flex items-center gap-2">
-              <SlidersHorizontal className="h-4 w-4 text-[#095c7b]" />
-              <CardTitle className="text-base font-bold text-slate-800">
-                Filter Signed Customers & Billing Status
+              <SlidersHorizontal className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+              <CardTitle className="text-sm font-semibold text-slate-900">
+                Filter Signed Customers
               </CardTitle>
             </div>
+
             <div className="flex flex-wrap items-center gap-2">
-              {/* Quick status filter pills */}
-              <div className="hidden md:flex items-center bg-white border border-slate-200 rounded-lg p-0.5 text-xs">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDraftInvoicingState((prev) => ({ ...prev, filters: { ...prev.filters, invoiceStatus: 'all' } }));
-                  }}
-                  className={`px-2.5 py-1 rounded-md font-medium transition-colors ${draftInvoicingState.filters.invoiceStatus === 'all'
-                    ? 'bg-[#095c7b] text-white'
-                    : 'text-slate-600 hover:text-slate-900'
+              {(() => {
+                const secondaryCount =
+                  (draftInvoicingState.filters.customerId !== 'all' ? 1 : 0) +
+                  (draftInvoicingState.filters.companyId.trim() !== '' ? 1 : 0) +
+                  (draftInvoicingState.filters.invoiceType !== 'all' ? 1 : 0) +
+                  (!isFranchisee && draftInvoicingState.filters.createdInProspectPlus !== 'all' ? 1 : 0) +
+                  (canSeeInvoiceCreationDate &&
+                  (draftInvoicingState.filters.invoiceCreatedFrom.trim() !== '' ||
+                    draftInvoicingState.filters.invoiceCreatedTo.trim() !== '')
+                    ? 1
+                    : 0);
+
+                return (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setIsMoreFiltersOpen((prev) => !prev)}
+                    aria-expanded={isMoreFiltersOpen}
+                    className={`h-8 px-3 text-xs font-semibold border-slate-200 bg-white hover:bg-slate-50 ${
+                      isMoreFiltersOpen || secondaryCount > 0
+                        ? 'text-[#095c7b] border-[#095c7b]/40'
+                        : 'text-slate-700'
                     }`}
-                >
-                  All ({filteredMonthlyStats.totalSigned})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDraftInvoicingState((prev) => ({
-                      ...prev,
-                      filters: { ...prev.filters, invoiceStatus: 'not_invoiced_for_month' },
-                    }));
-                  }}
-                  className={`px-2.5 py-1 rounded-md font-medium transition-colors ${draftInvoicingState.filters.invoiceStatus === 'not_invoiced_for_month'
-                    ? 'bg-amber-600 text-white'
-                    : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                >
-                  Needs Invoicing ({filteredMonthlyStats.notInvoicedCount})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDraftInvoicingState((prev) => ({ ...prev, filters: { ...prev.filters, invoiceStatus: 'invoiced_for_month' } }));
-                  }}
-                  className={`px-2.5 py-1 rounded-md font-medium transition-colors ${draftInvoicingState.filters.invoiceStatus === 'invoiced_for_month'
-                    ? 'bg-emerald-600 text-white'
-                    : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                >
-                  Invoiced ({filteredMonthlyStats.invoicedCount})
-                </button>
-              </div>
+                  >
+                    <Filter className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                    More Filters
+                    {secondaryCount > 0 && (
+                      <span className="ml-1.5 inline-flex items-center justify-center rounded-full bg-[#095c7b] text-white text-[10px] font-bold h-4 min-w-4 px-1 tabular-nums">
+                        {secondaryCount}
+                      </span>
+                    )}
+                    {isMoreFiltersOpen ? (
+                      <ChevronUp className="h-3.5 w-3.5 ml-1" aria-hidden="true" />
+                    ) : (
+                      <ChevronDown className="h-3.5 w-3.5 ml-1" aria-hidden="true" />
+                    )}
+                  </Button>
+                );
+              })()}
 
               <ApplyFiltersButton
                 onApply={() => {
@@ -3581,12 +3888,18 @@ export function CustomerInvoicingClient() {
             </div>
           </div>
         </CardHeader>
+
         <CardContent className="p-4 sm:p-5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
-            {/* 0. Billing Month Switcher */}
+          {/* Primary Filter Row (Single, Focused Row) */}
+          <div
+            className={`grid grid-cols-1 gap-3.5 items-end ${
+              isFranchisee ? 'sm:grid-cols-3' : 'sm:grid-cols-2 lg:grid-cols-4'
+            }`}
+          >
+            {/* 1. Billing Month Switcher */}
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                <Calendar className="h-3.5 w-3.5 text-[#095c7b]" />
+                <Calendar className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
                 Billing Month
               </label>
               <div className="flex items-center h-9 bg-white border border-slate-200 rounded-md px-1">
@@ -3597,6 +3910,7 @@ export function CustomerInvoicingClient() {
                   onClick={() => handleStepMonth(-1)}
                   className="h-7 w-7 text-slate-600 hover:bg-slate-100 hover:text-slate-900 rounded shrink-0"
                   title="Previous Billing Month"
+                  aria-label="Previous Billing Month"
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </Button>
@@ -3627,122 +3941,83 @@ export function CustomerInvoicingClient() {
                   onClick={() => handleStepMonth(1)}
                   className="h-7 w-7 text-slate-600 hover:bg-slate-100 hover:text-slate-900 rounded shrink-0"
                   title="Next Billing Month"
+                  aria-label="Next Billing Month"
                 >
                   <ChevronRight className="h-4 w-4" />
                 </Button>
               </div>
             </div>
 
-            {/* 1. Franchisee Filter */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                <Store className="h-3.5 w-3.5 text-slate-400" />
-                Franchisee
-              </label>
-              <SearchableSelect
-                value={draftInvoicingState.filters.franchisee}
-                disabled={isFranchisee}
-                onValueChange={(val) => {
-                  setDraftInvoicingState((prev) => ({ ...prev, filters: { ...prev.filters, franchisee: val, customerId: 'all' } }));
-                }}
-                placeholder={
-                  isFranchisee ? activeFranchiseeName : 'All Franchisees'
-                }
-                searchPlaceholder="Search franchisee..."
-                sortAlphabetically={true}
-                triggerClassName="w-full h-9 bg-white border-slate-200 text-xs"
-              >
-                <SearchableSelectItem value="all" className="font-semibold text-slate-700 text-xs">
-                  {isFranchisee
-                    ? `${activeFranchiseeName} (${visibleFranchiseeScopedCompanies.length})`
-                    : `All Franchisees (${monthEligibleCompanies.length})`}
-                </SearchableSelectItem>
-                {!isFranchisee &&
-                  draftInvoicingState.filters.franchisee !== 'all' &&
-                  !uniqueFranchisees.some((f) => f.name === draftInvoicingState.filters.franchisee) && (
-                    <SearchableSelectItem value={draftInvoicingState.filters.franchisee} className="text-xs">
-                      {draftInvoicingState.filters.franchisee}
-                    </SearchableSelectItem>
-                  )}
-                {!isFranchisee &&
-                  uniqueFranchisees.map((f) => (
+            {/* 2. Franchisee Filter (Non-Franchisee Users Only) */}
+            {!isFranchisee && (
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                  <Store className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                  Franchisee
+                </label>
+                <SearchableSelect
+                  value={draftInvoicingState.filters.franchisee}
+                  onValueChange={(val) => {
+                    setDraftInvoicingState((prev) => ({
+                      ...prev,
+                      filters: { ...prev.filters, franchisee: val, customerId: 'all' },
+                    }));
+                  }}
+                  placeholder="All Franchisees"
+                  searchPlaceholder="Search franchisee..."
+                  sortAlphabetically={true}
+                  triggerClassName="w-full h-9 bg-white border-slate-200 text-xs"
+                >
+                  <SearchableSelectItem value="all" className="font-semibold text-slate-700 text-xs">
+                    All Franchisees ({monthEligibleCompanies.length})
+                  </SearchableSelectItem>
+                  {draftInvoicingState.filters.franchisee !== 'all' &&
+                    !uniqueFranchisees.some((f) => f.name === draftInvoicingState.filters.franchisee) && (
+                      <SearchableSelectItem value={draftInvoicingState.filters.franchisee} className="text-xs">
+                        {draftInvoicingState.filters.franchisee}
+                      </SearchableSelectItem>
+                    )}
+                  {uniqueFranchisees.map((f) => (
                     <SearchableSelectItem key={f.name} value={f.name} className="text-xs">
                       {f.name} ({f.count})
                     </SearchableSelectItem>
                   ))}
-              </SearchableSelect>
-            </div>
+                </SearchableSelect>
+              </div>
+            )}
 
-            {/* 2. Customer Dropdown Filter */}
+            {/* 3. Search Customer Name */}
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                <UserCheck className="h-3.5 w-3.5 text-slate-400" />
-                Select Customer
-              </label>
-              <Select
-                value={draftInvoicingState.filters.customerId}
-                onValueChange={(val) => {
-                  setDraftInvoicingState((prev) => ({ ...prev, filters: { ...prev.filters, customerId: val } }));
-                }}
-              >
-                <SelectTrigger className="w-full h-9 bg-white border-slate-200 text-xs">
-                  <SelectValue placeholder="All Customers" />
-                </SelectTrigger>
-                <SelectContent className="max-h-[320px]">
-                  <SelectItem value="all" className="font-semibold text-slate-700 text-xs">
-                    All Customers ({franchiseeScopedCompanies.length})
-                  </SelectItem>
-                  {draftInvoicingState.filters.customerId !== 'all' &&
-                    !customerDropdownCompanies.some((c) => c.id === draftInvoicingState.filters.customerId) && (
-                      <SelectItem value={draftInvoicingState.filters.customerId} className="text-xs">
-                        {companies.find((c) => c.id === draftInvoicingState.filters.customerId)?.companyName ||
-                          draftInvoicingState.filters.customerId}
-                      </SelectItem>
-                    )}
-                  {customerDropdownCompanies.map((c) => {
-                    const isInv = Boolean(monthInvoicesMap[c.id]);
-                    return (
-                      <SelectItem key={c.id} value={c.id} className="text-xs">
-                        {isInv ? '✓ ' : '• '}
-                        {c.companyName}
-                      </SelectItem>
-                    );
-                  })}
-                  {franchiseeScopedCompanies.length > MAX_CUSTOMER_DROPDOWN_OPTIONS && (
-                    <div className="px-2 py-1.5 text-[11px] text-slate-500 border-t border-slate-100 bg-slate-50/80">
-                      Showing first {MAX_CUSTOMER_DROPDOWN_OPTIONS} of{' '}
-                      {franchiseeScopedCompanies.length.toLocaleString()} — filter by Franchisee or
-                      Search Customer Name to narrow
-                    </div>
-                  )}
-                </SelectContent>
-              </Select>
-            </div>
-
-            {/* 3. Search by Customer Name */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                <Building2 className="h-3.5 w-3.5 text-slate-400" />
-                Search Customer Name
+                <Building2 className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                Search Customer
               </label>
               <div className="relative">
-                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
+                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" aria-hidden="true" />
                 <Input
                   type="text"
                   placeholder="Type customer name..."
                   value={draftInvoicingState.filters.companyName}
                   onChange={(e) => {
-                    setDraftInvoicingState((prev) => ({ ...prev, filters: { ...prev.filters, companyName: e.target.value } }));
+                    setDraftInvoicingState((prev) => ({
+                      ...prev,
+                      filters: { ...prev.filters, companyName: e.target.value },
+                    }));
                   }}
                   onKeyDown={(e) => onFilterKeyDown(e, () => { applyFilters(); setCurrentPage(1); })}
-                  className="pl-9 h-9 bg-white border-slate-200 text-xs"
+                  className="pl-9 pr-8 h-9 bg-white border-slate-200 text-xs"
                 />
                 {draftInvoicingState.filters.companyName && (
                   <button
+                    type="button"
                     onClick={() => {
-                      setDraftInvoicingState((prev) => ({ ...prev, filters: { ...prev.filters, companyName: '' } }));
+                      setDraftInvoicingState((prev) => ({
+                        ...prev,
+                        filters: { ...prev.filters, companyName: '' },
+                      }));
                     }}
                     className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
+                    aria-label="Clear customer search"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -3750,47 +4025,19 @@ export function CustomerInvoicingClient() {
               </div>
             </div>
 
-            {/* 4. Company ID / NetSuite ID Filter */}
+            {/* 4. Monthly Billing Status */}
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                <Hash className="h-3.5 w-3.5 text-slate-400" />
-                Company ID / NetSuite ID
-              </label>
-              <div className="relative">
-                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
-                <Input
-                  type="text"
-                  placeholder="e.g. 10425, CUST-1002..."
-                  value={draftInvoicingState.filters.companyId}
-                  onChange={(e) => {
-                    setDraftInvoicingState((prev) => ({ ...prev, filters: { ...prev.filters, companyId: e.target.value } }));
-                  }}
-                  onKeyDown={(e) => onFilterKeyDown(e, () => { applyFilters(); setCurrentPage(1); })}
-                  className="pl-9 h-9 bg-white border-slate-200 text-xs"
-                />
-                {draftInvoicingState.filters.companyId && (
-                  <button
-                    onClick={() => {
-                      setDraftInvoicingState((prev) => ({ ...prev, filters: { ...prev.filters, companyId: '' } }));
-                    }}
-                    className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* 5. Monthly Invoicing Status Filter */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                <Filter className="h-3.5 w-3.5 text-slate-400" />
-                {selectedMonthLabel} Status
+                <Filter className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                Billing Status
               </label>
               <Select
                 value={draftInvoicingState.filters.invoiceStatus}
                 onValueChange={(val: FilterState['invoiceStatus']) => {
-                  setDraftInvoicingState((prev) => ({ ...prev, filters: { ...prev.filters, invoiceStatus: val } }));
+                  setDraftInvoicingState((prev) => ({
+                    ...prev,
+                    filters: { ...prev.filters, invoiceStatus: val },
+                  }));
                 }}
               >
                 <SelectTrigger className="w-full h-9 bg-white border-slate-200 text-xs">
@@ -3801,62 +4048,181 @@ export function CustomerInvoicingClient() {
                     All Signed Customers ({filteredMonthlyStats.totalSigned})
                   </SelectItem>
                   <SelectItem value="not_invoiced_for_month" className="text-xs">
-                    Needs Invoicing for {selectedMonthLabel} ({filteredMonthlyStats.notInvoicedCount})
+                    Needs Invoicing ({filteredMonthlyStats.notInvoicedCount})
                   </SelectItem>
                   <SelectItem value="invoiced_for_month" className="text-xs">
-                    Invoiced for {selectedMonthLabel} ({filteredMonthlyStats.invoicedCount})
+                    Invoiced ({filteredMonthlyStats.invoicedCount})
                   </SelectItem>
                 </SelectContent>
               </Select>
             </div>
+          </div>
 
-            {/* 6. Invoice Type Filter */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                <Layers className="h-3.5 w-3.5 text-slate-400" />
-                Invoice Type ({selectedMonthLabel})
-              </label>
-              <Select
-                value={draftInvoicingState.filters.invoiceType}
-                onValueChange={(val) => {
-                  setDraftInvoicingState((prev) => ({ ...prev, filters: { ...prev.filters, invoiceType: val } }));
-                }}
-              >
-                <SelectTrigger className="w-full h-9 bg-white border-slate-200 text-xs">
-                  <SelectValue placeholder="All Invoice Types" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all" className="text-xs font-semibold">
+          {/* Collapsible Secondary / Power-User Filters */}
+          {isMoreFiltersOpen && (
+            <div className="mt-4 pt-4 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-end">
+              {/* Select Customer (Searchable) */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                  <UserCheck className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                  Select Customer
+                </label>
+                <SearchableSelect
+                  value={draftInvoicingState.filters.customerId}
+                  onValueChange={(val) => {
+                    setDraftInvoicingState((prev) => ({
+                      ...prev,
+                      filters: { ...prev.filters, customerId: val || 'all' },
+                    }));
+                  }}
+                  placeholder="All Customers"
+                  searchPlaceholder="Search customer..."
+                  triggerClassName="w-full h-9 bg-white border-slate-200 text-xs"
+                >
+                  <SearchableSelectItem value="all" className="font-semibold text-slate-700 text-xs">
+                    All Customers ({franchiseeScopedCompanies.length})
+                  </SearchableSelectItem>
+                  {draftInvoicingState.filters.customerId !== 'all' &&
+                    !customerDropdownCompanies.some((c) => c.id === draftInvoicingState.filters.customerId) && (
+                      <SearchableSelectItem value={draftInvoicingState.filters.customerId} className="text-xs">
+                        {companies.find((c) => c.id === draftInvoicingState.filters.customerId)?.companyName ||
+                          draftInvoicingState.filters.customerId}
+                      </SearchableSelectItem>
+                    )}
+                  {customerDropdownCompanies.map((c) => {
+                    const isInv = Boolean(monthInvoicesMap[c.id]);
+                    return (
+                      <SearchableSelectItem key={c.id} value={c.id} className="text-xs">
+                        {isInv ? '✓ ' : '• '}
+                        {c.companyName}
+                      </SearchableSelectItem>
+                    );
+                  })}
+                </SearchableSelect>
+              </div>
+
+              {/* Company ID / NetSuite ID */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                  <Hash className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                  Company ID / NetSuite ID
+                </label>
+                <div className="relative">
+                  <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" aria-hidden="true" />
+                  <Input
+                    type="text"
+                    placeholder="e.g. 10425, CUST-1002..."
+                    value={draftInvoicingState.filters.companyId}
+                    onChange={(e) => {
+                      setDraftInvoicingState((prev) => ({
+                        ...prev,
+                        filters: { ...prev.filters, companyId: e.target.value },
+                      }));
+                    }}
+                    onKeyDown={(e) => onFilterKeyDown(e, () => { applyFilters(); setCurrentPage(1); })}
+                    className="pl-9 pr-8 h-9 bg-white border-slate-200 text-xs"
+                  />
+                  {draftInvoicingState.filters.companyId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraftInvoicingState((prev) => ({
+                          ...prev,
+                          filters: { ...prev.filters, companyId: '' },
+                        }));
+                      }}
+                      className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
+                      aria-label="Clear ID search"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Invoice Type */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                  <Layers className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                  Invoice Type ({selectedMonthLabel})
+                </label>
+                <SearchableSelect
+                  value={draftInvoicingState.filters.invoiceType}
+                  onValueChange={(val) => {
+                    setDraftInvoicingState((prev) => ({
+                      ...prev,
+                      filters: { ...prev.filters, invoiceType: val || 'all' },
+                    }));
+                  }}
+                  placeholder="All Invoice Types"
+                  searchPlaceholder="Search invoice type..."
+                  triggerClassName="w-full h-9 bg-white border-slate-200 text-xs"
+                >
+                  <SearchableSelectItem value="all" className="text-xs font-semibold">
                     All Invoice Types ($
                     {invoiceTypeBreakdown.allTypesTotalAmount.toLocaleString('en-AU', {
                       minimumFractionDigits: 2,
                       maximumFractionDigits: 2,
                     })}
                     )
-                  </SelectItem>
+                  </SearchableSelectItem>
                   {invoiceTypeBreakdown.items.map((item) => (
-                    <SelectItem key={item.type} value={item.type} className="text-xs">
+                    <SearchableSelectItem key={item.type} value={item.type} className="text-xs">
                       {item.type} ({item.count} • $
                       {item.totalAmount.toLocaleString('en-AU', {
                         minimumFractionDigits: 2,
                         maximumFractionDigits: 2,
                       })}
                       )
-                    </SelectItem>
+                    </SearchableSelectItem>
                   ))}
-                </SelectContent>
-              </Select>
-            </div>
+                </SearchableSelect>
+              </div>
 
-            {/* 7. Invoice Creation Date Range Filter (Admins, SuperAdmins, Finance, Finance Managers only) */}
-            {canSeeInvoiceCreationDate && (
-              <>
+              {/* Created in Prospect+ App Filter (Non-Franchisee users only) */}
+              {!isFranchisee && (
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                    <Calendar className="h-3.5 w-3.5 text-slate-400" />
-                    Invoice Created From
+                    <Sparkles className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                    Created in Prospect+ App
                   </label>
-                  <div className="relative">
+                  <SearchableSelect
+                    value={draftInvoicingState.filters.createdInProspectPlus}
+                    onValueChange={(val) => {
+                      setDraftInvoicingState((prev) => ({
+                        ...prev,
+                        filters: {
+                          ...prev.filters,
+                          createdInProspectPlus: (val as FilterState['createdInProspectPlus']) || 'all',
+                        },
+                      }));
+                    }}
+                    placeholder="All Invoices"
+                    searchPlaceholder="Search option..."
+                    triggerClassName="w-full h-9 bg-white border-slate-200 text-xs"
+                    aria-label="Filter by Created in Prospect+ App"
+                  >
+                    <SearchableSelectItem value="all" className="text-xs font-semibold">
+                      All Invoices
+                    </SearchableSelectItem>
+                    <SearchableSelectItem value="yes" className="text-xs">
+                      Yes — Created in Prospect+ App
+                    </SearchableSelectItem>
+                    <SearchableSelectItem value="no" className="text-xs">
+                      No — Not Created in Prospect+ App
+                    </SearchableSelectItem>
+                  </SearchableSelect>
+                </div>
+              )}
+
+              {/* Invoice Creation Date Range Filter (Admins, SuperAdmins, Finance, Finance Managers only) */}
+              {canSeeInvoiceCreationDate && (
+                <>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                      <Calendar className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                      Invoice Created From
+                    </label>
                     <Input
                       type="date"
                       value={draftInvoicingState.filters.invoiceCreatedFrom}
@@ -3871,14 +4237,12 @@ export function CustomerInvoicingClient() {
                       aria-label="Invoice created from date"
                     />
                   </div>
-                </div>
 
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                    <Calendar className="h-3.5 w-3.5 text-slate-400" />
-                    Invoice Created To
-                  </label>
-                  <div className="relative">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                      <Calendar className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                      Invoice Created To
+                    </label>
                     <Input
                       type="date"
                       value={draftInvoicingState.filters.invoiceCreatedTo}
@@ -3893,46 +4257,10 @@ export function CustomerInvoicingClient() {
                       aria-label="Invoice created to date"
                     />
                   </div>
-                </div>
-              </>
-            )}
-
-            {/* 8. Created in Prospect+ App Filter (Non-Franchisee users only) */}
-            {!isFranchisee && (
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                  <Sparkles className="h-3.5 w-3.5 text-slate-400" />
-                  Created in Prospect+ App
-                </label>
-                <SearchableSelect
-                  value={draftInvoicingState.filters.createdInProspectPlus}
-                  onValueChange={(val) => {
-                    setDraftInvoicingState((prev) => ({
-                      ...prev,
-                      filters: {
-                        ...prev.filters,
-                        createdInProspectPlus: (val as FilterState['createdInProspectPlus']) || 'all',
-                      },
-                    }));
-                  }}
-                  placeholder="All Invoices"
-                  searchPlaceholder="Search option..."
-                  triggerClassName="w-full h-9 bg-white border-slate-200 text-xs"
-                  aria-label="Filter by Created in Prospect+ App"
-                >
-                  <SearchableSelectItem value="all" className="text-xs font-semibold">
-                    All Invoices
-                  </SearchableSelectItem>
-                  <SearchableSelectItem value="yes" className="text-xs">
-                    Yes — Created in Prospect+ App
-                  </SearchableSelectItem>
-                  <SearchableSelectItem value="no" className="text-xs">
-                    No — Not Created in Prospect+ App
-                  </SearchableSelectItem>
-                </SearchableSelect>
-              </div>
-            )}
-          </div>
+                </>
+              )}
+            </div>
+          )}
 
           {/* Active Filter Pills Strip */}
           {hasActiveFilters && (
