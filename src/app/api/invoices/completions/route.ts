@@ -5,9 +5,11 @@ import { SUPER_ADMIN_UIDS } from '@/lib/constants';
 import { EXCLUDED_ACCOUNTING_UIDS } from '@/lib/lead-permissions';
 import {
   mergeFranchiseeCompletions,
+  enrichRowsWithCsCancellationStatus,
   computeCompletionSummary,
   getSortedFranchiseeNames,
   type RawCompletionDoc,
+  type RawCsCancellationRecord,
   type RawFranchiseeDoc,
   type RawReminderDoc,
 } from '@/lib/invoicing-completion-utils';
@@ -69,6 +71,37 @@ function getDefaultBillingMonth(): string {
   return `${year}-${month}`;
 }
 
+function toIsoOrNull(val: unknown): string | null {
+  if (!val) return null;
+  if (typeof val === 'string') return val;
+  if (typeof (val as any)?.toDate === 'function') {
+    return (val as any).toDate().toISOString();
+  }
+  return null;
+}
+
+function mapCsDoc(id: string, data: Record<string, any>): RawCsCancellationRecord {
+  return {
+    id,
+    leadId: data.leadId || null,
+    prospectPlusId: data.prospectPlusId || null,
+    companyName: data.companyName || null,
+    billingMonth: data.billingMonth || null,
+    status: data.status || null,
+    requestType: data.requestType || null,
+    scheduledCancellationDate: data.scheduledCancellationDate || null,
+    serviceCancelledOnDate: data.serviceCancelledOnDate || null,
+    serviceCancelledBy: data.serviceCancelledBy || null,
+    cancelledAt: toIsoOrNull(data.cancelledAt),
+    cancelledBy: data.cancelledBy || null,
+    savedDate: data.savedDate || null,
+    saveStrategy: data.saveStrategy || null,
+    processedBy: data.processedBy || null,
+    assignedTo: data.assignedTo || null,
+    updatedAt: toIsoOrNull(data.updatedAt),
+  };
+}
+
 export async function GET(req: NextRequest) {
   try {
     const authorized = await isAuthorizedRequest(req);
@@ -87,7 +120,7 @@ export async function GET(req: NextRequest) {
 
     const db = getFirestore(adminApp);
 
-    const [compSnap, franchSnap, remSnap] = await Promise.all([
+    const [compSnap, franchSnap, remSnap, cancelMonthSnap, csReqMonthSnap] = await Promise.all([
       db
         .collection('franchisee_invoicing_completions')
         .where('billingMonth', '==', billingMonth)
@@ -98,6 +131,16 @@ export async function GET(req: NextRequest) {
         .get(),
       db
         .collection('franchisee_invoicing_reminders')
+        .where('billingMonth', '==', billingMonth)
+        .get()
+        .catch(() => null),
+      db
+        .collection('cancellations')
+        .where('billingMonth', '==', billingMonth)
+        .get()
+        .catch(() => null),
+      db
+        .collection('cs_requests')
         .where('billingMonth', '==', billingMonth)
         .get()
         .catch(() => null),
@@ -120,7 +163,43 @@ export async function GET(req: NextRequest) {
         }))
       : [];
 
-    const rows = mergeFranchiseeCompletions(completions, franchisees, reminders, billingMonth);
+    const csRecords: RawCsCancellationRecord[] = [
+      ...(cancelMonthSnap ? cancelMonthSnap.docs.map((d) => mapCsDoc(d.id, d.data())) : []),
+      ...(csReqMonthSnap ? csReqMonthSnap.docs.map((d) => mapCsDoc(d.id, d.data())) : []),
+    ];
+
+    const mergedRows = mergeFranchiseeCompletions(completions, franchisees, reminders, billingMonth);
+
+    // Fallback: if any cancelled customer has no month-scoped CS record yet, look up by leadId
+    const matchedLeadIds = new Set(
+      csRecords.map((r) => String(r.leadId || '').trim()).filter(Boolean)
+    );
+    const unmatchedCompanyIds = Array.from(
+      new Set(
+        mergedRows
+          .flatMap((r) => r.cancelledCustomers)
+          .map((c) => String(c.companyId || '').trim())
+          .filter((id) => id && !matchedLeadIds.has(id))
+      )
+    );
+
+    if (unmatchedCompanyIds.length > 0) {
+      for (let i = 0; i < unmatchedCompanyIds.length; i += 30) {
+        const chunk = unmatchedCompanyIds.slice(i, i + 30);
+        const fallbackSnap = await db
+          .collection('cancellations')
+          .where('leadId', 'in', chunk)
+          .get()
+          .catch(() => null);
+        if (fallbackSnap) {
+          for (const d of fallbackSnap.docs) {
+            csRecords.push(mapCsDoc(d.id, d.data()));
+          }
+        }
+      }
+    }
+
+    const rows = enrichRowsWithCsCancellationStatus(mergedRows, csRecords);
     const summary = computeCompletionSummary(rows);
     const franchiseeOptions = getSortedFranchiseeNames(rows);
 

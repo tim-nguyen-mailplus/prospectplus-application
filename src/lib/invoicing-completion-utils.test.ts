@@ -2,8 +2,11 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   mergeFranchiseeCompletions,
+  enrichRowsWithCsCancellationStatus,
+  normalizeCancellationCsStage,
   computeCompletionSummary,
   filterCompletionRows,
+  sortCompletionRows,
   getSortedFranchiseeNames,
   buildCompletionCsv,
   type RawCompletionDoc,
@@ -90,6 +93,8 @@ describe('invoicing-completion-utils', () => {
     assert.equal(summary.totalCustomersInvoiced, 18);
     assert.equal(summary.totalSignedCustomers, 20);
     assert.equal(summary.totalInvoicedAmount, 7700.5);
+    assert.equal(summary.totalNoServicesCount, 1);
+    assert.equal(summary.totalCancelledCount, 1);
     assert.equal(summary.totalReconciledCount, 2);
   });
 
@@ -153,5 +158,109 @@ describe('invoicing-completion-utils', () => {
     assert.equal(lines.length, 3);
     assert.ok(lines[0].includes('Franchisee,Franchisee ID,State,Billing Month'));
     assert.ok(lines[1].includes('Melbourne East,5,VIC,2026-11,Completed,Yes,Bob Jones'));
+  });
+
+  it('sorts completion rows across all columns', () => {
+    const rows = mergeFranchiseeCompletions(
+      SAMPLE_COMPLETIONS,
+      SAMPLE_FRANCHISEES,
+      [],
+      '2026-11'
+    );
+
+    const byNameAsc = sortCompletionRows(rows, 'franchiseeName', 'asc');
+    assert.deepEqual(
+      byNameAsc.map((r) => r.franchiseeName),
+      ['Brisbane North', 'Melbourne East', 'Sydney CBD']
+    );
+
+    const byStatusAsc = sortCompletionRows(rows, 'status', 'asc');
+    assert.equal(byStatusAsc[0].franchiseeName, 'Brisbane North');
+
+    const bySubmitterAsc = sortCompletionRows(rows, 'submittedByName', 'asc');
+    assert.equal(bySubmitterAsc[0].submittedByName, 'Alice Smith');
+    assert.equal(bySubmitterAsc[2].isCompleted, false);
+
+    const byCompletedAtAsc = sortCompletionRows(rows, 'completedAt', 'asc');
+    assert.equal(byCompletedAtAsc[0].franchiseeName, 'Sydney CBD');
+    assert.equal(byCompletedAtAsc[2].isCompleted, false);
+
+    const byInvoicedDesc = sortCompletionRows(rows, 'invoicedCustomersCount', 'desc');
+    assert.equal(byInvoicedDesc[0].franchiseeName, 'Sydney CBD');
+
+    const byNoServicesDesc = sortCompletionRows(rows, 'noServicesCount', 'desc');
+    assert.equal(byNoServicesDesc[0].franchiseeName, 'Sydney CBD');
+
+    const byCancelledDesc = sortCompletionRows(rows, 'cancelledCount', 'desc');
+    assert.equal(byCancelledDesc[0].franchiseeName, 'Sydney CBD');
+
+    const byReconciledDesc = sortCompletionRows(rows, 'totalReconciledCount', 'desc');
+    assert.equal(byReconciledDesc[0].franchiseeName, 'Sydney CBD');
+
+    const byAmountAsc = sortCompletionRows(rows, 'totalInvoicedAmount', 'asc');
+    assert.equal(byAmountAsc[0].franchiseeName, 'Melbourne East');
+    assert.equal(byAmountAsc[1].franchiseeName, 'Sydney CBD');
+    assert.equal(byAmountAsc[2].isCompleted, false);
+  });
+
+  it('normalizes and enriches CS cancellation processing stages', () => {
+    assert.deepEqual(normalizeCancellationCsStage('Pending'), {
+      stage: 'pending',
+      label: 'Awaiting CS Review',
+      step: 1,
+      rawStatus: 'Pending',
+    });
+    assert.equal(normalizeCancellationCsStage('Save Stage').step, 2);
+    assert.equal(normalizeCancellationCsStage('Saved').stage, 'saved');
+    assert.equal(normalizeCancellationCsStage('Cancelled').step, 3);
+
+    const rows = mergeFranchiseeCompletions(
+      [
+        {
+          ...SAMPLE_COMPLETIONS[0],
+          cancelledCount: 2,
+          cancelledCustomers: [
+            { companyId: 'comp_1', companyName: 'Acme Co', action: 'cancel' },
+            { companyId: 'comp_2', companyName: 'Beta Ltd', action: 'cancel' },
+          ],
+        },
+      ],
+      SAMPLE_FRANCHISEES,
+      [],
+      '2026-11'
+    );
+
+    const enriched = enrichRowsWithCsCancellationStatus(rows, [
+      {
+        id: 'cs_1',
+        leadId: 'comp_1',
+        status: 'Saved',
+        saveStrategy: 'Discounted plan',
+        processedBy: 'Sarah CS',
+        savedDate: '2026-11-24',
+      },
+      {
+        id: 'cs_2',
+        leadId: 'comp_2',
+        status: 'In Progress',
+        assignedTo: 'Mark CS',
+      },
+    ]);
+
+    const sydney = enriched.find((r) => r.franchiseeName === 'Sydney CBD');
+    assert.ok(sydney);
+    assert.equal(sydney.cancelledCustomers[0].csStage, 'saved');
+    assert.equal(sydney.cancelledCustomers[0].csStageStep, 3);
+    assert.equal(sydney.cancelledCustomers[0].csSaveStrategy, 'Discounted plan');
+    assert.equal(sydney.cancelledCustomers[1].csStage, 'in_progress');
+    assert.equal(sydney.cancelledCustomers[1].csStageStep, 2);
+    assert.equal(sydney.cancelledCustomers[1].csProcessedBy, 'Mark CS');
+
+    const summary = computeCompletionSummary(enriched);
+    assert.deepEqual(summary.cancellationStageSummary, {
+      pending: 0,
+      inProgress: 1,
+      finalized: 1,
+    });
   });
 });

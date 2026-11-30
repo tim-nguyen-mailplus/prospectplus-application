@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/hooks/use-auth';
 import { useExportAccess } from '@/hooks/use-export-access';
-import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
+import { ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { useStagedFilters } from '@/hooks/use-staged-filters';
 import { PageHeader } from '@/components/ui/page-header';
 import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
@@ -17,12 +17,19 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableFooter,
   TableHead,
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
 import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Ban,
   Calendar,
+  CalendarOff,
   CheckCircle2,
   Clock,
   Download,
@@ -31,6 +38,7 @@ import {
   FileSpreadsheet,
   Lock,
   Percent,
+  RefreshCw,
   Search,
   Store,
   Users,
@@ -39,11 +47,20 @@ import {
 import {
   buildCompletionCsv,
   filterCompletionRows,
+  sortCompletionRows,
   type CompletionFilterState,
+  type CompletionSortColumn,
   type CompletionSummaryKPIs,
   type FranchiseeCompletionRow,
+  type SortDirection,
 } from '@/lib/invoicing-completion-utils';
+import type { InvoicingReportingPayload } from '@/lib/invoicing-completion-reporting';
 import { InvoicingCompletionDrawer } from '@/components/invoices/invoicing-completion-drawer';
+import { InvoicingCompletionReporting } from '@/components/invoices/invoicing-completion-reporting';
+import {
+  InvoicingCustomerExceptionDialog,
+  type ExceptionDialogTab,
+} from '@/components/invoices/invoicing-customer-exception-lists';
 import { useToast } from '@/hooks/use-toast';
 
 function getCurrentBillingMonth(): string {
@@ -109,8 +126,24 @@ const EMPTY_SUMMARY: CompletionSummaryKPIs = {
   totalCustomersInvoiced: 0,
   totalSignedCustomers: 0,
   totalInvoicedAmount: 0,
+  totalNoServicesCount: 0,
+  totalCancelledCount: 0,
   totalReconciledCount: 0,
+  cancellationStageSummary: {
+    pending: 0,
+    inProgress: 0,
+    finalized: 0,
+  },
 };
+
+const DEFAULT_DESC_COLUMNS = new Set<CompletionSortColumn>([
+  'completedAt',
+  'invoicedCustomersCount',
+  'noServicesCount',
+  'cancelledCount',
+  'totalReconciledCount',
+  'totalInvoicedAmount',
+]);
 
 export function InvoicingCompletionClient() {
   const { user } = useAuth();
@@ -147,6 +180,15 @@ export function InvoicingCompletionClient() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [selectedRow, setSelectedRow] = useState<FranchiseeCompletionRow | null>(null);
   const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
+  const [exceptionDialogOpen, setExceptionDialogOpen] = useState<boolean>(false);
+  const [exceptionDialogTab, setExceptionDialogTab] = useState<ExceptionDialogTab>('not_invoiced');
+  const [exceptionNoServicesOnly, setExceptionNoServicesOnly] = useState<boolean>(false);
+  const [gstMode, setGstMode] = useState<'inc' | 'ex'>('inc');
+  const [report, setReport] = useState<InvoicingReportingPayload | null>(null);
+  const [isReportLoading, setIsReportLoading] = useState<boolean>(true);
+  const [reportErrorMsg, setReportErrorMsg] = useState<string | null>(null);
+  const [sortColumn, setSortColumn] = useState<CompletionSortColumn>('completedAt');
+  const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
 
   const fetchCompletions = useCallback(
     async (billingMonth: string) => {
@@ -185,14 +227,142 @@ export function InvoicingCompletionClient() {
     [user, toast]
   );
 
+  const fetchReport = useCallback(
+    async (billingMonth: string, franchisee: string) => {
+      if (!user) return;
+      setIsReportLoading(true);
+      setReportErrorMsg(null);
+      try {
+        const token = await user.getIdToken();
+        const params = new URLSearchParams({
+          billingMonth,
+          franchisee: franchisee || 'all',
+        });
+        const res = await fetch(`/api/invoices/completions/reporting?${params.toString()}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || 'Failed to load invoicing analytics.');
+        }
+        setReport(data.report || null);
+      } catch (err: any) {
+        setReportErrorMsg(err?.message || 'Could not load invoicing analytics.');
+      } finally {
+        setIsReportLoading(false);
+      }
+    },
+    [user]
+  );
+
   useEffect(() => {
     fetchCompletions(appliedFilters.billingMonth);
   }, [fetchCompletions, appliedFilters.billingMonth]);
 
+  useEffect(() => {
+    fetchReport(appliedFilters.billingMonth, appliedFilters.franchisee);
+  }, [fetchReport, appliedFilters.billingMonth, appliedFilters.franchisee]);
+
+  const enrichedRows = useMemo(() => {
+    if (!report || report.franchisees.length === 0) return rows;
+    const byKey = new Map(report.franchisees.map((f) => [f.key, f]));
+    return rows.map((row) => {
+      const rep = byKey.get(row.key);
+      if (!rep) return row;
+      return {
+        ...row,
+        customersInvoicedEffective: rep.customersInvoiced,
+        customersNotInvoiced: rep.customersNotInvoiced,
+        productOnlyNoServicesCount: rep.productOnlyNoServicesCount,
+        invoiceCount: rep.invoiceCount,
+        totalValueExGst: rep.totalValueExGst,
+        topPartnerProgram: rep.topPartnerProgram,
+        partnerSummary: rep.partnerSummary,
+        invoiceTypeSummary: rep.invoiceTypeSummary,
+      };
+    });
+  }, [rows, report]);
+
   const filteredRows = useMemo(
-    () => filterCompletionRows(rows, appliedFilters),
-    [rows, appliedFilters]
+    () => filterCompletionRows(enrichedRows, appliedFilters),
+    [enrichedRows, appliedFilters]
   );
+
+  const sortedRows = useMemo(
+    () => sortCompletionRows(filteredRows, sortColumn, sortDirection),
+    [filteredRows, sortColumn, sortDirection]
+  );
+
+  const filteredTotals = useMemo(() => {
+    let invoicedCustomers = 0;
+    let signedCustomers = 0;
+    let notInvoiced = 0;
+    let noServices = 0;
+    let productOnlyNoServices = 0;
+    let cancelled = 0;
+    let reconciled = 0;
+    let invoicedAmount = 0;
+
+    for (const r of sortedRows) {
+      if (r.isCompleted) {
+        const effInvoiced = r.customersInvoicedEffective ?? r.invoicedCustomersCount;
+        invoicedCustomers += effInvoiced;
+        signedCustomers += r.totalSignedCustomers;
+        notInvoiced +=
+          r.customersNotInvoiced ??
+          Math.max(0, r.totalSignedCustomers - effInvoiced - r.cancelledCount);
+        noServices += r.noServicesCount;
+        productOnlyNoServices += r.productOnlyNoServicesCount ?? 0;
+        cancelled += r.cancelledCount;
+        reconciled += r.totalReconciledCount;
+        invoicedAmount +=
+          gstMode === 'inc'
+            ? r.totalInvoicedAmount
+            : r.totalValueExGst ?? r.totalInvoicedAmount / 1.1;
+      }
+    }
+
+    return {
+      invoicedCustomers,
+      signedCustomers,
+      notInvoiced,
+      noServices,
+      productOnlyNoServices,
+      cancelled,
+      reconciled,
+      invoicedAmount,
+    };
+  }, [sortedRows, gstMode]);
+
+  const handleSort = (column: CompletionSortColumn) => {
+    if (sortColumn === column) {
+      setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+      return;
+    }
+    setSortColumn(column);
+    setSortDirection(DEFAULT_DESC_COLUMNS.has(column) ? 'desc' : 'asc');
+  };
+
+  const renderSortIcon = (column: CompletionSortColumn) => {
+    if (sortColumn !== column) {
+      return (
+        <ArrowUpDown
+          className="h-3.5 w-3.5 text-slate-400 opacity-60 group-hover:opacity-100 transition-opacity"
+          aria-hidden="true"
+        />
+      );
+    }
+    return sortDirection === 'asc' ? (
+      <ArrowUp className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
+    ) : (
+      <ArrowDown className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
+    );
+  };
+
+  const getAriaSort = (column: CompletionSortColumn): 'ascending' | 'descending' | 'none' => {
+    if (sortColumn !== column) return 'none';
+    return sortDirection === 'asc' ? 'ascending' : 'descending';
+  };
 
   const franchiseeSelectOptions = useMemo(() => {
     const sorted = [...franchiseeNames].sort((a, b) =>
@@ -214,7 +384,7 @@ export function InvoicingCompletionClient() {
   );
 
   const handleExportCsv = () => {
-    if (filteredRows.length === 0) {
+    if (sortedRows.length === 0) {
       toast({
         title: 'Nothing to export',
         description: 'No rows match the current filters.',
@@ -225,7 +395,7 @@ export function InvoicingCompletionClient() {
       'Invoicing Completion CSV',
       `Month: ${appliedFilters.billingMonth}, Status: ${appliedFilters.status}`,
       () => {
-        const csv = buildCompletionCsv(filteredRows);
+        const csv = buildCompletionCsv(sortedRows);
         const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
@@ -251,9 +421,37 @@ export function InvoicingCompletionClient() {
       <div className="mx-auto max-w-[1440px] space-y-6">
         <PageHeader
           title="Monthly Invoicing Completion"
-          description={`Franchisees that have completed customer invoicing and reconciliation for ${selectedMonthLabel}.`}
+          description={`Franchisees that have completed customer invoicing, reconciliation, and partner/type reporting for ${selectedMonthLabel}.`}
           actions={
             <>
+              <div
+                role="group"
+                aria-label="GST display mode"
+                className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 shadow-xs"
+              >
+                <button
+                  type="button"
+                  onClick={() => setGstMode('inc')}
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                    gstMode === 'inc'
+                      ? 'bg-[#095c7b] text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Inc GST
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGstMode('ex')}
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                    gstMode === 'ex'
+                      ? 'bg-[#095c7b] text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Ex GST
+                </button>
+              </div>
               <Button
                 type="button"
                 variant="outline"
@@ -281,71 +479,166 @@ export function InvoicingCompletionClient() {
           }
         />
 
-        {/* 4-Card Summary KPI Strip */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-              <span>Completed Franchisees</span>
-              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+        {/* Unified Monthly Close Summary Strip */}
+        <section
+          aria-label={`Monthly invoicing summary for ${selectedMonthLabel}`}
+          className="rounded-xl border border-slate-200/90 bg-white shadow-sm overflow-hidden"
+        >
+          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 divide-y md:divide-y-0 md:divide-x divide-slate-200/80">
+            <div className="p-4 sm:p-5">
+              <div className="flex items-center justify-between text-xs font-medium text-slate-600">
+                <span>Completed Franchisees</span>
+                <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+              </div>
+              <div className="mt-2.5 flex items-baseline gap-1.5">
+                <span className="text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">
+                  {isLoading ? '—' : summary.completedCount}
+                </span>
+                <span className="text-xs text-slate-500 tabular-nums">
+                  / {isLoading ? '—' : summary.totalActiveFranchisees} active
+                </span>
+              </div>
             </div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl font-semibold text-slate-900 tabular-nums">
-                {isLoading ? '—' : summary.completedCount}
-              </span>
-              <span className="text-xs text-slate-500 tabular-nums">
-                / {isLoading ? '—' : summary.totalActiveFranchisees} active
-              </span>
-            </div>
-          </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-              <span>Completion Rate</span>
-              <Percent className="h-4 w-4 text-[#095c7b]" />
+            <div className="p-4 sm:p-5">
+              <div className="flex items-center justify-between text-xs font-medium text-slate-600">
+                <span>Completion Rate</span>
+                <Percent className="h-4 w-4 text-[#095c7b] shrink-0" />
+              </div>
+              <div className="mt-2.5 flex items-baseline justify-between gap-2">
+                <span className="text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">
+                  {isLoading ? '—' : `${summary.completionRatePct}%`}
+                </span>
+                <span className="text-xs font-medium text-amber-700 tabular-nums">
+                  {isLoading ? '' : `${summary.pendingCount} pending`}
+                </span>
+              </div>
+              <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                <div
+                  className="h-full rounded-full bg-[#095c7b] transition-all duration-300"
+                  style={{ width: `${isLoading ? 0 : summary.completionRatePct}%` }}
+                />
+              </div>
             </div>
-            <div className="mt-2 flex items-baseline justify-between">
-              <span className="text-2xl font-semibold text-slate-900 tabular-nums">
-                {isLoading ? '—' : `${summary.completionRatePct}%`}
-              </span>
-              <span className="text-xs text-amber-700 tabular-nums">
-                {isLoading ? '' : `${summary.pendingCount} pending`}
-              </span>
-            </div>
-            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-              <div
-                className="h-full rounded-full bg-[#095c7b] transition-all"
-                style={{ width: `${isLoading ? 0 : summary.completionRatePct}%` }}
-              />
-            </div>
-          </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-              <span>Customers Invoiced</span>
-              <Users className="h-4 w-4 text-[#095c7b]" />
+            <div className="p-4 sm:p-5">
+              <div className="flex items-center justify-between text-xs font-medium text-slate-600">
+                <span>Customers Invoiced</span>
+                <Users className="h-4 w-4 text-[#095c7b] shrink-0" />
+              </div>
+              <div className="mt-2.5 flex items-baseline gap-1.5">
+                <span className="text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">
+                  {isLoading ? '—' : summary.totalCustomersInvoiced.toLocaleString()}
+                </span>
+                <span className="text-xs text-slate-500 tabular-nums">
+                  {isLoading ? '' : `of ${summary.totalSignedCustomers.toLocaleString()}`}
+                </span>
+              </div>
             </div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl font-semibold text-slate-900 tabular-nums">
-                {isLoading ? '—' : summary.totalCustomersInvoiced.toLocaleString()}
-              </span>
-              <span className="text-xs text-slate-500 tabular-nums">
-                {isLoading ? '' : `of ${summary.totalSignedCustomers.toLocaleString()} signed`}
-              </span>
-            </div>
-          </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-              <span>Total Invoiced (Inc GST)</span>
-              <DollarSign className="h-4 w-4 text-emerald-600" />
-            </div>
-            <div className="mt-2">
-              <span className="text-2xl font-semibold text-[#095c7b] tabular-nums">
-                {isLoading ? '—' : formatAud(summary.totalInvoicedAmount)}
-              </span>
+            <button
+              type="button"
+              onClick={() => {
+                setExceptionDialogTab('not_invoiced');
+                setExceptionNoServicesOnly(true);
+                setExceptionDialogOpen(true);
+              }}
+              className="group p-4 sm:p-5 text-left hover:bg-slate-50/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#095c7b]/40 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center justify-between text-xs font-medium text-slate-600">
+                <span>No Services (Month)</span>
+                <CalendarOff className="h-4 w-4 text-slate-500 shrink-0" />
+              </div>
+              <div className="mt-2.5 flex items-baseline gap-1.5">
+                <span className="text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">
+                  {isLoading ? '—' : summary.totalNoServicesCount.toLocaleString()}
+                </span>
+                <span className="text-xs text-slate-500">customers</span>
+              </div>
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
+                {!isLoading && (report?.totals.productOnlyNoServicesCount || 0) > 0 && (
+                  <span className="font-medium text-emerald-700 tabular-nums">
+                    {report!.totals.productOnlyNoServicesCount} w/ other invoice
+                  </span>
+                )}
+                <span className="font-medium text-[#095c7b] opacity-80 group-hover:opacity-100 group-hover:underline">
+                  View &amp; export list
+                </span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setExceptionDialogTab('cancellations');
+                setExceptionNoServicesOnly(false);
+                setExceptionDialogOpen(true);
+              }}
+              className="group p-4 sm:p-5 bg-amber-50/30 text-left hover:bg-amber-50/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#095c7b]/40 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center justify-between text-xs font-medium text-slate-700">
+                <span>Needs Cancellation</span>
+                <Ban className="h-4 w-4 text-amber-600 shrink-0" />
+              </div>
+              <div className="mt-2.5 flex items-baseline gap-1.5">
+                <span
+                  className={`text-2xl font-semibold tracking-tight tabular-nums ${
+                    !isLoading && summary.totalCancelledCount > 0
+                      ? 'text-amber-800'
+                      : 'text-slate-900'
+                  }`}
+                >
+                  {isLoading ? '—' : summary.totalCancelledCount.toLocaleString()}
+                </span>
+                <span className="text-xs text-slate-500">customers</span>
+              </div>
+              {!isLoading && summary.totalCancelledCount > 0 ? (
+                <div
+                  role="status"
+                  className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] tabular-nums"
+                >
+                  {summary.cancellationStageSummary.pending > 0 && (
+                    <span className="text-amber-800 font-medium">
+                      {summary.cancellationStageSummary.pending} pending
+                    </span>
+                  )}
+                  {summary.cancellationStageSummary.inProgress > 0 && (
+                    <span className="text-[#095c7b] font-medium">
+                      {summary.cancellationStageSummary.inProgress} in review
+                    </span>
+                  )}
+                  {summary.cancellationStageSummary.finalized > 0 && (
+                    <span className="text-emerald-700 font-medium">
+                      {summary.cancellationStageSummary.finalized} finalized
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <div className="mt-1.5 text-[11px] font-medium text-[#095c7b] opacity-80 group-hover:opacity-100 group-hover:underline">
+                  View &amp; export list
+                </div>
+              )}
+            </button>
+
+            <div className="p-4 sm:p-5">
+              <div className="flex items-center justify-between text-xs font-medium text-slate-600">
+                <span>Total Invoiced ({gstMode === 'inc' ? 'Inc GST' : 'Ex GST'})</span>
+                <DollarSign className="h-4 w-4 text-emerald-600 shrink-0" />
+              </div>
+              <div className="mt-2.5">
+                <span className="text-2xl font-semibold tracking-tight text-[#095c7b] tabular-nums">
+                  {isLoading
+                    ? '—'
+                    : formatAud(
+                        gstMode === 'inc'
+                          ? summary.totalInvoicedAmount
+                          : report?.totals.totalValueExGst ?? summary.totalInvoicedAmount / 1.1
+                      )}
+                </span>
+              </div>
             </div>
           </div>
-        </div>
+        </section>
 
         {/* Staged Filter Toolbar */}
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -425,9 +718,19 @@ export function InvoicingCompletionClient() {
           </div>
         </div>
 
-        {/* Completion Ledger Table */}
-        <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 border-b border-slate-200 bg-slate-50/50">
+        {/* Completed Franchisees Visual Analytics (Customer Outcomes Pie, Partner Programs, Invoice Types) */}
+        <InvoicingCompletionReporting
+          report={report}
+          isLoading={isReportLoading}
+          errorMsg={reportErrorMsg}
+          onRetry={() => fetchReport(appliedFilters.billingMonth, appliedFilters.franchisee)}
+          billingMonthLabel={selectedMonthLabel}
+          gstMode={gstMode}
+        />
+
+        {/* Unified Franchisee Completion & Invoicing Ledger */}
+        <div className="rounded-xl border border-slate-200/90 bg-white shadow-sm overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 border-b border-slate-200 bg-slate-50/60">
             <div className="flex items-center gap-2">
               <FileSpreadsheet className="h-4 w-4 text-[#095c7b]" />
               <h2 className="text-sm font-semibold text-slate-800">
@@ -438,7 +741,7 @@ export function InvoicingCompletionClient() {
                   : 'All Franchisees'}
               </h2>
               <Badge variant="outline" className="text-xs tabular-nums bg-white">
-                {isLoading ? '…' : filteredRows.length}
+                {isLoading ? '…' : sortedRows.length}
               </Badge>
             </div>
             <span className="text-xs text-slate-500">
@@ -447,24 +750,139 @@ export function InvoicingCompletionClient() {
           </div>
 
           {errorMsg ? (
-            <div className="p-8 text-center text-sm text-red-600">{errorMsg}</div>
+            <div className="p-10 text-center space-y-3">
+              <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-red-50 text-red-600">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div className="space-y-1">
+                <p className="text-sm font-medium text-slate-900">Unable to load invoicing completions</p>
+                <p className="text-xs text-red-600">{errorMsg}</p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => fetchCompletions(appliedFilters.billingMonth)}
+                className="border-slate-200 text-slate-700 hover:bg-slate-50"
+              >
+                <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+                Retry
+              </Button>
+            </div>
           ) : (
             <div className="overflow-x-auto">
               <Table>
                 <TableHeader>
                   <TableRow className="bg-slate-50/80 hover:bg-slate-50/80">
-                    <TableHead className="font-semibold text-slate-700">Franchisee</TableHead>
-                    <TableHead className="font-semibold text-slate-700">Status</TableHead>
-                    <TableHead className="font-semibold text-slate-700">Completed By</TableHead>
-                    <TableHead className="font-semibold text-slate-700">Completed At</TableHead>
-                    <TableHead className="font-semibold text-slate-700 text-right">
-                      Customers Invoiced
+                    <TableHead aria-sort={getAriaSort('franchiseeName')} className="font-semibold text-slate-700">
+                      <button
+                        type="button"
+                        onClick={() => handleSort('franchiseeName')}
+                        className="group inline-flex items-center gap-1.5 hover:text-[#095c7b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b]/40 rounded px-1 -mx-1 py-0.5 transition-colors"
+                      >
+                        <span>Franchisee</span>
+                        {renderSortIcon('franchiseeName')}
+                      </button>
                     </TableHead>
-                    <TableHead className="font-semibold text-slate-700 text-right">
-                      Reconciled
+                    <TableHead aria-sort={getAriaSort('status')} className="font-semibold text-slate-700">
+                      <button
+                        type="button"
+                        onClick={() => handleSort('status')}
+                        className="group inline-flex items-center gap-1.5 hover:text-[#095c7b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b]/40 rounded px-1 -mx-1 py-0.5 transition-colors"
+                      >
+                        <span>Status</span>
+                        {renderSortIcon('status')}
+                      </button>
                     </TableHead>
-                    <TableHead className="font-semibold text-slate-700 text-right">
-                      Total Invoiced
+                    <TableHead aria-sort={getAriaSort('submittedByName')} className="font-semibold text-slate-700">
+                      <button
+                        type="button"
+                        onClick={() => handleSort('submittedByName')}
+                        className="group inline-flex items-center gap-1.5 hover:text-[#095c7b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b]/40 rounded px-1 -mx-1 py-0.5 transition-colors"
+                      >
+                        <span>Completed By</span>
+                        {renderSortIcon('submittedByName')}
+                      </button>
+                    </TableHead>
+                    <TableHead aria-sort={getAriaSort('completedAt')} className="font-semibold text-slate-700">
+                      <button
+                        type="button"
+                        onClick={() => handleSort('completedAt')}
+                        className="group inline-flex items-center gap-1.5 hover:text-[#095c7b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b]/40 rounded px-1 -mx-1 py-0.5 transition-colors"
+                      >
+                        <span>Completed At</span>
+                        {renderSortIcon('completedAt')}
+                      </button>
+                    </TableHead>
+                    <TableHead aria-sort={getAriaSort('invoicedCustomersCount')} className="font-semibold text-slate-700 text-right">
+                      <button
+                        type="button"
+                        onClick={() => handleSort('invoicedCustomersCount')}
+                        className="group inline-flex items-center justify-end gap-1.5 ml-auto hover:text-[#095c7b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b]/40 rounded px-1 -mx-1 py-0.5 transition-colors"
+                      >
+                        <span>Invoiced</span>
+                        {renderSortIcon('invoicedCustomersCount')}
+                      </button>
+                    </TableHead>
+                    <TableHead aria-sort={getAriaSort('customersNotInvoiced')} className="font-semibold text-slate-700 text-right">
+                      <button
+                        type="button"
+                        onClick={() => handleSort('customersNotInvoiced')}
+                        className="group inline-flex items-center justify-end gap-1.5 ml-auto hover:text-[#095c7b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b]/40 rounded px-1 -mx-1 py-0.5 transition-colors"
+                      >
+                        <span>Not Invoiced</span>
+                        {renderSortIcon('customersNotInvoiced')}
+                      </button>
+                    </TableHead>
+                    <TableHead aria-sort={getAriaSort('noServicesCount')} className="font-semibold text-slate-700 text-right">
+                      <button
+                        type="button"
+                        onClick={() => handleSort('noServicesCount')}
+                        className="group inline-flex items-center justify-end gap-1.5 ml-auto hover:text-[#095c7b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b]/40 rounded px-1 -mx-1 py-0.5 transition-colors"
+                      >
+                        <span>No Services</span>
+                        {renderSortIcon('noServicesCount')}
+                      </button>
+                    </TableHead>
+                    <TableHead aria-sort={getAriaSort('cancelledCount')} className="font-semibold text-slate-700 text-right">
+                      <button
+                        type="button"
+                        onClick={() => handleSort('cancelledCount')}
+                        className="group inline-flex items-center justify-end gap-1.5 ml-auto hover:text-[#095c7b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b]/40 rounded px-1 -mx-1 py-0.5 transition-colors"
+                      >
+                        <span>To Cancel</span>
+                        {renderSortIcon('cancelledCount')}
+                      </button>
+                    </TableHead>
+                    <TableHead aria-sort={getAriaSort('totalReconciledCount')} className="font-semibold text-slate-700 text-right">
+                      <button
+                        type="button"
+                        onClick={() => handleSort('totalReconciledCount')}
+                        className="group inline-flex items-center justify-end gap-1.5 ml-auto hover:text-[#095c7b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b]/40 rounded px-1 -mx-1 py-0.5 transition-colors"
+                      >
+                        <span>Reconciled</span>
+                        {renderSortIcon('totalReconciledCount')}
+                      </button>
+                    </TableHead>
+                    <TableHead aria-sort={getAriaSort('topPartnerProgram')} className="font-semibold text-slate-700">
+                      <button
+                        type="button"
+                        onClick={() => handleSort('topPartnerProgram')}
+                        className="group inline-flex items-center gap-1.5 hover:text-[#095c7b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b]/40 rounded px-1 -mx-1 py-0.5 transition-colors"
+                      >
+                        <span>Partner &amp; Type Mix</span>
+                        {renderSortIcon('topPartnerProgram')}
+                      </button>
+                    </TableHead>
+                    <TableHead aria-sort={getAriaSort('totalInvoicedAmount')} className="font-semibold text-slate-700 text-right">
+                      <button
+                        type="button"
+                        onClick={() => handleSort('totalInvoicedAmount')}
+                        className="group inline-flex items-center justify-end gap-1.5 ml-auto hover:text-[#095c7b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b]/40 rounded px-1 -mx-1 py-0.5 transition-colors"
+                      >
+                        <span>Total Value ({gstMode === 'inc' ? 'Inc' : 'Ex'})</span>
+                        {renderSortIcon('totalInvoicedAmount')}
+                      </button>
                     </TableHead>
                     <TableHead className="font-semibold text-slate-700 text-right">
                       Actions
@@ -494,6 +912,18 @@ export function InvoicingCompletionClient() {
                           <Skeleton className="h-4 w-10 ml-auto" />
                         </TableCell>
                         <TableCell>
+                          <Skeleton className="h-4 w-10 ml-auto" />
+                        </TableCell>
+                        <TableCell>
+                          <Skeleton className="h-4 w-10 ml-auto" />
+                        </TableCell>
+                        <TableCell>
+                          <Skeleton className="h-4 w-10 ml-auto" />
+                        </TableCell>
+                        <TableCell>
+                          <Skeleton className="h-4 w-32" />
+                        </TableCell>
+                        <TableCell>
                           <Skeleton className="h-4 w-24 ml-auto" />
                         </TableCell>
                         <TableCell>
@@ -501,9 +931,9 @@ export function InvoicingCompletionClient() {
                         </TableCell>
                       </TableRow>
                     ))
-                  ) : filteredRows.length === 0 ? (
+                  ) : sortedRows.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={8} className="h-40 text-center">
+                      <TableCell colSpan={12} className="h-40 text-center">
                         <div className="space-y-2">
                           <p className="text-sm font-medium text-slate-700">
                             No franchisees match your current filters for {selectedMonthLabel}.
@@ -526,13 +956,21 @@ export function InvoicingCompletionClient() {
                       </TableCell>
                     </TableRow>
                   ) : (
-                    filteredRows.map((row) => (
+                    sortedRows.map((row) => (
                       <TableRow
                         key={row.key}
-                        className="cursor-pointer hover:bg-slate-50/90"
+                        tabIndex={0}
+                        className="cursor-pointer hover:bg-[#095c7b]/[0.03] focus-visible:outline-none focus-visible:bg-[#095c7b]/[0.05] transition-colors"
                         onClick={() => {
                           setSelectedRow(row);
                           setDrawerOpen(true);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedRow(row);
+                            setDrawerOpen(true);
+                          }
                         }}
                       >
                         <TableCell>
@@ -585,18 +1023,103 @@ export function InvoicingCompletionClient() {
                             <span className="text-xs text-slate-400">—</span>
                           )}
                         </TableCell>
-                        <TableCell className="text-xs text-slate-700 tabular-nums">
+                        <TableCell className="text-xs text-slate-700 tabular-nums whitespace-nowrap">
                           {row.isCompleted ? formatCompletedAt(row.completedAt) : '—'}
                         </TableCell>
                         <TableCell className="text-right tabular-nums">
                           {row.isCompleted ? (
-                            <span className="text-sm font-medium text-slate-900">
-                              {row.invoicedCustomersCount}
-                              <span className="text-xs font-normal text-slate-500">
-                                {' '}
-                                / {row.totalSignedCustomers}
+                            <div className="inline-flex flex-col items-end">
+                              <span className="text-sm font-medium text-slate-900">
+                                {row.customersInvoicedEffective ?? row.invoicedCustomersCount}
+                                <span className="text-xs font-normal text-slate-500">
+                                  {' '}
+                                  / {row.totalSignedCustomers}
+                                </span>
                               </span>
-                            </span>
+                              {typeof row.invoiceCount === 'number' && row.invoiceCount > 0 && (
+                                <span className="text-[10px] text-slate-500">
+                                  {row.invoiceCount} {row.invoiceCount === 1 ? 'invoice' : 'invoices'}
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-xs text-slate-400">—</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums text-sm text-slate-700">
+                          {row.isCompleted
+                            ? (
+                                row.customersNotInvoiced ??
+                                Math.max(
+                                  0,
+                                  row.totalSignedCustomers -
+                                    (row.customersInvoicedEffective ?? row.invoicedCustomersCount) -
+                                    row.cancelledCount
+                                )
+                              ).toLocaleString()
+                            : '—'}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {row.isCompleted ? (
+                            row.noServicesCount > 0 ? (
+                              <div className="inline-flex flex-col items-end gap-0.5">
+                                <Badge
+                                  variant="outline"
+                                  className="bg-slate-100 text-slate-700 border-slate-300 tabular-nums"
+                                >
+                                  {row.noServicesCount}
+                                </Badge>
+                                {(row.productOnlyNoServicesCount || 0) > 0 && (
+                                  <span className="text-[10px] font-medium text-emerald-700 whitespace-nowrap">
+                                    {row.productOnlyNoServicesCount} w/ other invoice
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-xs text-slate-400">0</span>
+                            )
+                          ) : (
+                            <span className="text-xs text-slate-400">—</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {row.isCompleted ? (
+                            row.cancelledCount > 0 ? (
+                              <div className="inline-flex flex-col items-end gap-0.5">
+                                <Badge
+                                  variant="outline"
+                                  className="bg-rose-50 text-rose-700 border-rose-200 tabular-nums"
+                                >
+                                  {row.cancelledCount}
+                                </Badge>
+                                {row.cancelledCustomers.length > 0 && (() => {
+                                  const finalized = row.cancelledCustomers.filter((c) => c.csStageStep === 3).length;
+                                  const inReview = row.cancelledCustomers.filter((c) => c.csStageStep === 2).length;
+                                  const pending = row.cancelledCustomers.length - finalized - inReview;
+                                  if (finalized === row.cancelledCustomers.length) {
+                                    return (
+                                      <span className="text-[10px] font-medium text-emerald-700">
+                                        CS finalized
+                                      </span>
+                                    );
+                                  }
+                                  if (inReview > 0 && pending === 0) {
+                                    return (
+                                      <span className="text-[10px] font-medium text-[#095c7b]">
+                                        {inReview} in CS review
+                                      </span>
+                                    );
+                                  }
+                                  return (
+                                    <span className="text-[10px] font-medium text-amber-700">
+                                      {pending > 0 ? `${pending} CS pending` : `${finalized}/${row.cancelledCustomers.length} done`}
+                                    </span>
+                                  );
+                                })()}
+                              </div>
+                            ) : (
+                              <span className="text-xs text-slate-400">0</span>
+                            )
                           ) : (
                             <span className="text-xs text-slate-400">—</span>
                           )}
@@ -617,8 +1140,34 @@ export function InvoicingCompletionClient() {
                             <span className="text-xs text-slate-400">—</span>
                           )}
                         </TableCell>
-                        <TableCell className="text-right font-semibold text-slate-900 tabular-nums">
-                          {row.isCompleted ? formatAud(row.totalInvoicedAmount) : '—'}
+                        <TableCell className="max-w-[220px]">
+                          {row.isCompleted ? (
+                            row.partnerSummary && row.partnerSummary !== '—' ? (
+                              <div>
+                                <div className="text-xs font-medium text-slate-800 truncate" title={row.partnerSummary}>
+                                  {row.partnerSummary}
+                                </div>
+                                {row.invoiceTypeSummary && row.invoiceTypeSummary !== '—' && (
+                                  <div className="text-[11px] text-slate-500 truncate" title={row.invoiceTypeSummary}>
+                                    {row.invoiceTypeSummary}
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-xs text-slate-400">—</span>
+                            )
+                          ) : (
+                            <span className="text-xs text-slate-400">—</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-right font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                          {row.isCompleted
+                            ? formatAud(
+                                gstMode === 'inc'
+                                  ? row.totalInvoicedAmount
+                                  : row.totalValueExGst ?? row.totalInvoicedAmount / 1.1
+                              )
+                            : '—'}
                         </TableCell>
                         <TableCell className="text-right">
                           <Button
@@ -640,11 +1189,85 @@ export function InvoicingCompletionClient() {
                     ))
                   )}
                 </TableBody>
+                {!isLoading && sortedRows.length > 0 && (
+                  <TableFooter className="bg-slate-50/90 border-t border-slate-200 font-semibold text-slate-800">
+                    <TableRow className="hover:bg-slate-50/90">
+                      <TableCell colSpan={4} className="text-xs uppercase tracking-wide text-slate-600">
+                        Filtered Totals ({sortedRows.length}{' '}
+                        {sortedRows.length === 1 ? 'franchisee' : 'franchisees'})
+                      </TableCell>
+                      <TableCell className="text-right text-sm tabular-nums text-slate-900">
+                        {filteredTotals.invoicedCustomers.toLocaleString()}
+                        <span className="text-xs font-normal text-slate-500">
+                          {' '}
+                          / {filteredTotals.signedCustomers.toLocaleString()}
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-right text-sm tabular-nums text-slate-900">
+                        {filteredTotals.notInvoiced.toLocaleString()}
+                      </TableCell>
+                      <TableCell className="text-right text-sm tabular-nums text-slate-900">
+                        <div>{filteredTotals.noServices.toLocaleString()}</div>
+                        {filteredTotals.productOnlyNoServices > 0 && (
+                          <div className="text-[10px] font-medium text-emerald-700">
+                            {filteredTotals.productOnlyNoServices.toLocaleString()} w/ other invoice
+                          </div>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-right text-sm tabular-nums text-rose-700">
+                        {filteredTotals.cancelled.toLocaleString()}
+                      </TableCell>
+                      <TableCell className="text-right text-sm tabular-nums text-amber-800">
+                        {filteredTotals.reconciled.toLocaleString()}
+                      </TableCell>
+                      <TableCell />
+                      <TableCell className="text-right text-sm tabular-nums text-[#095c7b] whitespace-nowrap">
+                        {formatAud(filteredTotals.invoicedAmount)}
+                      </TableCell>
+                      <TableCell />
+                    </TableRow>
+                  </TableFooter>
+                )}
               </Table>
             </div>
           )}
         </div>
       </div>
+
+      <InvoicingCustomerExceptionDialog
+        open={exceptionDialogOpen}
+        onOpenChange={setExceptionDialogOpen}
+        initialTab={exceptionDialogTab}
+        initialNoServicesOnly={exceptionNoServicesOnly}
+        billingMonth={appliedFilters.billingMonth}
+        billingMonthLabel={selectedMonthLabel}
+        notInvoicedCustomers={report?.notInvoicedCustomers || []}
+        completedRows={filteredRows}
+        isLoadingNotInvoiced={isReportLoading}
+        isLoadingCancellations={isLoading}
+        canExportLabel={
+          exportAccess.canExport || exportAccess.getApprovedGrant('Invoicing Completion CSV')
+            ? 'Export CSV'
+            : 'Request Export'
+        }
+        onExportCsv={(csvContent, filename, reportTitle) => {
+          exportAccess.runProtectedExport(
+            'Invoicing Completion CSV',
+            reportTitle,
+            () => {
+              const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+              const url = URL.createObjectURL(blob);
+              const link = document.createElement('a');
+              link.href = url;
+              link.setAttribute('download', filename);
+              document.body.appendChild(link);
+              link.click();
+              document.body.removeChild(link);
+              URL.revokeObjectURL(url);
+            }
+          );
+        }}
+      />
 
       <InvoicingCompletionDrawer
         row={selectedRow}

@@ -23,6 +23,7 @@ import {
   PhoneCall,
 } from 'lucide-react';
 import type {
+  CancellationCsStage,
   FranchiseeCompletionRow,
   ReconciliationCustomerItem,
 } from '@/lib/invoicing-completion-utils';
@@ -127,6 +128,198 @@ function ReconciliationGroup({
             </div>
           </div>
         ))}
+      </div>
+    </div>
+  );
+}
+
+function getStageBadgeStyles(stage?: CancellationCsStage | null): string {
+  switch (stage) {
+    case 'saved':
+      return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+    case 'cancelled':
+      return 'bg-rose-50 text-rose-700 border-rose-200';
+    case 'scheduled':
+      return 'bg-indigo-50 text-indigo-700 border-indigo-200';
+    case 'in_progress':
+      return 'bg-sky-50 text-[#095c7b] border-sky-200';
+    case 'pending':
+    default:
+      return 'bg-amber-50 text-amber-800 border-amber-200';
+  }
+}
+
+function CancellationPipelineGroup({
+  items,
+}: {
+  items: ReconciliationCustomerItem[];
+}) {
+  if (items.length === 0) return null;
+
+  const steps = [
+    { step: 1, label: 'Requested' },
+    { step: 2, label: 'CS Review' },
+    { step: 3, label: 'Finalized' },
+  ] as const;
+
+  return (
+    <div className="space-y-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+          <Ban className="h-3.5 w-3.5 text-rose-600" />
+          <span>Cancellation Requests — Customer Success Progress</span>
+          <Badge variant="outline" className="bg-rose-50 text-rose-700 border-rose-200 tabular-nums">
+            {items.length}
+          </Badge>
+        </div>
+        <Link
+          href="/customer-success/cancellations"
+          className="inline-flex items-center gap-1 text-[11px] font-medium text-[#095c7b] hover:underline"
+        >
+          Open CS Queue
+          <ExternalLink className="h-3 w-3" />
+        </Link>
+      </div>
+
+      <div className="space-y-2.5">
+        {items.map((item, idx) => {
+          const currentStep = item.csStageStep ?? 1;
+          const stage = item.csStage ?? 'pending';
+          const stageLabel = item.csStageLabel || 'Awaiting CS Review';
+          const isSaved = stage === 'saved';
+          const isCancelled = stage === 'cancelled';
+
+          return (
+            <div
+              key={`${item.companyId}-${idx}`}
+              className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-3 text-xs"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    {item.companyId && !item.isMissingCustomer ? (
+                      <Link
+                        href={`/companies/${encodeURIComponent(item.companyId)}`}
+                        className="font-semibold text-[#095c7b] hover:underline truncate"
+                      >
+                        {item.companyName}
+                      </Link>
+                    ) : (
+                      <span className="font-semibold text-slate-900 truncate">
+                        {item.companyName}
+                      </span>
+                    )}
+                    {item.entityId && (
+                      <span className="text-[11px] text-slate-400 tabular-nums">
+                        #{item.entityId}
+                      </span>
+                    )}
+                  </div>
+                  {(item.cancellationReason || item.issueReason || item.notes) && (
+                    <p className="text-slate-600 leading-relaxed">
+                      {item.cancellationReason || item.issueReason || item.notes}
+                    </p>
+                  )}
+                </div>
+
+                <Badge
+                  variant="outline"
+                  role="status"
+                  className={`shrink-0 text-[11px] font-medium ${getStageBadgeStyles(stage)}`}
+                >
+                  {stageLabel}
+                </Badge>
+              </div>
+
+              {/* 3-Step CS Processing Stepper */}
+              <div
+                className="rounded-lg bg-slate-50/80 border border-slate-100 px-3 py-2.5"
+                aria-label={`Cancellation stage: Step ${currentStep} of 3 — ${stageLabel}`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  {steps.map((s, sIdx) => {
+                    const isDone = currentStep > s.step || (currentStep === 3 && s.step === 3);
+                    const isCurrent = currentStep === s.step && currentStep < 3;
+
+                    const dotClass = isDone
+                      ? isSaved
+                        ? 'bg-emerald-600 text-white'
+                        : isCancelled
+                        ? 'bg-rose-600 text-white'
+                        : 'bg-[#095c7b] text-white'
+                      : isCurrent
+                      ? 'bg-[#095c7b] text-white ring-2 ring-[#095c7b]/20'
+                      : 'bg-slate-200 text-slate-500';
+
+                    const stepText =
+                      s.step === 3 && currentStep === 3
+                        ? isSaved
+                          ? 'Saved'
+                          : 'Cancelled'
+                        : s.label;
+
+                    return (
+                      <React.Fragment key={s.step}>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span
+                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold tabular-nums ${dotClass}`}
+                          >
+                            {isDone ? '✓' : s.step}
+                          </span>
+                          <span
+                            className={`text-[11px] truncate ${
+                              isDone || isCurrent
+                                ? 'font-semibold text-slate-800'
+                                : 'font-normal text-slate-400'
+                            }`}
+                          >
+                            {stepText}
+                          </span>
+                        </div>
+                        {sIdx < steps.length - 1 && (
+                          <div
+                            className={`h-0.5 flex-1 rounded-full ${
+                              currentStep > s.step ? 'bg-[#095c7b]' : 'bg-slate-200'
+                            }`}
+                          />
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* CS Processing Metadata */}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  {item.cancellationDate && (
+                    <span className="tabular-nums">
+                      Effective: <strong className="font-medium text-slate-700">{item.cancellationDate}</strong>
+                    </span>
+                  )}
+                  {item.csProcessedBy ? (
+                    <span>
+                      CS Owner: <strong className="font-medium text-slate-700">{item.csProcessedBy}</strong>
+                    </span>
+                  ) : (
+                    <span>Awaiting Customer Success pickup</span>
+                  )}
+                </div>
+                {item.csProcessedAt && (
+                  <span className="tabular-nums text-slate-400">
+                    Updated {formatDateTime(item.csProcessedAt)}
+                  </span>
+                )}
+              </div>
+
+              {item.csSaveStrategy && (
+                <div className="rounded-md bg-emerald-50/70 border border-emerald-200/80 px-2.5 py-1.5 text-[11px] text-emerald-800">
+                  <span className="font-semibold">Save Strategy:</span> {item.csSaveStrategy}
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
     </div>
   );
@@ -285,12 +478,7 @@ export function InvoicingCompletionDrawer({
                     badgeClass="bg-slate-100 text-slate-700 border-slate-200"
                     items={row.noServicesCustomers}
                   />
-                  <ReconciliationGroup
-                    title="Cancelled Customers"
-                    icon={<Ban className="h-3.5 w-3.5 text-red-600" />}
-                    badgeClass="bg-red-50 text-red-700 border-red-200"
-                    items={row.cancelledCustomers}
-                  />
+                  <CancellationPipelineGroup items={row.cancelledCustomers} />
                 </div>
               )}
             </div>
