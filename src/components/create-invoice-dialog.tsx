@@ -7405,22 +7405,19 @@ export function CreateInvoiceWorkbench({
                 <Checkbox
                   id="fuelSurchargeCheck"
                   checked={isFuelSurchargeAllowed ? includeFuelSurcharge : false}
-                  disabled={!isFuelSurchargeAllowed}
-                  onCheckedChange={checked => {
-                    if (!isFuelSurchargeAllowed) return;
-                    setIncludeFuelSurcharge(Boolean(checked));
-                    setHasUnsavedChanges(true);
-                  }}
+                  disabled
+                  title="Fuel surcharge inclusion is locked and controlled by customer settings"
                 />
                 <label
                   htmlFor="fuelSurchargeCheck"
-                  className={`text-xs font-semibold flex items-center gap-1.5 ${isFuelSurchargeAllowed
-                    ? 'text-slate-800 cursor-pointer'
-                    : 'text-slate-400 cursor-not-allowed select-none'
+                  title="Fuel surcharge inclusion is locked and controlled by customer settings"
+                  className={`text-xs font-semibold flex items-center gap-1.5 cursor-not-allowed select-none ${isFuelSurchargeAllowed
+                    ? 'text-slate-800'
+                    : 'text-slate-400'
                     }`}
                 >
                   Include Fuel Surcharge
-                  {!isFuelSurchargeAllowed && <Lock className="w-3 h-3 text-slate-400" />}
+                  <Lock className="w-3 h-3 text-slate-400" />
                   {isFuelSurchargeAllowed && fuelSurchargeLoading && (
                     <Loader2 className="w-3 h-3 animate-spin text-[#095c7b]" />
                   )}
