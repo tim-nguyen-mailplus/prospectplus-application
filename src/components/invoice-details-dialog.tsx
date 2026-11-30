@@ -142,7 +142,7 @@ export function InvoiceDetailsDialog({
   const [catalogItems, setCatalogItems] = useState<ServiceCatalogItem[]>([]);
 
   const isInvoiceLocked = Boolean(isLocked || (localInvoice as any)?.isLocked || (invoice as any)?.isLocked);
-  const canEdit = canCreateCustomerInvoice(userProfile, isSuperAdmin) && !isInvoiceLocked;
+  const canEdit = canCreateCustomerInvoice(userProfile, isSuperAdmin) && (!isInvoiceLocked || isSuperAdmin);
   const canViewAccounting = canAccessAccountingAndFinance(userProfile, isSuperAdmin, user?.uid);
 
   useEffect(() => {

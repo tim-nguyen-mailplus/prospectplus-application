@@ -5116,8 +5116,8 @@ export function CustomerInvoicingClient() {
                         <TableCell className="text-right">
                           {isInvoicedForMonth ? (
                             <div className="flex items-center justify-end gap-1.5">
-                              {monthCompletion ||
-                              (monthInvoice as any)?.isLocked ||
+                              {((monthCompletion || (monthInvoice as any)?.isLocked) &&
+                                !isSuperAdmin) ||
                               isDashbackAccount ||
                               (isFranchisee && isNpCustomer) ? (
                                 <Button
@@ -5152,11 +5152,25 @@ export function CustomerInvoicingClient() {
                                   onClick={() =>
                                     navigateToCustomerInvoiceWorkbench(company, filteredCompanies)
                                   }
-                                  className="border-emerald-300 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-900 font-semibold text-xs h-8 px-3"
-                                  title="View or edit submitted invoice for this month"
+                                  className={
+                                    monthCompletion || (monthInvoice as any)?.isLocked
+                                      ? 'border-amber-300 bg-amber-50/70 hover:bg-amber-100 text-amber-900 font-semibold text-xs h-8 px-3'
+                                      : 'border-emerald-300 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-900 font-semibold text-xs h-8 px-3'
+                                  }
+                                  title={
+                                    monthCompletion || (monthInvoice as any)?.isLocked
+                                      ? 'Invoice is locked for this period — Superadmin edit override enabled'
+                                      : 'View or edit submitted invoice for this month'
+                                  }
                                 >
-                                  <Eye className="h-3.5 w-3.5 mr-1.5 text-emerald-700" />
-                                  View / Edit
+                                  {monthCompletion || (monthInvoice as any)?.isLocked ? (
+                                    <Lock className="h-3.5 w-3.5 mr-1.5 text-amber-700" />
+                                  ) : (
+                                    <Eye className="h-3.5 w-3.5 mr-1.5 text-emerald-700" />
+                                  )}
+                                  {monthCompletion || (monthInvoice as any)?.isLocked
+                                    ? 'View / Edit (Locked)'
+                                    : 'View / Edit'}
                                 </Button>
                               )}
                             </div>

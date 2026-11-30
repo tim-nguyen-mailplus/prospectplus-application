@@ -6,7 +6,7 @@ import {
   UpdateCustomerInvoicePayload,
 } from '@/services/netsuite-invoice-proxy';
 import { isFortnightlyFrequency, normalizeFrequencyDays } from '@/lib/australian-state-holidays';
-import { ALLOWED_CUSTOMER_INVOICING_EMAILS } from '@/lib/constants';
+import { ALLOWED_CUSTOMER_INVOICING_EMAILS, SUPER_ADMIN_UIDS } from '@/lib/constants';
 import {
   canCreateCustomerInvoice,
   areSameServiceItem,
@@ -329,7 +329,24 @@ async function handleInvoiceUpdate(req: NextRequest) {
       }
     }
 
-    if (isInvoiceLocked) {
+    const isSuperAdminRequestor = Boolean(
+      (requestorUid && SUPER_ADMIN_UIDS.includes(String(requestorUid).trim())) ||
+        requestorUserData?.superAdmin ||
+        requestorUserData?.isSuperAdmin ||
+        (requestorUserData &&
+          ['superadmin', 'super user'].includes(
+            String(
+              requestorUserData.activeRole ||
+                requestorUserData.defaultRole ||
+                requestorUserData.role ||
+                ''
+            )
+              .trim()
+              .toLowerCase()
+          ))
+    );
+
+    if (isInvoiceLocked && !isSuperAdminRequestor) {
       return NextResponse.json(
         {
           success: false,

@@ -708,9 +708,11 @@ export function CreateInvoiceWorkbench({
   );
 
   const hasExistingInvoice = Boolean(submittedInvoiceId || validExistingMonthInvoice);
+  const isRawPeriodOrInvoiceLocked = Boolean(
+    isMonthLocked || (validExistingMonthInvoice as any)?.isLocked
+  );
   const isPeriodCompletedLocked = Boolean(
-    isMonthLocked ||
-    (validExistingMonthInvoice as any)?.isLocked ||
+    (isRawPeriodOrInvoiceLocked && !isSuperAdmin) ||
     isRestrictedPartnerForFranchisee
   );
   const isInvoiceLocked = Boolean(
@@ -3769,7 +3771,7 @@ export function CreateInvoiceWorkbench({
           fuelSurchargePercent,
           fuelSurchargeAmount,
           capturedExtraIds: nonFuelLines.flatMap(l => l.capturedExtraIds || []),
-          requestorUid: user?.uid,
+          requestorUid: userProfile?.uid || user?.uid,
           requestorName: userProfile?.displayName || userProfile?.name || [userProfile?.firstName, userProfile?.lastName].filter(Boolean).join(' ').trim() || user?.displayName || user?.email || userProfile?.email || 'Administrator',
           requestorRole: userProfile?.activeRole || 'Admin',
           requestorEmail: user?.email || userProfile?.email || '',
@@ -3987,7 +3989,7 @@ export function CreateInvoiceWorkbench({
                 gstApplicable: l.gstApplicable ?? 'Yes'
               })),
             adminFeeRows: [], // Parent account strictly receives only Counter Banking, no admin fee
-            requestorUid: user?.uid,
+            requestorUid: userProfile?.uid || user?.uid,
             requestorName: userProfile?.displayName || userProfile?.name || [userProfile?.firstName, userProfile?.lastName].filter(Boolean).join(' ').trim() || user?.displayName || user?.email || userProfile?.email || 'Administrator',
             requestorRole: userProfile?.activeRole || 'Admin',
             requestorEmail: user?.email || userProfile?.email || ''
@@ -4074,7 +4076,7 @@ export function CreateInvoiceWorkbench({
             adminFeeRows: includeAdminFee
               ? [{ qty: String(adminFeeQty || 1), rate: Number(adminFeeRate).toFixed(2) }]
               : [],
-            requestorUid: user?.uid,
+            requestorUid: userProfile?.uid || user?.uid,
             requestorName: userProfile?.displayName || userProfile?.name || [userProfile?.firstName, userProfile?.lastName].filter(Boolean).join(' ').trim() || user?.displayName || user?.email || userProfile?.email || 'Administrator',
             requestorRole: userProfile?.activeRole || 'Admin',
             requestorEmail: user?.email || userProfile?.email || ''
@@ -7890,7 +7892,7 @@ export function CreateInvoiceWorkbench({
                 <div className="space-y-2">
                   <div className="w-full h-10 rounded-lg bg-emerald-100 border border-emerald-300 text-emerald-900 font-bold text-xs flex items-center justify-center gap-2">
                     <Lock className="w-4 h-4 text-emerald-700" />
-                    {isPeriodCompletedLocked
+                    {isRawPeriodOrInvoiceLocked
                       ? `Invoice Locked (#${submittedInvoiceId})`
                       : `Invoice Submitted (#${submittedInvoiceId})`}
                   </div>
@@ -8323,7 +8325,7 @@ export function CreateInvoiceWorkbench({
                 <div className="flex items-center gap-2">
                   <Badge className="h-9 px-3 bg-emerald-100 text-emerald-900 border border-emerald-300 font-bold text-xs gap-1.5">
                     <Lock className="w-3.5 h-3.5 text-emerald-700" />
-                    {isPeriodCompletedLocked
+                    {isRawPeriodOrInvoiceLocked
                       ? `Locked (#${submittedInvoiceId})`
                       : `Submitted (#${submittedInvoiceId})`}
                   </Badge>
