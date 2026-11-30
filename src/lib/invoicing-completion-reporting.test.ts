@@ -4,6 +4,8 @@ import {
   buildInvoicingReporting,
   buildNotInvoicedCsv,
   buildCancellationRequestsCsv,
+  buildCompletedFranchiseeInvoicesCsv,
+  scopeCompletedFranchiseeInvoicesForExport,
   sortFranchiseeReportingRows,
 } from './invoicing-completion-reporting';
 import { mergeFranchiseeCompletions } from './invoicing-completion-utils';
@@ -172,5 +174,76 @@ describe('invoicing-completion-reporting', () => {
       },
     ]);
     assert.ok(cancelCsv.includes('Delta Corp,c5,,Sydney CBD,NSW,2026-11-30,No longer trading,In CS Review,Sarah CS'));
+  });
+
+  it('scopes exportable invoices to completed franchisees and builds line-item CSV', () => {
+    const exportableInvoices = [
+      {
+        id: 'doc1',
+        invoiceNumber: 'INV-1001',
+        companyId: 'c1',
+        companyName: 'Acme Logistics',
+        franchisee: 'Sydney CBD',
+        createdAt: '2026-11-30 10:15',
+        invoiceDate: '2026-11-30',
+        invoiceType: 'Service',
+        status: 'Sent',
+        totalAmountIncGst: 330,
+        totalAmountExGst: 300,
+        lineItems: [
+          { service: 'Mail Collection', itemName: 'Mail Collection', qty: 20, rate: 10, totalAmount: 200 },
+          { service: 'Account Administration Fee', itemName: 'Account Administration Fee', qty: 1, rate: 100, totalAmount: 100 },
+        ],
+      },
+      {
+        id: 'doc2',
+        invoiceNumber: 'INV-1002',
+        companyId: 'c4',
+        companyName: 'Pending Co',
+        franchisee: 'Brisbane North', // Pending franchisee - excluded
+        createdAt: '2026-11-30 11:00',
+        invoiceDate: '2026-11-30',
+        invoiceType: 'Service',
+        status: 'Sent',
+        totalAmountIncGst: 110,
+        totalAmountExGst: 100,
+        lineItems: [{ service: 'Mail Collection', itemName: 'Mail Collection', qty: 1, rate: 100, totalAmount: 100 }],
+      },
+      {
+        id: 'doc3',
+        invoiceNumber: 'INV-1003',
+        companyId: 'c2',
+        companyName: 'Voided Co',
+        franchisee: 'Sydney CBD',
+        createdAt: '2026-11-30 12:00',
+        invoiceDate: '2026-11-30',
+        invoiceType: 'Service',
+        status: 'Voided', // Voided - excluded
+        totalAmountIncGst: 220,
+        totalAmountExGst: 200,
+        lineItems: [],
+      },
+    ];
+
+    const scoped = scopeCompletedFranchiseeInvoicesForExport({
+      completionRows,
+      invoices: exportableInvoices,
+      companies,
+    });
+
+    assert.equal(scoped.length, 1);
+    assert.equal(scoped[0].invoiceId, 'INV-1001');
+    assert.equal(scoped[0].customerName, 'Acme Logistics');
+    assert.equal(scoped[0].linkedFranchisee, 'Sydney CBD');
+    assert.equal(scoped[0].createdAt, '2026-11-30 10:15');
+    assert.equal(scoped[0].lineItems.length, 2);
+
+    const csv = buildCompletedFranchiseeInvoicesCsv(scoped);
+    const lines = csv.split('\n');
+    assert.equal(lines.length, 3); // header + 2 line items
+    assert.ok(lines[0].includes('Invoice ID,Customer Name,Linked Franchisee,Invoice Creation Date'));
+    assert.ok(lines[0].includes('Qty,Rate,Amount,Invoice Subtotal (Ex GST),Invoice Total Amount (Inc GST)'));
+    assert.ok(lines[1].includes('INV-1001,Acme Logistics,Sydney CBD,2026-11-30 10:15,2026-11-30,Service,Sent,1,Mail Collection,20,10.00,200.00,300.00,330.00'));
+    assert.ok(lines[2].includes('INV-1001,Acme Logistics,Sydney CBD,2026-11-30 10:15,2026-11-30,Service,Sent,2,Account Administration Fee,1,100.00,100.00,300.00,330.00'));
   });
 });

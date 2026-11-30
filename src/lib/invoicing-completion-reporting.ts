@@ -4,6 +4,7 @@ import {
   type CustomerPartnerChannel,
 } from '@/lib/financial-reporting-helper';
 import type { FranchiseeCompletionRow } from '@/lib/invoicing-completion-utils';
+import type { NormalizedInvoiceLineItem } from '@/lib/utils';
 
 export interface RawReportingInvoice {
   id: string;
@@ -18,6 +19,34 @@ export interface RawReportingInvoice {
   totalAmountIncGst: number;
   totalAmountExGst: number;
   partnerChannel?: CustomerPartnerChannel;
+}
+
+export interface RawExportableInvoice extends RawReportingInvoice {
+  invoiceNumber?: string;
+  createdAt?: string;
+  lineItems: NormalizedInvoiceLineItem[];
+}
+
+export interface CompletedFranchiseeInvoiceExportLineItem {
+  service: string;
+  qty: number;
+  rate: number;
+  amount: number;
+}
+
+export interface CompletedFranchiseeInvoiceExportItem {
+  invoiceId: string;
+  docId: string;
+  companyId: string;
+  customerName: string;
+  linkedFranchisee: string;
+  createdAt: string;
+  invoiceDate: string;
+  invoiceType: string;
+  status: string;
+  totalAmountIncGst: number;
+  totalAmountExGst: number;
+  lineItems: CompletedFranchiseeInvoiceExportLineItem[];
 }
 
 export interface RawReportingCompany {
@@ -149,6 +178,58 @@ export function isMpShopInvoiceType(invoiceType?: string | null): boolean {
   return t === 'mp shop' || t === 'mp_shop' || t === 'mpshop' || t.includes('mp shop');
 }
 
+function buildCompletedFranchiseeLookup(completionRows: FranchiseeCompletionRow[]) {
+  const completedRows = completionRows.filter((r) => r.isCompleted);
+  const completedFranchiseeNames = new Set(
+    completedRows.map((r) => norm(r.franchiseeName)).filter(Boolean)
+  );
+  const completedFranchiseeIds = new Set(
+    completedRows.map((r) => String(r.franchiseeId || '').trim()).filter(Boolean)
+  );
+  const completedNormNameById = new Map<string, string>();
+  const completedDisplayNameByNorm = new Map<string, string>();
+  for (const r of completedRows) {
+    const fid = String(r.franchiseeId || '').trim();
+    const nName = norm(r.franchiseeName);
+    if (fid) completedNormNameById.set(fid, nName);
+    if (nName && !completedDisplayNameByNorm.has(nName)) {
+      completedDisplayNameByNorm.set(nName, String(r.franchiseeName).trim());
+    }
+  }
+  return {
+    completedRows,
+    completedFranchiseeNames,
+    completedFranchiseeIds,
+    completedNormNameById,
+    completedDisplayNameByNorm,
+  };
+}
+
+function isInvoiceFromCompletedFranchisee(
+  inv: RawReportingInvoice,
+  lookup: ReturnType<typeof buildCompletedFranchiseeLookup>,
+  companyFranchiseeMap: Map<string, string>,
+  targetFranchisee: string | null
+): boolean {
+  if (isExcludedInvoiceStatus(inv.status)) return false;
+  if (isMpShopInvoiceType(inv.invoiceType)) return false;
+  const invFranchId = String(inv.franchiseeId || '').trim();
+  const invFranchName = norm(
+    inv.franchisee ||
+    (invFranchId ? lookup.completedNormNameById.get(invFranchId) : '') ||
+    companyFranchiseeMap.get(inv.companyId) ||
+    ''
+  );
+  const isFromCompleted =
+    (invFranchName && lookup.completedFranchiseeNames.has(invFranchName)) ||
+    (invFranchId && lookup.completedFranchiseeIds.has(invFranchId));
+  if (!isFromCompleted) return false;
+  if (targetFranchisee && invFranchName !== targetFranchisee) {
+    return false;
+  }
+  return true;
+}
+
 export function buildInvoicingReporting(params: {
   billingMonth: string;
   completionRows: FranchiseeCompletionRow[];
@@ -178,44 +259,20 @@ export function buildInvoicingReporting(params: {
   }
 
   // Scope reporting strictly to franchisees that have completed monthly invoicing
-  const completedRows = completionRows.filter((r) => r.isCompleted);
+  const lookup = buildCompletedFranchiseeLookup(completionRows);
+  const {
+    completedRows,
+    completedFranchiseeNames,
+    completedNormNameById: completedNameById,
+  } = lookup;
   const scopedCompletionRows = targetFranchisee
     ? completedRows.filter((r) => norm(r.franchiseeName) === targetFranchisee)
     : completedRows;
 
-  const completedFranchiseeNames = new Set(
-    completedRows.map((r) => norm(r.franchiseeName)).filter(Boolean)
-  );
-  const completedFranchiseeIds = new Set(
-    completedRows.map((r) => String(r.franchiseeId || '').trim()).filter(Boolean)
-  );
-  const completedNameById = new Map<string, string>();
-  for (const r of completedRows) {
-    const fid = String(r.franchiseeId || '').trim();
-    if (fid) completedNameById.set(fid, norm(r.franchiseeName));
-  }
-
   // Filter valid invoices & scope to completed franchisees (exclude voided/draft and MP Shop invoices)
-  const validInvoices = invoices.filter((inv) => {
-    if (isExcludedInvoiceStatus(inv.status)) return false;
-    if (isMpShopInvoiceType(inv.invoiceType)) return false;
-    const invFranchId = String(inv.franchiseeId || '').trim();
-    const invFranchName = norm(
-      inv.franchisee ||
-        (invFranchId ? completedNameById.get(invFranchId) : '') ||
-        companyFranchiseeMap.get(inv.companyId) ||
-        ''
-    );
-    const isFromCompletedFranchisee =
-      (invFranchName && completedFranchiseeNames.has(invFranchName)) ||
-      (invFranchId && completedFranchiseeIds.has(invFranchId));
-    if (!isFromCompletedFranchisee) return false;
-
-    if (targetFranchisee && invFranchName !== targetFranchisee) {
-      return false;
-    }
-    return true;
-  });
+  const validInvoices = invoices.filter((inv) =>
+    isInvoiceFromCompletedFranchisee(inv, lookup, companyFranchiseeMap, targetFranchisee)
+  );
 
   // Aggregate Partner Programs, Invoice Types, and per-Franchisee metrics
   const partnerMap = new Map<
@@ -690,4 +747,172 @@ export function sortFranchiseeReportingRows(
   });
 
   return copy;
+}
+
+/**
+ * Filters invoices to those belonging to franchisees that have completed invoicing
+ * for the billing month (optionally narrowed by franchiseeFilter) and maps them
+ * to export items with normalized line items.
+ */
+export function scopeCompletedFranchiseeInvoicesForExport(params: {
+  completionRows: FranchiseeCompletionRow[];
+  invoices: RawExportableInvoice[];
+  companies: RawReportingCompany[];
+  franchiseeFilter?: string;
+}): CompletedFranchiseeInvoiceExportItem[] {
+  const { completionRows, invoices, companies, franchiseeFilter } = params;
+  const targetFranchisee =
+    franchiseeFilter && franchiseeFilter !== 'all' ? norm(franchiseeFilter) : null;
+
+  const companyFranchiseeMap = new Map<string, string>();
+  const companyNameMap = new Map<string, string>();
+  for (const c of companies) {
+    if (c.franchisee) {
+      companyFranchiseeMap.set(c.id, String(c.franchisee).trim());
+    }
+    if (c.companyName) {
+      companyNameMap.set(c.id, String(c.companyName).trim());
+    }
+  }
+
+  const lookup = buildCompletedFranchiseeLookup(completionRows);
+
+  const items: CompletedFranchiseeInvoiceExportItem[] = [];
+  for (const inv of invoices) {
+    if (!isInvoiceFromCompletedFranchisee(inv, lookup, companyFranchiseeMap, targetFranchisee)) {
+      continue;
+    }
+
+    const invFranchId = String(inv.franchiseeId || '').trim();
+    const resolvedNormFranch = norm(
+      inv.franchisee ||
+      (invFranchId ? lookup.completedNormNameById.get(invFranchId) : '') ||
+      companyFranchiseeMap.get(inv.companyId) ||
+      ''
+    );
+    const linkedFranchisee =
+      lookup.completedDisplayNameByNorm.get(resolvedNormFranch) ||
+      String(inv.franchisee || companyFranchiseeMap.get(inv.companyId) || 'Unassigned').trim();
+
+    const customerName =
+      String(inv.companyName || companyNameMap.get(inv.companyId) || 'Unknown Customer').trim();
+    const invoiceId = String(inv.invoiceNumber || inv.id).trim();
+
+    items.push({
+      invoiceId,
+      docId: inv.id,
+      companyId: inv.companyId,
+      customerName,
+      linkedFranchisee,
+      createdAt: String(inv.createdAt || '').trim(),
+      invoiceDate: String(inv.invoiceDate || '').trim(),
+      invoiceType: normalizeInvoiceType(inv.invoiceType),
+      status: String(inv.status || '').trim() || 'Sent',
+      totalAmountIncGst: round2(Number(inv.totalAmountIncGst || 0)),
+      totalAmountExGst: round2(Number(inv.totalAmountExGst || 0)),
+      lineItems: (inv.lineItems || []).map((li) => ({
+        service: String(li.service || li.itemName || 'Service').trim(),
+        qty: Number(li.qty ?? 1),
+        rate: round2(Number(li.rate ?? 0)),
+        amount: round2(Number(li.totalAmount ?? 0)),
+      })),
+    });
+  }
+
+  items.sort((a, b) => {
+    const fCmp = a.linkedFranchisee.localeCompare(b.linkedFranchisee, undefined, {
+      numeric: true,
+      sensitivity: 'base',
+    });
+    if (fCmp !== 0) return fCmp;
+    const cCmp = a.customerName.localeCompare(b.customerName, undefined, {
+      numeric: true,
+      sensitivity: 'base',
+    });
+    if (cCmp !== 0) return cCmp;
+    return a.invoiceId.localeCompare(b.invoiceId, undefined, {
+      numeric: true,
+      sensitivity: 'base',
+    });
+  });
+
+  return items;
+}
+
+/**
+ * Builds a line-item-level CSV string for invoices of completed franchisees.
+ * Each line item is emitted as its own row with invoice-level metadata repeated.
+ */
+export function buildCompletedFranchiseeInvoicesCsv(
+  invoices: CompletedFranchiseeInvoiceExportItem[]
+): string {
+  const headers = [
+    'Invoice ID',
+    'Customer Name',
+    'Linked Franchisee',
+    'Invoice Creation Date',
+    'Invoice Date',
+    'Invoice Type',
+    'Invoice Status',
+    'Line #',
+    'Line Item',
+    'Qty',
+    'Rate',
+    'Amount',
+    'Invoice Subtotal (Ex GST)',
+    'Invoice Total Amount (Inc GST)',
+  ];
+
+  const lines = [headers.map(escapeCsvCell).join(',')];
+
+  for (const inv of invoices) {
+    if (inv.lineItems.length === 0) {
+      lines.push(
+        [
+          inv.invoiceId,
+          inv.customerName,
+          inv.linkedFranchisee,
+          inv.createdAt,
+          inv.invoiceDate,
+          inv.invoiceType,
+          inv.status,
+          '',
+          '',
+          '',
+          '',
+          '',
+          inv.totalAmountExGst.toFixed(2),
+          inv.totalAmountIncGst.toFixed(2),
+        ]
+          .map(escapeCsvCell)
+          .join(',')
+      );
+      continue;
+    }
+
+    inv.lineItems.forEach((li, index) => {
+      lines.push(
+        [
+          inv.invoiceId,
+          inv.customerName,
+          inv.linkedFranchisee,
+          inv.createdAt,
+          inv.invoiceDate,
+          inv.invoiceType,
+          inv.status,
+          index + 1,
+          li.service,
+          li.qty,
+          li.rate.toFixed(2),
+          li.amount.toFixed(2),
+          inv.totalAmountExGst.toFixed(2),
+          inv.totalAmountIncGst.toFixed(2),
+        ]
+          .map(escapeCsvCell)
+          .join(',')
+      );
+    });
+  }
+
+  return lines.join('\n');
 }

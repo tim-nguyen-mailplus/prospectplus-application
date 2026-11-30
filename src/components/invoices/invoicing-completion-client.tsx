@@ -67,7 +67,11 @@ import {
   type FranchiseeCompletionRow,
   type SortDirection,
 } from '@/lib/invoicing-completion-utils';
-import type { InvoicingReportingPayload } from '@/lib/invoicing-completion-reporting';
+import {
+  buildCompletedFranchiseeInvoicesCsv,
+  type CompletedFranchiseeInvoiceExportItem,
+  type InvoicingReportingPayload,
+} from '@/lib/invoicing-completion-reporting';
 import { InvoicingCompletionDrawer } from '@/components/invoices/invoicing-completion-drawer';
 import { InvoicingCompletionReporting } from '@/components/invoices/invoicing-completion-reporting';
 import {
@@ -210,6 +214,7 @@ export function InvoicingCompletionClient() {
   const [undoTargetRow, setUndoTargetRow] = useState<FranchiseeCompletionRow | null>(null);
   const [undoReason, setUndoReason] = useState<string>('');
   const [isUndoing, setIsUndoing] = useState<boolean>(false);
+  const [isExportingInvoices, setIsExportingInvoices] = useState<boolean>(false);
 
   const fetchCompletions = useCallback(
     async (billingMonth: string) => {
@@ -498,6 +503,99 @@ export function InvoicingCompletionClient() {
     );
   };
 
+  const handleExportCompletedInvoicesCsv = async () => {
+    if (!user) return;
+    if (summary.completedCount === 0) {
+      toast({
+        title: 'No Completed Franchisees',
+        description: 'No franchisees have completed invoicing for this billing month yet.',
+      });
+      return;
+    }
+
+    const exportType = 'Completed Franchisees Invoices CSV';
+    const grant = exportAccess.getApprovedGrant(exportType);
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest(
+        exportType,
+        `Month: ${appliedFilters.billingMonth}, Franchisee: ${appliedFilters.franchisee}`
+      );
+      return;
+    }
+
+    setIsExportingInvoices(true);
+    try {
+      const token = await user.getIdToken();
+      const params = new URLSearchParams({
+        billingMonth: appliedFilters.billingMonth,
+      });
+      if (appliedFilters.franchisee && appliedFilters.franchisee !== 'all') {
+        params.set('franchisee', appliedFilters.franchisee);
+      }
+
+      const res = await fetch(
+        `/api/invoices/completions/export-invoices?${params.toString()}`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Failed to export completed franchisee invoices.');
+      }
+
+      const invoices = (Array.isArray(data.invoices)
+        ? data.invoices
+        : []) as CompletedFranchiseeInvoiceExportItem[];
+      if (invoices.length === 0) {
+        toast({
+          title: 'No Invoices to Export',
+          description: 'No invoices were found for completed franchisees matching the current filters.',
+        });
+        return;
+      }
+
+      const csv = buildCompletedFranchiseeInvoicesCsv(invoices);
+      const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      const franchiseeSlug =
+        appliedFilters.franchisee && appliedFilters.franchisee !== 'all'
+          ? `-${appliedFilters.franchisee.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
+          : '';
+      link.setAttribute(
+        'download',
+        `completed-franchisees-invoices-${appliedFilters.billingMonth}${franchiseeSlug}.csv`
+      );
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+
+      if (grant) {
+        void exportAccess.consumeGrant(grant.id);
+      }
+
+      const lineCount = Number(data.lineItemCount || 0);
+      toast({
+        title: 'Invoices Exported',
+        description: `Exported ${invoices.length.toLocaleString()} ${invoices.length === 1 ? 'invoice' : 'invoices'
+          } (${lineCount.toLocaleString()} line ${lineCount === 1 ? 'item' : 'items'}).`,
+      });
+    } catch (err: any) {
+      toast({
+        title: 'Export Failed',
+        description: err?.message || 'Unable to export completed franchisee invoices.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsExportingInvoices(false);
+    }
+  };
+
   const selectedMonthLabel =
     monthOptions.find((m) => m.value === appliedFilters.billingMonth)?.label ||
     appliedFilters.billingMonth;
@@ -519,8 +617,8 @@ export function InvoicingCompletionClient() {
                   type="button"
                   onClick={() => setGstMode('inc')}
                   className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${gstMode === 'inc'
-                      ? 'bg-[#095c7b] text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#095c7b] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
                     }`}
                 >
                   Inc GST
@@ -529,8 +627,8 @@ export function InvoicingCompletionClient() {
                   type="button"
                   onClick={() => setGstMode('ex')}
                   className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${gstMode === 'ex'
-                      ? 'bg-[#095c7b] text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#095c7b] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
                     }`}
                 >
                   Ex GST
@@ -548,6 +646,27 @@ export function InvoicingCompletionClient() {
                 {exportAccess.canExport || exportAccess.getApprovedGrant('Invoicing Completion CSV')
                   ? 'Export CSV'
                   : 'Request Export'}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleExportCompletedInvoicesCsv}
+                disabled={isLoading || isExportingInvoices || summary.completedCount === 0}
+                title="Export line-item CSV of all invoices for franchisees that completed invoicing this month"
+                className="bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
+              >
+                {isExportingInvoices ? (
+                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5 text-[#095c7b]" />
+                )}
+                {exportAccess.canExport ||
+                  exportAccess.getApprovedGrant('Completed Franchisees Invoices CSV')
+                  ? isExportingInvoices
+                    ? 'Exporting Invoices…'
+                    : 'Export Completed Invoices'
+                  : 'Request Invoice Export'}
               </Button>
               <Button
                 asChild
@@ -667,8 +786,8 @@ export function InvoicingCompletionClient() {
               <div className="mt-2.5 flex items-baseline gap-1.5">
                 <span
                   className={`text-2xl font-semibold tracking-tight tabular-nums ${!isLoading && summary.totalCancelledCount > 0
-                      ? 'text-amber-800'
-                      : 'text-slate-900'
+                    ? 'text-amber-800'
+                    : 'text-slate-900'
                     }`}
                 >
                   {isLoading ? '—' : summary.totalCancelledCount.toLocaleString()}
