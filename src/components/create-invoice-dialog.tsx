@@ -3191,7 +3191,8 @@ export function CreateInvoiceWorkbench({
   }, [lines]);
 
   const isZeroBillableLinesTotal = useMemo(() => {
-    if (isEditingExistingInvoice || hasExistingInvoice || isPeriodCompletedLocked) return false;
+    if (isPeriodCompletedLocked) return false;
+    if (hasExistingInvoice && !isEditingExistingInvoice) return false;
     if (lines.length === 0) return false;
     return billableLineItemsSummary.billableLinesTotal <= 0;
   }, [
@@ -3203,7 +3204,10 @@ export function CreateInvoiceWorkbench({
   ]);
 
   const hasZeroSecureCashSplit = useMemo(() => {
-    if (!isSecureCashParent || isEditingExistingInvoice || hasExistingInvoice || isPeriodCompletedLocked) {
+    if (!isSecureCashParent || isPeriodCompletedLocked) {
+      return false;
+    }
+    if (hasExistingInvoice && !isEditingExistingInvoice) {
       return false;
     }
     return (
@@ -3632,18 +3636,24 @@ export function CreateInvoiceWorkbench({
     };
 
     const nonFuelLines = lines.filter(l => !isFuelItem(l));
-    if (!isEditingExistingInvoice && nonFuelLines.length === 0) {
-      setErrorMessage('Invoices cannot be created with only an administration fee or fuel surcharge. Please add at least one service or extra line item.');
+    if (nonFuelLines.length === 0) {
+      setErrorMessage(
+        isEditingExistingInvoice
+          ? 'Invoices cannot be updated with only an administration fee or fuel surcharge. Please add at least one service or extra line item.'
+          : 'Invoices cannot be created with only an administration fee or fuel surcharge. Please add at least one service or extra line item.'
+      );
+      return;
+    }
+
+    const lineValidation = validateInvoiceLineItemsTotal(lines, {
+      mode: isEditingExistingInvoice ? 'update' : 'create',
+    });
+    if (!lineValidation.valid || hasZeroSecureCashSplit) {
+      setIsZeroLineTotalDialogOpen(true);
       return;
     }
 
     if (!isEditingExistingInvoice) {
-      const lineValidation = validateInvoiceLineItemsTotal(lines);
-      if (!lineValidation.valid || hasZeroSecureCashSplit) {
-        setIsZeroLineTotalDialogOpen(true);
-        return;
-      }
-
       const memoValidation = validateCogsLineItemMemos(lines);
       if (!memoValidation.valid) {
         setErrorMessage(memoValidation.error || 'Memo is required for COGS line items.');
@@ -4472,13 +4482,15 @@ export function CreateInvoiceWorkbench({
   const handleSubmitInvoice = async () => {
     if (isInvoiceLocked || submitting || submitInFlightRef.current) return;
 
-    if (!isEditingExistingInvoice) {
-      const lineValidation = validateInvoiceLineItemsTotal(lines);
-      if (!lineValidation.valid || hasZeroSecureCashSplit) {
-        setIsZeroLineTotalDialogOpen(true);
-        return;
-      }
+    const lineValidation = validateInvoiceLineItemsTotal(lines, {
+      mode: isEditingExistingInvoice ? 'update' : 'create',
+    });
+    if (!lineValidation.valid || hasZeroSecureCashSplit) {
+      setIsZeroLineTotalDialogOpen(true);
+      return;
+    }
 
+    if (!isEditingExistingInvoice) {
       const memoValidation = validateCogsLineItemMemos(lines);
       if (!memoValidation.valid) {
         setErrorMessage(memoValidation.error || 'Memo is required for COGS line items.');
@@ -7918,7 +7930,7 @@ export function CreateInvoiceWorkbench({
                   <Button
                     type="button"
                     onClick={handleSubmitInvoice}
-                    disabled={submitting}
+                    disabled={isSubmitDisabled}
                     className="w-full h-10 bg-[#095c7b] hover:bg-[#07475f] text-white font-bold gap-2 shadow-sm text-xs"
                   >
                     {submitting ? (
@@ -8169,13 +8181,13 @@ export function CreateInvoiceWorkbench({
               <span className="p-1.5 rounded-lg bg-red-100 text-red-600 shrink-0">
                 <AlertCircle className="w-4 h-4" />
               </span>
-              Cannot Create $0.00 Invoice
+              {isEditingExistingInvoice ? 'Cannot Update to $0.00 Invoice' : 'Cannot Create $0.00 Invoice'}
             </AlertDialogTitle>
             <AlertDialogDescription asChild>
               <div className="text-xs text-slate-600 leading-relaxed space-y-3 pt-1">
                 <p>
                   The total amount of all service and extra line items (excluding fuel surcharge and administration fee) is{' '}
-                  <strong className="text-red-700">$0.00</strong>. Line items totalling $0.00 cannot be submitted and no invoice can be created.
+                  <strong className="text-red-700">$0.00</strong>. Line items totalling $0.00 cannot be submitted and the invoice cannot be {isEditingExistingInvoice ? 'updated' : 'created'}.
                 </p>
 
                 <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1.5">

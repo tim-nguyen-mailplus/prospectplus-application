@@ -52,6 +52,20 @@ test('validateInvoiceLineItemsTotal accepts positive billable line items total',
   assert.equal(result.billableLinesTotal, 25);
 });
 
+test('validateInvoiceLineItemsTotal rejects zero-total lines in update mode', () => {
+  const result = validateInvoiceLineItemsTotal(
+    [
+      { itemCode: 'AMPO', itemName: 'AMPO', qty: 0, rate: 5, amount: '0.00' },
+      { itemId: '10909', itemName: 'Account Administration Fee', amount: '9.00' },
+    ],
+    { mode: 'update' }
+  );
+
+  assert.equal(result.valid, false);
+  assert.equal(result.billableLinesTotal, 0);
+  assert.match(result.error || '', /before updating an invoice/);
+});
+
 test('validateCogsLineItemMemos rejects COGS (GST) and COGS (No GST) lines without a memo', () => {
   const result = validateCogsLineItemMemos([
     { id: '1', itemName: 'AMPO', amount: '50.00', itemDetails: '' },

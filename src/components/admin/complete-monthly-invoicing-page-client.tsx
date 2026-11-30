@@ -71,6 +71,10 @@ import {
   BarChart3,
   ChevronDown,
   ChevronUp,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   RefreshCw,
 } from 'lucide-react';
 import { endOfMonth, format, parse, subMonths } from 'date-fns';
@@ -141,13 +145,15 @@ export function CompleteMonthlyInvoicingPageClient() {
   const [step, setStep] = useState<1 | 2>(1);
   const [rateSearchTerm, setRateSearchTerm] = useState('');
   const [rateFilter, setRateFilter] = useState<'all' | 'variance' | 'new'>('all');
-  const [rateVisibleLimit, setRateVisibleLimit] = useState(100);
+  const [rateCurrentPage, setRateCurrentPage] = useState(1);
+  const [ratePageSize, setRatePageSize] = useState(25);
   const [showMissingSection, setShowMissingSection] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSendingToIt, setIsSendingToIt] = useState(false);
 
   const [searchTerm, setSearchTerm] = useState('');
-  const [visibleLimit, setVisibleLimit] = useState(50);
+  const [uninvoicedCurrentPage, setUninvoicedCurrentPage] = useState(1);
+  const [uninvoicedPageSize, setUninvoicedPageSize] = useState(25);
   const [dispositions, setDispositions] = useState<Record<string, CustomerReconciliationState>>({});
   const [missingCustomerItems, setMissingCustomerItems] = useState<MissingCustomerAssistanceItem[]>(
     []
@@ -209,7 +215,7 @@ export function CompleteMonthlyInvoicingPageClient() {
           params.set('includeInvoices', isFranchisee ? 'true' : 'false');
 
           const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), 12000);
+          const timer = setTimeout(() => controller.abort(), 25000);
           const res = await fetch(`/api/invoices/customer-invoicing?${params.toString()}`, {
             cache: 'no-store',
             signal: controller.signal,
@@ -253,27 +259,31 @@ export function CompleteMonthlyInvoicingPageClient() {
         setCompanies(loadedCompanies);
         if (initialInvoices) {
           setGroupedInvoices(initialInvoices);
-        } else if (loadedCompanies.length > 0 && loadedCompanies.length <= 300) {
-          try {
-            const ids = loadedCompanies.map((c) => c.id);
-            const invRes = await fetch(
-              `/api/invoices/customer-invoicing?onlyInvoices=true&companyIds=${encodeURIComponent(
-                ids.join(',')
-              )}`,
-              { cache: 'no-store' }
-            );
-            if (invRes.ok) {
-              const payload = await invRes.json();
-              if (payload?.success && payload.groupedInvoices) {
-                setGroupedInvoices(payload.groupedInvoices);
+        } else if (loadedCompanies.length > 0 && (isFranchisee || loadedCompanies.length <= 300)) {
+          const CHUNK_SIZE = 100;
+          const allIds = loadedCompanies.map((c) => c.id);
+          const mergedInvoices: Record<string, Invoice[]> = {};
+          for (let i = 0; i < allIds.length; i += CHUNK_SIZE) {
+            const chunk = allIds.slice(i, i + CHUNK_SIZE);
+            try {
+              const invRes = await fetch(
+                `/api/invoices/customer-invoicing?onlyInvoices=true&companyIds=${encodeURIComponent(
+                  chunk.join(',')
+                )}`,
+                { cache: 'no-store' }
+              );
+              if (invRes.ok) {
+                const payload = await invRes.json();
+                if (payload?.success && payload.groupedInvoices) {
+                  Object.assign(mergedInvoices, payload.groupedInvoices);
+                }
               }
+            } catch {
+              const invMap = await getCompanyInvoicesByIdsFromFirebase(chunk);
+              Object.assign(mergedInvoices, invMap);
             }
-          } catch {
-            const invMap = await getCompanyInvoicesByIdsFromFirebase(
-              loadedCompanies.map((c) => c.id)
-            );
-            setGroupedInvoices(invMap);
           }
+          setGroupedInvoices(mergedInvoices);
         }
       } catch (err) {
         console.error('Error loading invoicing completion data:', err);
@@ -412,7 +422,7 @@ export function CompleteMonthlyInvoicingPageClient() {
   // For Admin switching territory, ensure invoices for scoped companies are fetched
   useEffect(() => {
     if (loading || isFranchisee || franchiseeScopedCompanies.length === 0) return;
-    if (franchiseeScopedCompanies.length > 300) return;
+    if (selectedAdminFranchisee === 'all' && franchiseeScopedCompanies.length > 300) return;
     const missingIds = franchiseeScopedCompanies
       .map((c) => c.id)
       .filter((id) => !groupedInvoices[id]);
@@ -736,6 +746,24 @@ export function CompleteMonthlyInvoicingPageClient() {
     });
   }, [threeMonthComparison.customerRows, rateSearchTerm, rateFilter]);
 
+  const totalRatePages = Math.max(1, Math.ceil(filteredRateRows.length / ratePageSize));
+  const safeRatePage = Math.min(rateCurrentPage, totalRatePages);
+
+  useEffect(() => {
+    setRateCurrentPage(1);
+  }, [rateSearchTerm, rateFilter, ratePageSize, selectedAdminFranchisee]);
+
+  useEffect(() => {
+    if (rateCurrentPage > totalRatePages) {
+      setRateCurrentPage(totalRatePages);
+    }
+  }, [rateCurrentPage, totalRatePages]);
+
+  const paginatedRateRows = useMemo(() => {
+    const start = (safeRatePage - 1) * ratePageSize;
+    return filteredRateRows.slice(start, start + ratePageSize);
+  }, [filteredRateRows, safeRatePage, ratePageSize]);
+
   const filteredUninvoiced = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     if (!q) return uninvoicedCustomers;
@@ -745,6 +773,27 @@ export function CompleteMonthlyInvoicingPageClient() {
       return name.includes(q) || eid.includes(q);
     });
   }, [uninvoicedCustomers, searchTerm]);
+
+  const totalUninvoicedPages = Math.max(
+    1,
+    Math.ceil(filteredUninvoiced.length / uninvoicedPageSize)
+  );
+  const safeUninvoicedPage = Math.min(uninvoicedCurrentPage, totalUninvoicedPages);
+
+  useEffect(() => {
+    setUninvoicedCurrentPage(1);
+  }, [searchTerm, uninvoicedPageSize, selectedAdminFranchisee]);
+
+  useEffect(() => {
+    if (uninvoicedCurrentPage > totalUninvoicedPages) {
+      setUninvoicedCurrentPage(totalUninvoicedPages);
+    }
+  }, [uninvoicedCurrentPage, totalUninvoicedPages]);
+
+  const paginatedUninvoiced = useMemo(() => {
+    const start = (safeUninvoicedPage - 1) * uninvoicedPageSize;
+    return filteredUninvoiced.slice(start, start + uninvoicedPageSize);
+  }, [filteredUninvoiced, safeUninvoicedPage, uninvoicedPageSize]);
 
   const counts = useMemo(() => {
     let noServices = 0;
@@ -1636,25 +1685,26 @@ export function CompleteMonthlyInvoicingPageClient() {
               </div>
             ) : (
               <>
-                <Table className="text-xs">
-                  <TableHeader className="bg-slate-50">
-                    <TableRow className="hover:bg-slate-50">
-                      <TableHead className="h-10 text-[11px] font-semibold text-slate-600 px-5">
-                        Customer
-                      </TableHead>
-                      <TableHead className="h-10 text-[11px] font-semibold text-slate-600 text-right px-5">
-                        {billingMonthLabel}
-                      </TableHead>
-                      <TableHead className="h-10 text-[11px] font-semibold text-slate-600 text-right px-5">
-                        Past 3-Mo Avg
-                      </TableHead>
-                      <TableHead className="h-10 text-[11px] font-semibold text-slate-600 text-right px-5">
-                        Variance
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {filteredRateRows.slice(0, rateVisibleLimit).map((row) => {
+                <div className="overflow-x-auto">
+                  <Table className="text-xs">
+                    <TableHeader className="bg-slate-50">
+                      <TableRow className="hover:bg-slate-50">
+                        <TableHead className="h-10 text-[11px] font-semibold text-slate-600 px-5">
+                          Customer
+                        </TableHead>
+                        <TableHead className="h-10 text-[11px] font-semibold text-slate-600 text-right px-5">
+                          {billingMonthLabel}
+                        </TableHead>
+                        <TableHead className="h-10 text-[11px] font-semibold text-slate-600 text-right px-5">
+                          Past 3-Mo Avg
+                        </TableHead>
+                        <TableHead className="h-10 text-[11px] font-semibold text-slate-600 text-right px-5">
+                          Variance
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {paginatedRateRows.map((row) => {
                       const isUp = row.diffAmount > 0.01;
                       const isDown = row.diffAmount < -0.01;
                       return (
@@ -1724,21 +1774,106 @@ export function CompleteMonthlyInvoicingPageClient() {
                         </TableRow>
                       );
                     })}
-                  </TableBody>
-                </Table>
-                {filteredRateRows.length > rateVisibleLimit && (
-                  <div className="p-3 border-t border-slate-100 text-center bg-slate-50/40">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setRateVisibleLimit((prev) => prev + 100)}
-                      className="text-xs bg-white"
-                    >
-                      Show more ({rateVisibleLimit} of {filteredRateRows.length} shown)
-                    </Button>
+                    </TableBody>
+                  </Table>
+                </div>
+                <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50/50 flex flex-col sm:flex-row items-center justify-between gap-3">
+                  <p className="text-xs text-slate-600 tabular-nums">
+                    Showing{' '}
+                    <span className="font-semibold text-slate-900">
+                      {(safeRatePage - 1) * ratePageSize + 1}
+                    </span>{' '}
+                    to{' '}
+                    <span className="font-semibold text-slate-900">
+                      {Math.min(filteredRateRows.length, safeRatePage * ratePageSize)}
+                    </span>{' '}
+                    of{' '}
+                    <span className="font-semibold text-slate-900">
+                      {filteredRateRows.length}
+                    </span>{' '}
+                    customers
+                  </p>
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-slate-500">Rows:</span>
+                      <Select
+                        value={String(ratePageSize)}
+                        onValueChange={(val) => setRatePageSize(Number(val))}
+                      >
+                        <SelectTrigger
+                          className="h-8 w-[72px] text-xs bg-white"
+                          aria-label="Rows per page"
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="25">25</SelectItem>
+                          <SelectItem value="50">50</SelectItem>
+                          <SelectItem value="100">100</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setRateCurrentPage(1)}
+                        disabled={safeRatePage <= 1}
+                        className="h-8 w-8 p-0 bg-white"
+                        title="First Page"
+                        aria-label="First Page"
+                      >
+                        <ChevronsLeft className="h-4 w-4" aria-hidden="true" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setRateCurrentPage((prev) => Math.max(1, prev - 1))}
+                        disabled={safeRatePage <= 1}
+                        className="h-8 w-8 p-0 bg-white"
+                        title="Previous Page"
+                        aria-label="Previous Page"
+                      >
+                        <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                      </Button>
+
+                      <span className="px-2 text-xs font-medium text-slate-700 tabular-nums">
+                        Page {safeRatePage} of {totalRatePages}
+                      </span>
+
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          setRateCurrentPage((prev) => Math.min(totalRatePages, prev + 1))
+                        }
+                        disabled={safeRatePage >= totalRatePages}
+                        className="h-8 w-8 p-0 bg-white"
+                        title="Next Page"
+                        aria-label="Next Page"
+                      >
+                        <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setRateCurrentPage(totalRatePages)}
+                        disabled={safeRatePage >= totalRatePages}
+                        className="h-8 w-8 p-0 bg-white"
+                        title="Last Page"
+                        aria-label="Last Page"
+                      >
+                        <ChevronsRight className="h-4 w-4" aria-hidden="true" />
+                      </Button>
+                    </div>
                   </div>
-                )}
+                </div>
               </>
             )}
           </section>
@@ -2090,7 +2225,7 @@ export function CompleteMonthlyInvoicingPageClient() {
 
                 {/* Uninvoiced Customer Cards */}
                 <div className="space-y-3">
-                  {filteredUninvoiced.slice(0, visibleLimit).map((company, index) => {
+                  {paginatedUninvoiced.map((company, index) => {
                     const st = dispositions[company.id] || {
                       action: '',
                       notes: '',
@@ -2127,7 +2262,7 @@ export function CompleteMonthlyInvoicingPageClient() {
                         <div className="flex items-start justify-between gap-3">
                           <div className="flex items-start gap-2.5 min-w-0 flex-1">
                             <div className="h-8 w-8 rounded-lg bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center font-bold text-xs shrink-0 mt-0.5 tabular-nums">
-                              {index + 1}
+                              {(safeUninvoicedPage - 1) * uninvoicedPageSize + index + 1}
                             </div>
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-2 flex-wrap">
@@ -2334,17 +2469,110 @@ export function CompleteMonthlyInvoicingPageClient() {
                     );
                   })}
 
-                  {filteredUninvoiced.length > visibleLimit && (
-                    <div className="pt-2 text-center">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setVisibleLimit((prev) => prev + 50)}
-                        className="text-xs bg-white"
-                      >
-                        Show more customers ({visibleLimit} of {filteredUninvoiced.length} shown)
-                      </Button>
+                  {filteredUninvoiced.length > 0 && (
+                    <div className="rounded-xl border border-slate-200 bg-white px-4 py-3.5 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-3">
+                      <p className="text-xs text-slate-600 tabular-nums">
+                        Showing{' '}
+                        <span className="font-semibold text-slate-900">
+                          {(safeUninvoicedPage - 1) * uninvoicedPageSize + 1}
+                        </span>{' '}
+                        to{' '}
+                        <span className="font-semibold text-slate-900">
+                          {Math.min(
+                            filteredUninvoiced.length,
+                            safeUninvoicedPage * uninvoicedPageSize
+                          )}
+                        </span>{' '}
+                        of{' '}
+                        <span className="font-semibold text-slate-900">
+                          {filteredUninvoiced.length}
+                        </span>{' '}
+                        uninvoiced customers
+                      </p>
+
+                      <div className="flex flex-wrap items-center gap-3">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs text-slate-500">Per page:</span>
+                          <Select
+                            value={String(uninvoicedPageSize)}
+                            onValueChange={(val) => setUninvoicedPageSize(Number(val))}
+                          >
+                            <SelectTrigger
+                              className="h-8 w-[72px] text-xs bg-white"
+                              aria-label="Uninvoiced customers per page"
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="25">25</SelectItem>
+                              <SelectItem value="50">50</SelectItem>
+                              <SelectItem value="100">100</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+
+                        <div className="flex items-center gap-1">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setUninvoicedCurrentPage(1)}
+                            disabled={safeUninvoicedPage <= 1}
+                            className="h-8 w-8 p-0 bg-white"
+                            title="First Page"
+                            aria-label="First Page"
+                          >
+                            <ChevronsLeft className="h-4 w-4" aria-hidden="true" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              setUninvoicedCurrentPage((prev) => Math.max(1, prev - 1))
+                            }
+                            disabled={safeUninvoicedPage <= 1}
+                            className="h-8 w-8 p-0 bg-white"
+                            title="Previous Page"
+                            aria-label="Previous Page"
+                          >
+                            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                          </Button>
+
+                          <span className="px-2 text-xs font-medium text-slate-700 tabular-nums">
+                            Page {safeUninvoicedPage} of {totalUninvoicedPages}
+                          </span>
+
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              setUninvoicedCurrentPage((prev) =>
+                                Math.min(totalUninvoicedPages, prev + 1)
+                              )
+                            }
+                            disabled={safeUninvoicedPage >= totalUninvoicedPages}
+                            className="h-8 w-8 p-0 bg-white"
+                            title="Next Page"
+                            aria-label="Next Page"
+                          >
+                            <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setUninvoicedCurrentPage(totalUninvoicedPages)}
+                            disabled={safeUninvoicedPage >= totalUninvoicedPages}
+                            className="h-8 w-8 p-0 bg-white"
+                            title="Last Page"
+                            aria-label="Last Page"
+                          >
+                            <ChevronsRight className="h-4 w-4" aria-hidden="true" />
+                          </Button>
+                        </div>
+                      </div>
                     </div>
                   )}
                 </div>

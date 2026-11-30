@@ -40,6 +40,10 @@ import type { FranchiseeBill } from '@/lib/accounting-types';
 import { FranchiseeBillDialog } from '@/components/admin/franchisee-bill-dialog';
 import { RaiseCreditMemoDialog } from '@/components/raise-credit-memo-dialog';
 import {
+  calculateBillableLineItemsTotal,
+  validateInvoiceLineItemsTotal,
+} from '@/lib/invoice-line-validation';
+import {
   safeFormatDate,
   getInvoiceLineItems,
   isAccountAdminFeeLineItem,
@@ -534,8 +538,32 @@ export function InvoiceDetailsDialog({
     editAdminFeeRate,
   ]);
 
+  const editBillableLinesSummary = useMemo(
+    () => calculateBillableLineItemsTotal(editLines),
+    [editLines]
+  );
+
+  const isZeroEditBillableLinesTotal =
+    isEditing &&
+    (editBillableLinesSummary.billableLineCount === 0 ||
+      editBillableLinesSummary.billableLinesTotal <= 0);
+
   const handleSaveInvoiceUpdate = async () => {
     if (!activeInvoice || isUpdating) return;
+
+    const lineValidation = validateInvoiceLineItemsTotal(editLines, { mode: 'update' });
+    if (!lineValidation.valid) {
+      const errMsg =
+        lineValidation.error ||
+        'Line items total (excluding fuel surcharge and administration fee) cannot be $0.00.';
+      setUpdateError(errMsg);
+      toast({
+        title: 'Cannot Update to $0.00 Invoice',
+        description: errMsg,
+        variant: 'destructive',
+      });
+      return;
+    }
 
     const targetNetSuiteId = String(
       activeInvoice.invoiceInternalID ||
@@ -1283,6 +1311,24 @@ export function InvoiceDetailsDialog({
                 </table>
               </div>
 
+              {isZeroEditBillableLinesTotal && (
+                <div
+                  role="alert"
+                  aria-live="polite"
+                  className="border border-amber-200 bg-amber-50/90 rounded-md px-3 py-2.5 flex items-start gap-2"
+                >
+                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <div className="space-y-0.5 text-xs">
+                    <p className="font-semibold text-amber-950">
+                      Line items total is $0.00 (excluding fuel surcharge &amp; admin fee)
+                    </p>
+                    <p className="text-amber-800 leading-relaxed">
+                      An invoice cannot be submitted when service and extra line items total $0.00. Update a line item&apos;s quantity or unit rate above, or add a line item greater than $0.00.
+                    </p>
+                  </div>
+                </div>
+              )}
+
               {/* Admin Fee Row Editor */}
               <div className="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-md px-3 py-2">
                 <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-800">
@@ -1615,7 +1661,7 @@ export function InvoiceDetailsDialog({
                 <Button
                   type="button"
                   size="sm"
-                  disabled={isUpdating}
+                  disabled={isUpdating || isZeroEditBillableLinesTotal}
                   onClick={handleSaveInvoiceUpdate}
                   className="bg-[#095c7b] hover:bg-[#07475f] text-white font-bold text-xs gap-1.5"
                 >

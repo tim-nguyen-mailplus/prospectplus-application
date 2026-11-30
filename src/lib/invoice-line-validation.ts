@@ -50,11 +50,19 @@ export function calculateBillableLineItemsTotal(lines: any[]): BillableLineItems
   };
 }
 
+export interface ValidateInvoiceLineItemsOptions {
+  mode?: 'create' | 'update';
+}
+
 /**
- * Validates that an invoice being created has at least one billable line item
+ * Validates that an invoice being created or updated has at least one billable line item
  * and a total amount greater than $0.00 excluding fuel surcharge and admin fee.
  */
-export function validateInvoiceLineItemsTotal(lines: any[]): InvoiceLineValidationResult {
+export function validateInvoiceLineItemsTotal(
+  lines: any[],
+  options: ValidateInvoiceLineItemsOptions = {}
+): InvoiceLineValidationResult {
+  const mode = options.mode === 'update' ? 'update' : 'create';
   const { billableLineCount, billableLinesTotal } = calculateBillableLineItemsTotal(lines);
 
   if (billableLineCount === 0) {
@@ -63,7 +71,9 @@ export function validateInvoiceLineItemsTotal(lines: any[]): InvoiceLineValidati
       billableLineCount,
       billableLinesTotal,
       error:
-        'At least one service or extra line item is required. Invoices cannot be created with only an administration fee or fuel surcharge.',
+        mode === 'update'
+          ? 'At least one service or extra line item is required. Invoices cannot be updated with only an administration fee or fuel surcharge.'
+          : 'At least one service or extra line item is required. Invoices cannot be created with only an administration fee or fuel surcharge.',
     };
   }
 
@@ -73,7 +83,9 @@ export function validateInvoiceLineItemsTotal(lines: any[]): InvoiceLineValidati
       billableLineCount,
       billableLinesTotal,
       error:
-        'Line items total (excluding fuel surcharge and administration fee) cannot be $0.00. Please ensure at least one service or extra line item has an amount greater than $0.00 before creating an invoice.',
+        mode === 'update'
+          ? 'Line items total (excluding fuel surcharge and administration fee) cannot be $0.00. Please ensure at least one service or extra line item has an amount greater than $0.00 before updating an invoice.'
+          : 'Line items total (excluding fuel surcharge and administration fee) cannot be $0.00. Please ensure at least one service or extra line item has an amount greater than $0.00 before creating an invoice.',
     };
   }
 

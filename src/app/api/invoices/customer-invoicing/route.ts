@@ -1309,7 +1309,7 @@ export async function GET(request: NextRequest) {
       includeInvoicesParam === 'true' ||
       (includeInvoicesParam !== 'false' && signedCompanies.length <= 300);
 
-    if (shouldIncludeInvoices && signedCompanies.length > 0 && signedCompanies.length <= 300) {
+    if (shouldIncludeInvoices && signedCompanies.length > 0) {
       // Fast-path: fetch subcollections directly in parallel batches
       const BATCH_SIZE = 50;
       for (let i = 0; i < signedCompanies.length; i += BATCH_SIZE) {

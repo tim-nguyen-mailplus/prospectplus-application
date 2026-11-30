@@ -21,6 +21,7 @@ import { canAccessCustomerInvoicing, isFranchiseeRole, isLostCustomerOrLead } fr
 import { isDashbackCustomer, isNpPrefixedCustomer } from '@/lib/special-customer-utils';
 import { syncFranchiseeBillAndLedgerForInvoice } from '@/lib/accounting-server';
 import { markCapturedExtrasAsInvoiced } from '@/lib/captured-extras-server';
+import { validateInvoiceLineItemsTotal } from '@/lib/invoice-line-validation';
 
 export const dynamic = 'force-dynamic';
 
@@ -457,6 +458,14 @@ async function handleInvoiceUpdate(req: NextRequest) {
     );
 
     const resolvedInputLines = nonFuelInputLines.map(resolveLineIdentity);
+
+    const lineValidation = validateInvoiceLineItemsTotal(resolvedInputLines, { mode: 'update' });
+    if (!lineValidation.valid) {
+      return NextResponse.json(
+        { success: false, error: lineValidation.error },
+        { status: 400 }
+      );
+    }
 
     // Build map of lines to send to NetSuite (keyed by itemId so removed items can be sent with qty "0")
     const netSuiteLinesByItemId = new Map<
