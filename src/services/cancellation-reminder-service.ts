@@ -195,10 +195,24 @@ async function transitionCustomerToLost(
 }
 
 /**
+ * Returns true if a cancellation request/record should not be auto-transitioned to Lost
+ * (e.g., still Pending CS review, or already Saved/retained).
+ */
+function shouldSkipCancellationRecord(data: Record<string, any> | undefined): boolean {
+  if (!data) return true;
+  const status = String(data.status || '').trim().toLowerCase();
+  if (!status || status === 'pending' || status === 'saved') {
+    return true;
+  }
+  return Boolean(data.savedDate || data.saveStrategy);
+}
+
+/**
  * Scans cancellations and scheduled customer records for cancellations taking effect tomorrow.
  * Changes the customer status (customerStatus -> Lost Customer, netsuiteLeadStatus -> Customer - Lost)
  * and syncs to NetSuite without sending out reminder emails.
- * Only processes records submitted via the ProspectPlus application (NOT via API).
+ * Only processes records submitted via the ProspectPlus application (NOT via API) that have
+ * already been reviewed/processed by Customer Success (i.e. not Pending or Saved).
  * Scheduled to run daily at 6:00 PM Australia/Sydney time on the day before the cancellation date.
  */
 export async function sendDueCancellationReminderEmails(): Promise<CancellationReminderResult> {
@@ -219,9 +233,8 @@ export async function sendDueCancellationReminderEmails(): Promise<CancellationR
     for (const docSnap of csSnap.docs) {
       const data = docSnap.data();
 
-      // Never process saved / retained customers as cancellations
-      const reqStatus = String(data.status || '').trim().toLowerCase();
-      if (reqStatus === 'saved' || data.savedDate || data.saveStrategy) {
+      // Never process pending/unreviewed CS requests or saved/retained customers as cancellations
+      if (shouldSkipCancellationRecord(data)) {
         continue;
       }
 
@@ -296,9 +309,8 @@ export async function sendDueCancellationReminderEmails(): Promise<CancellationR
     for (const docSnap of cancelSnap.docs) {
       const data = docSnap.data();
 
-      // Never process saved / retained customers as cancellations
-      const cancelStatus = String(data.status || '').trim().toLowerCase();
-      if (cancelStatus === 'saved' || data.savedDate || data.saveStrategy) {
+      // Never process pending/unreviewed requests or saved/retained customers as cancellations
+      if (shouldSkipCancellationRecord(data)) {
         continue;
       }
 

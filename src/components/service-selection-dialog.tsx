@@ -63,6 +63,7 @@ import { isSofEligibleService, isAmStreetService } from '@/lib/standing-order';
 import { Switch } from '@/components/ui/switch';
 import { ManualScfUploadDialog } from '@/components/manual-scf-upload-dialog';
 import { AlertTriangle, Upload } from 'lucide-react';
+import { getQuoteOrSignupPhoneValidationError } from '@/lib/phone-utils';
 import type { DateRange } from 'react-day-picker';
 import type { Lead, Contact, Franchisee, LeadStatus } from '@/lib/types';
 import { ScrollArea } from './ui/scroll-area';
@@ -1647,6 +1648,11 @@ export function ServiceSelectionDialog({
 
   const handleSendEmail = async () => {
     if (!lead) return;
+    const phoneErr = getQuoteOrSignupPhoneValidationError(localLead || lead, mode);
+    if (phoneErr) {
+      toast({ variant: 'destructive', title: 'Invalid Contact Phone Number', description: phoneErr });
+      return;
+    }
     setIsSending(true);
     try {
       const finalHtml = resolvePlaceholders(emailPreviewData.html);
@@ -1885,6 +1891,16 @@ export function ServiceSelectionDialog({
 
   const handleSubmit = async (values: FormValues) => {
     if (!lead) return;
+
+    const phoneErr = getQuoteOrSignupPhoneValidationError(localLead || lead, mode);
+    if (phoneErr) {
+      toast({
+        variant: 'destructive',
+        title: 'Invalid Contact Phone Number',
+        description: phoneErr,
+      });
+      return;
+    }
 
     if (mode === 'Resend SCF' || mode === 'Confirm Signup') {
       const validC = (contacts || []).filter(c => !isContactEmpty(c));
@@ -3617,6 +3633,20 @@ export function ServiceSelectionDialog({
                 className="flex-1 flex flex-col overflow-hidden pt-4"
               >
                 <div className="flex-1 overflow-y-auto -mx-6 px-6 py-2 space-y-6 min-h-0">
+
+                  {(() => {
+                    const phoneErr = getQuoteOrSignupPhoneValidationError(localLead || lead, mode);
+                    if (!phoneErr) return null;
+                    return (
+                      <div className="p-3.5 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-lg flex items-start gap-2.5 text-xs text-rose-900 dark:text-rose-200">
+                        <AlertTriangle className="h-5 w-5 text-rose-600 shrink-0 mt-0.5" />
+                        <div>
+                          <p className="font-semibold text-rose-950 dark:text-rose-100">Head Office Number Not Allowed</p>
+                          <p className="mt-0.5 leading-relaxed">{phoneErr}</p>
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {mode === 'Signup' && !isScfAcceptedForLead(lead) && (
                     <div className="p-3.5 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-amber-900 dark:text-amber-200">

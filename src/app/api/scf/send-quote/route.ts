@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
+import { getQuoteOrSignupPhoneValidationError } from '@/lib/phone-utils';
 
 const db = getFirestore(adminApp);
 
@@ -36,6 +37,13 @@ export async function POST(request: Request) {
     if (!leadSnap.exists) {
       leadSnap = await db.collection('leads').doc(leadId).get();
       colName = 'leads';
+    }
+
+    if (leadSnap.exists) {
+      const phoneErr = getQuoteOrSignupPhoneValidationError(leadSnap.data(), 'Quote');
+      if (phoneErr) {
+        return NextResponse.json({ success: false, message: phoneErr }, { status: 400 });
+      }
     }
 
     // Fetch Contact to get name and email (supports comma-separated contactId)

@@ -160,3 +160,56 @@ export function matchesPhoneSearch(
   const normQuery = normalizePhoneForSearch(trimmedQuery);
   return Boolean(normPhone && normQuery && normPhone.includes(normQuery));
 }
+
+export const MAILPLUS_HEAD_OFFICE_PHONE = '1300656595';
+
+export const MAILPLUS_HEAD_OFFICE_PHONE_ERROR =
+  'Phone number cannot be 1300 656 595 (MailPlus Head Office). Please enter the lead/company\'s own contact number.';
+
+/**
+ * Returns true if the given phone number is the MailPlus Head Office number (1300 656 595),
+ * accounting for formatting, spaces, dashes, or +61 / 0061 prefixes.
+ */
+export function isMailPlusHeadOfficePhone(phone: string | null | undefined): boolean {
+  if (!phone) return false;
+  const digits = phone.replace(/\D/g, '');
+  if (!digits) return false;
+  if (digits === MAILPLUS_HEAD_OFFICE_PHONE) return true;
+  if (digits.startsWith('61') && digits.slice(2) === MAILPLUS_HEAD_OFFICE_PHONE) return true;
+  if (digits.startsWith('0061') && digits.slice(4) === MAILPLUS_HEAD_OFFICE_PHONE) return true;
+  return false;
+}
+
+/**
+ * Validates lead/company phone numbers for Quote/Resell (Service Phone) and
+ * Signup (both Service Phone and Accounts Phone), returning an error message if
+ * any required phone is set to the MailPlus Head Office number (1300656595).
+ */
+export function getQuoteOrSignupPhoneValidationError(
+  lead: { customerPhone?: string | null; accountsPhone?: string | null } | null | undefined,
+  mode: string
+): string | null {
+  if (!lead) return null;
+  const normalizedMode = mode.trim().toLowerCase();
+  const isQuoteMode = normalizedMode === 'quote' || normalizedMode === 'resell';
+  const isSignupMode = normalizedMode === 'signup';
+
+  if (!isQuoteMode && !isSignupMode) return null;
+
+  const invalidServicePhone = isMailPlusHeadOfficePhone(lead.customerPhone);
+  const invalidAccountsPhone = isSignupMode && isMailPlusHeadOfficePhone(lead.accountsPhone);
+
+  if (invalidServicePhone && invalidAccountsPhone) {
+    return 'Service Phone and Accounts Phone cannot be 1300 656 595 (MailPlus Head Office). Please update the lead/company\'s contact details before signing up.';
+  }
+  if (invalidServicePhone) {
+    return isSignupMode
+      ? 'Service Phone cannot be 1300 656 595 (MailPlus Head Office). Please update the lead/company\'s Service Phone before signing up.'
+      : 'Service Phone cannot be 1300 656 595 (MailPlus Head Office). Please update the lead/company\'s Service Phone before sending a quote.';
+  }
+  if (invalidAccountsPhone) {
+    return 'Accounts Phone cannot be 1300 656 595 (MailPlus Head Office). Please update the lead/company\'s Accounts Phone before signing up.';
+  }
+
+  return null;
+}

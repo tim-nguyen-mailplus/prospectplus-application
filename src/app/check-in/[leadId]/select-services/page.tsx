@@ -41,6 +41,7 @@ import { Label } from '@/components/ui/label';
 import { Calendar } from '@/components/ui/calendar';
 import { format, differenceInDays, isWeekend, eachDayOfInterval } from 'date-fns';
 import { cn } from '@/lib/utils';
+import { getQuoteOrSignupPhoneValidationError } from '@/lib/phone-utils';
 import type { DateRange } from 'react-day-picker';
 import type { Lead, Contact } from '@/lib/types';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -231,6 +232,16 @@ function SelectServicesContent() {
 
   const handleSubmit = async (values: FormValues) => {
     if (!lead || !mode) return;
+
+    const phoneErr = getQuoteOrSignupPhoneValidationError(lead, mode);
+    if (phoneErr) {
+      toast({
+        variant: 'destructive',
+        title: 'Invalid Contact Phone Number',
+        description: phoneErr,
+      });
+      return;
+    }
 
     if (mode === 'signup' && !isScfAcceptedForLead(lead)) {
       toast({

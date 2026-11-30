@@ -3,6 +3,7 @@
 import { adminDb, duplicateLeadToCompaniesServer } from '@/services/firebase-server';
 import { sendCompanyCustomerUpdateToNetSuite } from '@/services/netsuite';
 import { validateABN } from '@/lib/utils';
+import { isMailPlusHeadOfficePhone } from '@/lib/phone-utils';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
 import { syncPmpoToLocalMileServer } from '@/services/localmile-sync-server';
 
@@ -613,6 +614,12 @@ export async function updateScfDetailsAction(
   scfId?: string
 ) {
   try {
+    if (isMailPlusHeadOfficePhone(data.customerPhone)) {
+      return { success: false, message: 'Service Phone cannot be 1300 656 595 (MailPlus Head Office). Please enter the company\'s own contact number.' };
+    }
+    if (isMailPlusHeadOfficePhone(data.accountsPhone)) {
+      return { success: false, message: 'Accounts Phone cannot be 1300 656 595 (MailPlus Head Office). Please enter the company\'s own contact number.' };
+    }
     const { ref: leadRef, snap: leadSnap, collectionName } = await getAdminLeadOrCompanyRef(leadId);
 
     if (scfId) {

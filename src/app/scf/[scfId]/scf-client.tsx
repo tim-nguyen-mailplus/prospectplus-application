@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { acceptScfAction, updateScfDetailsAction } from './actions';
 import { validateABN } from '@/lib/utils';
+import { isMailPlusHeadOfficePhone } from '@/lib/phone-utils';
 import { 
   Loader2, Mail, Phone, MapPin, Building2, User, 
   Pencil, Check, X, ChevronDown, ChevronUp, ChevronRight, Plus, PartyPopper,
@@ -80,6 +81,14 @@ export default function ScfClient({
     if (hasAccepted) {
       alert('This Service Commencement Form has been signed or accepted and cannot be edited.');
       setIsEditingContacts(false);
+      return;
+    }
+    if (isMailPlusHeadOfficePhone(formData.customerPhone)) {
+      alert('Service Phone cannot be 1300 656 595 (MailPlus Head Office). Please enter your own contact number.');
+      return;
+    }
+    if (isMailPlusHeadOfficePhone(formData.accountsPhone)) {
+      alert('Accounts Phone cannot be 1300 656 595 (MailPlus Head Office). Please enter your own contact number.');
       return;
     }
     setSavingContacts(true);

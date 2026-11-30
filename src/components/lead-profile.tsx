@@ -229,6 +229,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { ServiceSelectionDialog } from './service-selection-dialog'
+import { isMailPlusHeadOfficePhone, MAILPLUS_HEAD_OFFICE_PHONE_ERROR } from '@/lib/phone-utils'
 import { ReprocessNetSuite1900Dialog } from './reprocess-netsuite-1900-dialog'
 import { ManageServicesDialog } from './manage-services-dialog'
 import { CustomerRunScheduleCard } from '@/components/operations/customer-run-schedule-card'
@@ -5056,6 +5057,14 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       });
       return;
     }
+    if (isMailPlusHeadOfficePhone(cleaned)) {
+      toast({
+        variant: 'destructive',
+        title: 'Invalid Phone Number',
+        description: MAILPLUS_HEAD_OFFICE_PHONE_ERROR,
+      });
+      return;
+    }
 
     setIsSavingCustomerPhone(true);
     try {
@@ -5204,6 +5213,14 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         variant: 'destructive',
         title: 'Invalid Phone Number',
         description: 'Phone number should have seven digits or more.',
+      });
+      return;
+    }
+    if (isMailPlusHeadOfficePhone(cleaned)) {
+      toast({
+        variant: 'destructive',
+        title: 'Invalid Phone Number',
+        description: MAILPLUS_HEAD_OFFICE_PHONE_ERROR,
       });
       return;
     }
