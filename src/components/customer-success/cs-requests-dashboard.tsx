@@ -638,6 +638,13 @@ export default function CSRequestsDashboard() {
     }
     setLoadingInvoiceMrr(true);
     try {
+      // Prioritize Pending requests first so visible rows populate immediately
+      const prioritized = [...reqs].sort((a, b) => {
+        if (a.status === 'Pending' && b.status !== 'Pending') return -1;
+        if (a.status !== 'Pending' && b.status === 'Pending') return 1;
+        return 0;
+      });
+
       const byCustomer = new Map<string, {
         customerKey: string;
         companyId?: string;
@@ -647,7 +654,7 @@ export default function CSRequestsDashboard() {
         referenceDate?: string;
       }>();
 
-      for (const req of reqs) {
+      for (const req of prioritized) {
         const key = getRequestCompanyKey(req);
         if (!byCustomer.has(key)) {
           byCustomer.set(key, {
@@ -662,7 +669,6 @@ export default function CSRequestsDashboard() {
       }
 
       const items = Array.from(byCustomer.values());
-      const mergedResults: Record<string, InvoiceMrrSummary> = {};
 
       for (let i = 0; i < items.length; i += 150) {
         const chunk = items.slice(i, i + 150);
@@ -674,12 +680,10 @@ export default function CSRequestsDashboard() {
         if (res.ok) {
           const data = await res.json();
           if (data?.results) {
-            Object.assign(mergedResults, data.results);
+            setInvoiceMrrMap((prev) => ({ ...prev, ...data.results }));
           }
         }
       }
-
-      setInvoiceMrrMap(mergedResults);
     } catch (e) {
       console.warn('[CS Requests Dashboard] Error fetching invoice MRR:', e);
     } finally {
@@ -870,6 +874,10 @@ export default function CSRequestsDashboard() {
       'Classification Type',
       'Commission Tracked',
       'Status',
+      'Account Manager',
+      'Avg Invoice (3M)',
+      'Last Invoice Date',
+      'Last Invoice Value',
       'Contact Name',
       'Contact Email',
       'Contact Phone',
@@ -886,6 +894,11 @@ export default function CSRequestsDashboard() {
         : (req.cancellationReason || req.cancellationTheme || req.notes || '');
       const hasComm = Boolean(req.processCommission || req.isEligibleForCommission || req.isReductionTurnedCancellation);
       const franName = req.franchisee && req.franchisee !== 'Unassigned' ? req.franchisee : 'Unassigned';
+      const invSummary = invoiceMrrMap[getRequestCompanyKey(req)];
+      const accountManagerStr = invSummary?.signedUpBy || invSummary?.linkedAccountManager || 'Unassigned';
+      const avg3mStr = invSummary?.source === 'invoice_net' ? invSummary.avgMonthlyInvoice.toFixed(2) : '';
+      const lastInvDateStr = invSummary?.lastInvoiceDate || '';
+      const lastInvValStr = typeof invSummary?.lastInvoiceValue === 'number' ? invSummary.lastInvoiceValue.toFixed(2) : '';
       return [
         `"${franName.replace(/"/g, '""')}"`,
         `"${reqDate}"`,
@@ -898,6 +911,10 @@ export default function CSRequestsDashboard() {
         `"${req.cancellationType || 'Customer'}"`,
         `"${hasComm ? 'Yes' : 'No'}"`,
         `"${req.status || 'Pending'}"`,
+        `"${accountManagerStr.replace(/"/g, '""')}"`,
+        `"${avg3mStr}"`,
+        `"${lastInvDateStr}"`,
+        `"${lastInvValStr}"`,
         `"${(req.contactName || '').replace(/"/g, '""')}"`,
         `"${(req.contactEmail || '').replace(/"/g, '""')}"`,
         `"${(req.contactPhone || '').replace(/"/g, '""')}"`,
@@ -969,6 +986,20 @@ export default function CSRequestsDashboard() {
         case 'estMRR': {
           aVal = getRequestMRRWithSource(a).amount;
           bVal = getRequestMRRWithSource(b).amount;
+          break;
+        }
+        case 'avgInvoice3m': {
+          const aSum = invoiceMrrMap[getRequestCompanyKey(a)];
+          const bSum = invoiceMrrMap[getRequestCompanyKey(b)];
+          aVal = aSum?.source === 'invoice_net' ? aSum.avgMonthlyInvoice : -1;
+          bVal = bSum?.source === 'invoice_net' ? bSum.avgMonthlyInvoice : -1;
+          break;
+        }
+        case 'accountManager': {
+          const aSum = invoiceMrrMap[getRequestCompanyKey(a)];
+          const bSum = invoiceMrrMap[getRequestCompanyKey(b)];
+          aVal = (aSum?.signedUpBy || aSum?.linkedAccountManager || '').toLowerCase();
+          bVal = (bSum?.signedUpBy || bSum?.linkedAccountManager || '').toLowerCase();
           break;
         }
         default:
@@ -2669,6 +2700,8 @@ export default function CSRequestsDashboard() {
                       <SortableHeader field="requestType" currentField={sortField} direction={sortDirection} onSort={handleSort} className="min-w-[165px]">Request &amp; Class</SortableHeader>
                       <SortableHeader field="details" currentField={sortField} direction={sortDirection} onSort={handleSort} className="min-w-[230px]">Reason &amp; Schedule</SortableHeader>
                       <SortableHeader field="estMRR" currentField={sortField} direction={sortDirection} onSort={handleSort} className="text-right min-w-[110px]">Est. MRR</SortableHeader>
+                      <SortableHeader field="avgInvoice3m" currentField={sortField} direction={sortDirection} onSort={handleSort} className="min-w-[190px]">3M Avg &amp; Last Inv</SortableHeader>
+                      <SortableHeader field="accountManager" currentField={sortField} direction={sortDirection} onSort={handleSort} className="min-w-[165px]">Account Manager</SortableHeader>
                       <SortableHeader field="contactPerson" currentField={sortField} direction={sortDirection} onSort={handleSort} className="min-w-[200px]">Contact</SortableHeader>
                       <SortableHeader field="status" currentField={sortField} direction={sortDirection} onSort={handleSort} className="min-w-[120px]">Status</SortableHeader>
                       <TableHead className="px-4 py-3.5 text-[11px] font-bold uppercase tracking-wider text-[#095c7b] text-right pr-5">Actions</TableHead>
@@ -2925,6 +2958,231 @@ export default function CSRequestsDashboard() {
                             ) : (
                               <span className="text-xs text-slate-400">—</span>
                             )}
+                          </TableCell>
+
+                          {/* 3-Month Avg Invoice & Last Invoice */}
+                          <TableCell className="px-4 py-4 align-top whitespace-nowrap">
+                            {(() => {
+                              const invSummary = invoiceMrrMap[getRequestCompanyKey(req)];
+                              if (loadingInvoiceMrr && !invSummary) {
+                                return (
+                                  <div className="space-y-1.5" aria-busy="true" aria-label="Loading invoice history">
+                                    <div className="h-4 w-24 rounded-md bg-slate-100 animate-pulse" />
+                                    <div className="h-3 w-32 rounded bg-slate-100 animate-pulse" />
+                                  </div>
+                                );
+                              }
+
+                              const hasInvoiceHistory = Boolean(
+                                invSummary && (invSummary.source === 'invoice_net' || invSummary.lastInvoiceDate)
+                              );
+
+                              if (!hasInvoiceHistory || !invSummary) {
+                                return (
+                                  <span className="text-xs text-slate-400">No invoices</span>
+                                );
+                              }
+
+                              const formatIsoShort = (iso?: string | null, includeFullYear = false) => {
+                                if (!iso) return 'N/A';
+                                const parsed = new Date(`${iso}T00:00:00`);
+                                if (isNaN(parsed.getTime())) return iso;
+                                return parsed.toLocaleDateString('en-AU', {
+                                  day: '2-digit',
+                                  month: 'short',
+                                  year: includeFullYear ? 'numeric' : '2-digit',
+                                });
+                              };
+
+                              const lastDateShort = formatIsoShort(invSummary.lastInvoiceDate, false);
+                              const lastDateFull = formatIsoShort(invSummary.lastInvoiceDate, true);
+                              const lastVal =
+                                typeof invSummary.lastInvoiceValue === 'number'
+                                  ? invSummary.lastInvoiceValue
+                                  : null;
+                              const lastNetVal =
+                                typeof invSummary.lastInvoiceNetValue === 'number'
+                                  ? invSummary.lastInvoiceNetValue
+                                  : null;
+                              const hasLastCredit =
+                                lastVal !== null && lastNetVal !== null && lastNetVal < lastVal;
+
+                              return (
+                                <Popover>
+                                  <PopoverTrigger asChild>
+                                    <button
+                                      type="button"
+                                      className="group text-left rounded-lg border border-slate-200/90 bg-slate-50/60 hover:bg-sky-50/70 hover:border-sky-200 px-2.5 py-1.5 transition-colors cursor-pointer w-full max-w-[210px]"
+                                      aria-label={`View 3-month average and last invoice details for ${req.companyName}`}
+                                      title="Click to view 3-month invoice breakdown"
+                                    >
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span className="text-xs font-bold text-slate-900 tabular-nums">
+                                          ${invSummary.avgMonthlyInvoice.toLocaleString('en-AU', {
+                                            minimumFractionDigits: 2,
+                                            maximumFractionDigits: 2,
+                                          })}
+                                        </span>
+                                        <span className="text-[10px] font-semibold text-[#095c7b] bg-sky-100/80 border border-sky-200/80 px-1.5 py-0.2 rounded">
+                                          {invSummary.monthsFound > 0 ? `${invSummary.monthsFound}m avg` : '3m avg'}
+                                        </span>
+                                      </div>
+                                      <div className="text-[11px] text-slate-600 mt-0.5 tabular-nums truncate">
+                                        {invSummary.lastInvoiceDate ? (
+                                          <>
+                                            <span className="text-slate-400 font-medium">Last:</span>{' '}
+                                            <span className="font-medium text-slate-700">{lastDateShort}</span>
+                                            {lastVal !== null && (
+                                              <>
+                                                <span className="mx-1 text-slate-300">·</span>
+                                                <span className="font-semibold text-slate-800">
+                                                  ${lastVal.toLocaleString('en-AU', {
+                                                    minimumFractionDigits: 2,
+                                                    maximumFractionDigits: 2,
+                                                  })}
+                                                </span>
+                                              </>
+                                            )}
+                                          </>
+                                        ) : (
+                                          <span className="text-slate-400">No recent invoice date</span>
+                                        )}
+                                      </div>
+                                    </button>
+                                  </PopoverTrigger>
+                                  <PopoverContent align="start" className="w-80 p-3.5 shadow-lg border-slate-200">
+                                    <div className="space-y-3">
+                                      <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2">
+                                        <div className="min-w-0">
+                                          <p className="text-xs font-bold text-slate-900">Invoice History (Last 3M)</p>
+                                          <p className="text-[11px] text-slate-500 truncate">{req.companyName}</p>
+                                        </div>
+                                        <div className="text-right shrink-0">
+                                          <div className="text-xs font-extrabold text-[#095c7b] tabular-nums">
+                                            ${invSummary.avgMonthlyInvoice.toLocaleString('en-AU', {
+                                              minimumFractionDigits: 2,
+                                              maximumFractionDigits: 2,
+                                            })}
+                                            <span className="text-[10px] font-medium text-slate-400">/mo</span>
+                                          </div>
+                                          <div className="text-[10px] text-slate-400">Net avg (Inc GST)</div>
+                                        </div>
+                                      </div>
+
+                                      {invSummary.lastInvoiceDate && (
+                                        <div className="rounded-lg border border-slate-200/80 bg-slate-50/80 px-2.5 py-2 space-y-1">
+                                          <div className="flex items-center justify-between text-[11px]">
+                                            <span className="font-semibold text-slate-600">Last Invoice</span>
+                                            <span className="font-semibold text-slate-800 tabular-nums">{lastDateFull}</span>
+                                          </div>
+                                          <div className="flex items-center justify-between text-[11px]">
+                                            <span className="text-slate-500 truncate max-w-[150px]">
+                                              {invSummary.lastInvoiceNumber || 'Latest invoice'}
+                                            </span>
+                                            <span className="font-bold text-slate-900 tabular-nums">
+                                              {lastVal !== null
+                                                ? `$${lastVal.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                                                : '—'}
+                                            </span>
+                                          </div>
+                                          {hasLastCredit && lastNetVal !== null && (
+                                            <div className="flex items-center justify-between text-[10.5px] text-amber-700 pt-0.5 border-t border-slate-200/60">
+                                              <span>Net after credit</span>
+                                              <span className="font-semibold tabular-nums">
+                                                ${lastNetVal.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                              </span>
+                                            </div>
+                                          )}
+                                        </div>
+                                      )}
+
+                                      {invSummary.monthlyBreakdown && invSummary.monthlyBreakdown.length > 0 && (
+                                        <div className="space-y-1">
+                                          <p className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">
+                                            Months Averaged ({invSummary.monthsFound})
+                                          </p>
+                                          <div className="space-y-1">
+                                            {invSummary.monthlyBreakdown.map((m) => (
+                                              <div
+                                                key={m.month}
+                                                className="flex items-center justify-between rounded-md border border-slate-100 bg-white px-2.5 py-1 text-[11px]"
+                                              >
+                                                <div className="flex items-center gap-1.5">
+                                                  <span className="font-semibold text-slate-700 tabular-nums">{m.month}</span>
+                                                  <span className="text-[10px] text-slate-400">
+                                                    ({m.invoicesCount} inv{m.creditMemosCount > 0 ? `, ${m.creditMemosCount} cr` : ''})
+                                                  </span>
+                                                </div>
+                                                <span className="font-bold text-slate-900 tabular-nums">
+                                                  ${m.netIncGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                                </span>
+                                              </div>
+                                            ))}
+                                          </div>
+                                        </div>
+                                      )}
+
+                                      <div className="pt-1 border-t border-slate-100 flex items-center justify-between text-[11px]">
+                                        <Link
+                                          href={`/companies/${unpaidInvoicesMap[getRequestCompanyKey(req)]?.companyDocId || req.leadId}/invoices`}
+                                          className="font-semibold text-[#095c7b] hover:underline inline-flex items-center gap-1"
+                                        >
+                                          View Company Invoices <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                                        </Link>
+                                        <span className="text-[10px] text-slate-400 tabular-nums">
+                                          {invSummary.invoicesCount} total inv
+                                        </span>
+                                      </div>
+                                    </div>
+                                  </PopoverContent>
+                                </Popover>
+                              );
+                            })()}
+                          </TableCell>
+
+                          {/* Account Manager (Signed up / Linked) */}
+                          <TableCell className="px-4 py-4 align-top whitespace-nowrap">
+                            {(() => {
+                              const invSummary = invoiceMrrMap[getRequestCompanyKey(req)];
+                              if (loadingInvoiceMrr && !invSummary) {
+                                return (
+                                  <div className="space-y-1.5" aria-busy="true" aria-label="Loading account manager">
+                                    <div className="h-4 w-24 rounded-md bg-slate-100 animate-pulse" />
+                                    <div className="h-3 w-16 rounded bg-slate-100 animate-pulse" />
+                                  </div>
+                                );
+                              }
+
+                              const signedUpBy = invSummary?.signedUpBy || null;
+                              const linkedAM = invSummary?.linkedAccountManager || null;
+                              const primaryManager = signedUpBy || linkedAM;
+
+                              if (!primaryManager) {
+                                return <span className="text-xs text-slate-400">Unassigned</span>;
+                              }
+
+                              return (
+                                <div className="flex flex-col items-start gap-1 max-w-[175px]">
+                                  <span className="text-xs font-semibold text-slate-800 truncate w-full" title={primaryManager}>
+                                    {primaryManager}
+                                  </span>
+                                  <span
+                                    className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                                      signedUpBy
+                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
+                                        : 'bg-sky-50 text-[#095c7b] border-sky-200/80'
+                                    }`}
+                                  >
+                                    {signedUpBy ? 'Signed up' : 'Linked AM'}
+                                  </span>
+                                  {signedUpBy && linkedAM && linkedAM.toLowerCase() !== signedUpBy.toLowerCase() && (
+                                    <span className="text-[10.5px] text-slate-500 truncate w-full" title={`Linked AM: ${linkedAM}`}>
+                                      Linked: {linkedAM}
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                            })()}
                           </TableCell>
 
                           {/* Contact Person */}

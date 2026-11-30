@@ -21,67 +21,96 @@ const RequestBodySchema = z.object({
   items: z.array(RequestItemSchema).max(500),
 });
 
-async function resolveDocIdsAdmin(candidateIds: string[]): Promise<{ docIds: string[]; customerId?: string }> {
+function cleanRepName(val: unknown): string {
+  if (typeof val !== 'string') return '';
+  const trimmed = val.trim();
+  const lower = trimmed.toLowerCase();
+  if (!trimmed || lower === 'unassigned' || lower === 'n/a' || lower === 'none') return '';
+  return trimmed;
+}
+
+async function resolveDocIdsAdmin(candidateIds: string[]): Promise<{
+  docIds: string[];
+  customerId?: string;
+  signedUpBy?: string;
+  linkedAccountManager?: string;
+}> {
   const resolved = new Set<string>();
   let customerId = '';
+  let signedUpBy = '';
+  let linkedAccountManager = '';
 
   const pickCustomerId = (data: Record<string, any> | undefined) => {
     if (!data) return '';
     return String(data.entityId || data.customerEntityId || '').trim();
   };
 
-  for (const rawId of candidateIds) {
-    if (!rawId || typeof rawId !== 'string') continue;
-    const cleanId = rawId.trim();
-    if (!cleanId) continue;
+  const extractRepInfo = (data: Record<string, any> | undefined) => {
+    if (!data) return;
+    if (!signedUpBy) {
+      signedUpBy = cleanRepName(data.salesRepAssigned) || cleanRepName(data.fieldRepAssigned);
+    }
+    if (!linkedAccountManager) {
+      linkedAccountManager = cleanRepName(data.accountManagerAssigned);
+    }
+  };
 
-    // 1. Direct document check in companies & leads
-    const [compSnap, leadSnap] = await Promise.all([
+  const cleanIds = Array.from(
+    new Set(candidateIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0).map((id) => id.trim()))
+  );
+
+  if (cleanIds.length === 0) {
+    return { docIds: [] };
+  }
+
+  // 1. Direct document checks in parallel across all candidate IDs
+  const directSnaps = await Promise.all(
+    cleanIds.flatMap((cleanId) => [
       db.collection('companies').doc(cleanId).get().catch(() => null),
       db.collection('leads').doc(cleanId).get().catch(() => null),
-    ]);
+    ])
+  );
 
-    if (compSnap?.exists) {
-      resolved.add(compSnap.id);
-      if (!customerId) customerId = pickCustomerId(compSnap.data());
+  for (const snap of directSnaps) {
+    if (snap?.exists) {
+      resolved.add(snap.id);
+      const data = snap.data();
+      if (!customerId) customerId = pickCustomerId(data);
+      extractRepInfo(data);
     }
-    if (leadSnap?.exists) {
-      resolved.add(leadSnap.id);
-      if (!customerId) customerId = pickCustomerId(leadSnap.data());
-    }
+  }
 
-    // 2. Query companies & leads by alternate IDs if not yet resolved
-    if (resolved.size === 0) {
-      const searchKeys = ['netsuiteId', 'internalid', 'internalId', 'prospectPlusId', 'customerEntityId'];
+  // 2. Parallel fallback query by alternate IDs only if direct lookup found nothing
+  if (resolved.size === 0) {
+    const searchKeys = ['netsuiteId', 'internalid', 'internalId', 'prospectPlusId', 'customerEntityId'];
+    const leadKeys = ['netsuiteId', 'internalid', 'internalId'];
+
+    const queryPromises = cleanIds.flatMap((cleanId) => {
       const numericId = !isNaN(Number(cleanId)) ? Number(cleanId) : null;
-
-      for (const col of ['companies', 'leads'] as const) {
-        const keys = col === 'companies' ? searchKeys : ['netsuiteId', 'internalid', 'internalId'];
-        for (const key of keys) {
-          const snapStr = await db
-            .collection(col)
-            .where(key, '==', cleanId)
-            .limit(1)
-            .get()
-            .catch(() => null);
-          if (snapStr && !snapStr.empty) {
-            resolved.add(snapStr.docs[0].id);
-            if (!customerId) customerId = pickCustomerId(snapStr.docs[0].data());
-          }
-
-          if (numericId !== null) {
-            const snapNum = await db
-              .collection(col)
-              .where(key, '==', numericId)
-              .limit(1)
-              .get()
-              .catch(() => null);
-            if (snapNum && !snapNum.empty) {
-              resolved.add(snapNum.docs[0].id);
-              if (!customerId) customerId = pickCustomerId(snapNum.docs[0].data());
-            }
-          }
+      const compQueries = searchKeys.flatMap((key) => {
+        const list = [db.collection('companies').where(key, '==', cleanId).limit(1).get().catch(() => null)];
+        if (numericId !== null) {
+          list.push(db.collection('companies').where(key, '==', numericId).limit(1).get().catch(() => null));
         }
+        return list;
+      });
+      const leadQueries = leadKeys.flatMap((key) => {
+        const list = [db.collection('leads').where(key, '==', cleanId).limit(1).get().catch(() => null)];
+        if (numericId !== null) {
+          list.push(db.collection('leads').where(key, '==', numericId).limit(1).get().catch(() => null));
+        }
+        return list;
+      });
+      return [...compQueries, ...leadQueries];
+    });
+
+    const fallbackSnaps = await Promise.all(queryPromises);
+    for (const snap of fallbackSnaps) {
+      if (snap && !snap.empty) {
+        resolved.add(snap.docs[0].id);
+        const data = snap.docs[0].data();
+        if (!customerId) customerId = pickCustomerId(data);
+        extractRepInfo(data);
       }
     }
   }
@@ -89,6 +118,8 @@ async function resolveDocIdsAdmin(candidateIds: string[]): Promise<{ docIds: str
   return {
     docIds: Array.from(resolved),
     customerId: customerId || undefined,
+    signedUpBy: signedUpBy || undefined,
+    linkedAccountManager: linkedAccountManager || undefined,
   };
 }
 
@@ -101,7 +132,7 @@ async function computeForCustomer(item: z.infer<typeof RequestItemSchema>): Prom
     return computeNetInvoiceMRR([], { referenceDate: item.referenceDate, isSignedCustomer: false });
   }
 
-  const { docIds, customerId } = await resolveDocIdsAdmin(candidateIds);
+  const { docIds, customerId, signedUpBy, linkedAccountManager } = await resolveDocIdsAdmin(candidateIds);
   const targetIds = docIds.length > 0 ? docIds : candidateIds;
   const isSignedCustomer = docIds.length > 0;
 
@@ -193,6 +224,8 @@ async function computeForCustomer(item: z.infer<typeof RequestItemSchema>): Prom
       monthsWindow: item.monthsWindow,
     }),
     ...(customerId ? { customerId } : {}),
+    signedUpBy: signedUpBy ?? null,
+    linkedAccountManager: linkedAccountManager ?? null,
   };
 }
 

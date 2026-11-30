@@ -53,6 +53,35 @@ async function main() {
     process.exit(1);
   }
 
+  const deckHtml = fs.readFileSync(deckPath, 'utf-8');
+  if (
+    !deckHtml.includes(`<meta name="release-deck-period" content="${periodLabel}"`) &&
+    !deckHtml.includes(`(${periodLabel})`)
+  ) {
+    console.error(
+      `[Weekly Release Deck] Deck HTML at ${deckPath} does not match target period "${periodLabel}". Run "npx tsx scripts/generate-weekly-release-deck.ts" first.`
+    );
+    process.exit(1);
+  }
+
+  const summaryPath = path.resolve(process.cwd(), 'docs/weekly-release-deck-summary.json');
+  let repoSummaries = {
+    prospectplus: { count: 0, summary: 'See attached presentation deck for full ProspectPlus CRM release notes.' },
+    localmile: { count: 0, summary: 'See attached presentation deck for LocalMile Plus status.' },
+    lpo: { count: 0, summary: 'See attached presentation deck for LPO Plus status.' },
+    website: { count: 0, summary: 'See attached presentation deck for MailPlus Corporate Website status.' },
+  };
+  if (fs.existsSync(summaryPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(summaryPath, 'utf-8'));
+      if (parsed?.periodLabel === periodLabel && parsed?.repos) {
+        repoSummaries = parsed.repos;
+      }
+    } catch (err) {
+      console.warn('[Weekly Release Deck] Could not parse weekly-release-deck-summary.json:', err);
+    }
+  }
+
   const subject = `MailPlus Digital Platforms — Weekly Release Deck (${periodLabel} • Last 7 Days)`;
 
   const html = `<!DOCTYPE html>
@@ -92,25 +121,25 @@ async function main() {
                 <tr>
                   <td width="32" valign="top" style="padding: 6px 0; font-size: 16px;">📊</td>
                   <td valign="top" style="padding: 6px 0; font-size: 14px; color: #334155; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
-                    <strong style="color: #0f172a;">ProspectPlus CRM (67 Releases):</strong> Role Overview Dashboards (Account Manager, CS, Debt Management), Granular RBAC &amp; Superadmin User Impersonation, Invoices Workbench &amp; Invoicing Completion, Accounts Enquiries Master Reporting &amp; Email Compiler, RTA Activation/Deactivation &amp; Sync, AirCall Unassigned Calls &amp; Mobile Logging, Journal P&amp;L Reconciliation, and Debt Contact Verification.
+                    <strong style="color: #0f172a;">ProspectPlus CRM (${repoSummaries.prospectplus.count} Releases):</strong> ${repoSummaries.prospectplus.summary}
                   </td>
                 </tr>
                 <tr>
                   <td width="32" valign="top" style="padding: 6px 0; font-size: 16px;">🚚</td>
                   <td valign="top" style="padding: 6px 0; font-size: 14px; color: #334155; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
-                    <strong style="color: #0f172a;">LocalMile Plus (1 Release):</strong> Operator Proofs Viewer &amp; CSV Export, Subcustomer Summary Export, and Updated Brand Assets.
+                    <strong style="color: #0f172a;">LocalMile Plus (${repoSummaries.localmile.count} Releases):</strong> ${repoSummaries.localmile.summary}
                   </td>
                 </tr>
                 <tr>
                   <td width="32" valign="top" style="padding: 6px 0; font-size: 16px;">🏤</td>
                   <td valign="top" style="padding: 6px 0; font-size: 14px; color: #334155; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
-                    <strong style="color: #0f172a;">LPO Plus (1 Release):</strong> Updated LPO Plus and L Plus Brand Logo Assets.
+                    <strong style="color: #0f172a;">LPO Plus (${repoSummaries.lpo.count} Releases):</strong> ${repoSummaries.lpo.summary}
                   </td>
                 </tr>
                 <tr>
                   <td width="32" valign="top" style="padding: 6px 0; font-size: 16px;">🌐</td>
                   <td valign="top" style="padding: 6px 0; font-size: 14px; color: #334155; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
-                    <strong style="color: #0f172a;">MailPlus Corporate Website (5 Releases):</strong> November 2026 Fuel Surcharge Table Updates, Surcharge Calculation Method Wording Refinement, and Shipping Surcharge History Trim.
+                    <strong style="color: #0f172a;">MailPlus Corporate Website (${repoSummaries.website.count} Releases):</strong> ${repoSummaries.website.summary}
                   </td>
                 </tr>
               </table>
@@ -149,7 +178,6 @@ async function main() {
 </body>
 </html>`;
 
-  const deckHtml = fs.readFileSync(deckPath, 'utf-8');
   const db = getFirestore(adminApp);
   await db.collection('settings').doc('weekly_release_deck').set(
     {

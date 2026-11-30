@@ -33,6 +33,14 @@ function getSevenDayWindowSydney() {
   };
 }
 
+function isDeckHtmlForPeriod(html: string, rangeLabel: string): boolean {
+  if (!html) return false;
+  if (html.includes(`<meta name="release-deck-period" content="${rangeLabel}"`)) {
+    return true;
+  }
+  return html.includes(`Weekly Release Deck (${rangeLabel})`) || html.includes(`(${rangeLabel})`);
+}
+
 /**
  * Scheduled Cloud Function that runs every Tuesday at 8:30 AM (Australia/Sydney)
  * and emails the MailPlus Digital Platforms 7-Day Release Presentation Deck.
@@ -93,11 +101,33 @@ export const sendWeeklyReleaseDeckReport = functions
       try {
         const resp = await fetch(liveDeckUrl);
         if (resp.ok) {
-          deckHtml = await resp.text();
+          const fetchedHtml = await resp.text();
+          if (isDeckHtmlForPeriod(fetchedHtml, rangeLabel)) {
+            deckHtml = fetchedHtml;
+          } else {
+            functions.logger.error(
+              `Fetched live deck HTML from ${liveDeckUrl} is stale and does not match current window "${rangeLabel}". Refusing to attach stale deck.`
+            );
+          }
         }
       } catch (fetchErr) {
         functions.logger.warn('Could not fetch live deck HTML from URL:', fetchErr);
       }
+    }
+
+    if (!deckHtml) {
+      const errorMsg = `No up-to-date release deck HTML found for "${rangeLabel}" in Firestore or ${liveDeckUrl}. Skipping email dispatch to avoid sending a stale deck.`;
+      functions.logger.error(errorMsg);
+      await db.collection('settings').doc('weekly_release_deck').set(
+        {
+          lastSentAt: new Date().toISOString(),
+          lastSentSuccess: false,
+          lastSentSimulated: false,
+          lastSentError: errorMsg,
+        },
+        { merge: true }
+      );
+      return null;
     }
 
     const subject = `MailPlus Digital Platforms — Weekly Release Deck (${rangeLabel} • Last 7 Days)`;

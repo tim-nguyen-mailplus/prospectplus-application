@@ -17,6 +17,8 @@ function runTests() {
   assert.equal(emptyRes.source, 'no_invoices');
   assert.equal(emptyRes.avgMonthlyInvoice, 0);
   assert.equal(emptyRes.monthsFound, 0);
+  assert.equal(emptyRes.lastInvoiceDate, null);
+  assert.equal(emptyRes.lastInvoiceValue, null);
 
   // 2. Standard 3-month average excluding cancellation month + partial credit memo deduction
   const invoices: Invoice[] = [
@@ -39,6 +41,10 @@ function runTests() {
   // Credits: (0 + 50 + 110) = 160 -> avg 53.33
   assert.equal(res.totalCreditMemosIncGst, 160);
   assert.equal(res.avgMonthlyCreditMemo, 53.33);
+  // Last invoice across all non-void invoices (id: '6' on 2026-12-01)
+  assert.equal(res.lastInvoiceDate, '2026-12-01');
+  assert.equal(res.lastInvoiceValue, 999);
+  assert.equal(res.lastInvoiceNetValue, 999);
 
   // 3. Full credit memo via status === 'Credited' + Void invoice exclusion
   const creditedAndVoid: Invoice[] = [

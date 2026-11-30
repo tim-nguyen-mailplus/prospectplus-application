@@ -23,6 +23,12 @@ export interface InvoiceMrrSummary {
   isSignedCustomer: boolean;
   source: 'invoice_net' | 'no_invoices';
   customerId?: string;
+  lastInvoiceDate?: string | null;       // 'YYYY-MM-DD' of most recent non-void invoice
+  lastInvoiceValue?: number | null;      // Gross Inc GST value of most recent non-void invoice
+  lastInvoiceNetValue?: number | null;   // Net Inc GST value of most recent non-void invoice
+  lastInvoiceNumber?: string | null;     // Invoice document ID / number of most recent non-void invoice
+  signedUpBy?: string | null;            // Account manager / sales rep who signed up the customer
+  linkedAccountManager?: string | null;  // Account manager currently linked to the customer
 }
 
 const round2 = (n: number): number => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -98,6 +104,10 @@ export function computeNetInvoiceMRR(
       creditMemosCount: 0,
       isSignedCustomer,
       source: 'no_invoices',
+      lastInvoiceDate: null,
+      lastInvoiceValue: null,
+      lastInvoiceNetValue: null,
+      lastInvoiceNumber: null,
     };
   }
 
@@ -120,6 +130,13 @@ export function computeNetInvoiceMRR(
   >();
 
   let validInvoicesCount = 0;
+  let bestLastInvoice: {
+    timestamp: number;
+    dateStr: string;
+    grossIncGst: number;
+    netIncGst: number;
+    invoiceNumber: string | null;
+  } | null = null;
 
   for (const inv of uniqueInvoices) {
     const statusStr = String(inv.invoiceStatus || inv.status || '').trim().toLowerCase();
@@ -130,14 +147,6 @@ export function computeNetInvoiceMRR(
     const dateVal = inv.invoiceDate || (inv as any).createdAt || (inv as any).updatedAt;
     const d = parseInvoiceDateRobust(dateVal);
     if (!d) continue;
-
-    const monthKey = format(d, 'yyyy-MM');
-    // If a cancellation reference month is provided, ignore invoices from months strictly after it
-    if (refMonthKey && monthKey > refMonthKey) {
-      continue;
-    }
-
-    validInvoicesCount++;
 
     const grossIncGst = Math.max(0, parseMoney(inv.invoiceTotal));
 
@@ -158,6 +167,35 @@ export function computeNetInvoiceMRR(
 
     creditIncGst = Math.min(grossIncGst, Math.max(0, round2(creditIncGst)));
     const netIncGst = Math.max(0, round2(grossIncGst - creditIncGst));
+
+    // Track overall most recent non-void invoice (regardless of referenceDate cutoff)
+    const ts = d.getTime();
+    const invNum = String(
+      inv.invoiceDocumentID || (inv as any).invoiceNum || (inv as any).invoiceNumber || (inv as any).tranId || inv.id || ''
+    ).trim() || null;
+
+    if (
+      !bestLastInvoice ||
+      ts > bestLastInvoice.timestamp ||
+      (ts === bestLastInvoice.timestamp && grossIncGst > bestLastInvoice.grossIncGst)
+    ) {
+      bestLastInvoice = {
+        timestamp: ts,
+        dateStr: format(d, 'yyyy-MM-dd'),
+        grossIncGst: round2(grossIncGst),
+        netIncGst,
+        invoiceNumber: invNum,
+      };
+    }
+
+    const monthKey = format(d, 'yyyy-MM');
+    // If a cancellation reference month is provided, ignore invoices from months strictly after it
+    if (refMonthKey && monthKey > refMonthKey) {
+      continue;
+    }
+
+    validInvoicesCount++;
+
     const cmCount = rawCreditMemos.length > 0 ? rawCreditMemos.length : creditIncGst > 0 ? 1 : 0;
 
     const entry = monthlyMap.get(monthKey) || {
@@ -190,6 +228,10 @@ export function computeNetInvoiceMRR(
       creditMemosCount: 0,
       isSignedCustomer,
       source: 'no_invoices',
+      lastInvoiceDate: bestLastInvoice?.dateStr ?? null,
+      lastInvoiceValue: bestLastInvoice?.grossIncGst ?? null,
+      lastInvoiceNetValue: bestLastInvoice?.netIncGst ?? null,
+      lastInvoiceNumber: bestLastInvoice?.invoiceNumber ?? null,
     };
   }
 
@@ -239,5 +281,9 @@ export function computeNetInvoiceMRR(
     creditMemosCount: totalCmCount,
     isSignedCustomer: true,
     source: 'invoice_net',
+    lastInvoiceDate: bestLastInvoice?.dateStr ?? null,
+    lastInvoiceValue: bestLastInvoice?.grossIncGst ?? null,
+    lastInvoiceNetValue: bestLastInvoice?.netIncGst ?? null,
+    lastInvoiceNumber: bestLastInvoice?.invoiceNumber ?? null,
   };
 }
