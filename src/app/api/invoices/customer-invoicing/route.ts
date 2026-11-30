@@ -10,6 +10,7 @@ import {
 import { isEligibleOrNpCustomerForInvoicing } from '@/lib/special-customer-utils';
 import { isEligibleCustomerForBillingMonth } from '@/lib/service-period-proration';
 import { getInvoiceLineItems } from '@/lib/utils';
+import { matchesInvoiceIdQuery } from '@/lib/customer-invoicing-utils';
 
 export const dynamic = 'force-dynamic';
 
@@ -710,6 +711,76 @@ export async function GET(request: NextRequest) {
     const onlyInvoicesParam = searchParams.get('onlyInvoices') === 'true';
     const includeInvoicesParam = searchParams.get('includeInvoices');
     const companyIdsParam = searchParams.get('companyIds')?.trim() || '';
+    const invoiceIdParam = searchParams.get('invoiceId')?.trim() || '';
+
+    // Mode 1A-ID: Direct invoice lookup by Invoice ID (e.g. "INV1380471") across all months
+    if (onlyInvoicesParam && invoiceIdParam) {
+      const groupedInvoices: Record<string, Invoice[]> = {};
+      try {
+        const rawQuery = invoiceIdParam;
+        const upperQuery = invoiceIdParam.toUpperCase();
+        const searchTerms = rawQuery === upperQuery ? [upperQuery] : [upperQuery, rawQuery];
+        const fields = ['invoiceDocumentID', 'documentId', 'invoiceNum', 'invoiceInternalID'] as const;
+
+        const queries: Array<Promise<FirebaseFirestore.QuerySnapshot | null>> = [];
+        for (const term of searchTerms) {
+          for (const field of fields) {
+            queries.push(
+              db
+                .collectionGroup('invoices')
+                .select(...INVOICE_SUMMARY_SELECT_FIELDS)
+                .where(field, '>=', term)
+                .where(field, '<=', `${term}\uf8ff`)
+                .limit(50)
+                .get()
+                .catch(() => null)
+            );
+          }
+        }
+
+        const snaps = await Promise.all(queries);
+        const seenPaths = new Set<string>();
+        for (const snap of snaps) {
+          if (!snap || snap.empty) continue;
+          for (const docSnap of snap.docs) {
+            if (seenPaths.has(docSnap.ref.path)) continue;
+            seenPaths.add(docSnap.ref.path);
+
+            const rawData = docSnap.data() || {};
+            if (hasExcludedCustomerInvoicingLineItems(rawData)) continue;
+
+            const parentCompanyId =
+              docSnap.ref.parent?.parent?.id ||
+              (rawData.companyId ? String(rawData.companyId) : '') ||
+              (rawData.leadId ? String(rawData.leadId) : '');
+            if (!parentCompanyId) continue;
+
+            const mapped = mapDocToInvoice(docSnap.id, rawData);
+            if (!matchesInvoiceIdQuery(mapped, invoiceIdParam)) continue;
+
+            if (!groupedInvoices[parentCompanyId]) {
+              groupedInvoices[parentCompanyId] = [];
+            }
+            groupedInvoices[parentCompanyId].push(mapped);
+          }
+        }
+
+        for (const cid of Object.keys(groupedInvoices)) {
+          groupedInvoices[cid].sort((a, b) => {
+            const diff = parseInvoiceTimestamp(b) - parseInvoiceTimestamp(a);
+            if (diff !== 0) return diff;
+            return String(b.id || '').localeCompare(String(a.id || ''));
+          });
+        }
+      } catch (err) {
+        console.warn('[GET /api/invoices/customer-invoicing] invoiceId lookup error:', err);
+      }
+
+      return NextResponse.json({
+        success: true,
+        groupedInvoices,
+      });
+    }
 
     // Mode 1B: Scoped batch invoice fetch for specific company IDs (fast pagination / territory slice)
     if (onlyInvoicesParam && companyIdsParam) {

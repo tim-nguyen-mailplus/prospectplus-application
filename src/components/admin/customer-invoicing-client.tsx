@@ -93,6 +93,7 @@ import {
   getInvoiceCreationDateRaw,
   parseFlexibleDateTimestamp,
   matchesInvoiceCreatedDateRange,
+  matchesInvoiceIdQuery,
   sortCustomerInvoicingCompanies,
   type InvoicingSortColumn,
   type InvoicingSortDirection,
@@ -138,6 +139,7 @@ export interface FilterState {
   customerId: string;
   companyName: string;
   companyId: string;
+  invoiceId: string;
   invoiceStatus: 'all' | 'not_invoiced_for_month' | 'invoiced_for_month';
   invoiceType: string;
   partnerProgram: string;
@@ -152,6 +154,7 @@ const DEFAULT_FILTERS: FilterState = {
   customerId: 'all',
   companyName: '',
   companyId: '',
+  invoiceId: '',
   invoiceStatus: 'all',
   invoiceType: 'all',
   partnerProgram: 'all',
@@ -233,6 +236,9 @@ export function readPersistedInvoicingState(
   const rawCompanyId = searchParams?.get('companyId') ?? storedFilters.companyId ?? '';
   const companyId = typeof rawCompanyId === 'string' ? rawCompanyId : '';
 
+  const rawInvoiceId = searchParams?.get('invoiceId') ?? storedFilters.invoiceId ?? '';
+  const invoiceId = typeof rawInvoiceId === 'string' ? rawInvoiceId : '';
+
   const rawStatus = searchParams?.get('invoiceStatus') ?? storedFilters.invoiceStatus ?? 'all';
   const invoiceStatus: FilterState['invoiceStatus'] = VALID_INVOICE_STATUSES.includes(
     rawStatus as FilterState['invoiceStatus']
@@ -290,6 +296,7 @@ export function readPersistedInvoicingState(
       customerId,
       companyName,
       companyId,
+      invoiceId,
       invoiceStatus,
       invoiceType,
       partnerProgram,
@@ -338,6 +345,9 @@ export function buildCustomerInvoicingQueryString(
     }
     if (filters.companyId && filters.companyId.trim() !== '') {
       params.set('companyId', filters.companyId);
+    }
+    if (filters.invoiceId && filters.invoiceId.trim() !== '') {
+      params.set('invoiceId', filters.invoiceId.trim());
     }
     if (filters.invoiceStatus && filters.invoiceStatus !== 'all') {
       params.set('invoiceStatus', filters.invoiceStatus);
@@ -554,6 +564,7 @@ export function CustomerInvoicingClient() {
   const [loading, setLoading] = useState<boolean>(true);
   const [groupedInvoices, setGroupedInvoices] = useState<Record<string, Invoice[]>>({});
   const [loadingInvoices, setLoadingInvoices] = useState<boolean>(true);
+  const [isSearchingInvoiceId, setIsSearchingInvoiceId] = useState<boolean>(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [resolvedFranchiseeName, setResolvedFranchiseeName] = useState<string>('');
 
@@ -1420,9 +1431,24 @@ export function CustomerInvoicingClient() {
         if (!matchesId) return false;
       }
 
+      // 4. Invoice ID filter (e.g. "INV1380471")
+      if (filters.invoiceId.trim()) {
+        const companyInvoices = groupedInvoices[c.id] || [];
+        if (!companyInvoices.some((inv) => matchesInvoiceIdQuery(inv, filters.invoiceId))) {
+          return false;
+        }
+      }
+
       return true;
     });
-  }, [visibleFranchiseeScopedCompanies, filters.customerId, filters.companyName, filters.companyId]);
+  }, [
+    visibleFranchiseeScopedCompanies,
+    filters.customerId,
+    filters.companyName,
+    filters.companyId,
+    filters.invoiceId,
+    groupedInvoices,
+  ]);
 
   // Companies matching all filters except `invoiceType` and `partnerProgram`
   const baseFilteredCompanies = useMemo(() => {
@@ -1848,6 +1874,41 @@ export function CustomerInvoicingClient() {
     if (loading || isFranchisee || companies.length <= 250) return;
     void fetchGlobalInvoicesSummary(selectedMonth);
   }, [selectedMonth, loading, isFranchisee, companies.length, fetchGlobalInvoicesSummary]);
+
+  // When searching by Invoice ID (e.g. "INV1380471"), also query the server across all months
+  useEffect(() => {
+    const query = filters.invoiceId.trim();
+    if (!query || loading || isFranchisee || companies.length === 0) {
+      setIsSearchingInvoiceId(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setIsSearchingInvoiceId(true);
+
+    fetch(
+      `/api/invoices/customer-invoicing?onlyInvoices=true&invoiceId=${encodeURIComponent(query)}`,
+      { cache: 'no-store', signal: controller.signal }
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload) => {
+        if (payload?.success && payload.groupedInvoices) {
+          mergeGroupedInvoices(payload.groupedInvoices);
+        }
+      })
+      .catch((err) => {
+        if (err?.name !== 'AbortError') {
+          console.warn('Invoice ID server lookup failed:', err);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setIsSearchingInvoiceId(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, [filters.invoiceId, loading, isFranchisee, companies.length, mergeGroupedInvoices]);
 
   // Refresh invoices (uses server API or scoped company subcollections for franchisees)
   const refreshMonthInvoices = useCallback(async () => {
@@ -2318,6 +2379,7 @@ export function CustomerInvoicingClient() {
         customerId: 'all',
         companyName: '',
         companyId: '',
+        invoiceId: '',
         invoiceStatus: 'all',
         invoiceType: 'all',
         partnerProgram: 'all',
@@ -2336,6 +2398,7 @@ export function CustomerInvoicingClient() {
     filters.customerId !== 'all' ||
     filters.companyName.trim() !== '' ||
     filters.companyId.trim() !== '' ||
+    filters.invoiceId.trim() !== '' ||
     filters.invoiceStatus !== 'all' ||
     filters.invoiceType !== 'all' ||
     filters.partnerProgram !== 'all' ||
@@ -3882,7 +3945,7 @@ export function CustomerInvoicingClient() {
                 onReset={handleResetFilters}
                 hasUnappliedFilters={hasUnappliedFilters}
                 hasActiveFilters={hasActiveFilters}
-                isLoading={loading || loadingInvoices}
+                isLoading={loading || loadingInvoices || isSearchingInvoiceId}
                 showPendingHint
               />
             </div>
@@ -3893,7 +3956,7 @@ export function CustomerInvoicingClient() {
           {/* Primary Filter Row (Single, Focused Row) */}
           <div
             className={`grid grid-cols-1 gap-3.5 items-end ${
-              isFranchisee ? 'sm:grid-cols-3' : 'sm:grid-cols-2 lg:grid-cols-4'
+              isFranchisee ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-2 lg:grid-cols-5'
             }`}
           >
             {/* 1. Billing Month Switcher */}
@@ -4025,7 +4088,47 @@ export function CustomerInvoicingClient() {
               </div>
             </div>
 
-            {/* 4. Monthly Billing Status */}
+            {/* 4. Search Invoice ID */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <Receipt className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                Search Invoice ID
+              </label>
+              <div className="relative">
+                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" aria-hidden="true" />
+                <Input
+                  type="text"
+                  placeholder="e.g. INV1380471..."
+                  value={draftInvoicingState.filters.invoiceId}
+                  onChange={(e) => {
+                    setDraftInvoicingState((prev) => ({
+                      ...prev,
+                      filters: { ...prev.filters, invoiceId: e.target.value },
+                    }));
+                  }}
+                  onKeyDown={(e) => onFilterKeyDown(e, () => { applyFilters(); setCurrentPage(1); })}
+                  className="pl-9 pr-8 h-9 bg-white border-slate-200 text-xs"
+                  aria-label="Search by Invoice ID"
+                />
+                {draftInvoicingState.filters.invoiceId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDraftInvoicingState((prev) => ({
+                        ...prev,
+                        filters: { ...prev.filters, invoiceId: '' },
+                      }));
+                    }}
+                    className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
+                    aria-label="Clear invoice ID search"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* 5. Monthly Billing Status */}
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                 <Filter className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
@@ -4341,6 +4444,25 @@ export function CustomerInvoicingClient() {
                     }}
                     className="hover:bg-sky-200/60 rounded-full p-0.5"
                     aria-label="Remove company ID filter"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </Badge>
+              )}
+              {filters.invoiceId.trim() !== '' && (
+                <Badge
+                  variant="secondary"
+                  className="bg-sky-50 text-[#095c7b] border border-sky-200 text-xs font-medium gap-1.5 pr-1.5"
+                >
+                  <span>Invoice ID: &ldquo;{filters.invoiceId.trim()}&rdquo;</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      applyFilters((prev) => ({ ...prev, filters: { ...prev.filters, invoiceId: '' } }));
+                      setCurrentPage(1);
+                    }}
+                    className="hover:bg-sky-200/60 rounded-full p-0.5"
+                    aria-label="Remove invoice ID filter"
                   >
                     <X className="h-3 w-3" />
                   </button>

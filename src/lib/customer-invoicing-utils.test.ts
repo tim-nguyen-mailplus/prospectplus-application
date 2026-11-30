@@ -5,6 +5,7 @@ import {
   getInvoiceCreationDateRaw,
   parseFlexibleDateTimestamp,
   matchesInvoiceCreatedDateRange,
+  matchesInvoiceIdQuery,
   sortCustomerInvoicingCompanies,
 } from './customer-invoicing-utils';
 import type { Invoice, Lead } from './types';
@@ -225,5 +226,37 @@ describe('sortCustomerInvoicingCompanies', () => {
       lastInvDesc.map((c) => c.id),
       ['c2', 'c1', 'c3']
     );
+  });
+});
+
+describe('matchesInvoiceIdQuery', () => {
+  it('returns true when query is empty or whitespace', () => {
+    assert.equal(matchesInvoiceIdQuery(null, ''), true);
+    assert.equal(matchesInvoiceIdQuery(makeInvoice(), '   '), true);
+  });
+
+  it('returns false for null or undefined invoice when query is non-empty', () => {
+    assert.equal(matchesInvoiceIdQuery(null, 'INV1380471'), false);
+    assert.equal(matchesInvoiceIdQuery(undefined, 'INV1380471'), false);
+  });
+
+  it('matches case-insensitively and partially across invoice ID fields', () => {
+    const byDocId = makeInvoice({ id: 'abc', invoiceDocumentID: 'INV1380471' });
+    assert.equal(matchesInvoiceIdQuery(byDocId, 'INV1380471'), true);
+    assert.equal(matchesInvoiceIdQuery(byDocId, 'inv1380471'), true);
+    assert.equal(matchesInvoiceIdQuery(byDocId, '1380471'), true);
+    assert.equal(matchesInvoiceIdQuery(byDocId, 'INV9999999'), false);
+
+    const byLegacyDocId = makeInvoice({ id: 'abc', documentId: 'INV2000123' });
+    assert.equal(matchesInvoiceIdQuery(byLegacyDocId, 'INV2000123'), true);
+
+    const byInvoiceNum = makeInvoice({ id: 'abc', invoiceNum: 'INV3000456' } as any);
+    assert.equal(matchesInvoiceIdQuery(byInvoiceNum, 'INV3000456'), true);
+
+    const byInternalId = makeInvoice({ id: 'abc', invoiceInternalID: '987654' });
+    assert.equal(matchesInvoiceIdQuery(byInternalId, '987654'), true);
+
+    const byFirestoreId = makeInvoice({ id: 'INV4000789' });
+    assert.equal(matchesInvoiceIdQuery(byFirestoreId, 'INV4000789'), true);
   });
 });

@@ -84,6 +84,32 @@ function parseYmdBounds(ymd: string, endOfDay: boolean): number | null {
 }
 
 /**
+ * Checks whether an invoice matches a user-entered Invoice ID search query
+ * (e.g. "INV1380471") across common document/internal ID fields.
+ */
+export function matchesInvoiceIdQuery(
+  inv: Invoice | null | undefined,
+  query: string
+): boolean {
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return true;
+  if (!inv) return false;
+
+  const candidates = [
+    inv.invoiceDocumentID,
+    inv.documentId,
+    (inv as any).invoiceNum,
+    inv.id,
+    inv.invoiceInternalID,
+  ];
+
+  return candidates.some((val) => {
+    if (val === null || val === undefined) return false;
+    return String(val).toLowerCase().includes(q);
+  });
+}
+
+/**
  * Checks whether an invoice's creation date falls within the inclusive
  * [fromYmd, toYmd] local calendar date range.
  */
