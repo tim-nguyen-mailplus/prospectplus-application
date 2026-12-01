@@ -88,7 +88,9 @@ import {
   canFranchiseeAccessLead,
   canManageInvoiceTemplatesImport,
   canViewInvoiceCreationDate,
+  canEditLockedHeadOfficeInvoice,
 } from '@/lib/lead-permissions';
+import { isCompanyOwnedFranchisee } from '@/lib/accounting-types';
 import {
   getInvoiceCreationDateRaw,
   parseFlexibleDateTimestamp,
@@ -575,6 +577,21 @@ export function CustomerInvoicingClient() {
   const franchiseeLookup = useMemo(
     () => buildFranchiseeLookup(franchisees, companies as any),
     [franchisees, companies]
+  );
+
+  const isCompanyHeadOfficeOwned = useCallback(
+    (comp?: { franchisee?: string; franchiseeId?: string } | null) => {
+      if (!comp) return false;
+      const franId = String(comp.franchiseeId || '').trim();
+      const franName = String(comp.franchisee || '').trim();
+      const matched = franchisees.find(
+        (f) =>
+          (franId && (String(f.internalId || '') === franId || String(f.id || '') === franId)) ||
+          (franName && String(f.name || '').trim().toLowerCase() === franName.toLowerCase())
+      );
+      return isCompanyOwnedFranchisee(matched || null, franName);
+    },
+    [franchisees]
   );
 
   // Monthly completion state
@@ -5239,7 +5256,11 @@ export function CustomerInvoicingClient() {
                           {isInvoicedForMonth ? (
                             <div className="flex items-center justify-end gap-1.5">
                               {((monthCompletion || (monthInvoice as any)?.isLocked) &&
-                                !isSuperAdmin) ||
+                                !canEditLockedHeadOfficeInvoice(
+                                  userProfile,
+                                  isSuperAdmin,
+                                  isCompanyHeadOfficeOwned(company)
+                                )) ||
                               isDashbackAccount ||
                               (isFranchisee && isNpCustomer) ? (
                                 <Button
@@ -5281,7 +5302,9 @@ export function CustomerInvoicingClient() {
                                   }
                                   title={
                                     monthCompletion || (monthInvoice as any)?.isLocked
-                                      ? 'Invoice is locked for this period — Superadmin edit override enabled'
+                                      ? isSuperAdmin
+                                        ? 'Invoice is locked for this period — Superadmin edit override enabled'
+                                        : 'Invoice is locked for this period — Head Office edit override enabled'
                                       : 'View or edit submitted invoice for this month'
                                   }
                                 >
@@ -5490,6 +5513,7 @@ export function CustomerInvoicingClient() {
           }}
           invoice={selectedInvoice}
           isLocked={Boolean(monthCompletion) || Boolean((selectedInvoice as any)?.isLocked)}
+          isCompanyOwned={isCompanyHeadOfficeOwned(selectedInvoiceCompany)}
           companyId={selectedInvoiceCompany?.id}
           companyName={selectedInvoiceCompany?.companyName}
           companyAbn={selectedInvoiceCompany?.abn}

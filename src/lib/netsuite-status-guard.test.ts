@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   guardAgainstExternalCancellationOverwrite,
   guardAgainstLocalMilePendingOverwrite,
+  guardAgainstLostCustomerStatusOverwrite,
   hasExistingCancellationReason,
   isLocalMilePendingStatus,
   isProtectedFromLocalMilePending,
@@ -155,6 +156,48 @@ function runTests() {
   assert.equal(freshLeadPayload.cancellationReason, 'Customer Cancelled');
   assert.equal(freshLeadPayload.cancellationTheme, 'Cost & Financial');
   assert.equal(freshLeadPayload.cancellationDate, '2026-11-26');
+  passed++;
+
+  // 6. Lost customer status overwrite guard
+  const revertToSignedPayload: Record<string, any> = {
+    companyName: 'Hydro Tasmania',
+    customerStatus: 'Signed',
+    status: 'Won',
+    netsuiteLeadStatus: 'Customer - Signed',
+  };
+  const lostGuardRes = guardAgainstLostCustomerStatusOverwrite(revertToSignedPayload, {
+    status: 'Lost Customer',
+    customerStatus: 'Lost Customer',
+  });
+  assert.equal(lostGuardRes.prevented, true);
+  assert.equal(lostGuardRes.preservedStatus, 'Lost Customer');
+  assert.deepEqual(lostGuardRes.strippedFields, ['customerStatus', 'status', 'netsuiteLeadStatus']);
+  assert.equal(revertToSignedPayload.companyName, 'Hydro Tasmania');
+  assert.equal('customerStatus' in revertToSignedPayload, false);
+  assert.equal('status' in revertToSignedPayload, false);
+  assert.equal('netsuiteLeadStatus' in revertToSignedPayload, false);
+  passed++;
+
+  // Allows Lost -> Lost updates and does not block Signed -> Signed updates
+  const lostToLostPayload: Record<string, any> = {
+    customerStatus: 'Lost Customer',
+    netsuiteLeadStatus: 'Customer - Lost',
+  };
+  const lostToLostRes = guardAgainstLostCustomerStatusOverwrite(lostToLostPayload, {
+    status: 'Lost Customer',
+  });
+  assert.equal(lostToLostRes.prevented, false);
+  assert.equal(lostToLostPayload.customerStatus, 'Lost Customer');
+
+  const activeSignedPayload: Record<string, any> = {
+    customerStatus: 'Signed',
+    netsuiteLeadStatus: 'Customer - Signed',
+  };
+  const activeSignedRes = guardAgainstLostCustomerStatusOverwrite(activeSignedPayload, {
+    customerStatus: 'Signed',
+  });
+  assert.equal(activeSignedRes.prevented, false);
+  assert.equal(activeSignedPayload.customerStatus, 'Signed');
   passed++;
 
   console.log(`All ${passed} NetSuite status guard test groups passed.`);

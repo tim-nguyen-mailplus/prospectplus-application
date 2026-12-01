@@ -7,7 +7,9 @@ import { generateSearchKeywords } from '@/lib/search/search-utils';
 import {
   guardAgainstExternalCancellationOverwrite,
   guardAgainstLocalMilePendingOverwrite,
+  guardAgainstLostCustomerStatusOverwrite,
 } from '@/lib/netsuite-status-guard';
+import { notifyLostCustomerStatusMismatch } from '@/lib/netsuite-status-mismatch-alert';
 
 export const dynamic = 'force-dynamic';
 
@@ -112,11 +114,17 @@ async function handleUpdate(
       if (body.address.lng !== undefined) baseUpdatePayload.longitude = body.address.lng;
     }
 
+    const alertedIds = new Set<string>();
     await Promise.all(
       matches.map(async ({ lead, leadId, collectionName }) => {
         const docRef = db.collection(collectionName).doc(leadId);
         const updatePayload: Record<string, any> = {
           ...baseUpdatePayload,
+        };
+        const attemptedStatusValues = {
+          customerStatus: updatePayload.customerStatus,
+          status: updatePayload.status,
+          netsuiteLeadStatus: updatePayload.netsuiteLeadStatus,
         };
         const guardResult = guardAgainstLocalMilePendingOverwrite(
           updatePayload,
@@ -124,6 +132,24 @@ async function handleUpdate(
           collectionName === 'companies'
         );
         const cancelGuardResult = guardAgainstExternalCancellationOverwrite(updatePayload, lead);
+        const lostStatusGuardResult = guardAgainstLostCustomerStatusOverwrite(updatePayload, lead);
+        if (lostStatusGuardResult.prevented) {
+          console.info(
+            `[API /api/v1/companies/${leadId}] Preserved Lost status (${lostStatusGuardResult.preservedStatus}); stripped fields: ${lostStatusGuardResult.strippedFields.join(', ')}`
+          );
+          if (!alertedIds.has(leadId)) {
+            alertedIds.add(leadId);
+            void notifyLostCustomerStatusMismatch({
+              leadId,
+              collectionName,
+              endpoint: `/api/v1/companies/${rawId} (${req.method})`,
+              existingData: lead,
+              attemptedValues: attemptedStatusValues,
+              strippedFields: lostStatusGuardResult.strippedFields,
+              preservedStatus: lostStatusGuardResult.preservedStatus,
+            });
+          }
+        }
         updatePayload.searchKeywords = generateSearchKeywords({
           ...lead,
           ...updatePayload,

@@ -153,7 +153,14 @@ import {
   type ScheduledServiceChangeInput,
   type ServiceSegmentTag,
 } from '@/lib/service-period-proration';
-import { isSignedOrWonCompany, isLostCustomerOrLead, canEditCompanyInvoicingAndFuelRules, isFranchiseeRole as checkIsFranchiseeRole } from '@/lib/lead-permissions';
+import {
+  isSignedOrWonCompany,
+  isLostCustomerOrLead,
+  canEditCompanyInvoicingAndFuelRules,
+  canEditLockedHeadOfficeInvoice,
+  isFranchiseeRole as checkIsFranchiseeRole,
+} from '@/lib/lead-permissions';
+import { isCompanyOwnedFranchisee } from '@/lib/accounting-types';
 import {
   calculateBillableLineItemsTotal,
   validateCogsLineItemMemos,
@@ -707,12 +714,35 @@ export function CreateInvoiceWorkbench({
       isDashbackCustomer(company, validExistingMonthInvoice))
   );
 
+  const [franchiseesList, setFranchiseesList] = useState<Franchisee[]>([]);
+
+  const isHeadOfficeOwned = useMemo(() => {
+    const franId = String((company as any)?.franchiseeId || '').trim();
+    const franName = String(
+      company?.franchisee || (validExistingMonthInvoice as any)?.franchisee || ''
+    ).trim();
+    const matched = franchiseesList.find(
+      (f) =>
+        (franId && (String(f.internalId || '') === franId || String(f.id || '') === franId)) ||
+        (franName && String(f.name || '').trim().toLowerCase() === franName.toLowerCase())
+    );
+    return (
+      (validExistingMonthInvoice as any)?.isCompanyOwned === true ||
+      isCompanyOwnedFranchisee(matched || null, franName)
+    );
+  }, [company, validExistingMonthInvoice, franchiseesList]);
+
   const hasExistingInvoice = Boolean(submittedInvoiceId || validExistingMonthInvoice);
   const isRawPeriodOrInvoiceLocked = Boolean(
     isMonthLocked || (validExistingMonthInvoice as any)?.isLocked
   );
+  const canOverridePeriodLock = Boolean(
+    isSuperAdmin ||
+      (hasExistingInvoice &&
+        canEditLockedHeadOfficeInvoice(userProfile, isSuperAdmin, isHeadOfficeOwned))
+  );
   const isPeriodCompletedLocked = Boolean(
-    (isRawPeriodOrInvoiceLocked && !isSuperAdmin) ||
+    (isRawPeriodOrInvoiceLocked && !canOverridePeriodLock) ||
     isRestrictedPartnerForFranchisee
   );
   const isInvoiceLocked = Boolean(
@@ -892,7 +922,6 @@ export function CreateInvoiceWorkbench({
   const [customerId, setCustomerId] = useState<string>('');
   const [franchiseeId, setFranchiseeId] = useState<string>('');
   const [franchiseeName, setFranchiseeName] = useState<string>('');
-  const [franchiseesList, setFranchiseesList] = useState<Franchisee[]>([]);
   const [loadingFranchisees, setLoadingFranchisees] = useState<boolean>(false);
   const [isFranchiseePickerOpen, setIsFranchiseePickerOpen] = useState<boolean>(false);
   const [franchiseeFilterQuery, setFranchiseeFilterQuery] = useState<string>('');

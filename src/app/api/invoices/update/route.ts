@@ -17,7 +17,13 @@ import {
   calculateFuelSurchargeAmount,
 } from '@/lib/invoice-services-catalog';
 import { calculateMonthlyValue } from '@/lib/mrr';
-import { canAccessCustomerInvoicing, isFranchiseeRole, isLostCustomerOrLead } from '@/lib/lead-permissions';
+import {
+  canAccessCustomerInvoicing,
+  canEditLockedHeadOfficeInvoice,
+  isFranchiseeRole,
+  isLostCustomerOrLead,
+} from '@/lib/lead-permissions';
+import { isCompanyOwnedFranchisee } from '@/lib/accounting-types';
 import { isDashbackCustomer, isNpPrefixedCustomer } from '@/lib/special-customer-utils';
 import { syncFranchiseeBillAndLedgerForInvoice } from '@/lib/accounting-server';
 import { markCapturedExtrasAsInvoiced } from '@/lib/captured-extras-server';
@@ -346,7 +352,58 @@ async function handleInvoiceUpdate(req: NextRequest) {
           ))
     );
 
-    if (isInvoiceLocked && !isSuperAdminRequestor) {
+    let canEditLocked = isSuperAdminRequestor;
+    if (isInvoiceLocked && !canEditLocked) {
+      const effectiveRequestorProfile = requestorUserData || {
+        role: requestorRole as any,
+        activeRole: requestorRole as any,
+      };
+      // Only query franchisees if the requestor holds a Finance / Finance Manager / Admin role
+      if (canEditLockedHeadOfficeInvoice(effectiveRequestorProfile, false, true)) {
+        const franchiseeNameForOwnership = String(
+          compDataForAuth.franchisee || existingInvoiceData?.franchisee || ''
+        ).trim();
+        const franchiseeIdForOwnership = String(
+          compDataForAuth.franchiseeId || existingInvoiceData?.franchiseeId || ''
+        ).trim();
+
+        let isHeadOfficeOwned =
+          (existingInvoiceData as any)?.isCompanyOwned === true ||
+          isCompanyOwnedFranchisee(null, franchiseeNameForOwnership);
+
+        if (!isHeadOfficeOwned && franchiseeIdForOwnership) {
+          const franDoc = await db
+            .collection('franchisees')
+            .doc(franchiseeIdForOwnership)
+            .get()
+            .catch(() => null);
+          if (franDoc?.exists && isCompanyOwnedFranchisee(franDoc.data(), franchiseeNameForOwnership)) {
+            isHeadOfficeOwned = true;
+          }
+        }
+
+        if (!isHeadOfficeOwned && franchiseeNameForOwnership) {
+          const franQuery = await db
+            .collection('franchisees')
+            .where('name', '==', franchiseeNameForOwnership)
+            .limit(1)
+            .get()
+            .catch(() => null);
+          const matchedDoc = franQuery?.docs?.[0];
+          if (matchedDoc?.exists && isCompanyOwnedFranchisee(matchedDoc.data(), franchiseeNameForOwnership)) {
+            isHeadOfficeOwned = true;
+          }
+        }
+
+        canEditLocked = canEditLockedHeadOfficeInvoice(
+          effectiveRequestorProfile,
+          false,
+          isHeadOfficeOwned
+        );
+      }
+    }
+
+    if (isInvoiceLocked && !canEditLocked) {
       return NextResponse.json(
         {
           success: false,

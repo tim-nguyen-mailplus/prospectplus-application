@@ -208,3 +208,47 @@ export function guardAgainstExternalCancellationOverwrite(
     preservedReason,
   };
 }
+
+function isLostStatusValue(val: unknown): boolean {
+  const norm = normalizeStatus(val);
+  return Boolean(norm && (LOST_STATUS_SET.has(norm) || norm.includes('lost')));
+}
+
+/**
+ * Prevents external NetSuite/API sync payloads from reverting an already-cancelled
+ * (`Lost` / `Lost Customer`) record back to `Signed`, `Won`, `Customer - Signed`, etc.
+ */
+export function guardAgainstLostCustomerStatusOverwrite(
+  updateData: Record<string, any>,
+  existingData: Record<string, any> | null | undefined
+): { prevented: boolean; strippedFields: string[]; preservedStatus: string } {
+  const existingIsLost =
+    isLostStatusValue(existingData?.customerStatus) ||
+    isLostStatusValue(existingData?.status);
+
+  const preservedStatus = String(
+    existingData?.customerStatus || existingData?.status || ''
+  ).trim();
+
+  if (!existingIsLost) {
+    return { prevented: false, strippedFields: [], preservedStatus };
+  }
+
+  const strippedFields: string[] = [];
+  for (const field of ['customerStatus', 'status', 'netsuiteLeadStatus'] as const) {
+    if (
+      Object.prototype.hasOwnProperty.call(updateData, field) &&
+      updateData[field] !== undefined &&
+      !isLostStatusValue(updateData[field])
+    ) {
+      strippedFields.push(field);
+      delete updateData[field];
+    }
+  }
+
+  return {
+    prevented: strippedFields.length > 0,
+    strippedFields,
+    preservedStatus,
+  };
+}

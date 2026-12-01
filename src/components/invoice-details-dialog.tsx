@@ -36,7 +36,7 @@ import {
   ReceiptText,
 } from 'lucide-react';
 import type { Invoice } from '@/lib/types';
-import type { FranchiseeBill } from '@/lib/accounting-types';
+import { isCompanyOwnedFranchisee, type FranchiseeBill } from '@/lib/accounting-types';
 import { FranchiseeBillDialog } from '@/components/admin/franchisee-bill-dialog';
 import { RaiseCreditMemoDialog } from '@/components/raise-credit-memo-dialog';
 import {
@@ -51,7 +51,10 @@ import {
 } from '@/lib/utils';
 import { format, addDays } from 'date-fns';
 import { useAuth } from '@/hooks/use-auth';
-import { canAccessAccountingAndFinance } from '@/lib/lead-permissions';
+import {
+  canAccessAccountingAndFinance,
+  canEditLockedHeadOfficeInvoice,
+} from '@/lib/lead-permissions';
 import {
   canCreateCustomerInvoice,
   STANDARD_NETSUITE_SERVICES,
@@ -97,6 +100,7 @@ interface InvoiceDetailsDialogProps {
   };
   franchiseeName?: string;
   isLocked?: boolean;
+  isCompanyOwned?: boolean;
   onInvoiceDeleted?: (invoiceId: string) => void;
   onInvoiceUpdated?: (updatedInvoice: Invoice) => void;
 }
@@ -116,6 +120,7 @@ export function InvoiceDetailsDialog({
   companyAddress,
   franchiseeName,
   isLocked,
+  isCompanyOwned,
   onInvoiceDeleted,
   onInvoiceUpdated,
 }: InvoiceDetailsDialogProps) {
@@ -142,7 +147,19 @@ export function InvoiceDetailsDialog({
   const [catalogItems, setCatalogItems] = useState<ServiceCatalogItem[]>([]);
 
   const isInvoiceLocked = Boolean(isLocked || (localInvoice as any)?.isLocked || (invoice as any)?.isLocked);
-  const canEdit = canCreateCustomerInvoice(userProfile, isSuperAdmin) && (!isInvoiceLocked || isSuperAdmin);
+  const isHeadOfficeOwned = Boolean(
+    isCompanyOwned ||
+      (localInvoice as any)?.isCompanyOwned === true ||
+      (invoice as any)?.isCompanyOwned === true ||
+      isCompanyOwnedFranchisee(
+        null,
+        franchiseeName || (localInvoice as any)?.franchisee || (invoice as any)?.franchisee
+      )
+  );
+  const canEdit =
+    canCreateCustomerInvoice(userProfile, isSuperAdmin) &&
+    (!isInvoiceLocked ||
+      canEditLockedHeadOfficeInvoice(userProfile, isSuperAdmin, isHeadOfficeOwned));
   const canViewAccounting = canAccessAccountingAndFinance(userProfile, isSuperAdmin, user?.uid);
 
   useEffect(() => {

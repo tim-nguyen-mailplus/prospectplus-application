@@ -682,6 +682,72 @@ export function canEditCompanyInvoicingAndFuelRules(
 export const canManageCompanyInvoicingRules = canEditCompanyInvoicingAndFuelRules;
 
 /**
+ * Determines whether a user (SuperAdmin, Admin, Finance, or Finance Manager)
+ * can edit a locked customer invoice after monthly invoicing is marked complete.
+ * - SuperAdmins can edit any locked invoice.
+ * - Finance, Finance Managers, and Admins can edit locked invoices for Head Office
+ *   (company-owned) franchisees.
+ * - Franchisee roles (including role-switched users) are never allowed to edit locked invoices.
+ */
+export function canEditLockedHeadOfficeInvoice(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false,
+  isHeadOfficeOwned: boolean = false
+): boolean {
+  if (!userProfile) return false;
+
+  const activeRoleLower = String(
+    userProfile.activeRole || userProfile.defaultRole || userProfile.role || ''
+  )
+    .toLowerCase()
+    .trim();
+
+  if (activeRoleLower === 'franchisee' || activeRoleLower.includes('franchisee')) {
+    return false;
+  }
+
+  if (!activeRoleLower && isFranchiseeRole(userProfile)) {
+    return false;
+  }
+
+  if (
+    isSuperAdmin ||
+    Boolean((userProfile as any)?.superAdmin) ||
+    Boolean((userProfile as any)?.isSuperAdmin) ||
+    Boolean(userProfile.uid && SUPER_ADMIN_UIDS.includes(userProfile.uid)) ||
+    ['superadmin', 'super admin', 'super user'].includes(activeRoleLower)
+  ) {
+    return true;
+  }
+
+  if (!isHeadOfficeOwned) {
+    return false;
+  }
+
+  const headOfficeEditorRoles = [
+    'admin',
+    'finance',
+    'finance manager',
+    'finanace manager',
+  ];
+
+  if (headOfficeEditorRoles.includes(activeRoleLower)) {
+    return true;
+  }
+
+  if (!userProfile.activeRole) {
+    const assignedRoles = (userProfile.assignedRoles || []).map((r) =>
+      String(r).toLowerCase().trim()
+    );
+    if (assignedRoles.some((r) => headOfficeEditorRoles.includes(r))) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
  * Determines whether a user can directly deactivate or reactivate a customer in RTA (ShipMate).
  * Strictly restricted to Admin, SuperAdmin, and Finance team roles.
  */

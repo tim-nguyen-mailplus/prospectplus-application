@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
-import { canAccessAskProspectPlus, canAccessDebtReporting } from '@/lib/lead-permissions';
+import {
+  canAccessAskProspectPlus,
+  canAccessDebtReporting,
+  canEditLockedHeadOfficeInvoice,
+} from '@/lib/lead-permissions';
 import { buildSearchDiagnostic } from '@/lib/ask/query-spec';
 
 function runTests() {
@@ -87,6 +91,19 @@ function runTests() {
   assert.equal(canAccessDebtReporting({ uid: 'u-fm', activeRole: 'Finance Manager' as any }), true, 'Finance Manager must be allowed');
   assert.equal(canAccessDebtReporting({ uid: 'u-admin', activeRole: 'admin' as any }), true, 'Admin must be allowed');
   assert.equal(canAccessDebtReporting({ uid: 'u-sa', activeRole: 'superadmin' as any }, true), true, 'SuperAdmin must be allowed');
+  passed++;
+
+  // 7. canEditLockedHeadOfficeInvoice allows SuperAdmin always, and Finance / Finance Manager / Admin for head-office-owned franchisees
+  assert.equal(canEditLockedHeadOfficeInvoice(null, false, true), false);
+  assert.equal(canEditLockedHeadOfficeInvoice({ uid: 'u-fin', activeRole: 'Finance' as any }, false, false), false, 'Finance cannot edit locked non-HO invoice');
+  assert.equal(canEditLockedHeadOfficeInvoice({ uid: 'u-fin', activeRole: 'Finance' as any }, false, true), true, 'Finance can edit locked HO invoice');
+  assert.equal(canEditLockedHeadOfficeInvoice({ uid: 'u-fm', activeRole: 'Finance Manager' as any }, false, true), true, 'Finance Manager can edit locked HO invoice');
+  assert.equal(canEditLockedHeadOfficeInvoice({ uid: 'u-admin', activeRole: 'admin' as any }, false, true), true, 'Admin can edit locked HO invoice');
+  assert.equal(canEditLockedHeadOfficeInvoice({ uid: 'u-admin', activeRole: 'admin' as any }, false, false), false, 'Admin cannot edit locked non-HO invoice');
+  assert.equal(canEditLockedHeadOfficeInvoice({ uid: 'u-am', activeRole: 'Account Manager' as any }, false, true), false, 'Account Manager cannot edit locked HO invoice');
+  assert.equal(canEditLockedHeadOfficeInvoice({ uid: 'u-fran', activeRole: 'Franchisee' as any }, false, true), false, 'Franchisee cannot edit locked HO invoice');
+  assert.equal(canEditLockedHeadOfficeInvoice({ uid: 'u-sa', activeRole: 'Franchisee' as any }, true, true), false, 'SuperAdmin switched to Franchisee cannot edit locked HO invoice');
+  assert.equal(canEditLockedHeadOfficeInvoice({ uid: 'u-sa', activeRole: 'superadmin' as any }, true, false), true, 'SuperAdmin can edit any locked invoice');
   passed++;
 
   console.log(`All ${passed} test suites in lead-permissions.test.ts PASSED!`);
