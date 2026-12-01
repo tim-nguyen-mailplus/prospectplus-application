@@ -11,7 +11,7 @@ import {
 } from '@/lib/invoicing-completion-email';
 import { sendCSRequestNotificationEmail } from '@/lib/cancellation-email';
 import { findLeadByIdOrInternalId } from '@/lib/lead-lookup';
-import { canAccessCustomerInvoicing } from '@/lib/lead-permissions';
+import { canAccessCustomerInvoicing, isLostCustomerOrLead } from '@/lib/lead-permissions';
 import { canCreateCustomerInvoice } from '@/lib/invoice-services-catalog';
 
 const db = getFirestore(adminApp);
@@ -382,6 +382,11 @@ export async function POST(request: Request) {
             });
         }
       } else if (item.action === 'cancel') {
+        // Never revert or duplicate-cancel a customer that is already marked as Lost/Cancelled
+        if (isLostCustomerOrLead(existingLead as any)) {
+          continue;
+        }
+
         const cancellationReason = item.cancellationReason || 'Marked for cancellation during monthly invoicing';
         const cancellationDate = item.cancellationDate || todayDate;
         const cancellationTheme = item.cancellationTheme || 'Company Profile Request';

@@ -162,6 +162,10 @@ import {
 } from '@/lib/lead-permissions';
 import { isCompanyOwnedFranchisee } from '@/lib/accounting-types';
 import {
+  isHistoricalLockedBillingMonth,
+  isHistoricalLockedInvoice,
+} from '@/lib/customer-invoicing-utils';
+import {
   calculateBillableLineItemsTotal,
   validateCogsLineItemMemos,
   validateInvoiceLineItemsTotal,
@@ -733,17 +737,23 @@ export function CreateInvoiceWorkbench({
   }, [company, validExistingMonthInvoice, franchiseesList]);
 
   const hasExistingInvoice = Boolean(submittedInvoiceId || validExistingMonthInvoice);
+  const isHistoricalLocked = Boolean(
+    isHistoricalLockedBillingMonth(activeBillingYearMonth) ||
+      isHistoricalLockedInvoice(validExistingMonthInvoice)
+  );
   const isRawPeriodOrInvoiceLocked = Boolean(
-    isMonthLocked || (validExistingMonthInvoice as any)?.isLocked
+    isMonthLocked || (validExistingMonthInvoice as any)?.isLocked || isHistoricalLocked
   );
   const canOverridePeriodLock = Boolean(
-    isSuperAdmin ||
-      (hasExistingInvoice &&
-        canEditLockedHeadOfficeInvoice(userProfile, isSuperAdmin, isHeadOfficeOwned))
+    !isHistoricalLocked &&
+      (isSuperAdmin ||
+        (hasExistingInvoice &&
+          canEditLockedHeadOfficeInvoice(userProfile, isSuperAdmin, isHeadOfficeOwned)))
   );
   const isPeriodCompletedLocked = Boolean(
     (isRawPeriodOrInvoiceLocked && !canOverridePeriodLock) ||
-    isRestrictedPartnerForFranchisee
+      isRestrictedPartnerForFranchisee ||
+      isHistoricalLocked
   );
   const isInvoiceLocked = Boolean(
     (hasExistingInvoice && !isEditingExistingInvoice) || isPeriodCompletedLocked
@@ -7949,7 +7959,9 @@ export function CreateInvoiceWorkbench({
               ) : isPeriodCompletedLocked ? (
                 <div className="w-full h-10 rounded-lg bg-slate-100 border border-slate-300 text-slate-700 font-bold text-xs flex items-center justify-center gap-2">
                   <Lock className="w-4 h-4 text-slate-600" />
-                  Monthly Invoicing Completed &amp; Locked
+                  {isHistoricalLocked
+                    ? 'Historical Period Locked (Oct 2026 & Earlier)'
+                    : 'Monthly Invoicing Completed & Locked'}
                 </div>
               ) : (
                 <Button

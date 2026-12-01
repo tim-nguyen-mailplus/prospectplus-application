@@ -7,6 +7,11 @@ import {
   matchesInvoiceCreatedDateRange,
   matchesInvoiceIdQuery,
   sortCustomerInvoicingCompanies,
+  HISTORICAL_INVOICE_LOCK_MAX_MONTH,
+  extractYearMonthFromDateValue,
+  resolveInvoiceBillingMonth,
+  isHistoricalLockedBillingMonth,
+  isHistoricalLockedInvoice,
 } from './customer-invoicing-utils';
 import type { Invoice, Lead } from './types';
 
@@ -258,5 +263,48 @@ describe('matchesInvoiceIdQuery', () => {
 
     const byFirestoreId = makeInvoice({ id: 'INV4000789' });
     assert.equal(matchesInvoiceIdQuery(byFirestoreId, 'INV4000789'), true);
+  });
+});
+
+describe('historical invoice lock (Oct 2026 and earlier)', () => {
+  it('extractYearMonthFromDateValue parses YYYY-MM, YYYY-MM-DD, DD/MM/YYYY, and ISO timestamps', () => {
+    assert.equal(extractYearMonthFromDateValue('2026-10'), '2026-10');
+    assert.equal(extractYearMonthFromDateValue('2026-10-31'), '2026-10');
+    assert.equal(extractYearMonthFromDateValue('2026-10-31T00:00:00.000Z'), '2026-10');
+    assert.equal(extractYearMonthFromDateValue('31/10/2026'), '2026-10');
+    assert.equal(extractYearMonthFromDateValue('1/9/26'), '2026-09');
+    assert.equal(extractYearMonthFromDateValue(''), '');
+    assert.equal(extractYearMonthFromDateValue(null), '');
+  });
+
+  it('isHistoricalLockedBillingMonth locks Oct 2026 and earlier and leaves Nov 2026+ unlocked', () => {
+    assert.equal(HISTORICAL_INVOICE_LOCK_MAX_MONTH, '2026-10');
+    assert.equal(isHistoricalLockedBillingMonth('2026-10'), true);
+    assert.equal(isHistoricalLockedBillingMonth('2026-09'), true);
+    assert.equal(isHistoricalLockedBillingMonth('2025-12'), true);
+    assert.equal(isHistoricalLockedBillingMonth('2026-11'), false);
+    assert.equal(isHistoricalLockedBillingMonth('2026-12'), false);
+    assert.equal(isHistoricalLockedBillingMonth(''), false);
+    assert.equal(isHistoricalLockedBillingMonth(null), false);
+  });
+
+  it('resolveInvoiceBillingMonth prefers billing/period fields over createdAt', () => {
+    const invCreatedLater = makeInvoice({
+      invoiceDate: '31/10/2026',
+      createdAt: '2026-11-02T09:00:00.000Z',
+    });
+    assert.equal(resolveInvoiceBillingMonth(invCreatedLater), '2026-10');
+    assert.equal(isHistoricalLockedInvoice(invCreatedLater), true);
+  });
+
+  it('isHistoricalLockedInvoice locks Oct 2026 invoices even with fallback Nov 2026 and unlocks Nov 2026 invoices', () => {
+    const octInv = makeInvoice({ invoiceDate: '2026-10-31' });
+    assert.equal(isHistoricalLockedInvoice(octInv, '2026-11'), true);
+
+    const novInv = makeInvoice({ invoiceDate: '2026-11-30' });
+    assert.equal(isHistoricalLockedInvoice(novInv, '2026-11'), false);
+
+    assert.equal(isHistoricalLockedInvoice(null, '2026-10'), true);
+    assert.equal(isHistoricalLockedInvoice(null, '2026-11'), false);
   });
 });

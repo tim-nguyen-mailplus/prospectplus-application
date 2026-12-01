@@ -61,6 +61,7 @@ import {
   resolveServiceCatalogItem,
   ServiceCatalogItem,
 } from '@/lib/invoice-services-catalog';
+import { isHistoricalLockedInvoice } from '@/lib/customer-invoicing-utils';
 import { firestore } from '@/lib/firebase';
 import { collection, doc, getDoc, getDocs, limit, query, where } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
@@ -146,7 +147,13 @@ export function InvoiceDetailsDialog({
   const [editAdminFeeRate, setEditAdminFeeRate] = useState(9.0);
   const [catalogItems, setCatalogItems] = useState<ServiceCatalogItem[]>([]);
 
-  const isInvoiceLocked = Boolean(isLocked || (localInvoice as any)?.isLocked || (invoice as any)?.isLocked);
+  const isHistoricalLocked = isHistoricalLockedInvoice(localInvoice || invoice);
+  const isInvoiceLocked = Boolean(
+    isLocked ||
+      (localInvoice as any)?.isLocked ||
+      (invoice as any)?.isLocked ||
+      isHistoricalLocked
+  );
   const isHeadOfficeOwned = Boolean(
     isCompanyOwned ||
       (localInvoice as any)?.isCompanyOwned === true ||
@@ -157,6 +164,7 @@ export function InvoiceDetailsDialog({
       )
   );
   const canEdit =
+    !isHistoricalLocked &&
     canCreateCustomerInvoice(userProfile, isSuperAdmin) &&
     (!isInvoiceLocked ||
       canEditLockedHeadOfficeInvoice(userProfile, isSuperAdmin, isHeadOfficeOwned));

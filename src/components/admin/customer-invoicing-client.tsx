@@ -97,6 +97,8 @@ import {
   matchesInvoiceCreatedDateRange,
   matchesInvoiceIdQuery,
   sortCustomerInvoicingCompanies,
+  isHistoricalLockedBillingMonth,
+  isHistoricalLockedInvoice,
   type InvoicingSortColumn,
   type InvoicingSortDirection,
 } from '@/lib/customer-invoicing-utils';
@@ -1046,7 +1048,10 @@ export function CustomerInvoicingClient() {
           signedWonOnly = signedWonOnly.filter((c) => canFranchiseeAccessLead(c, scopedProfile));
         }
 
-        signedWonOnly = signedWonOnly.filter((c) => isEligibleOrNpCustomerForInvoicing(c));
+        const companiesById = new Map(data.map((c) => [c.id, c]));
+        signedWonOnly = signedWonOnly.filter((c) =>
+          isEligibleOrNpCustomerForInvoicing(c, companiesById)
+        );
 
         signedWonOnly.sort((a, b) =>
           (a.companyName || '').localeCompare(b.companyName || '')
@@ -1957,6 +1962,7 @@ export function CustomerInvoicingClient() {
 
   // Monthly statistics & Uninvoiced customers list for the active franchisee scope
   const monthlyStats = useMemo(() => {
+    let totalSigned = 0;
     let invoicedCount = 0;
     let totalInvoicedAmount = 0;
     const uninvoicedList: Lead[] = [];
@@ -1964,10 +1970,12 @@ export function CustomerInvoicingClient() {
     for (const c of visibleFranchiseeScopedCompanies) {
       const inv = monthInvoicesMap[c.id];
       if (inv) {
+        totalSigned++;
         invoicedCount++;
         const amt = Number(inv.invoiceTotal ?? (inv as any).totalAmount ?? 0);
         if (!isNaN(amt)) totalInvoicedAmount += amt;
-      } else {
+      } else if (!isLostCustomerOrLead(c)) {
+        totalSigned++;
         const lastInv = lastInvoicesMap[c.id];
         const isRestrictedForFranchisee =
           isFranchisee && (isNpPrefixedCustomer(c) || isDashbackCustomer(c, lastInv));
@@ -1978,7 +1986,7 @@ export function CustomerInvoicingClient() {
     }
 
     return {
-      totalSigned: visibleFranchiseeScopedCompanies.length,
+      totalSigned,
       invoicedCount,
       notInvoicedCount: uninvoicedList.length,
       totalInvoicedAmount,
@@ -2048,6 +2056,7 @@ export function CustomerInvoicingClient() {
     }
 
     for (const c of companies) {
+      if (!isEligibleCustomerForBillingMonth(c, selectedMonth)) continue;
       const fName = resolveFranchiseeDisplayName(c.franchisee, c, franchisees) || (c.franchisee || '').trim();
       if (!fName || !byFranchisee[fName]) continue;
       const invs = groupedInvoices[c.id] || [];
@@ -2057,6 +2066,9 @@ export function CustomerInvoicingClient() {
           extractInvoiceYearMonth(inv).includes(selectedMonth)
       );
       if (isNpPrefixedCustomer(c) && !monthInv) {
+        continue;
+      }
+      if (isLostCustomerOrLead(c) && !monthInv) {
         continue;
       }
       byFranchisee[fName].totalSigned += 1;
@@ -2777,6 +2789,7 @@ export function CustomerInvoicingClient() {
     toast,
   ]);
 
+  const isSelectedMonthHistoricalLocked = isHistoricalLockedBillingMonth(selectedMonth);
   const firstUninvoicedCustomer = monthlyStats.uninvoicedList[0] || null;
 
   if (loading || loadingInvoices) {
@@ -2808,7 +2821,7 @@ export function CustomerInvoicingClient() {
         actions={
           <>
             <div className="flex flex-wrap items-center gap-2">
-              {firstUninvoicedCustomer && (
+              {firstUninvoicedCustomer && !isSelectedMonthHistoricalLocked && (
                 <Button
                   size="sm"
                   variant="outline"
@@ -2984,7 +2997,7 @@ export function CustomerInvoicingClient() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {firstUninvoicedCustomer && (
+              {firstUninvoicedCustomer && !isSelectedMonthHistoricalLocked && (
                 <Button
                   size="sm"
                   variant="outline"
@@ -5026,9 +5039,7 @@ export function CustomerInvoicingClient() {
                             {(() => {
                               const cancelYmd = resolveCompanyCancellationYmd(company);
                               const isLostCancelled =
-                                isLostCustomerOrLead(company) &&
-                                Boolean(cancelYmd) &&
-                                cancelYmd!.startsWith(selectedMonth);
+                                isLostCustomerOrLead(company) && Boolean(cancelYmd);
                               if (!isLostCancelled || !cancelYmd) return null;
                               return (
                                 <div className="flex flex-wrap items-center gap-1.5 mt-1">
@@ -5253,73 +5264,84 @@ export function CustomerInvoicingClient() {
 
                         {/* Action Button */}
                         <TableCell className="text-right">
-                          {isInvoicedForMonth ? (
-                            <div className="flex items-center justify-end gap-1.5">
-                              {((monthCompletion || (monthInvoice as any)?.isLocked) &&
+                          {isInvoicedForMonth ? (() => {
+                            const isRowHistoricalLocked = isHistoricalLockedInvoice(
+                              monthInvoice,
+                              selectedMonth
+                            );
+                            const isRowLockedReadOnly =
+                              isRowHistoricalLocked ||
+                              ((monthCompletion || (monthInvoice as any)?.isLocked) &&
                                 !canEditLockedHeadOfficeInvoice(
                                   userProfile,
                                   isSuperAdmin,
                                   isCompanyHeadOfficeOwned(company)
                                 )) ||
                               isDashbackAccount ||
-                              (isFranchisee && isNpCustomer) ? (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() => {
-                                    if (monthInvoice) {
-                                      setSelectedInvoice(monthInvoice);
-                                      setSelectedInvoiceCompany(company);
+                              (isFranchisee && isNpCustomer);
+                            return (
+                              <div className="flex items-center justify-end gap-1.5">
+                                {isRowLockedReadOnly ? (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => {
+                                      if (monthInvoice) {
+                                        setSelectedInvoice(monthInvoice);
+                                        setSelectedInvoiceCompany(company);
+                                      }
+                                    }}
+                                    className="border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 font-semibold text-xs h-8 px-3"
+                                    title={
+                                      isRowHistoricalLocked
+                                        ? 'Invoices from Oct 2026 and earlier are permanently locked — view only'
+                                        : isDashbackAccount
+                                          ? 'Dashback invoices are auto-generated in NetSuite and synced to Prospect+ — view only'
+                                          : isFranchisee && isNpCustomer
+                                            ? 'NP - customer invoices are managed by Admin — view only'
+                                            : 'Monthly invoicing is completed and locked — view only'
                                     }
-                                  }}
-                                  className="border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 font-semibold text-xs h-8 px-3"
-                                  title={
-                                    isDashbackAccount
-                                      ? 'Dashback invoices are auto-generated in NetSuite and synced to Prospect+ — view only'
+                                  >
+                                    <Lock className="h-3.5 w-3.5 mr-1.5 text-slate-600" />
+                                    {isDashbackAccount
+                                      ? 'View (NS Auto)'
                                       : isFranchisee && isNpCustomer
-                                        ? 'NP - customer invoices are managed by Admin — view only'
-                                        : 'Monthly invoicing is completed and locked — view only'
-                                  }
-                                >
-                                  <Lock className="h-3.5 w-3.5 mr-1.5 text-slate-600" />
-                                  {isDashbackAccount
-                                    ? 'View (NS Auto)'
-                                    : isFranchisee && isNpCustomer
-                                      ? 'View (Admin Only)'
-                                      : 'View (Locked)'}
-                                </Button>
-                              ) : (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() =>
-                                    navigateToCustomerInvoiceWorkbench(company, filteredCompanies)
-                                  }
-                                  className={
-                                    monthCompletion || (monthInvoice as any)?.isLocked
-                                      ? 'border-amber-300 bg-amber-50/70 hover:bg-amber-100 text-amber-900 font-semibold text-xs h-8 px-3'
-                                      : 'border-emerald-300 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-900 font-semibold text-xs h-8 px-3'
-                                  }
-                                  title={
-                                    monthCompletion || (monthInvoice as any)?.isLocked
-                                      ? isSuperAdmin
-                                        ? 'Invoice is locked for this period — Superadmin edit override enabled'
-                                        : 'Invoice is locked for this period — Head Office edit override enabled'
-                                      : 'View or edit submitted invoice for this month'
-                                  }
-                                >
-                                  {monthCompletion || (monthInvoice as any)?.isLocked ? (
-                                    <Lock className="h-3.5 w-3.5 mr-1.5 text-amber-700" />
-                                  ) : (
-                                    <Eye className="h-3.5 w-3.5 mr-1.5 text-emerald-700" />
-                                  )}
-                                  {monthCompletion || (monthInvoice as any)?.isLocked
-                                    ? 'View / Edit (Locked)'
-                                    : 'View / Edit'}
-                                </Button>
-                              )}
-                            </div>
-                          ) : isFranchisee && (isNpCustomer || isDashbackAccount) ? (
+                                        ? 'View (Admin Only)'
+                                        : 'View (Locked)'}
+                                  </Button>
+                                ) : (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() =>
+                                      navigateToCustomerInvoiceWorkbench(company, filteredCompanies)
+                                    }
+                                    className={
+                                      monthCompletion || (monthInvoice as any)?.isLocked
+                                        ? 'border-amber-300 bg-amber-50/70 hover:bg-amber-100 text-amber-900 font-semibold text-xs h-8 px-3'
+                                        : 'border-emerald-300 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-900 font-semibold text-xs h-8 px-3'
+                                    }
+                                    title={
+                                      monthCompletion || (monthInvoice as any)?.isLocked
+                                        ? isSuperAdmin
+                                          ? 'Invoice is locked for this period — Superadmin edit override enabled'
+                                          : 'Invoice is locked for this period — Head Office edit override enabled'
+                                        : 'View or edit submitted invoice for this month'
+                                    }
+                                  >
+                                    {monthCompletion || (monthInvoice as any)?.isLocked ? (
+                                      <Lock className="h-3.5 w-3.5 mr-1.5 text-amber-700" />
+                                    ) : (
+                                      <Eye className="h-3.5 w-3.5 mr-1.5 text-emerald-700" />
+                                    )}
+                                    {monthCompletion || (monthInvoice as any)?.isLocked
+                                      ? 'View / Edit (Locked)'
+                                      : 'View / Edit'}
+                                  </Button>
+                                )}
+                              </div>
+                            );
+                          })() : isFranchisee && (isNpCustomer || isDashbackAccount) ? (
                             <Button
                               size="sm"
                               variant="outline"
@@ -5334,12 +5356,16 @@ export function CustomerInvoicingClient() {
                               <Ban className="h-3.5 w-3.5 mr-1.5" />
                               {isDashbackAccount ? 'NS Auto Only' : 'Admin Only'}
                             </Button>
-                          ) : monthCompletion ? (
+                          ) : monthCompletion || isSelectedMonthHistoricalLocked ? (
                             <Button
                               size="sm"
                               variant="outline"
                               disabled
-                              title="Monthly invoicing for this period has been completed and locked"
+                              title={
+                                isSelectedMonthHistoricalLocked
+                                  ? 'Invoices from Oct 2026 and earlier are permanently locked'
+                                  : 'Monthly invoicing for this period has been completed and locked'
+                              }
                               className="border-slate-200 bg-slate-50 text-slate-400 font-medium text-xs h-8 px-3 cursor-not-allowed"
                             >
                               <Lock className="h-3.5 w-3.5 mr-1.5" />
@@ -5472,7 +5498,7 @@ export function CustomerInvoicingClient() {
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
-                {firstUninvoicedCustomer && (
+                {firstUninvoicedCustomer && !isSelectedMonthHistoricalLocked && (
                   <Button
                     size="sm"
                     variant="outline"
@@ -5512,7 +5538,11 @@ export function CustomerInvoicingClient() {
             }
           }}
           invoice={selectedInvoice}
-          isLocked={Boolean(monthCompletion) || Boolean((selectedInvoice as any)?.isLocked)}
+          isLocked={
+            Boolean(monthCompletion) ||
+            Boolean((selectedInvoice as any)?.isLocked) ||
+            isHistoricalLockedInvoice(selectedInvoice, selectedMonth)
+          }
           isCompanyOwned={isCompanyHeadOfficeOwned(selectedInvoiceCompany)}
           companyId={selectedInvoiceCompany?.id}
           companyName={selectedInvoiceCompany?.companyName}

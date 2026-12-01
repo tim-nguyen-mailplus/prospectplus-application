@@ -28,7 +28,7 @@ import { SearchableSelect, SearchableSelectOption } from '@/components/ui/search
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
 import { Lead, Invoice, Franchisee } from '@/lib/types';
-import { isFranchiseeRole, isSignedOrWonCompany, canFranchiseeAccessLead } from '@/lib/lead-permissions';
+import { isFranchiseeRole, isSignedOrWonCompany, isLostCustomerOrLead, canFranchiseeAccessLead } from '@/lib/lead-permissions';
 import { isEligibleCustomerForBillingMonth, buildCustomerQueueItem } from '@/lib/service-period-proration';
 import { isEligibleForCustomerInvoicingList, isNpPrefixedCustomer, isDashbackCustomer } from '@/lib/special-customer-utils';
 import { buildFranchiseeLookup, resolveFranchiseeDisplayName } from '@/lib/franchisee-resolver';
@@ -253,7 +253,10 @@ export function CompleteMonthlyInvoicingPageClient() {
           if (isFranchisee) {
             signedWonOnly = signedWonOnly.filter((c) => canFranchiseeAccessLead(c, userProfile));
           }
-          loadedCompanies = signedWonOnly.filter((c) => isEligibleForCustomerInvoicingList(c));
+          const companiesById = new Map(data.map((c) => [c.id, c]));
+          loadedCompanies = signedWonOnly.filter((c) =>
+            isEligibleForCustomerInvoicingList(c, companiesById)
+          );
         }
 
         setCompanies(loadedCompanies);
@@ -496,20 +499,25 @@ export function CompleteMonthlyInvoicingPageClient() {
     uninvoicedCustomers,
   } = useMemo(() => {
     let invoiced = 0;
+    let totalSigned = 0;
     let totalAmt = 0;
     const uninvoiced: Lead[] = [];
     for (const c of franchiseeScopedCompanies) {
       const inv = monthInvoicesMap[c.id];
       if (inv) {
+        totalSigned++;
         invoiced++;
         const amt = Number(inv.invoiceTotal ?? (inv as any).totalAmount ?? 0);
         if (!isNaN(amt)) totalAmt += amt;
-      } else if (!(isFranchisee && isDashbackCustomer(c))) {
-        uninvoiced.push(c);
+      } else if (!isLostCustomerOrLead(c)) {
+        totalSigned++;
+        if (!(isFranchisee && isDashbackCustomer(c))) {
+          uninvoiced.push(c);
+        }
       }
     }
     return {
-      totalSignedCustomers: franchiseeScopedCompanies.length,
+      totalSignedCustomers: totalSigned,
       invoicedCustomersCount: invoiced,
       totalInvoicedAmount: totalAmt,
       uninvoicedCustomers: uninvoiced,

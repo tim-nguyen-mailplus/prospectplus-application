@@ -1360,10 +1360,38 @@ export async function GET(request: NextRequest) {
           }
         }
       }
-      if (!isEligibleOrNpCustomerForInvoicing(mapped)) {
+      if (!isEligibleOrNpCustomerForInvoicing(mapped, companyDocsMap)) {
         continue;
       }
       signedCompanies.push(mapped);
+    }
+
+    // Resolve any linkedSpecialAccountId targets not already in companyDocsMap (e.g., franchisee-scoped queries)
+    const missingLinkedTargets = new Map<string, 'companies' | 'leads'>();
+    for (const c of signedCompanies) {
+      const linkedId = String(c.linkedSpecialAccountId || '').trim();
+      if (linkedId && !companyDocsMap.has(linkedId) && !missingLinkedTargets.has(linkedId)) {
+        const col =
+          (c as any).linkedSpecialAccountCollection === 'leads' ? 'leads' : 'companies';
+        missingLinkedTargets.set(linkedId, col);
+      }
+    }
+    if (missingLinkedTargets.size > 0) {
+      const refs = Array.from(missingLinkedTargets.entries()).map(([id, col]) =>
+        db.collection(col).doc(id)
+      );
+      const CHUNK = 100;
+      for (let i = 0; i < refs.length; i += CHUNK) {
+        const snapList = await db.getAll(...refs.slice(i, i + CHUNK));
+        for (const snap of snapList) {
+          if (snap.exists) {
+            companyDocsMap.set(snap.id, snap.data());
+          }
+        }
+      }
+      signedCompanies = signedCompanies.filter((c) =>
+        isEligibleOrNpCustomerForInvoicing(c, companyDocsMap)
+      );
     }
 
     signedCompanies.sort((a, b) =>

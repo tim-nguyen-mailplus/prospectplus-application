@@ -337,19 +337,19 @@ async function handleInvoiceUpdate(req: NextRequest) {
 
     const isSuperAdminRequestor = Boolean(
       (requestorUid && SUPER_ADMIN_UIDS.includes(String(requestorUid).trim())) ||
-        requestorUserData?.superAdmin ||
-        requestorUserData?.isSuperAdmin ||
-        (requestorUserData &&
-          ['superadmin', 'super user'].includes(
-            String(
-              requestorUserData.activeRole ||
-                requestorUserData.defaultRole ||
-                requestorUserData.role ||
-                ''
-            )
-              .trim()
-              .toLowerCase()
-          ))
+      requestorUserData?.superAdmin ||
+      requestorUserData?.isSuperAdmin ||
+      (requestorUserData &&
+        ['superadmin', 'super user'].includes(
+          String(
+            requestorUserData.activeRole ||
+            requestorUserData.defaultRole ||
+            requestorUserData.role ||
+            ''
+          )
+            .trim()
+            .toLowerCase()
+        ))
     );
 
     let canEditLocked = isSuperAdminRequestor;
@@ -418,10 +418,10 @@ async function handleInvoiceUpdate(req: NextRequest) {
     // Resolve NetSuite Internal Invoice ID (prefer invoiceInternalID if stored on the invoice)
     const targetNetSuiteInvoiceId = String(
       existingInvoiceData.invoiceInternalID ||
-        invoiceId ||
-        existingInvoiceData.invoiceDocumentID ||
-        existingInvoiceData.id ||
-        cleanInvoiceId
+      invoiceId ||
+      existingInvoiceData.invoiceDocumentID ||
+      existingInvoiceData.id ||
+      cleanInvoiceId
     )
       .trim()
       .replace(/^#/, '');
@@ -678,7 +678,7 @@ async function handleInvoiceUpdate(req: NextRequest) {
       fuelSurchargePercent !== undefined
         ? fuelSurchargePercent
         : existingInvoiceData.fuelSurchargePercent ?? 0;
-    const safeFuelSurchargePercent = isNaN( parseFloat(String(rawFuelPercent)))
+    const safeFuelSurchargePercent = isNaN(parseFloat(String(rawFuelPercent)))
       ? 0
       : parseFloat(String(rawFuelPercent));
 
@@ -830,25 +830,25 @@ async function handleInvoiceUpdate(req: NextRequest) {
       ...(dueDate ? { dueDate: String(dueDate), invoiceDueDate: String(dueDate) } : {}),
       ...(terms || customerInvoiceTerms
         ? {
-            terms: String(customerInvoiceTerms || terms),
-            customerInvoiceTerms: String(customerInvoiceTerms || terms),
-          }
+          terms: String(customerInvoiceTerms || terms),
+          customerInvoiceTerms: String(customerInvoiceTerms || terms),
+        }
         : {}),
       ...(invoiceType
         ? {
-            invoiceType: (() => {
-              const raw = String(invoiceType).trim();
-              const lower = raw.toLowerCase();
-              return !raw ||
-                raw === '- None -' ||
-                lower === 'service invoice' ||
-                lower === 'serivce invoice' ||
-                lower === 'serivce' ||
-                lower === 'standard service'
-                ? 'Service'
-                : raw;
-            })(),
-          }
+          invoiceType: (() => {
+            const raw = String(invoiceType).trim();
+            const lower = raw.toLowerCase();
+            return !raw ||
+              raw === '- None -' ||
+              lower === 'service invoice' ||
+              lower === 'serivce invoice' ||
+              lower === 'serivce' ||
+              lower === 'standard service'
+              ? 'Service'
+              : raw;
+          })(),
+        }
         : {}),
       ...(location !== undefined ? { location: location ? String(location) : null } : {}),
       ...(department !== undefined ? { department: department ? String(department) : null } : {}),
@@ -859,18 +859,18 @@ async function handleInvoiceUpdate(req: NextRequest) {
         ? { abn: companyAbn || null, companyAbn: companyAbn || null }
         : {}),
       ...(existingInvoiceData.maapBankAcctNo ||
-      maapBankAcctNo ||
-      companyDocSnap?.data()?.maapBankAcctNo ||
-      companyDocSnap?.data()?.maap_bank_acct_no
+        maapBankAcctNo ||
+        companyDocSnap?.data()?.maapBankAcctNo ||
+        companyDocSnap?.data()?.maap_bank_acct_no
         ? {
-            maapBankAcctNo: String(
-              existingInvoiceData.maapBankAcctNo ||
-                maapBankAcctNo ||
-                companyDocSnap?.data()?.maapBankAcctNo ||
-                companyDocSnap?.data()?.maap_bank_acct_no ||
-                ''
-            ).trim(),
-          }
+          maapBankAcctNo: String(
+            existingInvoiceData.maapBankAcctNo ||
+            maapBankAcctNo ||
+            companyDocSnap?.data()?.maapBankAcctNo ||
+            companyDocSnap?.data()?.maap_bank_acct_no ||
+            ''
+          ).trim(),
+        }
         : {}),
       updatedByUser: {
         uid: requestorUid || null,
@@ -1238,8 +1238,8 @@ async function handleInvoiceUpdate(req: NextRequest) {
         ...finalInvoiceData,
         ...(linkedBillData
           ? {
-              linkedBillId: linkedBillData.id,
-            }
+            linkedBillId: linkedBillData.id,
+          }
           : {}),
       },
       linkedBill: linkedBillData,

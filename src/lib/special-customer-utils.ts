@@ -93,14 +93,25 @@ export function resolveSpecialCustomerInfo(leadOrCompany?: Partial<Lead> | any):
 
   // Heuristic fallbacks
   const aType = String(leadOrCompany?.accountType || '').toLowerCase().trim();
-  const bucket = String(leadOrCompany?.bucket || '').toLowerCase().trim();
-  const source = String(leadOrCompany?.source || leadOrCompany?.leadSource || '').toLowerCase().trim();
+  const bucket = String(leadOrCompany?.bucket || leadOrCompany?.leadBucket || '').toLowerCase().trim();
+  const source = String(
+    leadOrCompany?.source || leadOrCompany?.leadSource || leadOrCompany?.customerSource || ''
+  )
+    .toLowerCase()
+    .trim();
+  const campaign = String(leadOrCompany?.campaign || leadOrCompany?.campaignName || '')
+    .toLowerCase()
+    .trim();
+  const linkedName = String(leadOrCompany?.linkedSpecialAccountName || '').trim();
 
   let resolvedType: SpecialCustomerType | undefined;
+  let forceEndCustomer = false;
   if (
     aType === 'secure cash' ||
+    aType === 'securecash' ||
     bucket === 'secure_cash' ||
     source.includes('secure cash') ||
+    campaign.includes('secure cash') ||
     /^\[?(?:sc|secure\s*cash)\]?\s*[-:–—]/i.test(rawName)
   ) {
     resolvedType = 'Secure Cash';
@@ -108,16 +119,23 @@ export function resolveSpecialCustomerInfo(leadOrCompany?: Partial<Lead> | any):
     aType === 'neopost' ||
     bucket === 'neopost' ||
     source.includes('neopost') ||
+    campaign.includes('neopost') ||
     /^\[?(?:neopost|neo\s*post|np)\]?\s*[-:–—]/i.test(rawName)
   ) {
     resolvedType = 'NeoPost';
+  } else if (!hasPrefix && /^\[?(?:sc|secure\s*cash)\]?\s*[-:–—]/i.test(linkedName)) {
+    resolvedType = 'Secure Cash';
+    forceEndCustomer = true;
+  } else if (!hasPrefix && /^\[?(?:neopost|neo\s*post|np)\]?\s*[-:–—]/i.test(linkedName)) {
+    resolvedType = 'NeoPost';
+    forceEndCustomer = true;
   }
 
   if (resolvedType) {
     return {
       isSpecial: true,
       type: resolvedType,
-      role: hasPrefix ? 'Parent Company' : 'End Customer',
+      role: forceEndCustomer ? 'End Customer' : hasPrefix ? 'Parent Company' : 'End Customer',
       cleanName,
       hasPrefix,
     };
@@ -152,11 +170,46 @@ export function isDashbackCustomer(
 }
 
 /**
+ * Returns true if a company is a Secure Cash End Customer based on its `linkedSpecialAccountId`
+ * pointing to a Secure Cash Parent Company in the provided lookup map/record.
+ */
+export function isLinkedSecureCashEndCustomer(
+  leadOrCompany?: Partial<Lead> | any,
+  lookupById?: Map<string, Partial<Lead> | any> | Record<string, Partial<Lead> | any>
+): boolean {
+  if (!leadOrCompany || !lookupById) return false;
+  const specInfo = resolveSpecialCustomerInfo(leadOrCompany);
+  if (specInfo.isSpecial && specInfo.type === 'Secure Cash') {
+    return !(
+      leadOrCompany.specialBillingRole === 'Parent Company' ||
+      specInfo.role === 'Parent Company'
+    );
+  }
+  const linkedId = String(leadOrCompany.linkedSpecialAccountId || '').trim();
+  if (!linkedId) return false;
+
+  const linkedRecord =
+    lookupById instanceof Map ? lookupById.get(linkedId) : lookupById[linkedId];
+  if (!linkedRecord) return false;
+
+  const linkedInfo = resolveSpecialCustomerInfo(linkedRecord);
+  return Boolean(
+    linkedInfo.isSpecial &&
+      linkedInfo.type === 'Secure Cash' &&
+      (linkedRecord.specialBillingRole === 'Parent Company' ||
+        linkedInfo.role === 'Parent Company')
+  );
+}
+
+/**
  * Returns true if a company should appear in the Customer Invoicing list.
  * Excludes companies whose name begins with "NP -" (their linked MailPlus accounts remain),
  * and for Secure Cash only includes Parent Company accounts.
  */
-export function isEligibleForCustomerInvoicingList(leadOrCompany?: Partial<Lead> | any): boolean {
+export function isEligibleForCustomerInvoicingList(
+  leadOrCompany?: Partial<Lead> | any,
+  lookupById?: Map<string, Partial<Lead> | any> | Record<string, Partial<Lead> | any>
+): boolean {
   if (!leadOrCompany) return false;
   if (isNpPrefixedCustomer(leadOrCompany)) {
     return false;
@@ -168,6 +221,9 @@ export function isEligibleForCustomerInvoicingList(leadOrCompany?: Partial<Lead>
       specInfo.role === 'Parent Company'
     );
   }
+  if (isLinkedSecureCashEndCustomer(leadOrCompany, lookupById)) {
+    return false;
+  }
   return true;
 }
 
@@ -175,8 +231,11 @@ export function isEligibleForCustomerInvoicingList(leadOrCompany?: Partial<Lead>
  * Returns true if a company is eligible for Customer Invoicing OR is an "NP -" customer
  * (so we can still fetch and display invoices already created for NP - customers).
  */
-export function isEligibleOrNpCustomerForInvoicing(leadOrCompany?: Partial<Lead> | any): boolean {
+export function isEligibleOrNpCustomerForInvoicing(
+  leadOrCompany?: Partial<Lead> | any,
+  lookupById?: Map<string, Partial<Lead> | any> | Record<string, Partial<Lead> | any>
+): boolean {
   if (!leadOrCompany) return false;
   if (isNpPrefixedCustomer(leadOrCompany)) return true;
-  return isEligibleForCustomerInvoicingList(leadOrCompany);
+  return isEligibleForCustomerInvoicingList(leadOrCompany, lookupById);
 }

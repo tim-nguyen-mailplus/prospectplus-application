@@ -266,3 +266,102 @@ export function sortCustomerInvoicingCompanies({
 
   return copy;
 }
+
+/**
+ * Invoices from October 2026 and earlier (`YYYY-MM <= '2026-10'`) are
+ * permanently locked historical periods and cannot be edited by any user.
+ */
+export const HISTORICAL_INVOICE_LOCK_MAX_MONTH = '2026-10';
+
+/**
+ * Extracts a `YYYY-MM` year-month string from flexible date inputs
+ * (YYYY-MM, YYYY-MM-DD, DD/MM/YYYY, Date, Firestore Timestamp, or ISO string).
+ * Returns empty string when missing or unparseable.
+ */
+export function extractYearMonthFromDateValue(raw: unknown): string {
+  if (!raw) return '';
+
+  if (typeof raw === 'string') {
+    const clean = raw.trim();
+    if (!clean) return '';
+
+    if (/^\d{4}-\d{2}$/.test(clean)) {
+      return clean;
+    }
+
+    const isoMatch = /^(\d{4})-(\d{2})-\d{2}/.exec(clean);
+    if (isoMatch) {
+      return `${isoMatch[1]}-${isoMatch[2]}`;
+    }
+
+    const slashMatch = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/.exec(clean);
+    if (slashMatch) {
+      const m = Number(slashMatch[2]);
+      const y = slashMatch[3].length === 2 ? `20${slashMatch[3]}` : slashMatch[3];
+      if (m >= 1 && m <= 12 && /^\d{4}$/.test(y)) {
+        return `${y}-${String(m).padStart(2, '0')}`;
+      }
+    }
+  }
+
+  const ts = parseFlexibleDateTimestamp(raw);
+  if (ts > 0) {
+    const dt = new Date(ts);
+    if (!isNaN(dt.getTime())) {
+      return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+    }
+  }
+
+  return '';
+}
+
+/**
+ * Resolves an invoice's `YYYY-MM` billing month, preferring explicit billing/period
+ * fields over invoice date and creation timestamps.
+ */
+export function resolveInvoiceBillingMonth(
+  inv: Partial<Invoice> | Record<string, any> | null | undefined
+): string {
+  if (!inv) return '';
+  const candidates = [
+    (inv as any).billingMonth,
+    (inv as any).lockedBillingMonth,
+    (inv as any).periodStartDate,
+    (inv as any).billingPeriodStart,
+    (inv as any).startDate,
+    (inv as any).periodEndDate,
+    inv.invoiceDate,
+    (inv as any).tranDate,
+    inv.createdAt,
+    (inv as any).dateCreated,
+  ];
+  for (const val of candidates) {
+    const ym = extractYearMonthFromDateValue(val);
+    if (ym) return ym;
+  }
+  return '';
+}
+
+/**
+ * Returns true if the given `YYYY-MM` billing month is in the locked historical
+ * window (Oct 2026 and earlier).
+ */
+export function isHistoricalLockedBillingMonth(billingMonth: string | null | undefined): boolean {
+  const clean = String(billingMonth || '').trim();
+  if (!/^\d{4}-\d{2}$/.test(clean)) return false;
+  return clean <= HISTORICAL_INVOICE_LOCK_MAX_MONTH;
+}
+
+/**
+ * Returns true if an invoice belongs to a locked historical period (Oct 2026 and earlier)
+ * and therefore cannot be edited by any user.
+ */
+export function isHistoricalLockedInvoice(
+  inv: Partial<Invoice> | Record<string, any> | null | undefined,
+  fallbackBillingMonth?: string | null
+): boolean {
+  const resolved =
+    resolveInvoiceBillingMonth(inv) ||
+    extractYearMonthFromDateValue(fallbackBillingMonth);
+  return isHistoricalLockedBillingMonth(resolved);
+}
