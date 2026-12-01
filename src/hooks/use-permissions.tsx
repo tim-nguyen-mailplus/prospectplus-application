@@ -280,6 +280,9 @@ export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
   btnReprocessNetSuite1900: [
     'admin', 'superadmin'
   ],
+  btnReprocessNetSuiteCancellation: [
+    'admin', 'superadmin'
+  ],
   btnResendSignupConfirmation: [
     'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
     'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',

@@ -231,6 +231,7 @@ import {
 import { ServiceSelectionDialog } from './service-selection-dialog'
 import { isMailPlusHeadOfficePhone, MAILPLUS_HEAD_OFFICE_PHONE_ERROR } from '@/lib/phone-utils'
 import { ReprocessNetSuite1900Dialog } from './reprocess-netsuite-1900-dialog'
+import { ReprocessNetSuiteCancellationDialog } from './reprocess-netsuite-cancellation-dialog'
 import { ManageServicesDialog } from './manage-services-dialog'
 import { CustomerRunScheduleCard } from '@/components/operations/customer-run-schedule-card'
 import { LocalMileAccessDialog } from './localmile-access-dialog'
@@ -2669,6 +2670,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [isAcceptedQuoteWarningOpen, setIsAcceptedQuoteWarningOpen] = useState(false);
   const [isReprocess1900Open, setIsReprocess1900Open] = useState(false);
   const [reprocess1900InitialScf, setReprocess1900InitialScf] = useState<any | null>(null);
+  const [isReprocessCancellationOpen, setIsReprocessCancellationOpen] = useState(false);
   const [editingServiceDescIdx, setEditingServiceDescIdx] = useState<number | null>(null);
   const [editingServiceDescValue, setEditingServiceDescValue] = useState<string>('');
   const [savingServiceDesc, setSavingServiceDesc] = useState<boolean>(false);
@@ -6448,6 +6450,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
 
   const isAdmin = userProfile?.activeRole === 'admin' || (userProfile?.activeRole as string)?.toLowerCase() === 'admin' || userProfile?.role === 'admin' || (userProfile?.activeRole as string)?.toLowerCase() === 'superadmin' || (userProfile?.role as string)?.toLowerCase() === 'superadmin' || isSuperAdmin;
   const canReprocessNetSuite1900 = canBtn('btnReprocessNetSuite1900');
+  const canReprocessNetSuiteCancellation = canBtn('btnReprocessNetSuiteCancellation');
   const isFinance = Boolean(
     userProfile?.activeRole && ['finance', 'debt management', 'finance manager', 'finanace manager'].includes(userProfile.activeRole.toLowerCase())
   );
@@ -13666,6 +13669,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                     isCompanyProfile ||
                     isSignedCustomer(lead) ||
                     canReprocessNetSuite1900 ||
+                    canReprocessNetSuiteCancellation ||
                     (isLpoNetworkBucket && canBtn('btnCancelCustomerDirectly'));
 
                   if (!hasSecondaryControls) return null;
@@ -13689,6 +13693,15 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                             }}
                           >
                             <RefreshCw className="mr-2 h-3.5 w-3.5 text-[#095c7b]" />Reprocess Quote / Signup (API 1900)
+                          </Button>
+                        )}
+                        {canReprocessNetSuiteCancellation && (isLostCustomerOrLead(lead) || Boolean((lead as any).cancellationDate || (lead as any).cancellationdate || (lead as any).cancellationReason || (lead as any).cancellationTheme)) && (
+                          <Button
+                            className="w-full justify-start font-medium bg-rose-50/70 hover:bg-rose-100/80 text-rose-700 border-rose-200 h-8 text-xs"
+                            variant="outline"
+                            onClick={() => setIsReprocessCancellationOpen(true)}
+                          >
+                            <RefreshCw className="mr-2 h-3.5 w-3.5 text-rose-600" />Reprocess Cancellation (API 2514)
                           </Button>
                         )}
                         {(isCompanyProfile || isSignedCustomer(lead)) && canBtn('btnResendSignupConfirmation') && (
@@ -14242,6 +14255,15 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
           contacts={contacts}
           scfs={scfLinks}
           initialScf={reprocess1900InitialScf}
+          onSuccess={refreshLeadData}
+        />
+      )}
+      {canReprocessNetSuiteCancellation && (
+        <ReprocessNetSuiteCancellationDialog
+          isOpen={isReprocessCancellationOpen}
+          onOpenChange={setIsReprocessCancellationOpen}
+          lead={lead}
+          isCompanyProfile={isCompanyProfile}
           onSuccess={refreshLeadData}
         />
       )}

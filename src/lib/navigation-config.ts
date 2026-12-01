@@ -908,6 +908,13 @@ export const APP_BUTTONS: ButtonFeatureDefinition[] = [
     description: 'Reprocess NetSuite API 1900 quote or signup payload',
   },
   {
+    id: 'btnReprocessNetSuiteCancellation',
+    label: 'Reprocess Cancellation (API 2514)',
+    category: 'Admin, LPO & NetSuite',
+    page: 'Lead & Company Profile',
+    description: 'Reprocess NetSuite API 2514 cancellation / Customer - Lost payload',
+  },
+  {
     id: 'btnResendSignupConfirmation',
     label: 'Resend Signup Confirmation',
     category: 'Admin, LPO & NetSuite',
