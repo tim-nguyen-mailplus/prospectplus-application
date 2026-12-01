@@ -5,6 +5,7 @@ import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import type { ServiceSelection } from '@/lib/types';
 import { calculateMonthlyValue } from '@/lib/mrr';
 import { areSameServiceItem, deduplicateCompanyServices, resolveCanonicalServiceIdentity } from '@/lib/invoice-services-catalog';
+import { logActivityServer } from '@/services/firebase-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -270,6 +271,14 @@ async function handleUpdateServices(
     primaryUpdates.customerStatus = 'Signed';
   }
   await companyRef.update(primaryUpdates);
+
+  const targetCollection = companyRef.path.startsWith('leads/') ? 'leads' : 'companies';
+  const serviceNames = finalServices.map((s: any) => s.name).filter(Boolean).join(', ');
+  logActivityServer(companyDocId, targetCollection, {
+    type: 'Update',
+    notes: `Services updated via API: ${finalServices.length} service(s)${serviceNames ? ` (${serviceNames})` : ''} — MRR $${calculatedMrr.toFixed(2)}.`,
+    author: 'API / Service Sync',
+  }).catch(() => { });
 
   // If doc also exists in companies collection (when target was leads), sync to companies collection as well
   if (companyRef.path.startsWith('leads/')) {

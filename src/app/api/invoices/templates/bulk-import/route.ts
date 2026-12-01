@@ -103,9 +103,9 @@ async function verifyTemplateImportAccess(
     uid,
     name: String(
       uData.displayName ||
-        uData.name ||
-        [uData.firstName, uData.lastName].filter(Boolean).join(' ') ||
-        'Administrator'
+      uData.name ||
+      [uData.firstName, uData.lastName].filter(Boolean).join(' ') ||
+      'Administrator'
     ).trim(),
     email: resolvedEmail,
     role: String(uData.activeRole || uData.role || (isSuper ? 'SuperAdmin' : 'Admin')).trim(),
@@ -477,34 +477,34 @@ export async function POST(req: NextRequest) {
 
         const resolvedItemType: 'service' | 'extra' =
           rawLine.itemType === 'extra' ||
-          matchedCat?.itemType === 'extra' ||
-          stdFixedMatch?.itemType === 'extra'
+            matchedCat?.itemType === 'extra' ||
+            stdFixedMatch?.itemType === 'extra'
             ? 'extra'
             : 'service';
 
         const resolvedItemId = String(
           matchedCat?.netsuiteItemId ||
-            matchedCat?.itemId ||
-            stdFixedMatch?.itemId ||
-            rawLine.itemId ||
-            (resolvedItemType === 'extra' ? '10999' : '509')
+          matchedCat?.itemId ||
+          stdFixedMatch?.itemId ||
+          rawLine.itemId ||
+          (resolvedItemType === 'extra' ? '10999' : '509')
         ).trim();
 
         const resolvedItemCode = String(
           matchedCat?.code ||
-            stdFixedMatch?.code ||
-            rawLine.itemCode ||
-            rawLine.serviceCode ||
-            rawLine.itemName ||
-            'Service'
+          stdFixedMatch?.code ||
+          rawLine.itemCode ||
+          rawLine.serviceCode ||
+          rawLine.itemName ||
+          'Service'
         ).trim();
 
         const resolvedItemName = String(
           matchedCat?.netsuiteItemName ||
-            matchedCat?.itemName ||
-            stdFixedMatch?.itemName ||
-            rawLine.itemName ||
-            resolvedItemCode
+          matchedCat?.itemName ||
+          stdFixedMatch?.itemName ||
+          rawLine.itemName ||
+          resolvedItemCode
         ).trim();
 
         const isFixedRate =
@@ -535,10 +535,10 @@ export async function POST(req: NextRequest) {
         const existingSelectedDays =
           resolvedItemType === 'service'
             ? getExistingCustomerServiceDays({
-                itemCode: resolvedItemCode,
-                itemName: resolvedItemName,
-                itemId: resolvedItemId,
-              })
+              itemCode: resolvedItemCode,
+              itemName: resolvedItemName,
+              itemId: resolvedItemId,
+            })
             : null;
 
         const { frequency: csvFrequency, isAutoCalculated: csvIsAutoCalc } =
@@ -626,9 +626,9 @@ export async function POST(req: NextRequest) {
       const includeAdminFee = companyAdminNotApplicable
         ? false
         : parseBoolYesNo(
-            item.includeAdminFee,
-            existingTemplate?.includeAdminFee ?? defaultIncludeAdminFee
-          );
+          item.includeAdminFee,
+          existingTemplate?.includeAdminFee ?? defaultIncludeAdminFee
+        );
 
       // Determine Fuel Surcharge applicability
       const companyFuelDisabled =
@@ -636,19 +636,19 @@ export async function POST(req: NextRequest) {
       const includeFuelSurcharge = companyFuelDisabled
         ? false
         : parseBoolYesNo(
-            item.includeFuelSurcharge,
-            existingTemplate?.includeFuelSurcharge ?? true
-          );
+          item.includeFuelSurcharge,
+          existingTemplate?.includeFuelSurcharge ?? true
+        );
 
       const templatePayload: CustomerInvoiceTemplate = {
         id: 'default',
         companyId: companyDocId,
         customerId: String(
           companyData.entityId ||
-            companyData.prospectPlusId ||
-            companyData.internalId ||
-            companyData.internalid ||
-            companyDocId
+          companyData.prospectPlusId ||
+          companyData.internalId ||
+          companyData.internalid ||
+          companyDocId
         ),
         companyName: resolvedCompanyName,
         invoiceType: normalizeInvoiceType(
@@ -656,9 +656,9 @@ export async function POST(req: NextRequest) {
         ),
         location: String(
           item.location ||
-            existingTemplate?.location ||
-            companyData.franchisee ||
-            ''
+          existingTemplate?.location ||
+          companyData.franchisee ||
+          ''
         ).trim(),
         department: String(
           item.department || existingTemplate?.department || 'Operations: Service'
@@ -708,7 +708,18 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      if (existingSnap.exists || companyData.hasInvoiceTemplate) {
+      const isTemplateUpdate = Boolean(existingSnap.exists || companyData.hasInvoiceTemplate);
+      addBatchSet(compDocRef.collection('activity').doc(), {
+        type: 'Update',
+        notes: `Invoice template ${isTemplateUpdate ? 'updated' : 'created'} via CSV Bulk Import (${finalLines.length} line items).`,
+        author: authInfo.displayName || authInfo.email || 'Bulk Import',
+        ...(authInfo.email ? { email: authInfo.email } : {}),
+        date: nowIso,
+        source: 'bulk_import',
+        syncedWithNetSuite: false,
+      });
+
+      if (isTemplateUpdate) {
         updatedCount++;
       } else {
         createdCount++;

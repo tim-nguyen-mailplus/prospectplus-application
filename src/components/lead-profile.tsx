@@ -2797,7 +2797,15 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     lpoPlusStatus?: string;
     notUsingLpoPlus?: boolean;
   } | null>(null);
-  const [activeTab, setActiveTab] = useState('profile');
+  const activeRoleLower = String(
+    userProfile?.activeRole || userProfile?.defaultRole || userProfile?.role || ''
+  )
+    .toLowerCase()
+    .trim();
+  const isFinanceRoleForDefaultTab =
+    isCompanyProfile &&
+    ['finance', 'finance manager', 'finance_manager', 'finanace manager'].includes(activeRoleLower);
+  const [activeTab, setActiveTab] = useState(() => (isFinanceRoleForDefaultTab ? 'invoices' : 'profile'));
   const [showSystemDetails, setShowSystemDetails] = useState(false);
   const [showLocationDiagnostics, setShowLocationDiagnostics] = useState(false);
   const [showMoreQuickActions, setShowMoreQuickActions] = useState(false);
@@ -12858,11 +12866,25 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                           <Button
                                             size="sm"
                                             variant="outline"
-                                            onClick={() => setSelectedInvoice(inv)}
+                                            asChild
                                             className="h-7 text-xs font-semibold gap-1 text-[#095c7b] border-[#095c7b]/30 hover:bg-[#095c7b]/5"
                                           >
-                                            <FileText className="h-3.5 w-3.5" />
-                                            Tax Invoice
+                                            <Link
+                                              href={`/companies/${encodeURIComponent(
+                                                lead.id
+                                              )}/invoices/${encodeURIComponent(
+                                                String(
+                                                  inv.id ||
+                                                    inv.invoiceDocumentID ||
+                                                    inv.documentId ||
+                                                    inv.invoiceInternalID ||
+                                                    ''
+                                                )
+                                              )}`}
+                                            >
+                                              <FileText className="h-3.5 w-3.5" />
+                                              View Invoice
+                                            </Link>
                                           </Button>
                                           {inv.invoiceURL && (
                                             <Button size="sm" variant="ghost" asChild className="h-7 w-7 p-0 text-muted-foreground" title="Open NetSuite Invoice">

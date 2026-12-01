@@ -3,6 +3,7 @@ import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import { syncFranchiseeBillAndLedgerForInvoice } from '@/lib/accounting-server';
 import { getInvoiceLineItemSortPriority } from '@/lib/utils';
+import { logInvoiceActivity } from '@/lib/invoice-activity-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -230,6 +231,20 @@ export async function POST(
     };
 
     await invoicesRef.doc(docId).set(invoicePayload, { merge: true });
+
+    const isExistingInv = Object.keys(existingData).length > 0;
+    await logInvoiceActivity(db, {
+      companyId: companyDocId,
+      invoiceId: docId,
+      type: isExistingInv ? 'Update' : 'Created',
+      source: 'api',
+      notes: isExistingInv
+        ? `Invoice #${invoicePayload.invoiceDocumentID || docId} updated via API — Total $${Number(invoicePayload.invoiceTotal || 0).toFixed(2)}.`
+        : `Invoice #${invoicePayload.invoiceDocumentID || docId} added via API — Total $${Number(invoicePayload.invoiceTotal || 0).toFixed(2)}.`,
+      author: body.author || body.requestorName || 'API / NetSuite Sync',
+      authorEmail: body.requestorEmail,
+      requestorUid: body.requestorUid,
+    });
 
     let linkedBillData: any = null;
     const isAppCreatedInvoice = Boolean(

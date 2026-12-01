@@ -28,6 +28,8 @@ import { isDashbackCustomer, isNpPrefixedCustomer } from '@/lib/special-customer
 import { syncFranchiseeBillAndLedgerForInvoice } from '@/lib/accounting-server';
 import { markCapturedExtrasAsInvoiced } from '@/lib/captured-extras-server';
 import { validateInvoiceLineItemsTotal } from '@/lib/invoice-line-validation';
+import { computeInvoiceDiff, logInvoiceActivity } from '@/lib/invoice-activity-server';
+import { isInvoicePeriodLockedServer } from '@/lib/invoice-period-lock-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -120,7 +122,6 @@ async function handleInvoiceUpdate(req: NextRequest) {
           requestorUserData = userData;
           isAllowedUser =
             canCreateCustomerInvoice(userData as any) ||
-            canAccessCustomerInvoicing(userData as any) ||
             isAllowedUser;
         }
       } else if (normalizedRole) {
@@ -293,6 +294,22 @@ async function handleInvoiceUpdate(req: NextRequest) {
           isLocked: true,
           error:
             'Dashback service invoices are auto-generated in NetSuite and cannot be edited by franchisee users.',
+        },
+        { status: 403 }
+      );
+    }
+
+    // 3a-bis. Enforce Hard Period Lock (historical or closed billing months cannot be edited by anyone)
+    const periodCheck = await isInvoicePeriodLockedServer(
+      db,
+      existingInvoiceData,
+      String(periodStartDate || invoiceDate || '')
+    );
+    if (periodCheck.locked) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `This invoice belongs to a closed/locked billing period (${periodCheck.billingMonth || 'historical'}) and cannot be edited. Issue a Credit Memo for adjustments.`,
         },
         { status: 403 }
       );
@@ -1187,6 +1204,25 @@ async function handleInvoiceUpdate(req: NextRequest) {
       } catch (actErr) {
         console.warn('[API /api/invoices/update] Could not record activity entry:', actErr);
       }
+
+      const invoiceDiffs = computeInvoiceDiff(existingInvoiceData, {
+        ...existingInvoiceData,
+        ...updatePayload,
+      });
+      await logInvoiceActivity(db, {
+        companyId: resolvedCompanyDocId || companyDocRef.id,
+        invoiceId: invoiceDocRef?.id || String(netSuiteRes.invoiceId),
+        type: 'Update',
+        source: providedKey ? 'api' : 'app_ui',
+        notes:
+          invoiceDiffs.length > 0
+            ? invoiceDiffs.map((d) => `${d.label} (${d.oldValue} → ${d.newValue})`).join('; ')
+            : `Updated Invoice #${netSuiteRes.invoiceId} — Total: $${invoiceTotalNumber.toFixed(2)} (${normalizedItems.length} line items).`,
+        changes: invoiceDiffs,
+        author: requestorName,
+        authorEmail: requestorEmail,
+        requestorUid,
+      });
     }
 
     const finalInvoiceSnap = invoiceDocRef ? await invoiceDocRef.get() : null;

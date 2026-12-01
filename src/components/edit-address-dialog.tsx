@@ -344,7 +344,7 @@ export function EditAddressDialog({
         }
       }
 
-      await updateLeadDetails(lead.id, lead, payload);
+      await updateLeadDetails(lead.id, lead, payload, { skipActivityLog: true });
       await logActivity(lead.id, { type: 'Update', notes: activityNote, author: userProfile?.displayName || userProfile?.name || 'System' });
 
       onLeadUpdated(payload, lead);
@@ -450,118 +450,118 @@ export function EditAddressDialog({
             </div>
           </div>
         ) : (
-        <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit, (errors) => {
-            console.warn("Form validation errors:", errors);
-            toast({
-              variant: "destructive",
-              title: "Validation Error",
-              description: "Please ensure all required address fields are complete.",
-            });
-          })} className="space-y-4">
-            <AddressAutocomplete onAddressSelect={handleAddressSelect} />
+          <Form {...form}>
+            <form onSubmit={form.handleSubmit(onSubmit, (errors) => {
+              console.warn("Form validation errors:", errors);
+              toast({
+                variant: "destructive",
+                title: "Validation Error",
+                description: "Please ensure all required address fields are complete.",
+              });
+            })} className="space-y-4">
+              <AddressAutocomplete onAddressSelect={handleAddressSelect} />
 
-            {isCheckingTerritory && (
-              <div className="flex items-center gap-2 p-3 text-sm bg-muted rounded-md text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin text-primary" />
-                Checking franchisee territory availability...
+              {isCheckingTerritory && (
+                <div className="flex items-center gap-2 p-3 text-sm bg-muted rounded-md text-muted-foreground">
+                  <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                  Checking franchisee territory availability...
+                </div>
+              )}
+
+              {!isCheckingTerritory && territoryCheckDone && (
+                <>
+                  {matchedFranchisees.length > 1 && (
+                    <Alert className="border-amber-300 bg-amber-50 dark:bg-amber-950/20 text-amber-900 dark:text-amber-200">
+                      <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                      <AlertTitle className="font-semibold text-amber-900 dark:text-amber-200">
+                        Multiple Franchisees Matched
+                      </AlertTitle>
+                      <AlertDescription className="text-xs space-y-2 mt-1">
+                        <p>
+                          Multiple franchisees can service this suburb:{" "}
+                          <strong className="font-semibold">{matchedFranchisees.map(m => m.name || m.franchiseeName).join(', ')}</strong>.
+                        </p>
+
+                        {!isSigned && isUserRole ? (
+                          <div className="pt-1 space-y-2">
+                            <p className="font-medium text-amber-800 dark:text-amber-300">
+                              Waiting on confirmation from Aleyna. Please send notification email below.
+                            </p>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={emailSent ? "outline" : "default"}
+                              disabled={emailSending || emailSent}
+                              onClick={handleSendConfirmationEmail}
+                              className="w-full gap-1.5"
+                            >
+                              {emailSending ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : emailSent ? (
+                                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                              ) : (
+                                <Mail className="h-3.5 w-3.5" />
+                              )}
+                              {emailSent ? "Email Sent to Aleyna & Ankith" : "Send Email Notification to Aleyna & Ankith"}
+                            </Button>
+                          </div>
+                        ) : !isSigned ? (
+                          <div className="pt-2 space-y-1.5">
+                            <Label className="text-xs font-semibold">Select Assigned Franchisee:</Label>
+                            <Select value={selectedFranchiseeId} onValueChange={setSelectedFranchiseeId}>
+                              <SelectTrigger className="w-full bg-background text-xs h-8">
+                                <SelectValue placeholder="Choose franchisee..." />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {matchedFranchisees.map(f => (
+                                  <SelectItem key={f.id || f.internalId} value={String(f.internalId || f.id)}>
+                                    {f.name || f.franchiseeName} ({f.internalId || f.id})
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                        ) : null}
+                      </AlertDescription>
+                    </Alert>
+                  )}
+
+                  {matchedFranchisees.length === 0 && (
+                    <Alert variant="destructive">
+                      <AlertTriangle className="h-4 w-4" />
+                      <AlertTitle className="font-semibold">Out of Territory</AlertTitle>
+                      <AlertDescription className="text-xs">
+                        No franchisee services this suburb, state, and postcode.
+                        {!isSigned && (
+                          <> Saving will automatically change the lead status to <strong>Lost (Out of Territory)</strong>.</>
+                        )}
+                      </AlertDescription>
+                    </Alert>
+                  )}
+
+                  {matchedFranchisees.length === 1 && (
+                    <Alert className="border-emerald-300 bg-emerald-50 dark:bg-emerald-950/20 text-emerald-900 dark:text-emerald-200">
+                      <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                      <AlertTitle className="font-semibold">Serviced Territory Matched</AlertTitle>
+                      <AlertDescription className="text-xs">
+                        This address is serviced by <strong>{matchedFranchisees[0].name || matchedFranchisees[0].franchiseeName}</strong>.
+                        {!isSigned && <> Lead will be assigned to this franchisee on save.</>}
+                      </AlertDescription>
+                    </Alert>
+                  )}
+                </>
+              )}
+
+              <div className="flex justify-end gap-2 pt-4 border-t">
+                <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={form.formState.isSubmitting || isCheckingTerritory}>
+                  {form.formState.isSubmitting ? "Saving..." : "Save Address"}
+                </Button>
               </div>
-            )}
-
-            {!isCheckingTerritory && territoryCheckDone && (
-              <>
-                {matchedFranchisees.length > 1 && (
-                  <Alert className="border-amber-300 bg-amber-50 dark:bg-amber-950/20 text-amber-900 dark:text-amber-200">
-                    <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-                    <AlertTitle className="font-semibold text-amber-900 dark:text-amber-200">
-                      Multiple Franchisees Matched
-                    </AlertTitle>
-                    <AlertDescription className="text-xs space-y-2 mt-1">
-                      <p>
-                        Multiple franchisees can service this suburb:{" "}
-                        <strong className="font-semibold">{matchedFranchisees.map(m => m.name || m.franchiseeName).join(', ')}</strong>.
-                      </p>
-
-                      {!isSigned && isUserRole ? (
-                        <div className="pt-1 space-y-2">
-                          <p className="font-medium text-amber-800 dark:text-amber-300">
-                            Waiting on confirmation from Aleyna. Please send notification email below.
-                          </p>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant={emailSent ? "outline" : "default"}
-                            disabled={emailSending || emailSent}
-                            onClick={handleSendConfirmationEmail}
-                            className="w-full gap-1.5"
-                          >
-                            {emailSending ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : emailSent ? (
-                              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                            ) : (
-                              <Mail className="h-3.5 w-3.5" />
-                            )}
-                            {emailSent ? "Email Sent to Aleyna & Ankith" : "Send Email Notification to Aleyna & Ankith"}
-                          </Button>
-                        </div>
-                      ) : !isSigned ? (
-                        <div className="pt-2 space-y-1.5">
-                          <Label className="text-xs font-semibold">Select Assigned Franchisee:</Label>
-                          <Select value={selectedFranchiseeId} onValueChange={setSelectedFranchiseeId}>
-                            <SelectTrigger className="w-full bg-background text-xs h-8">
-                              <SelectValue placeholder="Choose franchisee..." />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {matchedFranchisees.map(f => (
-                                <SelectItem key={f.id || f.internalId} value={String(f.internalId || f.id)}>
-                                  {f.name || f.franchiseeName} ({f.internalId || f.id})
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      ) : null}
-                    </AlertDescription>
-                  </Alert>
-                )}
-
-                {matchedFranchisees.length === 0 && (
-                  <Alert variant="destructive">
-                    <AlertTriangle className="h-4 w-4" />
-                    <AlertTitle className="font-semibold">Out of Territory</AlertTitle>
-                    <AlertDescription className="text-xs">
-                      No franchisee services this suburb, state, and postcode.
-                      {!isSigned && (
-                        <> Saving will automatically change the lead status to <strong>Lost (Out of Territory)</strong>.</>
-                      )}
-                    </AlertDescription>
-                  </Alert>
-                )}
-
-                {matchedFranchisees.length === 1 && (
-                  <Alert className="border-emerald-300 bg-emerald-50 dark:bg-emerald-950/20 text-emerald-900 dark:text-emerald-200">
-                    <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                    <AlertTitle className="font-semibold">Serviced Territory Matched</AlertTitle>
-                    <AlertDescription className="text-xs">
-                      This address is serviced by <strong>{matchedFranchisees[0].name || matchedFranchisees[0].franchiseeName}</strong>.
-                      {!isSigned && <> Lead will be assigned to this franchisee on save.</>}
-                    </AlertDescription>
-                  </Alert>
-                )}
-              </>
-            )}
-
-            <div className="flex justify-end gap-2 pt-4 border-t">
-              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={form.formState.isSubmitting || isCheckingTerritory}>
-                {form.formState.isSubmitting ? "Saving..." : "Save Address"}
-              </Button>
-            </div>
-          </form>
-        </Form>
+            </form>
+          </Form>
         )}
       </DialogContent>
     </Dialog>

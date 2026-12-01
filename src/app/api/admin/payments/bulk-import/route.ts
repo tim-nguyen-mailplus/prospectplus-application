@@ -10,6 +10,7 @@ import {
   cleanInvoiceDocNumber,
   PaymentImportRow,
 } from '@/lib/payment-import-utils';
+import { computeInvoiceDiff, logInvoiceActivity } from '@/lib/invoice-activity-server';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -689,6 +690,23 @@ export async function POST(req: NextRequest) {
         batch.update(leadRef, invoiceUpdatePayload);
         opCount += 1;
         await commitIfFull();
+      }
+
+      const compId = invoice.ref.parent?.parent?.id;
+      if (compId) {
+        const diffs = computeInvoiceDiff(invoice.data, {
+          ...invoice.data,
+          ...invoiceUpdatePayload,
+        });
+        logInvoiceActivity(db, {
+          companyId: compId,
+          invoiceId: invoice.ref.id,
+          type: 'Payment',
+          source: 'bulk_import',
+          notes: `Payment bulk import updated status to ${newStatus} (Paid $${Number(invoiceUpdatePayload.amountPaid || 0).toFixed(2)}).`,
+          changes: diffs,
+          author: 'Payment Bulk Import',
+        }).catch(() => {});
       }
     }
 

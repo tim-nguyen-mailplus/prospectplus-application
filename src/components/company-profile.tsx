@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { cn } from '@/lib/utils'
 import { CopyButton } from '@/components/ui/copy-button'
@@ -106,7 +107,7 @@ import { RequestAddressChangeDialog } from '@/components/request-address-change-
 import { NotifyUpsellDialog } from '@/components/notify-upsell-dialog'
 import { Badge } from './ui/badge'
 import { DiscoveryRadarChart } from './discovery-radar-chart'
-import { logActivity, getAllUsers, getCompanyFromFirebase, deleteAdditionalAddress, getOperatorsForFranchisee, getAllFranchisees, isLostLeadStatus } from '@/services/firebase'
+import { logActivity, updateLeadDetails, getAllUsers, getCompanyFromFirebase, deleteAdditionalAddress, getOperatorsForFranchisee, getAllFranchisees, isLostLeadStatus } from '@/services/firebase'
 import { initiateOutboundCall, resolveUserTelephonyProvider, buildInitiatedCallActivity } from '@/lib/telephony'
 import { MobileCallQrButton } from '@/components/telephony/mobile-call-qr-button'
 import { formatInTimezone, parseDateString, safeFormatDate, getLeadDisplayDateValue, getLeadDisplayDateLabel, getInvoiceLineItems } from '@/lib/utils'
@@ -238,6 +239,14 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
     setIsEditInvoicingRulesOpen(true);
   };
 
+  const refreshCompanyActivities = async () => {
+    try {
+      const actSnap = await getDocs(collection(firestore, 'companies', company.id, 'activity'));
+      const activitiesData = actSnap.docs.map(d => ({ id: d.id, ...d.data() } as Activity));
+      setCompany(prev => ({ ...prev, activity: activitiesData }));
+    } catch { }
+  };
+
   const handleSaveInvoicingRules = async () => {
     if (!canManageInvoicingRules) {
       toast({
@@ -264,7 +273,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
         invoicePortalUrl: trimmedPortalUrl,
       };
 
-      await updateDoc(doc(firestore, 'companies', company.id), updates);
+      await updateLeadDetails(company.id, company, updates);
       try {
         const leadRef = doc(firestore, 'leads', company.id);
         const leadSnap = await getDoc(leadRef);
@@ -272,6 +281,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
           await updateDoc(leadRef, updates);
         }
       } catch { }
+      refreshCompanyActivities();
 
       // Record fuel surcharge history entry if rate/mode changed
       try {
@@ -1775,8 +1785,22 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
     }
     setIsSavingServiceEmail(true);
     try {
+      const oldEmail = company.customerServiceEmail || '';
       const compRef = doc(firestore, 'companies', company.id);
       await setDoc(compRef, { customerServiceEmail: cleaned, updatedAt: new Date().toISOString() }, { merge: true });
+
+      if (cleaned !== oldEmail) {
+        await logActivity(
+          company.id,
+          {
+            type: 'Update',
+            notes: `Details updated: Service Email ("${oldEmail || 'None'}" → "${cleaned || 'None'}")`,
+            author: userProfile?.displayName || userProfile?.email || user?.email || 'System User',
+          },
+          'companies'
+        ).catch(() => { });
+        refreshCompanyActivities();
+      }
 
       sendCompanyCustomerUpdateToNetSuite({
         internalId: company.id,
@@ -1812,8 +1836,22 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
     }
     setIsSavingAccountsEmail(true);
     try {
+      const oldEmail = company.customerEmail || '';
       const compRef = doc(firestore, 'companies', company.id);
       await setDoc(compRef, { customerEmail: cleaned, updatedAt: new Date().toISOString() }, { merge: true });
+
+      if (cleaned !== oldEmail) {
+        await logActivity(
+          company.id,
+          {
+            type: 'Update',
+            notes: `Details updated: Accounts Email ("${oldEmail || 'None'}" → "${cleaned || 'None'}")`,
+            author: userProfile?.displayName || userProfile?.email || user?.email || 'System User',
+          },
+          'companies'
+        ).catch(() => { });
+        refreshCompanyActivities();
+      }
 
       sendCompanyCustomerUpdateToNetSuite({
         internalId: company.id,
@@ -1854,12 +1892,26 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
 
     setIsSavingWebsite(true);
     try {
+      const oldWebsite = company.websiteUrl || '';
       const compRef = doc(firestore, 'companies', company.id);
       const leadRef = doc(firestore, 'leads', company.id);
       await Promise.all([
         setDoc(compRef, { websiteUrl: formattedUrl, website: formattedUrl, updatedAt: new Date().toISOString() }, { merge: true }),
         setDoc(leadRef, { websiteUrl: formattedUrl, website: formattedUrl, updatedAt: new Date().toISOString() }, { merge: true }),
       ]);
+
+      if (formattedUrl !== oldWebsite) {
+        await logActivity(
+          company.id,
+          {
+            type: 'Update',
+            notes: `Details updated: Website ("${oldWebsite || 'None'}" → "${formattedUrl}")`,
+            author: userProfile?.displayName || userProfile?.email || user?.email || 'System User',
+          },
+          'companies'
+        ).catch(() => { });
+        refreshCompanyActivities();
+      }
 
       sendCompanyCustomerUpdateToNetSuite({
         internalId: company.id,
@@ -4466,11 +4518,25 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                                     <Button
                                       size="sm"
                                       variant="outline"
-                                      onClick={() => setSelectedInvoice(inv)}
+                                      asChild
                                       className="h-7 text-xs font-semibold gap-1 text-[#095c7b] border-[#095c7b]/30 hover:bg-[#095c7b]/5"
                                     >
-                                      <FileText className="h-3.5 w-3.5" />
-                                      Tax Invoice
+                                      <Link
+                                        href={`/companies/${encodeURIComponent(
+                                          company.id
+                                        )}/invoices/${encodeURIComponent(
+                                          String(
+                                            inv.id ||
+                                            inv.invoiceDocumentID ||
+                                            inv.documentId ||
+                                            inv.invoiceInternalID ||
+                                            ''
+                                          )
+                                        )}`}
+                                      >
+                                        <FileText className="h-3.5 w-3.5" />
+                                        View Invoice
+                                      </Link>
                                     </Button>
                                     {inv.invoiceURL && (
                                       <Button size="sm" variant="ghost" asChild className="h-7 w-7 p-0 text-slate-500" title="Open NetSuite Invoice">
@@ -4801,7 +4867,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
 
       <MapModal isOpen={!!selectedAddress} onClose={() => setSelectedAddress(null)} address={selectedAddress || ''} />
       <LogNoteDialog lead={company} onNoteLogged={handleNoteLoggedAndClose} isOpen={isLogNoteOpen} onOpenChange={setIsLogNoteOpen} collectionName="companies" />
-      <EditAddressDialog lead={company} isOpen={isAddressDialogOpen} onOpenChange={setIsAddressDialogOpen} onLeadUpdated={(updates) => setCompany(prev => ({ ...prev, ...updates }))} userProfile={userProfile} isSuperAdmin={isSuperAdmin} />
+      <EditAddressDialog lead={company} isOpen={isAddressDialogOpen} onOpenChange={setIsAddressDialogOpen} onLeadUpdated={(updates) => { setCompany(prev => ({ ...prev, ...updates })); refreshCompanyActivities(); }} userProfile={userProfile} isSuperAdmin={isSuperAdmin} />
       <RequestAddressChangeDialog company={company} isOpen={isReqAddressDialogOpen} onOpenChange={setIsReqAddressDialogOpen} />
       <NotifyUpsellDialog company={company} isOpen={isNotifyUpsellDialogOpen} onOpenChange={setIsNotifyUpsellDialogOpen} />
 

@@ -6,6 +6,7 @@ import {
   invalidateAccountingOverviewCache,
 } from '@/lib/accounting-server';
 import { notifyInvoicePaymentWatchers } from '@/lib/debt-management-server';
+import { computeInvoiceDiff, logInvoiceActivity } from '@/lib/invoice-activity-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -434,6 +435,21 @@ export async function POST(req: NextRequest) {
 
     if (invoiceDocRef) {
       await invoiceDocRef.set(invoiceUpdatePatch, { merge: true });
+      const paymentDiffs = computeInvoiceDiff(existingInvoiceData, {
+        ...existingInvoiceData,
+        ...invoiceUpdatePatch,
+      });
+      await logInvoiceActivity(db, {
+        companyId: resolvedCompanyId || existingInvoiceData.companyId || existingBillData.linkedCompanyId,
+        invoiceId: invoiceDocRef.id,
+        type: 'Payment',
+        source: req.headers.get('x-api-key') ? 'api' : 'app_ui',
+        notes: isMarkingPaid
+          ? `Marked invoice Paid${effectivePaymentRef ? ` (Ref: ${effectivePaymentRef})` : ''}.`
+          : 'Reverted invoice payment status to Open.',
+        changes: paymentDiffs,
+        author: recordedBy || 'Finance Team',
+      });
     }
 
     // Mirror status update in leads collection if present

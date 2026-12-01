@@ -2827,7 +2827,59 @@ async function deleteContactFromLead(leadId: string, contactId: string, contactN
     await updateDoc(parentRef, updates);
 }
 
-async function updateLeadDetails(leadId: string, oldLead: Lead | MapLead, newLeadData: Partial<Lead>): Promise<void> {
+function formatDiffValue(val: any, isBoolean = false): string {
+    if (isBoolean) {
+        return val ? 'Yes' : 'No';
+    }
+    if (val === undefined || val === null || val === '') {
+        return 'None';
+    }
+    if (Array.isArray(val)) {
+        return val.length > 0 ? `${val.length} item(s)` : 'None';
+    }
+    if (typeof val === 'object') {
+        if ('street' in val || 'city' in val || 'state' in val || 'zip' in val || 'address1' in val) {
+            const formatted = [val.address1, val.street, val.city, val.state, val.zip].filter(Boolean).join(', ');
+            return formatted || 'None';
+        }
+        try {
+            return JSON.stringify(val);
+        } catch {
+            return String(val);
+        }
+    }
+    return String(val);
+}
+
+const IGNORED_DIFF_KEYS = new Set([
+    'updatedAt',
+    'quoteSentAt',
+    'signedUpAt',
+    'trialStartedAt',
+    'assignedToDialerAt',
+    'dateRegistrationSent',
+    'registrationSentAt',
+    'dateLocalmileAccepted',
+    'localMileAcceptedAt',
+    'customerPo',
+    'poNumber',
+    'website',
+    'latitude',
+    'longitude',
+    'franchisee_id',
+    'cancellationProcessedAt',
+    'cancellationProcessedBy',
+    'cancellationThemeId',
+    'cancellationWhyId',
+    'cancellationReasonId',
+]);
+
+async function updateLeadDetails(
+    leadId: string,
+    oldLead: Lead | MapLead,
+    newLeadData: Partial<Lead>,
+    options?: { skipActivityLog?: boolean }
+): Promise<void> {
     const col = await getLeadOrCompanyCollection(leadId, oldLead);
     const dataToSave = { ...newLeadData };
     const statusVal = newLeadData.customerStatus || newLeadData.status;
@@ -2858,7 +2910,7 @@ async function updateLeadDetails(leadId: string, oldLead: Lead | MapLead, newLea
     }
 
     const fieldDiffs: string[] = [];
-    const fieldsToTrack: Array<{ key: keyof Lead; label: string }> = [
+    const fieldsToTrack: Array<{ key: keyof Lead; label: string; isBoolean?: boolean }> = [
         { key: 'companyName', label: 'Company Name' },
         { key: 'customerEmail', label: 'Accounts Email' },
         { key: 'customerServiceEmail', label: 'Service Email' },
@@ -2872,23 +2924,59 @@ async function updateLeadDetails(leadId: string, oldLead: Lead | MapLead, newLea
         { key: 'customerStatus', label: 'Customer Status' },
         { key: 'dialerAssigned', label: 'Dialer Assigned' },
         { key: 'salesRepAssigned', label: 'Sales Rep Assigned' },
+        { key: 'accountManagerAssigned', label: 'Account Manager' },
+        { key: 'leadType', label: 'Lead Type' },
+        { key: 'currentCarrier', label: 'Current Carrier' },
+        { key: 'companyDescription', label: 'Company Description' },
+        { key: 'address', label: 'Site Address' },
+        { key: 'postalAddress', label: 'Postal Address' },
+        { key: 'billingAddress', label: 'Billing Address' },
+        { key: 'billingAddressType', label: 'Billing Address Type' },
+        { key: 'partnerLocationName', label: 'Partner Location' },
+        { key: 'parentLeadId', label: 'Parent Company ID' },
+        { key: 'followUpDate', label: 'Follow-Up Date' },
+        { key: 'snoozedUntil', label: 'Snoozed Until' },
+        { key: 'providedShipMateOnboarding', label: 'ShipMate Onboarding Provided', isBoolean: true },
+        { key: 'cancellationTheme', label: 'Cancellation Theme' },
+        { key: 'cancellationCategory', label: 'Cancellation Category' },
+        { key: 'cancellationReason', label: 'Cancellation Reason' },
+        { key: 'statusReason', label: 'Status Reason' },
         { key: 'pricingNotes', label: 'Pricing Notes' },
-        { key: 'accountAdminFeeNotApplicable', label: 'Account Admin Fee Not Applicable' },
+        { key: 'accountAdminFeeNotApplicable', label: 'Account Admin Fee Not Applicable', isBoolean: true },
         { key: 'customerInvoiceTerms', label: 'Customer Invoice Terms' },
         { key: 'invoiceTerms', label: 'Invoice Terms' },
         { key: 'serviceFuelSurcharge', label: 'Service Fuel Surcharge' },
-        { key: 'serviceFuelSurchargeValue', label: 'Service Fuel Surcharge Value' },
+        { key: 'serviceFuelSurchargeValue', label: 'Fuel Surcharge Rate' },
         { key: 'maapBankAcctNo', label: 'MAAP Bank Account No.' },
         { key: 'customerPO', label: 'Customer PO#' },
-        { key: 'requiresPortalInvoiceSubmission', label: 'Portal Invoice Submission Required' },
+        { key: 'requiresPortalInvoiceSubmission', label: 'Portal Invoice Submission Required', isBoolean: true },
         { key: 'invoicePortalUrl', label: 'Invoice Portal URL' },
     ];
 
+    const trackedKeys = new Set<string>(fieldsToTrack.map(f => String(f.key)));
+
     for (const item of fieldsToTrack) {
         const valNew = newLeadData[item.key];
+        if (valNew === undefined) continue;
         const valOld = (oldLead as any)?.[item.key];
-        if (valNew !== undefined && String(valNew) !== String(valOld ?? '')) {
-            fieldDiffs.push(`${item.label} ("${valOld || 'None'}" → "${valNew || 'None'}")`);
+        const formattedOld = formatDiffValue(valOld, item.isBoolean);
+        const formattedNew = formatDiffValue(valNew, item.isBoolean);
+        if (formattedNew !== formattedOld) {
+            fieldDiffs.push(`${item.label} ("${formattedOld}" → "${formattedNew}")`);
+        }
+    }
+
+    for (const key of Object.keys(newLeadData)) {
+        if (trackedKeys.has(key) || IGNORED_DIFF_KEYS.has(key)) continue;
+        const valNew = (newLeadData as any)[key];
+        if (valNew === undefined) continue;
+        const valOld = (oldLead as any)?.[key];
+        const isBool = typeof valNew === 'boolean' || typeof valOld === 'boolean';
+        const formattedOld = formatDiffValue(valOld, isBool);
+        const formattedNew = formatDiffValue(valNew, isBool);
+        if (formattedNew !== formattedOld) {
+            const label = key.replace(/([A-Z])/g, ' $1').replace(/^./, s => s.toUpperCase()).trim();
+            fieldDiffs.push(`${label} ("${formattedOld}" → "${formattedNew}")`);
         }
     }
 
@@ -2897,7 +2985,9 @@ async function updateLeadDetails(leadId: string, oldLead: Lead | MapLead, newLea
         : 'Lead details updated.';
 
     await updateDoc(doc(firestore, col, leadId), prepareForFirestore(dataToSave));
-    await logActivity(leadId, { type: 'Update', notes: activityNote }, col);
+    if (!options?.skipActivityLog) {
+        await logActivity(leadId, { type: 'Update', notes: activityNote }, col);
+    }
 }
 
 async function updateTranscriptAnalysis(leadId: string, transcriptId: string, analysis: TranscriptAnalysis): Promise<void> {
@@ -2961,11 +3051,20 @@ async function addTaskToLead(leadId: string, taskData: { title: string; dueDate:
     const leadName = leadData?.companyName || leadData?.name || 'Lead';
     const newTask = { ...taskData, leadName, dialerAssigned: leadData?.dialerAssigned || null, isCompleted: false, createdAt: new Date().toISOString() };
     const docRef = await addDoc(collection(firestore, 'leads', leadId, 'tasks'), prepareForFirestore(newTask));
+    logActivity(leadId, {
+        type: 'Update',
+        notes: `Task added: "${taskData.title}" (Due: ${taskData.dueDate ? taskData.dueDate.split('T')[0] : 'None'})`,
+        author: taskData.author,
+    }).catch(() => { });
     return { ...newTask, id: docRef.id } as Task;
 }
 
 async function updateTaskInLead(leadId: string, taskId: string, updates: Partial<Task>): Promise<void> {
     await updateDoc(doc(firestore, 'leads', leadId, 'tasks', taskId), prepareForFirestore(updates));
+    logActivity(leadId, {
+        type: 'Update',
+        notes: `Task updated${updates.title ? `: "${updates.title}"` : ''}.`,
+    }).catch(() => { });
 }
 
 async function snoozeTaskInLead(
@@ -2983,6 +3082,11 @@ async function snoozeTaskInLead(
         payload.snoozedBy = snoozedBy;
     }
     await updateDoc(doc(firestore, 'leads', leadId, 'tasks', taskId), prepareForFirestore(payload));
+    logActivity(leadId, {
+        type: 'Update',
+        notes: `Task snoozed until ${snoozedUntil.split('T')[0]}.`,
+        ...(snoozedBy ? { author: snoozedBy } : {}),
+    }).catch(() => { });
     return { snoozedUntil, snoozedAt, ...(snoozedBy ? { snoozedBy } : {}) };
 }
 
@@ -3000,10 +3104,18 @@ async function updateTaskCompletion(leadId: string, taskId: string, isCompleted:
         completedAt: isCompleted ? new Date().toISOString() : null,
         ...(isCompleted ? { snoozedUntil: null, snoozedAt: null, snoozedBy: null } : {}),
     });
+    logActivity(leadId, {
+        type: 'Update',
+        notes: isCompleted ? 'Task marked as completed.' : 'Task reopened.',
+    }).catch(() => { });
 }
 
 async function deleteTaskFromLead(leadId: string, taskId: string): Promise<void> {
     await deleteDoc(doc(firestore, 'leads', leadId, 'tasks', taskId));
+    logActivity(leadId, {
+        type: 'Update',
+        notes: 'Task deleted.',
+    }).catch(() => { });
 }
 
 function isLostLeadStatus(status?: string | null): boolean {
@@ -3181,6 +3293,11 @@ async function addAdditionalAddress(leadId: string, address: Omit<TaggedAddress,
         ...address,
         createdAt: new Date().toISOString()
     }));
+    const addrSummary = [address.street, address.city, address.state, address.zip].filter(Boolean).join(', ');
+    logActivity(leadId, {
+        type: 'Update',
+        notes: `Additional address added${address.tag ? ` (${address.tag})` : ''}: ${addrSummary || 'Address saved'}`,
+    }, colName).catch(() => { });
     return docRef.id;
 }
 
@@ -3188,12 +3305,21 @@ async function updateAdditionalAddress(leadId: string, addressId: string, addres
     const colName = isCompany ? 'companies' : 'leads';
     const ref = doc(firestore, colName, leadId, 'addresses', addressId);
     await updateDoc(ref, prepareForFirestore(address));
+    const addrSummary = [address.street, address.city, address.state, address.zip].filter(Boolean).join(', ');
+    logActivity(leadId, {
+        type: 'Update',
+        notes: `Additional address updated${address.tag ? ` (${address.tag})` : ''}${addrSummary ? `: ${addrSummary}` : ''}.`,
+    }, colName).catch(() => { });
 }
 
 async function deleteAdditionalAddress(leadId: string, addressId: string, isCompany: boolean): Promise<void> {
     const colName = isCompany ? 'companies' : 'leads';
     const ref = doc(firestore, colName, leadId, 'addresses', addressId);
     await deleteDoc(ref);
+    logActivity(leadId, {
+        type: 'Update',
+        notes: 'Additional address deleted.',
+    }, colName).catch(() => { });
 }
 
 
@@ -3625,6 +3751,17 @@ async function updateLeadServices(
     } catch {
         // Ignore if mirror doc does not exist or cannot be updated
     }
+
+    const isScheduledFuture = Boolean(options?.archiveHistory && effectiveDateYmd > todaySydney);
+    const serviceNames = sanitizedServices.map(svc => svc.name).filter(Boolean).join(', ');
+    const note = isScheduledFuture
+        ? `Scheduled service change for ${effectiveDateYmd}: ${sanitizedServices.length} service(s) — New MRR $${mrr.toFixed(2)}${options?.reason ? ` (${options.reason})` : ''}.`
+        : `Services updated: ${sanitizedServices.length} service(s)${serviceNames ? ` (${serviceNames})` : ''} — MRR $${mrr.toFixed(2)}${options?.reason ? ` (${options.reason})` : ''}.`;
+    logActivity(id, {
+        type: 'Update',
+        notes: note,
+        ...(options?.updatedBy ? { author: options.updatedBy } : {}),
+    }, colName).catch(() => { });
 }
 
 async function updateLeadCommReg(id: string, commRegId: string, dynamicScfUrl: string): Promise<void> {
@@ -4805,6 +4942,10 @@ async function updateScfStatus(leadId: string, scfId: string, status: 'Pending' 
         if (reason) updatePayload.cancelledReason = reason;
     }
     await updateDoc(targetRef, updatePayload);
+    logActivity(leadId, {
+        type: 'Update',
+        notes: `SCF status updated to ${status}${reason ? ` (${reason})` : ''}.`,
+    }, colName).catch(() => { });
 }
 
 async function updateScfRecord(leadId: string, scfId: string, data: any): Promise<void> {
@@ -4820,6 +4961,10 @@ async function updateScfRecord(leadId: string, scfId: string, data: any): Promis
         ...data,
         updatedAt: new Date().toISOString()
     }));
+    logActivity(leadId, {
+        type: 'Update',
+        notes: 'SCF details updated.',
+    }, colName).catch(() => { });
 }
 
 async function updateScfPdfUrl(leadId: string, scfId: string, pdfUrl: string, pdfName?: string, uploadedBy?: string): Promise<void> {
@@ -4835,6 +4980,11 @@ async function updateScfPdfUrl(leadId: string, scfId: string, pdfUrl: string, pd
         uploadedPdfBy: uploadedBy || '',
         updatedAt: now
     }));
+    logActivity(leadId, {
+        type: 'Update',
+        notes: `SCF PDF uploaded: ${pdfName || 'SCF_Document.pdf'}.`,
+        ...(uploadedBy ? { author: uploadedBy } : {}),
+    }, colName).catch(() => { });
 }
 
 async function createMultiFranchiseeChildLead(parentLeadId: string, franchiseeName: string, franchiseeId: string): Promise<string> {
@@ -5871,6 +6021,10 @@ async function addCompanyInsight(leadId: string, insight: Omit<CompanyInsight, '
             ...insight,
             scannedAt: new Date().toISOString()
         }));
+        logActivity(leadId, {
+            type: 'Update',
+            notes: `Company insight added${(insight as any).title ? `: ${(insight as any).title}` : ''}.`,
+        }).catch(() => { });
         return docRef.id;
     } catch (error) {
         console.error(`Failed to add company insight for lead ${leadId}:`, error);

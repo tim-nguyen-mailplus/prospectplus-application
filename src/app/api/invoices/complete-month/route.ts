@@ -13,6 +13,7 @@ import { sendCSRequestNotificationEmail } from '@/lib/cancellation-email';
 import { findLeadByIdOrInternalId } from '@/lib/lead-lookup';
 import { canAccessCustomerInvoicing, isLostCustomerOrLead } from '@/lib/lead-permissions';
 import { canCreateCustomerInvoice } from '@/lib/invoice-services-catalog';
+import { logInvoiceActivity } from '@/lib/invoice-activity-server';
 
 const db = getFirestore(adminApp);
 
@@ -674,6 +675,19 @@ export async function POST(request: Request) {
               lockedInvoicesCount++;
             }
             await batch.commit();
+            await Promise.all(
+              matchingDocs.map((d) =>
+                logInvoiceActivity(db, {
+                  companyId: cid,
+                  invoiceId: d.id,
+                  type: 'Monthly Completion',
+                  source: 'monthly_completion',
+                  notes: `Invoice locked for completed billing month ${billingMonth}.`,
+                  changes: [{ field: 'isLocked', label: 'Locked', oldValue: 'No', newValue: 'Yes' }],
+                  author: submittedByName,
+                })
+              )
+            );
           })
         );
       }

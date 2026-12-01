@@ -20,6 +20,7 @@ import {
   normalizeDateIso,
 } from '@/lib/credit-memo-import-utils';
 import { createCreditMemoInNetSuite } from '@/services/netsuite-credit-memo-proxy';
+import { computeInvoiceDiff, logInvoiceActivity } from '@/lib/invoice-activity-server';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -504,6 +505,18 @@ export async function POST(req: NextRequest) {
     await batch.commit();
     invalidateAccountingOverviewCache();
     invalidateCommissionCache();
+
+    const cmDiffs = computeInvoiceDiff(invData, { ...invData, ...invoicePatch });
+    await logInvoiceActivity(db, {
+      companyId,
+      invoiceId: invoiceDocId,
+      type: 'Credit Memo',
+      source: req.headers.get('x-api-key') ? 'api' : 'app_ui',
+      notes: `Applied Credit Memo #${creditMemoNumber} ($${Number((cmDoc as any).totalAmountIncGst ?? (cmDoc as any).totalIncGst ?? 0).toFixed(2)} Inc GST).`,
+      changes: cmDiffs,
+      author: String((cmDoc as any).createdByName || (cmDoc as any).createdBy || 'Finance Team'),
+      authorUid: (cmDoc as any).createdByUid ? String((cmDoc as any).createdByUid) : undefined,
+    });
 
     return NextResponse.json({
       success: true,

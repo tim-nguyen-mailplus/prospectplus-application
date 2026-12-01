@@ -8,6 +8,7 @@ import {
   buildCompletionDocId,
   canUndoInvoicingCompletion,
 } from '@/lib/invoicing-completion-utils';
+import { logInvoiceActivity } from '@/lib/invoice-activity-server';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -211,6 +212,21 @@ export async function POST(req: NextRequest) {
               unlockedInvoicesCount++;
             }
             await batch.commit();
+            await Promise.all(
+              lockedDocs.map((d) =>
+                logInvoiceActivity(db, {
+                  companyId: cid,
+                  invoiceId: d.id,
+                  type: 'Monthly Completion',
+                  source: 'monthly_completion',
+                  notes: `Invoice unlocked after reversing monthly completion for ${billingMonth}.`,
+                  changes: [{ field: 'isLocked', label: 'Locked', oldValue: 'Yes', newValue: 'No' }],
+                  author: caller.name,
+                  authorEmail: caller.email || undefined,
+                  authorUid: caller.uid,
+                })
+              )
+            );
           })
         );
       }

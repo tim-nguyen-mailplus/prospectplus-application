@@ -130,6 +130,10 @@ import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared
 import dynamic from 'next/dynamic';
 import { CreateInvoiceDialog } from '@/components/create-invoice-dialog';
 import { InvoiceDetailsDialog } from '@/components/invoice-details-dialog';
+import {
+  InvoicePeriodLockBar,
+  type PeriodLockPolicyState,
+} from '@/components/invoices/invoice-period-lock-bar';
 
 const ImportInvoiceTemplatesDialog = dynamic(
   () => import('@/components/admin/bulk-import-invoice-templates').then(m => m.ImportInvoiceTemplatesDialog),
@@ -2789,7 +2793,12 @@ export function CustomerInvoicingClient() {
     toast,
   ]);
 
-  const isSelectedMonthHistoricalLocked = isHistoricalLockedBillingMonth(selectedMonth);
+  const [periodLockPolicy, setPeriodLockPolicy] = useState<PeriodLockPolicyState | null>(null);
+  const isSelectedMonthHistoricalLocked = isHistoricalLockedBillingMonth(
+    selectedMonth,
+    periodLockPolicy?.lockedUpToMonth,
+    periodLockPolicy?.unlockedOverrides
+  );
   const firstUninvoicedCustomer = monthlyStats.uninvoicedList[0] || null;
 
   if (loading || loadingInvoices) {
@@ -2905,6 +2914,13 @@ export function CustomerInvoicingClient() {
             </div>
           </>
         }
+      />
+
+      {/* Finance Manager Period Lock Control */}
+      <InvoicePeriodLockBar
+        selectedMonth={selectedMonth}
+        selectedMonthLabel={selectedMonthLabel}
+        onPolicyChange={setPeriodLockPolicy}
       />
 
       {/* Completion Status Banner if Month Already Completed */}
@@ -5267,7 +5283,9 @@ export function CustomerInvoicingClient() {
                           {isInvoicedForMonth ? (() => {
                             const isRowHistoricalLocked = isHistoricalLockedInvoice(
                               monthInvoice,
-                              selectedMonth
+                              selectedMonth,
+                              periodLockPolicy?.lockedUpToMonth,
+                              periodLockPolicy?.unlockedOverrides
                             );
                             const isRowLockedReadOnly =
                               isRowHistoricalLocked ||
@@ -5541,7 +5559,12 @@ export function CustomerInvoicingClient() {
           isLocked={
             Boolean(monthCompletion) ||
             Boolean((selectedInvoice as any)?.isLocked) ||
-            isHistoricalLockedInvoice(selectedInvoice, selectedMonth)
+            isHistoricalLockedInvoice(
+              selectedInvoice,
+              selectedMonth,
+              periodLockPolicy?.lockedUpToMonth,
+              periodLockPolicy?.unlockedOverrides
+            )
           }
           isCompanyOwned={isCompanyHeadOfficeOwned(selectedInvoiceCompany)}
           companyId={selectedInvoiceCompany?.id}

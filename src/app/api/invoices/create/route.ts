@@ -20,6 +20,8 @@ import { getInvoiceLineItems } from '@/lib/utils';
 import { validateCogsLineItemMemos, validateInvoiceLineItemsTotal } from '@/lib/invoice-line-validation';
 import { syncFranchiseeBillAndLedgerForInvoice } from '@/lib/accounting-server';
 import { markCapturedExtrasAsInvoiced } from '@/lib/captured-extras-server';
+import { logInvoiceActivity } from '@/lib/invoice-activity-server';
+import { isBillingMonthPeriodLocked } from '@/lib/invoice-period-lock-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -207,9 +209,7 @@ export async function POST(req: NextRequest) {
       const userDoc = await db.collection('users').doc(requestorUid).get();
       if (userDoc.exists) {
         requestorUserData = { uid: requestorUid, ...userDoc.data() };
-        isAllowedUser =
-          canCreateCustomerInvoice(requestorUserData as any) ||
-          canAccessCustomerInvoicing(requestorUserData as any);
+        isAllowedUser = canCreateCustomerInvoice(requestorUserData as any);
       }
     } else if (normalizedRole !== 'franchisee') {
       isAllowedUser =
@@ -478,6 +478,18 @@ export async function POST(req: NextRequest) {
       parseDateToYearMonth(periodEndDate) ||
       parseDateToYearMonth(invoiceDate) ||
       new Date().toISOString().slice(0, 7);
+
+    // 4. Enforce Period Lock: block creating invoices for any closed/locked billing month
+    const periodLockCheck = await isBillingMonthPeriodLocked(db, resolvedBillingMonth);
+    if (periodLockCheck.locked) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Billing period ${resolvedBillingMonth} is closed and locked. New invoices cannot be created for locked periods.`,
+        },
+        { status: 403 }
+      );
+    }
 
     // 4a. Block creating new service invoices if monthly invoicing for this territory + month is locked
     if (isServiceInvoiceType(invoiceType)) {
@@ -879,6 +891,17 @@ export async function POST(req: NextRequest) {
 
     // 5. Save Document in invoices subcollection using invoiceId as doc ID
     await companyDocRef.collection('invoices').doc(String(invoiceId)).set(firestoreInvoiceDoc, { merge: true });
+
+    await logInvoiceActivity(db, {
+      companyId: resolvedCompanyDocId || companyDocRef.id,
+      invoiceId: String(invoiceId),
+      type: 'Created',
+      source: req.headers.get('x-api-key') ? 'api' : 'app_ui',
+      notes: `Created Invoice #${firestoreInvoiceDoc.invoiceDocumentID || invoiceId} — Total $${Number(firestoreInvoiceDoc.invoiceTotal || 0).toFixed(2)} (${Array.isArray(firestoreInvoiceDoc.items) ? firestoreInvoiceDoc.items.length : 0} line items).`,
+      author: body.requestorName,
+      authorEmail: body.requestorEmail,
+      requestorUid: body.requestorUid,
+    });
 
     // 5b. Automatically create linked Franchisee Commission Bill & GL Journal Entries
     let linkedBillData: any = null;

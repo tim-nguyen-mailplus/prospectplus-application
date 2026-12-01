@@ -344,24 +344,45 @@ export function resolveInvoiceBillingMonth(
 
 /**
  * Returns true if the given `YYYY-MM` billing month is in the locked historical
- * window (Oct 2026 and earlier).
+ * or closed period window.
  */
-export function isHistoricalLockedBillingMonth(billingMonth: string | null | undefined): boolean {
+export function isHistoricalLockedBillingMonth(
+  billingMonth: string | null | undefined,
+  lockedUpToMonthOverride?: string | null,
+  unlockedOverrides?: string[] | null
+): boolean {
   const clean = String(billingMonth || '').trim();
   if (!/^\d{4}-\d{2}$/.test(clean)) return false;
-  return clean <= HISTORICAL_INVOICE_LOCK_MAX_MONTH;
+  if (Array.isArray(unlockedOverrides) && unlockedOverrides.includes(clean)) {
+    return false;
+  }
+  const effectiveMax =
+    lockedUpToMonthOverride && /^\d{4}-\d{2}$/.test(lockedUpToMonthOverride.trim())
+      ? lockedUpToMonthOverride.trim() > HISTORICAL_INVOICE_LOCK_MAX_MONTH
+        ? lockedUpToMonthOverride.trim()
+        : HISTORICAL_INVOICE_LOCK_MAX_MONTH
+      : HISTORICAL_INVOICE_LOCK_MAX_MONTH;
+  return clean <= effectiveMax;
 }
 
 /**
- * Returns true if an invoice belongs to a locked historical period (Oct 2026 and earlier)
+ * Returns true if an invoice belongs to a locked historical/closed period
  * and therefore cannot be edited by any user.
  */
 export function isHistoricalLockedInvoice(
   inv: Partial<Invoice> | Record<string, any> | null | undefined,
-  fallbackBillingMonth?: string | null
+  fallbackBillingMonth?: string | null,
+  lockedUpToMonthOverride?: string | null,
+  unlockedOverrides?: string[] | null
 ): boolean {
   const resolved =
     resolveInvoiceBillingMonth(inv) ||
     extractYearMonthFromDateValue(fallbackBillingMonth);
-  return isHistoricalLockedBillingMonth(resolved);
+  if (Array.isArray(unlockedOverrides) && resolved && unlockedOverrides.includes(resolved)) {
+    return false;
+  }
+  if ((inv as any)?.isPeriodLocked === true) {
+    return true;
+  }
+  return isHistoricalLockedBillingMonth(resolved, lockedUpToMonthOverride, unlockedOverrides);
 }

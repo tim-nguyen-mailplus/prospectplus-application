@@ -9,6 +9,7 @@ import {
   buildInvoiceDocumentPayload,
   classifyInvoiceStatus
 } from '@/lib/invoice-import-helper';
+import { computeInvoiceDiff, logInvoiceActivity } from '@/lib/invoice-activity-server';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -469,6 +470,24 @@ export async function POST(req: NextRequest) {
         payload.lastUpdatedAt = FieldValue.serverTimestamp();
         currentBatch.set(docRef, payload);
         totalImported++;
+      }
+
+      const parentDocId = docRef.parent?.parent?.id;
+      if (parentDocId) {
+        const diffs = isUpdate ? computeInvoiceDiff(existingData || null, payload) : [];
+        logInvoiceActivity(db, {
+          companyId: parentDocId,
+          invoiceId: docRef.id,
+          type: 'Import',
+          source: 'bulk_import',
+          notes: isUpdate
+            ? diffs.length > 0
+              ? diffs.map((d) => `${d.label} (${d.oldValue} → ${d.newValue})`).join('; ')
+              : `Updated via NetSuite Invoice Bulk Import.`
+            : `Imported Invoice #${payload.invoiceDocumentID || docRef.id} via Bulk Import ($${Number(payload.invoiceTotal || 0).toFixed(2)}).`,
+          changes: diffs,
+          author: 'Bulk Import',
+        }).catch(() => {});
       }
 
       currentBatchCount++;
