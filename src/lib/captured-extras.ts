@@ -89,6 +89,16 @@ export function deriveBillingMonthSydney(
 }
 
 /**
+ * Returns true if an extra is explicitly a variable/editable extra (e.g. Adhoc Courier Extra, Custom Extra)
+ * rather than a standard fixed-rate extra.
+ */
+function isVariableExtraItem(itemId: string, code: string, name: string): boolean {
+  if (itemId === '10914' || itemId === '10999') return true;
+  const combined = `${code} ${name}`.toLowerCase();
+  return combined.includes('adhoc') || combined.includes('custom');
+}
+
+/**
  * Converts a Firestore `services` document into a normalized ServiceCatalogItem.
  * Mirrors the fixed-rate rules used in CreateInvoiceDialog and bulk-import.
  */
@@ -99,7 +109,11 @@ export function normalizeServiceDocToCatalogItem(
   if (!data || data.isActive === false || data.isLegacy === true) return null;
 
   const rawCat = String(data.category || '').trim();
-  const isExtra = data.itemType === 'extra' || rawCat.toLowerCase().includes('extra');
+  const rawCatLower = rawCat.toLowerCase();
+  const isExtra =
+    data.itemType === 'extra' ||
+    rawCatLower.includes('extra') ||
+    rawCatLower === 'ancillary';
   const code = String(data.code || docId).trim();
   const netsuiteItemId = String(data.netsuiteItemId || data.id || docId).trim();
   const netsuiteItemName = String(data.netsuiteItemName || data.name || code).trim();
@@ -124,9 +138,11 @@ export function normalizeServiceDocToCatalogItem(
         ? Number(data.defaultRate)
         : null;
 
+  const isVariableExtra = isVariableExtraItem(netsuiteItemId, code, netsuiteItemName);
   const isFixed =
     isExtra &&
-    (Boolean(data.isFixedRate) || (rawCat === 'Extras' && basePrice != null && basePrice > 0));
+    (data.isFixedRate === true ||
+      (!isVariableExtra && basePrice != null && basePrice > 0));
 
   const rawGst = data.gstApplicable;
   const gstApplicable: 'Yes' | 'No' =

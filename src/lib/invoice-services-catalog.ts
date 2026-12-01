@@ -401,7 +401,7 @@ export const STANDARD_NETSUITE_SERVICES: ServiceCatalogItem[] = [
     defaultRate: 2.00,
     category: 'Ancillary',
     itemType: 'extra',
-    isFixedRate: false,
+    isFixedRate: true, // Fixed $2.00 per parcel collection
     defaultFrequency: 'Adhoc',
     description: 'Parcel Collection ($2.00)'
   },

@@ -99,7 +99,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { firestore } from '@/lib/firebase';
 import { collection, getDocs, query, where, limit, doc, updateDoc, getDoc } from 'firebase/firestore';
 import type { Lead, ServiceSelection, Franchisee, CustomerInvoiceTemplate, CapturedExtra } from '@/lib/types';
-import { groupCapturedExtrasForInvoice } from '@/lib/captured-extras';
+import { groupCapturedExtrasForInvoice, normalizeServiceDocToCatalogItem } from '@/lib/captured-extras';
 import {
   getCustomerInvoiceTemplate,
   saveCustomerInvoiceTemplate,
@@ -1530,61 +1530,11 @@ export function CreateInvoiceWorkbench({
 
     const fetchFirestoreServices = async () => {
       try {
-        const [{ isSurchargeOrFeeLineItem }, snap] = await Promise.all([
-          import('@/lib/surcharges-fees-types'),
-          getDocs(collection(firestore, 'services')),
-        ]);
+        const snap = await getDocs(collection(firestore, 'services'));
 
         if (!snap.empty && isMounted) {
           const loaded: ServiceCatalogItem[] = snap.docs
-            .map(doc => {
-              const data = doc.data();
-              if (data.isActive === false || data.isLegacy === true) return null;
-              const rawCat = String(data.category || '').trim();
-              const isExtra = data.itemType === 'extra' || rawCat.toLowerCase().includes('extra');
-              const code = String(data.code || doc.id).trim();
-              const netsuiteItemId = String(data.netsuiteItemId || data.id || doc.id).trim();
-              const netsuiteItemName = String(data.netsuiteItemName || data.name || code).trim();
-
-              // Auto-calculated Surcharges & Fees are never user-selectable catalog line items
-              if (
-                isSurchargeOrFeeLineItem({
-                  id: doc.id,
-                  code,
-                  name: data.name,
-                  netsuiteItemName,
-                  netsuiteItemId,
-                  isAutoCalculated: data.isAutoCalculated,
-                })
-              ) {
-                return null;
-              }
-              const basePrice = data.basePrice != null && !isNaN(Number(data.basePrice))
-                ? Number(data.basePrice)
-                : (data.defaultRate != null && !isNaN(Number(data.defaultRate)) ? Number(data.defaultRate) : null);
-
-              // Fixed rate extras: ONLY items under category 'Extras' with a predefined positive basePrice or explicit isFixedRate
-              // Service items are never fixed-rate so their rates can always be entered or edited per month
-              const isFixed = isExtra && (Boolean(data.isFixedRate) || (rawCat === 'Extras' && basePrice != null && basePrice > 0));
-
-              const rawGst = data.gstApplicable;
-              const isGst = (rawGst === 'No' || rawGst === 'no' || rawGst === false) ? 'No' : 'Yes';
-
-              return {
-                itemId: netsuiteItemId,
-                code: code,
-                itemName: netsuiteItemName, // Displayed name and NetSuite itemName
-                netsuiteItemId: netsuiteItemId,
-                netsuiteItemName: netsuiteItemName,
-                defaultRate: isExtra ? (basePrice ?? 0) : 0,
-                category: (rawCat || (isExtra ? 'Extras' : 'Services')) as any,
-                itemType: isExtra ? 'extra' : 'service',
-                isFixedRate: isFixed,
-                defaultFrequency: data.defaultFrequency || (isExtra ? 'Adhoc' : 'Mon,Tue,Wed,Thu,Fri'),
-                description: code !== netsuiteItemName ? code : undefined,
-                gstApplicable: isGst
-              };
-            })
+            .map(doc => normalizeServiceDocToCatalogItem(doc.id, doc.data()))
             .filter(Boolean) as ServiceCatalogItem[];
 
           // Sort by itemName
@@ -1599,6 +1549,12 @@ export function CreateInvoiceWorkbench({
               const matched = resolveServiceCatalogItem(line, loaded);
               if (!matched) return line;
               const isExtraLine = (line.itemType || matched.itemType) === 'extra' || matched.itemType === 'extra';
+              const isFixed = isExtraLine ? (matched.isFixedRate ?? line.isFixedRate) : false;
+              const shouldSnapFixedRate =
+                isFixed &&
+                !line.id.startsWith('line-existing-') &&
+                matched.defaultRate > 0;
+              const nextRate = shouldSnapFixedRate ? matched.defaultRate : line.rate;
               return {
                 ...line,
                 itemId: matched.netsuiteItemId || matched.itemId || line.itemId,
@@ -1606,7 +1562,9 @@ export function CreateInvoiceWorkbench({
                 itemCode: matched.code || line.itemCode,
                 displayName: matched.netsuiteItemName || line.displayName,
                 itemType: (isExtraLine ? 'extra' : 'service') as 'extra' | 'service',
-                isFixedRate: isExtraLine ? (matched.isFixedRate ?? line.isFixedRate) : false,
+                isFixedRate: isFixed,
+                rate: nextRate,
+                amount: shouldSnapFixedRate ? Number((line.qty * nextRate).toFixed(2)) : line.amount,
                 gstApplicable: line.gstApplicable ?? matched.gstApplicable ?? 'Yes'
               };
             });
@@ -2137,9 +2095,14 @@ export function CreateInvoiceWorkbench({
         const resolvedCode = cat?.code || String(l.itemCode || l.itemName || '').trim();
 
         const resolvedItemType = (cat?.itemType === 'extra' || l.itemType === 'extra') ? 'extra' : 'service';
-        const resolvedRate = Number(l.rate || 0) > 0
-          ? Number(l.rate)
-          : (resolvedItemType === 'service' ? (getCompanyServiceRate(resolvedCode || resolvedItemName) ?? 0) : 0);
+        const isFixed = resolvedItemType === 'extra' ? Boolean(cat?.isFixedRate || l.isFixedRate) : false;
+        const resolvedRate = isFixed && cat && cat.defaultRate > 0
+          ? cat.defaultRate
+          : (Number(l.rate || 0) > 0
+            ? Number(l.rate)
+            : (resolvedItemType === 'extra'
+              ? (cat?.defaultRate ?? 0)
+              : (getCompanyServiceRate(resolvedCode || resolvedItemName) ?? 0)));
 
         const isAdhocFreq = normalizeFrequencyDays(l.frequency) === 'Adhoc';
         const resolvedFrequency = isAdhocFreq ? 'Adhoc' : (l.frequency || '');
@@ -2176,7 +2139,7 @@ export function CreateInvoiceWorkbench({
           itemCode: resolvedCode,
           displayName: resolvedItemName || l.displayName || l.itemName || '',
           itemType: resolvedItemType,
-          isFixedRate: resolvedItemType === 'extra' ? Boolean(l.isFixedRate) : false,
+          isFixedRate: isFixed,
           frequency: resolvedFrequency,
           rateType: resolvedRateType,
           qty,

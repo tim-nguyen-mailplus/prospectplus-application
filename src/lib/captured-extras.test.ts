@@ -4,6 +4,7 @@ import {
   deriveBillingMonthSydney,
   resolveCapturedExtraPricing,
   groupCapturedExtrasForInvoice,
+  normalizeServiceDocToCatalogItem,
 } from './captured-extras';
 import type { CapturedExtra } from './types';
 
@@ -138,4 +139,76 @@ test('groupCapturedExtrasForInvoice aggregates pending captures by item and enfo
   assert.equal(grouped[0].amount, 15);
   assert.equal(grouped[0].isFixedRate, true);
   assert.deepEqual(grouped[0].capturedExtraIds, ['cap-1', 'cap-2']);
+});
+
+test('resolveCapturedExtraPricing treats Parcel Collection (item 32) as fixed-rate $2.00', () => {
+  const result = resolveCapturedExtraPricing({
+    itemName: 'Parcel Collection',
+    qty: 3,
+    rate: 5.0,
+  });
+
+  assert.equal(result.itemId, '32');
+  assert.equal(result.isFixedRate, true);
+  assert.equal(result.rate, 2.0);
+  assert.equal(result.amount, 6.0);
+  assert.equal(result.rateOverriddenToFixed, true);
+});
+
+test('normalizeServiceDocToCatalogItem locks fixed extras like Parcel Collection, Weight Charges, and Registered Mail', () => {
+  const parcelCollection = normalizeServiceDocToCatalogItem('32', {
+    name: 'Parcel Collection',
+    code: 'Parcel Collection',
+    category: 'Ancillary',
+    itemType: 'extra',
+    basePrice: 2.0,
+    isFixedRate: false,
+  });
+  assert.equal(parcelCollection?.itemType, 'extra');
+  assert.equal(parcelCollection?.isFixedRate, true);
+  assert.equal(parcelCollection?.defaultRate, 2.0);
+
+  const weightCharges = normalizeServiceDocToCatalogItem('weight_charges', {
+    name: 'Weight Charges',
+    code: 'Weight Charges',
+    category: 'Ancillary',
+    basePrice: 4.5,
+  });
+  assert.equal(weightCharges?.itemType, 'extra');
+  assert.equal(weightCharges?.isFixedRate, true);
+  assert.equal(weightCharges?.defaultRate, 4.5);
+
+  const registeredMail = normalizeServiceDocToCatalogItem('registered_mail', {
+    name: 'Registered Mail',
+    code: 'Registered Mail',
+    category: 'Extras',
+    itemType: 'extra',
+    defaultRate: 3.3,
+  });
+  assert.equal(registeredMail?.itemType, 'extra');
+  assert.equal(registeredMail?.isFixedRate, true);
+  assert.equal(registeredMail?.defaultRate, 3.3);
+});
+
+test('normalizeServiceDocToCatalogItem keeps Adhoc and Custom extras editable unless isFixedRate is true', () => {
+  const adhoc = normalizeServiceDocToCatalogItem('10914', {
+    name: 'Adhoc Courier Extra',
+    code: '10914',
+    category: 'Ancillary',
+    itemType: 'extra',
+    basePrice: 15.0,
+    isFixedRate: false,
+  });
+  assert.equal(adhoc?.itemType, 'extra');
+  assert.equal(adhoc?.isFixedRate, false);
+
+  const custom = normalizeServiceDocToCatalogItem('10999', {
+    name: 'Custom Extra',
+    code: '10999',
+    category: 'Extras',
+    itemType: 'extra',
+    basePrice: 0,
+  });
+  assert.equal(custom?.itemType, 'extra');
+  assert.equal(custom?.isFixedRate, false);
 });
