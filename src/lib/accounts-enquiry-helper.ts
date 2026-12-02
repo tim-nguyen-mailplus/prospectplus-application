@@ -249,6 +249,42 @@ export function isDualTeamEnquiry(
 }
 
 /**
+ * Resolves the actual user name handling (or who closed/logged) an enquiry.
+ */
+export function getEnquiryOwnerUserName(
+  enquiry: Pick<
+    AccountsEnquiry,
+    | 'owner'
+    | 'currentHandler'
+    | 'assignedCsUserName'
+    | 'ppPic'
+    | 'loggedBy'
+    | 'closedBy'
+    | 'closedAt'
+  >
+): string | undefined {
+  const candidate = enquiry.closedAt
+    ? enquiry.closedBy || enquiry.currentHandler || enquiry.ppPic || enquiry.loggedBy
+    : enquiry.owner === 'Sarah'
+      ? enquiry.assignedCsUserName || enquiry.currentHandler || enquiry.ppPic || enquiry.loggedBy
+      : enquiry.currentHandler || enquiry.ppPic || enquiry.loggedBy;
+  const trimmed = candidate?.trim();
+  if (!trimmed || trimmed === enquiry.owner) return undefined;
+  return trimmed;
+}
+
+/**
+ * Formats the owner label with the actual user name when available, e.g. "Accounts (Jane Doe)".
+ */
+export function formatOwnerWithUserName(
+  ownerLabel: string,
+  userName?: string
+): string {
+  if (!userName || userName === ownerLabel) return ownerLabel;
+  return `${ownerLabel} (${userName})`;
+}
+
+/**
  * Returns true if an enquiry had an initial email sent while logging,
  * remains open in an Accounts/awaiting-response state, has had no subsequent
  * action for at least 3 days (72 hours), and has not yet received a reminder.

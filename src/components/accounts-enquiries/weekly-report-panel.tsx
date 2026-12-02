@@ -16,6 +16,7 @@ import {
 } from '@/lib/accounts-enquiry-types';
 import {
   ENQUIRY_TYPE_LABELS,
+  formatOwnerWithUserName,
   getEnquiryTypeLabel,
   getStatusMetadata,
 } from '@/lib/accounts-enquiry-helper';
@@ -247,7 +248,9 @@ export function WeeklyReportPanel() {
         String(r.franchiseeChaseCount || 0),
         r.emailThreadUrl || '',
         fmtCsvDate(r.dateInvoicePaid),
-        r.closedAt ? 'Closed' : r.owner,
+        r.closedAt
+          ? formatOwnerWithUserName('Closed', r.closedBy || r.currentHandler)
+          : formatOwnerWithUserName(r.owner, r.currentHandler),
         r.dateInvoicePaid
           ? 'Closed - invoice paid'
           : getStatusMetadata(r.status).label,

@@ -25,7 +25,9 @@ import { useAuth } from '@/hooks/use-auth';
 import { usePermissions } from '@/hooks/use-permissions';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Button } from '@/components/ui/button';
-import { Building, Mail, MapPin, Phone, Search, XCircle, Trash2, Calendar, FileText, Filter, SlidersHorizontal, ArrowUpDown } from 'lucide-react';
+import { Building, Mail, MapPin, Phone, Search, XCircle, Trash2, Calendar, FileText, Filter, SlidersHorizontal, ArrowUpDown, Download } from 'lucide-react';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { useToast } from '@/hooks/use-toast';
 import { initiateOutboundCall, buildInitiatedCallActivity } from '@/lib/telephony';
 import { Input } from '@/components/ui/input';
@@ -37,6 +39,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 const formatAddress = (address?: Address) => {
   if (!address) return 'N/A';
   return [address.street, address.city, address.state, address.zip].filter(Boolean).join(', ');
+};
+
+const escapeCsvCell = (value: unknown): string => {
+  const str = String(value ?? '');
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
 };
 
 const parseDDMMYYYY = (dateStr?: string): Date | null => {
@@ -92,6 +102,7 @@ export default function LostCustomersComponent() {
   const isFranchisee = userProfile?.activeRole === 'Franchisee' || userProfile?.activeRole?.toLowerCase() === 'franchisee' || userProfile?.role?.toLowerCase() === 'franchisee';
   const { canView, loadingPermissions } = usePermissions();
   const { toast } = useToast();
+  const exportAccess = useExportAccess('account_management_customer_success', 'Lost Customers');
 
   const fetchData = async () => {
     setLoading(true);
@@ -417,6 +428,88 @@ export default function LostCustomersComponent() {
     }));
   };
 
+  const handleExportCsv = async () => {
+    if (filteredAndSortedList.length === 0) {
+      toast({
+        variant: 'destructive',
+        title: 'Nothing to Export',
+        description: 'No lost customers match the current filters.',
+      });
+      return;
+    }
+
+    const filterParts: string[] = [`${filteredAndSortedList.length} lost customers`];
+    if (appliedFilters.companyName) filterParts.push(`Company: ${appliedFilters.companyName}`);
+    if (appliedFilters.franchisee && appliedFilters.franchisee !== 'all') {
+      filterParts.push(`Franchisee: ${appliedFilters.franchisee}`);
+    }
+    if (appliedFilters.reason) filterParts.push(`Reason: ${appliedFilters.reason}`);
+    if (appliedFilters.startDate || appliedFilters.endDate) {
+      filterParts.push(
+        `Dates: ${appliedFilters.startDate || 'Start'} to ${appliedFilters.endDate || 'Present'}`
+      );
+    }
+
+    await exportAccess.runProtectedExport(
+      'Lost Customers CSV',
+      filterParts.join(' | '),
+      () => {
+        const headers = [
+          'ID',
+          'Company Name',
+          'Franchisee',
+          'Cancellation Date',
+          'Cancellation Theme',
+          'Cancellation Category',
+          'Cancellation Reason',
+          'Cancelled By',
+          'Cancelled On',
+          'Email',
+          'Phone',
+          'Address',
+        ];
+
+        const rows = filteredAndSortedList.map((lead) => [
+          (lead as any).entityId || '',
+          lead.companyName || '',
+          resolveFranchiseeDisplayName(lead.franchisee, lead, franchisees) || '',
+          lead.cancellationdate || '',
+          lead.cancellationTheme || '',
+          lead.cancellationCategory || '',
+          lead.cancellationReason || '',
+          (lead as any).serviceCancelledBy || '',
+          (lead as any).serviceCancelledOnDate
+            ? new Date((lead as any).serviceCancelledOnDate).toLocaleDateString()
+            : '',
+          lead.customerServiceEmail || '',
+          lead.customerPhone || '',
+          lead.address ? formatAddress(lead.address) : '',
+        ]);
+
+        const csvContent = [
+          headers.map(escapeCsvCell).join(','),
+          ...rows.map((row) => row.map(escapeCsvCell).join(',')),
+        ].join('\n');
+
+        const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        const dateStamp = new Date().toISOString().split('T')[0];
+        link.href = url;
+        link.setAttribute('download', `lost-customers-${dateStamp}.csv`);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+
+        toast({
+          title: 'Export Complete',
+          description: `Exported ${filteredAndSortedList.length} lost customer${filteredAndSortedList.length === 1 ? '' : 's'} to CSV.`,
+        });
+      }
+    );
+  };
+
   if (loading || authLoading || loadingPermissions) {
     return <FullScreenLoader message="Loading Lost Customers..." />;
   }
@@ -441,7 +534,19 @@ export default function LostCustomersComponent() {
             A comprehensive list of signed customers who have cancelled their services.
           </p>
         </div>
+        <div className="flex items-center gap-2">
+          <Button
+            onClick={handleExportCsv}
+            disabled={filteredAndSortedList.length === 0}
+            className="bg-[#095c7b] text-white hover:bg-[#074760] gap-1.5 text-xs shadow-xs font-semibold h-9 cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            Export CSV
+          </Button>
+        </div>
       </header>
+
+      <ExportRestrictedBanner {...exportAccess.bannerProps} />
 
       {/* Monthly Cancellation Report */}
       <Card className="border border-sky-100 bg-[#095c7b]/5 overflow-hidden shadow-sm">
@@ -855,6 +960,7 @@ export default function LostCustomersComponent() {
           )}
         </CardContent>
       </Card>
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

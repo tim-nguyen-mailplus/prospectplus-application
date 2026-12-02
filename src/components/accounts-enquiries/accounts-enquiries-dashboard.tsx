@@ -21,6 +21,8 @@ import {
 import {
   ENQUIRY_TYPE_LABELS,
   FINAL_CLOSED_STATUSES,
+  formatOwnerWithUserName,
+  getEnquiryOwnerUserName,
   getEnquiryTypeLabel,
   getEnquiryTypes,
   getStatusMetadata,
@@ -339,7 +341,7 @@ export function AccountsEnquiriesDashboard() {
         }
       }
       if (q) {
-        const hay = `${item.companyName} ${item.franchisee} ${item.netsuiteId || ''} ${item.summary} ${item.contactName}`.toLowerCase();
+        const hay = `${item.companyName} ${item.franchisee} ${item.netsuiteId || ''} ${item.summary} ${item.contactName} ${item.currentHandler || ''} ${item.loggedBy || ''} ${item.ppPic || ''} ${item.assignedCsUserName || ''} ${item.closedBy || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -358,8 +360,15 @@ export function AccountsEnquiriesDashboard() {
           );
         case 'monthlySpend':
           return (Number(a.monthlySpend || 0) - Number(b.monthlySpend || 0)) * dir;
-        case 'owner':
-          return (a.owner || '').localeCompare(b.owner || '') * dir;
+        case 'owner': {
+          const ownerCmp = (a.owner || '').localeCompare(b.owner || '');
+          if (ownerCmp !== 0) return ownerCmp * dir;
+          return (
+            (getEnquiryOwnerUserName(a) || '').localeCompare(
+              getEnquiryOwnerUserName(b) || ''
+            ) * dir
+          );
+        }
         case 'status':
           return getStatusMetadata(a.status).label.localeCompare(getStatusMetadata(b.status).label) * dir;
         case 'createdAt':
@@ -868,11 +877,10 @@ export function AccountsEnquiriesDashboard() {
                         item.sarahFollowUpAttempts?.length || 0
                       );
                       const isActive = item.id === selectedEnquiry.id;
+                      const ownerUserName = getEnquiryOwnerUserName(item);
                       const ownerLabel = isDualTeamEnquiry(item)
                         ? `CS (${item.csTrack?.assignedToName || item.assignedCsUserName || 'Sarah'}) + Finance`
-                        : item.owner === 'Sarah' && item.assignedCsUserName
-                          ? item.assignedCsUserName
-                          : meta.owner;
+                        : formatOwnerWithUserName(meta.owner, ownerUserName);
                       return (
                         <button
                           key={item.id}
@@ -1077,17 +1085,23 @@ export function AccountsEnquiriesDashboard() {
                                     </span>
                                   </div>
                                 ) : (
-                                  <span
+                                  <div
                                     className={
                                       meta.colorCode === 'red'
                                         ? 'font-semibold text-rose-800'
                                         : ''
                                     }
                                   >
-                                    {item.owner === 'Sarah' && item.assignedCsUserName
-                                      ? item.assignedCsUserName
-                                      : meta.owner}
-                                  </span>
+                                    <span>{meta.owner}</span>
+                                    {(() => {
+                                      const ownerUserName = getEnquiryOwnerUserName(item);
+                                      return ownerUserName ? (
+                                        <span className="block text-xs font-normal text-slate-500 mt-0.5">
+                                          {ownerUserName}
+                                        </span>
+                                      ) : null;
+                                    })()}
+                                  </div>
                                 )}
                               </td>
                               <td className="px-4 py-3">

@@ -3799,7 +3799,7 @@ export async function updateEnquiryTrack(
       resolvedAt = nowIso;
     } else if (finOpen && !csOpen) {
       nextOwner = 'Accounts';
-      nextHandler = 'Accounts Team';
+      nextHandler = input.actor || enquiry.loggedBy || 'Accounts Team';
       if (enquiry.status === 'saved' || enquiry.status === 'cancelled') {
         nextStatus = 'franchisee_followup';
         nextColor = 'amber';

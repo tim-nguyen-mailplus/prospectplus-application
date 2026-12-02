@@ -7,6 +7,8 @@ import {
   deriveSurchargeBilledEst,
   estimateMonthlyConcessionDollars,
   evaluateStraightToSarah,
+  formatOwnerWithUserName,
+  getEnquiryOwnerUserName,
   getStatusMetadata,
   isDualTeamEnquiry,
   isEligibleForThreeDayReminder,
@@ -328,4 +330,52 @@ test('isWaitingOnFranchisee and isDualTeamEnquiry detect franchisee waiting and 
   assert.equal(isWaitingOnCustomer({ status: 'resolved_full_rate' }), false);
   assert.equal(getStatusMetadata('logged_explaining').label, 'Waiting on Customer');
   assert.equal(getStatusMetadata('franchisee_followup').label, 'Waiting on Franchisee');
+});
+
+test('getEnquiryOwnerUserName and formatOwnerWithUserName resolve and format user names', () => {
+  assert.equal(
+    getEnquiryOwnerUserName({
+      owner: 'Accounts',
+      currentHandler: 'Jane Doe',
+      loggedBy: 'John Smith',
+    }),
+    'Jane Doe'
+  );
+  assert.equal(
+    getEnquiryOwnerUserName({
+      owner: 'Accounts',
+      loggedBy: 'John Smith',
+    }),
+    'John Smith'
+  );
+  assert.equal(
+    getEnquiryOwnerUserName({
+      owner: 'Sarah',
+      assignedCsUserName: 'Sarah Hart',
+      currentHandler: 'Jane Doe',
+      loggedBy: 'John Smith',
+    }),
+    'Sarah Hart'
+  );
+  assert.equal(
+    getEnquiryOwnerUserName({
+      owner: 'Accounts',
+      closedAt: '2026-12-02T10:00:00.000Z',
+      closedBy: 'Closer User',
+      currentHandler: 'Jane Doe',
+      loggedBy: 'John Smith',
+    }),
+    'Closer User'
+  );
+  assert.equal(
+    getEnquiryOwnerUserName({
+      owner: 'Accounts',
+      currentHandler: 'Accounts',
+      loggedBy: 'Accounts',
+    }),
+    undefined
+  );
+  assert.equal(formatOwnerWithUserName('Accounts', 'Jane Doe'), 'Accounts (Jane Doe)');
+  assert.equal(formatOwnerWithUserName('Accounts', 'Accounts'), 'Accounts');
+  assert.equal(formatOwnerWithUserName('Accounts', undefined), 'Accounts');
 });

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { WeeklyEnquiryReportMetrics } from '@/lib/accounts-enquiry-types';
 import {
+  formatOwnerWithUserName,
   getEnquiryTypeLabel,
   getStatusMetadata,
 } from '@/lib/accounts-enquiry-helper';
@@ -450,7 +451,9 @@ export function ExcelMasterReportTable({
                       <span>
                         Owner:{' '}
                         <span className="font-medium text-slate-700">
-                          {row.closedAt ? 'Closed' : row.owner}
+                          {row.closedAt
+                            ? formatOwnerWithUserName('Closed', row.closedBy || row.currentHandler)
+                            : formatOwnerWithUserName(row.owner, row.currentHandler)}
                         </span>
                       </span>
                       {row.ppPic && (

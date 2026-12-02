@@ -49,6 +49,8 @@ import {
   ENQUIRY_TYPE_LABELS,
   estimateMonthlyConcessionDollars,
   FINAL_CLOSED_STATUSES,
+  formatOwnerWithUserName,
+  getEnquiryOwnerUserName,
   getEnquiryTypeLabel,
   getEnquiryTypes,
   getStatusMetadata,
@@ -1205,7 +1207,9 @@ export function EnquiryDetailPanel({
               </Badge>
             ))}
             <span>&bull; Logged via {enquiry.channel.toUpperCase()} &bull; Owner:</span>
-            <span className="font-semibold text-slate-800">{meta.owner}</span>
+            <span className="font-semibold text-slate-800">
+              {formatOwnerWithUserName(meta.owner, getEnquiryOwnerUserName(enquiry))}
+            </span>
           </div>
         </div>
       </div>
