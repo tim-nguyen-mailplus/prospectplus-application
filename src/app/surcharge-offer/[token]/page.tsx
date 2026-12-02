@@ -93,12 +93,12 @@ export default function SurchargeOfferResponsePage() {
               )}
               <h2 className="text-xl font-bold text-slate-900">
                 {offer.offerDecision === 'accepted'
-                  ? `Thank you — ${offer.offeredFuelSurchargeRate}% Rate Confirmed`
+                  ? 'Thank you, your reduced surcharge is confirmed.'
                   : 'Offer Declined'}
               </h2>
               <p className="text-sm text-slate-600">
                 {offer.offerDecision === 'accepted'
-                  ? `Your fuel surcharge rate for ${offer.companyName} has been updated to ${offer.offeredFuelSurchargeRate}%.`
+                  ? `Your rate of ${offer.offeredFuelSurchargeRate}% will apply from your next invoice. We'll send you a confirmation email shortly.`
                   : `We have recorded your response for ${offer.companyName} and a Customer Success specialist will be in touch shortly.`}
               </p>
               {offer.offerRespondedAt && (

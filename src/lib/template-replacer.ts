@@ -40,6 +40,7 @@ export interface TemplateReplacementContext {
     localMileActivationLink?: string;
     localMileSecurityCode?: string;
     acceptUrl?: string;
+    declineUrl?: string;
     trialsRemaining?: number | string;
     ticketNumber?: string;
     trackingIdentifier?: string;
@@ -235,6 +236,7 @@ export function replaceTemplatePlaceholders(
   const packageCode = links.packageCode || lead.packageCode || lead.packages?.code || lead.packageInfo?.code || trackingId;
   const connoteNumber = links.connoteNumber || lead.connoteNumber || lead.connote_number || lead.packages?.connote_number || lead.packageInfo?.connoteNumber || '';
   const acceptUrl = links.acceptUrl || lead.acceptUrl || '';
+  const declineUrl = links.declineUrl || lead.declineUrl || '';
   const scheduledServiceDate = context.scheduledServiceDate || lead.scheduledServiceDate || '';
   const senderEmail = context.senderEmail || '';
 
@@ -307,7 +309,13 @@ export function replaceTemplatePlaceholders(
 
   content = replaceUrlPlaceholder(content, [
     /\{\{\s*acceptUrl\s*\}\}/gi,
+    /\{\{\s*fs_accept_link\s*\}\}/gi,
   ], acceptUrl);
+
+  content = replaceUrlPlaceholder(content, [
+    /\{\{\s*declineUrl\s*\}\}/gi,
+    /\{\{\s*fs_decline_link\s*\}\}/gi,
+  ], declineUrl);
 
   const franchiseeContactUpdateLink =
     links.franchiseeContactUpdateLink ||

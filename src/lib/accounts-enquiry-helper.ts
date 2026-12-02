@@ -1100,8 +1100,8 @@ export function compileEnquiryEmailContent(params: CompileEnquiryEmailParams): {
         invoiceMonthStr
       )
       .replace(/\{\{\s*senderName\s*\}\}/gi, senderName)
-      .replace(/\{\{\s*acceptUrl\s*\}\}/gi, params.acceptUrl || '')
-      .replace(/\{\{\s*declineUrl\s*\}\}/gi, params.declineUrl || '')
+      .replace(/(?:https?:\/\/)?\{\{\s*(?:acceptUrl|fs_accept_link)\s*\}\}/gi, params.acceptUrl || '')
+      .replace(/(?:https?:\/\/)?\{\{\s*(?:declineUrl|fs_decline_link)\s*\}\}/gi, params.declineUrl || '')
       .replace(/\{\{\s*customMessage\s*\}\}/gi, customNote);
 
     // Then run the shared marketing template replacer for any remaining standard placeholders
@@ -1136,6 +1136,7 @@ export function compileEnquiryEmailContent(params: CompileEnquiryEmailParams): {
       senderEmail: params.senderEmail,
       customLinks: {
         acceptUrl: params.acceptUrl,
+        declineUrl: params.declineUrl,
       },
     });
   };

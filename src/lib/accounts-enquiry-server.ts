@@ -1373,9 +1373,10 @@ export async function sendEnquiryTemplateEmail(
       : enquiry.offeredFuelSurchargeRate ?? DEFAULT_OFFERED_FUEL_SURCHARGE_RATE;
 
   const offerResponseToken =
-    input.template === 'offer_22_8'
-      ? enquiry.offerResponseToken || randomUUID()
-      : enquiry.offerResponseToken;
+    enquiry.offerResponseToken ||
+    (input.template === 'offer_22_8' || Boolean(campaignTemplateId)
+      ? randomUUID()
+      : undefined);
 
   const appBaseUrl =
     process.env.NEXT_PUBLIC_APP_URL ||
@@ -1530,7 +1531,9 @@ export async function sendEnquiryTemplateEmail(
     ...(input.template === 'standard_explanation' ? { standardTemplateSentAt: nowIso } : {}),
     ...(input.template === 'offer_22_8'
       ? { offerSentAt: nowIso, offerResponseToken }
-      : {}),
+      : offerResponseToken && offerResponseToken !== enquiry.offerResponseToken
+        ? { offerResponseToken }
+        : {}),
     timeline: [
       ...enquiry.timeline,
       createTimelineEntry(
