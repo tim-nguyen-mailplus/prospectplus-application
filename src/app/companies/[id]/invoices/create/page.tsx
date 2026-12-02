@@ -67,6 +67,24 @@ export default function CreateCompanyInvoicePage() {
     return getDefaultBillingMonth().yearMonth;
   }, [searchParams]);
 
+  const requestedInvoiceId = useMemo(() => {
+    const raw = searchParams?.get('invoiceId');
+    return raw ? raw.trim() : '';
+  }, [searchParams]);
+
+  const initialEditMode = useMemo(() => {
+    const raw = searchParams?.get('edit');
+    return raw === '1' || raw === 'true';
+  }, [searchParams]);
+
+  const safeReturnTo = useMemo(() => {
+    const raw = searchParams?.get('returnTo');
+    if (raw && raw.startsWith('/') && !raw.startsWith('//')) {
+      return raw;
+    }
+    return null;
+  }, [searchParams]);
+
   const hasAccess =
     canCreateCustomerInvoice(userProfile, isSuperAdmin) ||
     canAccessCustomerInvoicing(userProfile, isSuperAdmin);
@@ -85,7 +103,7 @@ export default function CreateCompanyInvoicePage() {
       return;
     }
 
-    const contextKey = `${id}::${activeMonth}`;
+    const contextKey = `${id}::${activeMonth}::${requestedInvoiceId}`;
     if (loadedContextKeyRef.current === contextKey && company?.id === id) {
       return;
     }
@@ -128,6 +146,38 @@ export default function CreateCompanyInvoicePage() {
           }
           const invRes = await getInvoiceForCompanyByMonth(id, activeMonth);
           monthInv = invRes.monthInvoice;
+        }
+
+        if (requestedInvoiceId && userProfile?.uid) {
+          const cleanTarget = requestedInvoiceId.replace(/^#/, '');
+          const matchesRequested =
+            monthInv &&
+            [
+              monthInv.id,
+              monthInv.documentId,
+              monthInv.invoiceDocumentID,
+              (monthInv as any).invoiceInternalId,
+              monthInv.invoiceInternalID,
+            ].some((cand) => String(cand || '').trim().replace(/^#/, '') === cleanTarget);
+
+          if (!matchesRequested) {
+            try {
+              const invApiRes = await fetch(
+                `/api/companies/${encodeURIComponent(id)}/invoices/${encodeURIComponent(
+                  requestedInvoiceId
+                )}?requestorUid=${encodeURIComponent(userProfile.uid)}`,
+                { cache: 'no-store' }
+              );
+              if (invApiRes.ok) {
+                const invPayload = await invApiRes.json();
+                if (invPayload?.success && invPayload.invoice) {
+                  monthInv = invPayload.invoice;
+                }
+              }
+            } catch (invErr) {
+              console.warn('Requested invoice fetch fallback failed:', invErr);
+            }
+          }
         }
 
         if (!isMounted) return;
@@ -313,7 +363,16 @@ export default function CreateCompanyInvoicePage() {
     return () => {
       isMounted = false;
     };
-  }, [params, userProfile, isSuperAdmin, authLoading, loadingPermissions, hasAccess, activeMonth]);
+  }, [
+    params,
+    userProfile,
+    isSuperAdmin,
+    authLoading,
+    loadingPermissions,
+    hasAccess,
+    activeMonth,
+    requestedInvoiceId,
+  ]);
 
   const handleNavigateCustomer = useCallback(
     (targetCompanyId: string) => {
@@ -351,6 +410,11 @@ export default function CreateCompanyInvoicePage() {
   const handleInvoiceCreated = useCallback(
     (invoiceId: string) => {
       if (!company) return;
+
+      if (safeReturnTo) {
+        router.push(safeReturnTo);
+        return;
+      }
 
       // Mark current customer as invoiced in local state and sessionStorage queue
       setCustomerQueue((prev) => {
@@ -397,7 +461,7 @@ export default function CreateCompanyInvoicePage() {
         }. You can now move to the next customer or click Complete Invoicing when finished.`,
       });
     },
-    [company, activeMonth, toast, handleCompleteMonthlyInvoicing]
+    [company, activeMonth, toast, handleCompleteMonthlyInvoicing, safeReturnTo, router]
   );
 
   const handleInvoiceDeleted = useCallback(() => {
@@ -460,12 +524,13 @@ export default function CreateCompanyInvoicePage() {
       initialBillingMonth={activeMonth}
       existingMonthInvoice={existingMonthInvoice}
       isMonthLocked={isMonthLocked || (isFranchiseeUser && (isNpCustomer || isDashbackAccount))}
+      initialEditMode={initialEditMode}
       customerQueue={customerQueue}
       onNavigateCustomer={handleNavigateCustomer}
       onBackToInvoicingHub={handleBackToInvoicingHub}
       onCompleteMonthlyInvoicing={handleCompleteMonthlyInvoicing}
       onCancel={() => {
-        router.push(returnPath);
+        router.push(safeReturnTo || returnPath);
       }}
       onInvoiceCreated={handleInvoiceCreated}
       onInvoiceDeleted={handleInvoiceDeleted}

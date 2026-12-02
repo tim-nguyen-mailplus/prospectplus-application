@@ -248,6 +248,7 @@ export interface CreateInvoiceWorkbenchProps {
   initialBillingMonth?: string; // YYYY-MM
   existingMonthInvoice?: any | null;
   isMonthLocked?: boolean;
+  initialEditMode?: boolean;
   customerQueue?: CustomerQueueItem[];
   onNavigateCustomer?: (customerId: string) => void;
   onBackToInvoicingHub?: () => void;
@@ -574,6 +575,7 @@ export function CreateInvoiceWorkbench({
   initialBillingMonth,
   existingMonthInvoice = null,
   isMonthLocked = false,
+  initialEditMode = false,
   customerQueue = [],
   onNavigateCustomer,
   onBackToInvoicingHub,
@@ -2774,6 +2776,26 @@ export function CreateInvoiceWorkbench({
     setErrorDetails(null);
     setIsEditingExistingInvoice(true);
   }, [validExistingMonthInvoice, applyExistingInvoiceToDialog, lines]);
+
+  const autoEditAppliedRef = useRef<boolean>(false);
+  useEffect(() => {
+    if (
+      initialEditMode &&
+      !autoEditAppliedRef.current &&
+      validExistingMonthInvoice &&
+      !loadingTemplate &&
+      !isPeriodCompletedLocked
+    ) {
+      autoEditAppliedRef.current = true;
+      handleStartEditExistingInvoice();
+    }
+  }, [
+    initialEditMode,
+    validExistingMonthInvoice,
+    loadingTemplate,
+    isPeriodCompletedLocked,
+    handleStartEditExistingInvoice,
+  ]);
 
   const handleCancelEditExistingInvoice = useCallback(() => {
     setErrorMessage(null);

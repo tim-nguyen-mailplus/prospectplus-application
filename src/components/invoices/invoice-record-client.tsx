@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   AlertCircle,
   ArrowLeft,
@@ -50,7 +51,10 @@ import {
   resolveServiceCatalogItem,
   type ServiceCatalogItem,
 } from '@/lib/invoice-services-catalog';
-import { isHistoricalLockedInvoice } from '@/lib/customer-invoicing-utils';
+import {
+  isHistoricalLockedInvoice,
+  resolveInvoiceBillingMonth,
+} from '@/lib/customer-invoicing-utils';
 import { validateInvoiceLineItemsTotal } from '@/lib/invoice-line-validation';
 import {
   getInvoiceLineItems,
@@ -152,10 +156,26 @@ export function InvoiceRecordClient({
   initialCreditMemos = [],
   onRefresh,
 }: InvoiceRecordClientProps) {
+  const router = useRouter();
   const { user, userProfile, isSuperAdmin } = useAuth();
   const { toast } = useToast();
 
   const [invoice, setInvoice] = useState<Invoice>(initialInvoice);
+
+  const handleEditInvoiceInWorkbench = useCallback(() => {
+    const targetInvId = String(invoice?.id || invoiceId || '').trim();
+    const billingMonth = resolveInvoiceBillingMonth(invoice);
+    const params = new URLSearchParams();
+    if (billingMonth && /^\d{4}-\d{2}$/.test(billingMonth)) {
+      params.set('month', billingMonth);
+    }
+    if (targetInvId) {
+      params.set('invoiceId', targetInvId);
+    }
+    params.set('edit', '1');
+    params.set('returnTo', `/companies/${companyId}/invoices/${targetInvId}`);
+    router.push(`/companies/${encodeURIComponent(companyId)}/invoices/create?${params.toString()}`);
+  }, [companyId, invoice, invoiceId, router]);
   const [activities, setActivities] = useState<InvoiceActivityEntry[]>(initialActivities);
   const [creditMemos, setCreditMemos] = useState<any[]>(initialCreditMemos);
   const [activeTab, setActiveTab] = useState<'document' | 'activity' | 'financials'>('document');
@@ -597,7 +617,7 @@ export function InvoiceRecordClient({
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={startEditing}
+                    onClick={handleEditInvoiceInWorkbench}
                     className="bg-white border-slate-300 text-slate-800 hover:bg-slate-50 gap-1.5"
                   >
                     <Edit3 className="h-3.5 w-3.5" />
