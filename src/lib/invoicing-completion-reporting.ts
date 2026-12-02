@@ -206,6 +206,38 @@ function buildCompletedFranchiseeLookup(completionRows: FranchiseeCompletionRow[
   };
 }
 
+function stripMailPlusPrefix(v?: string | null): string {
+  return String(v || '')
+    .trim()
+    .replace(/^mailplus\s+/i, '')
+    .trim();
+}
+
+function resolveCompletedFranchiseeNormName(
+  inv: RawReportingInvoice,
+  lookup: ReturnType<typeof buildCompletedFranchiseeLookup>,
+  companyFranchiseeMap: Map<string, string>
+): string {
+  const invFranchId = String(inv.franchiseeId || '').trim();
+  if (invFranchId) {
+    const byId = lookup.completedNormNameById.get(invFranchId);
+    if (byId) return byId;
+  }
+
+  const candidates = [inv.franchisee, companyFranchiseeMap.get(inv.companyId)];
+  for (const candidate of candidates) {
+    const exact = norm(candidate);
+    if (!exact) continue;
+    if (lookup.completedFranchiseeNames.has(exact)) return exact;
+    const withoutPrefix = norm(stripMailPlusPrefix(candidate));
+    if (withoutPrefix && lookup.completedFranchiseeNames.has(withoutPrefix)) {
+      return withoutPrefix;
+    }
+  }
+
+  return norm(inv.franchisee || companyFranchiseeMap.get(inv.companyId) || '');
+}
+
 function isInvoiceFromCompletedFranchisee(
   inv: RawReportingInvoice,
   lookup: ReturnType<typeof buildCompletedFranchiseeLookup>,
@@ -215,12 +247,7 @@ function isInvoiceFromCompletedFranchisee(
   if (isExcludedInvoiceStatus(inv.status)) return false;
   if (isMpShopInvoiceType(inv.invoiceType)) return false;
   const invFranchId = String(inv.franchiseeId || '').trim();
-  const invFranchName = norm(
-    inv.franchisee ||
-    (invFranchId ? lookup.completedNormNameById.get(invFranchId) : '') ||
-    companyFranchiseeMap.get(inv.companyId) ||
-    ''
-  );
+  const invFranchName = resolveCompletedFranchiseeNormName(inv, lookup, companyFranchiseeMap);
   const isFromCompleted =
     (invFranchName && lookup.completedFranchiseeNames.has(invFranchName)) ||
     (invFranchId && lookup.completedFranchiseeIds.has(invFranchId));
@@ -824,12 +851,10 @@ export function scopeCompletedFranchiseeInvoicesForExport(params: {
       continue;
     }
 
-    const invFranchId = String(inv.franchiseeId || '').trim();
-    const resolvedNormFranch = norm(
-      inv.franchisee ||
-      (invFranchId ? lookup.completedNormNameById.get(invFranchId) : '') ||
-      companyFranchiseeMap.get(inv.companyId) ||
-      ''
+    const resolvedNormFranch = resolveCompletedFranchiseeNormName(
+      inv,
+      lookup,
+      companyFranchiseeMap
     );
     const linkedFranchisee =
       lookup.completedDisplayNameByNorm.get(resolvedNormFranch) ||

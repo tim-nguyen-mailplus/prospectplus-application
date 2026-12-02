@@ -287,4 +287,67 @@ describe('invoicing-completion-reporting', () => {
     assert.ok(lines[1].includes('INV-1001,Acme Logistics,Sydney CBD,Secure Cash,2026-11-30 10:15,2026-11-30,Service,Sent,1,Mail Collection,20,10.00,200.00,300.00,330.00'));
     assert.ok(lines[2].includes('INV-1001,Acme Logistics,Sydney CBD,Secure Cash,2026-11-30 10:15,2026-11-30,Service,Sent,2,Account Administration Fee,1,100.00,100.00,300.00,330.00'));
   });
+
+  it('normalizes MailPlus-prefixed invoice franchisee names to the canonical franchisee directory name', () => {
+    const completionRows = mergeFranchiseeCompletions(
+      [
+        {
+          id: 'sydney_cbd_2026-11',
+          franchiseeId: 'f1',
+          franchiseeName: 'Sydney CBD',
+          billingMonth: '2026-11',
+          isCompleted: true,
+          completedAt: '2026-12-01T09:00:00Z',
+        },
+      ],
+      [
+        { id: 'f1', internalId: 'f1', name: 'Sydney CBD', state: 'NSW', status: 'Active' },
+      ],
+      [],
+      '2026-11'
+    );
+
+    const prefixedInvoices: RawExportableInvoice[] = [
+      {
+        id: 'doc-by-id',
+        invoiceNumber: 'INV-2001',
+        companyId: 'c1',
+        companyName: 'Acme Logistics',
+        franchisee: 'MailPlus Sydney CBD',
+        franchiseeId: 'f1',
+        createdAt: '2026-11-30 10:15',
+        invoiceDate: '2026-11-30',
+        invoiceType: 'Service',
+        status: 'Sent',
+        totalAmountIncGst: 110,
+        totalAmountExGst: 100,
+        lineItems: [],
+      },
+      {
+        id: 'doc-by-name',
+        invoiceNumber: 'INV-2002',
+        companyId: 'c1',
+        companyName: 'Acme Logistics',
+        franchisee: 'MailPlus Sydney CBD',
+        createdAt: '2026-11-30 11:00',
+        invoiceDate: '2026-11-30',
+        invoiceType: 'Service',
+        status: 'Sent',
+        totalAmountIncGst: 220,
+        totalAmountExGst: 200,
+        lineItems: [],
+      },
+    ];
+
+    const scoped = scopeCompletedFranchiseeInvoicesForExport({
+      completionRows,
+      invoices: prefixedInvoices,
+      companies: [{ id: 'c1', companyName: 'Acme Logistics', franchisee: 'Sydney CBD', status: 'Signed' }],
+      franchisees: ['Sydney CBD'],
+    });
+
+    assert.equal(scoped.length, 2);
+    assert.equal(scoped[0].linkedFranchisee, 'Sydney CBD');
+    assert.equal(scoped[1].linkedFranchisee, 'Sydney CBD');
+  });
 });

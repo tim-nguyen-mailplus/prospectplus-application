@@ -205,6 +205,10 @@ export function LogEnquiryDialog({
   const [contactName, setContactName] = useState('');
   const [contactEmail, setContactEmail] = useState('');
   const [contactPhone, setContactPhone] = useState('');
+  const contactEmailRef = useRef(contactEmail);
+  contactEmailRef.current = contactEmail;
+  const contactNameRef = useRef(contactName);
+  contactNameRef.current = contactName;
   const [monthlySpend, setMonthlySpend] = useState<string>('0');
   const [currentRate, setCurrentRate] = useState<string>(
     String(DEFAULT_CURRENT_FUEL_SURCHARGE_RATE)
@@ -474,7 +478,28 @@ export function LogEnquiryDialog({
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (cancelled || !data?.success) return;
-        setCompanyContacts(Array.isArray(data.contacts) ? data.contacts : []);
+        const contacts: CompanyContactOption[] = Array.isArray(data.contacts) ? data.contacts : [];
+        setCompanyContacts(contacts);
+
+        // Backfill missing contact details (e.g. contactName when only email was on the company doc)
+        const currentEmail = contactEmailRef.current.trim().toLowerCase();
+        const currentName = contactNameRef.current.trim().toLowerCase();
+        const matched = contacts.find(
+          (c) =>
+            (c.email && currentEmail && c.email.toLowerCase() === currentEmail) ||
+            (!c.email && c.name && currentName && c.name.toLowerCase() === currentName)
+        );
+        if (matched) {
+          if (matched.name) {
+            setContactName((prev) => (prev.trim() ? prev : matched.name || ''));
+          }
+          if (matched.email) {
+            setContactEmail((prev) => (prev.trim() ? prev : matched.email || ''));
+          }
+          if (matched.phone) {
+            setContactPhone((prev) => (prev.trim() ? prev : matched.phone || ''));
+          }
+        }
       })
       .catch(() => {
         // Ignore transient contact fetch errors
