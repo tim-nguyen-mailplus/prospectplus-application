@@ -758,6 +758,11 @@ export function CreateInvoiceWorkbench({
   const isInvoiceLocked = Boolean(
     (hasExistingInvoice && !isEditingExistingInvoice) || isPeriodCompletedLocked
   );
+  // Once an invoice is submitted, company profile changes must not alter the displayed snapshot
+  // until the user explicitly enters edit mode.
+  const isLockedToSubmittedSnapshot = Boolean(hasExistingInvoice && !isEditingExistingInvoice);
+  const isLockedToSubmittedSnapshotRef = useRef<boolean>(isLockedToSubmittedSnapshot);
+  isLockedToSubmittedSnapshotRef.current = isLockedToSubmittedSnapshot;
 
   // Customer Queue Navigation Helpers
   const effectiveCustomerQueue = useMemo(() => {
@@ -1055,16 +1060,18 @@ export function CreateInvoiceWorkbench({
   }, [liveServiceFuelSurcharge, company]);
 
   useEffect(() => {
+    if (isLockedToSubmittedSnapshot) return;
     if (!isAdminFeeAllowed && includeAdminFee) {
       setIncludeAdminFee(false);
     }
-  }, [isAdminFeeAllowed, includeAdminFee]);
+  }, [isLockedToSubmittedSnapshot, isAdminFeeAllowed, includeAdminFee]);
 
   useEffect(() => {
+    if (isLockedToSubmittedSnapshot) return;
     if (!isFuelSurchargeAllowed && includeFuelSurcharge) {
       setIncludeFuelSurcharge(false);
     }
-  }, [isFuelSurchargeAllowed, includeFuelSurcharge]);
+  }, [isLockedToSubmittedSnapshot, isFuelSurchargeAllowed, includeFuelSurcharge]);
 
   useEffect(() => {
     if (!isEditingFuelRate) {
@@ -2338,52 +2345,56 @@ export function CreateInvoiceWorkbench({
                 return liveData.services;
               });
               // Backfill any missing service rates in-place without resetting line IDs or user-entered quantities
-              setLines(prevLines => {
-                if (prevLines.length === 0) return prevLines;
-                const activeCatalog = catalogItemsRef.current.length > 0 ? catalogItemsRef.current : catalogItems;
-                let changed = false;
-                const updated = prevLines.map(line => {
-                  if (line.itemType !== 'service' || line.rate > 0) return line;
-                  const matched = liveData.services.find((s: any) =>
-                    areSameServiceItem(s, line.itemCode || line.itemName, activeCatalog)
-                  );
-                  const liveRate = Number(matched?.rate ?? matched?.price ?? 0);
-                  if (!isNaN(liveRate) && liveRate > 0) {
-                    changed = true;
-                    return {
-                      ...line,
-                      rate: liveRate,
-                      amount: Number(((line.qty || 0) * liveRate).toFixed(2)),
-                    };
-                  }
-                  return line;
+              if (!isLockedToSubmittedSnapshotRef.current) {
+                setLines(prevLines => {
+                  if (prevLines.length === 0) return prevLines;
+                  const activeCatalog = catalogItemsRef.current.length > 0 ? catalogItemsRef.current : catalogItems;
+                  let changed = false;
+                  const updated = prevLines.map(line => {
+                    if (line.itemType !== 'service' || line.rate > 0) return line;
+                    const matched = liveData.services.find((s: any) =>
+                      areSameServiceItem(s, line.itemCode || line.itemName, activeCatalog)
+                    );
+                    const liveRate = Number(matched?.rate ?? matched?.price ?? 0);
+                    if (!isNaN(liveRate) && liveRate > 0) {
+                      changed = true;
+                      return {
+                        ...line,
+                        rate: liveRate,
+                        amount: Number(((line.qty || 0) * liveRate).toFixed(2)),
+                      };
+                    }
+                    return line;
+                  });
+                  return changed ? updated : prevLines;
                 });
-                return changed ? updated : prevLines;
-              });
+              }
             }
             if (liveData?.accountAdminFeeNotApplicable !== undefined) {
               const liveAdminNotApplicable = String(liveData.accountAdminFeeNotApplicable ?? '').trim();
               setLiveAdminFeeNotApplicable(liveAdminNotApplicable);
-              if (liveAdminNotApplicable.toLowerCase() === 'yes') {
+              if (!isLockedToSubmittedSnapshotRef.current && liveAdminNotApplicable.toLowerCase() === 'yes') {
                 setIncludeAdminFee(false);
               }
             }
             if (liveData?.serviceFuelSurcharge !== undefined) {
               const liveFuelStatus = String(liveData.serviceFuelSurcharge ?? '').trim().toLowerCase();
               setLiveServiceFuelSurcharge(String(liveData.serviceFuelSurcharge ?? '').trim());
-              if (liveFuelStatus === 'no') {
-                setIncludeFuelSurcharge(false);
-                setFuelSurchargePercent(0);
-                setFuelSurchargeSource('none');
-              } else if (
-                liveData.serviceFuelSurchargeValue !== undefined &&
-                liveData.serviceFuelSurchargeValue !== null &&
-                String(liveData.serviceFuelSurchargeValue).trim() !== ''
-              ) {
-                const parsedFuel = parseFloat(String(liveData.serviceFuelSurchargeValue).replace('%', '').trim());
-                if (!isNaN(parsedFuel)) {
-                  setFuelSurchargePercent(parsedFuel);
-                  setFuelSurchargeSource('company');
+              if (!isLockedToSubmittedSnapshotRef.current) {
+                if (liveFuelStatus === 'no') {
+                  setIncludeFuelSurcharge(false);
+                  setFuelSurchargePercent(0);
+                  setFuelSurchargeSource('none');
+                } else if (
+                  liveData.serviceFuelSurchargeValue !== undefined &&
+                  liveData.serviceFuelSurchargeValue !== null &&
+                  String(liveData.serviceFuelSurchargeValue).trim() !== ''
+                ) {
+                  const parsedFuel = parseFloat(String(liveData.serviceFuelSurchargeValue).replace('%', '').trim());
+                  if (!isNaN(parsedFuel)) {
+                    setFuelSurchargePercent(parsedFuel);
+                    setFuelSurchargeSource('company');
+                  }
                 }
               }
             }
@@ -2401,14 +2412,14 @@ export function CreateInvoiceWorkbench({
               liveData?.customerPo ??
               liveData?.poNumber ??
               liveData?.purchaseOrderNumber;
-            if (livePo !== undefined && livePo !== null && String(livePo).trim() !== '') {
+            if (!isLockedToSubmittedSnapshotRef.current && livePo !== undefined && livePo !== null && String(livePo).trim() !== '') {
               setCustomerPo(String(livePo).trim());
             }
             const liveMaap =
               liveData?.maapBankAcctNo ??
               liveData?.maap_bank_acct_no ??
               liveData?.maapBankAccountNo;
-            if (liveMaap !== undefined && liveMaap !== null && String(liveMaap).trim() !== '') {
+            if (!isLockedToSubmittedSnapshotRef.current && liveMaap !== undefined && liveMaap !== null && String(liveMaap).trim() !== '') {
               setLiveMaapBankAcctNo(String(liveMaap).trim());
             }
             const fetchedPricingNotes = liveData?.pricingNotes ?? liveData?.pricing_notes;
@@ -2783,6 +2794,7 @@ export function CreateInvoiceWorkbench({
   // Fetch live MailPlus monthly fuel surcharge when billing month changes
   useEffect(() => {
     if (!open || !company?.id) return;
+    if (isLockedToSubmittedSnapshot) return;
 
     const rawFuelSurcharge = String((company as any)?.serviceFuelSurcharge ?? '').trim().toLowerCase();
     if (rawFuelSurcharge === 'no') return;
@@ -2820,6 +2832,7 @@ export function CreateInvoiceWorkbench({
   // Recalculate quantities when dates or state changes for services
   useEffect(() => {
     if (!startDateStr || !endDateStr || lines.length === 0) return;
+    if (isLockedToSubmittedSnapshot) return;
 
     const currentPeriodKey = `${startDateStr}|${endDateStr}|${customerState}`;
     if (lastCalcPeriodKeyRef.current === currentPeriodKey) return;
@@ -7319,37 +7332,39 @@ export function CreateInvoiceWorkbench({
               <div className="flex items-center gap-2">
                 <Checkbox
                   id="adminFeeCheck"
-                  checked={isAdminFeeAllowed ? includeAdminFee : false}
-                  disabled={!isAdminFeeAllowed}
+                  checked={isLockedToSubmittedSnapshot ? includeAdminFee : (isAdminFeeAllowed ? includeAdminFee : false)}
+                  disabled={isInvoiceLocked || !isAdminFeeAllowed}
                   onCheckedChange={checked => {
-                    if (!isAdminFeeAllowed) return;
+                    if (isInvoiceLocked || !isAdminFeeAllowed) return;
                     setIncludeAdminFee(Boolean(checked));
                     setHasUnsavedChanges(true);
                   }}
                 />
                 <label
                   htmlFor="adminFeeCheck"
-                  className={`text-xs font-semibold flex items-center gap-1.5 ${isAdminFeeAllowed
+                  className={`text-xs font-semibold flex items-center gap-1.5 ${(isLockedToSubmittedSnapshot || isAdminFeeAllowed) && !isInvoiceLocked
                     ? 'text-slate-800 cursor-pointer'
-                    : 'text-slate-400 cursor-not-allowed select-none'
+                    : isLockedToSubmittedSnapshot
+                      ? 'text-slate-800 cursor-not-allowed select-none'
+                      : 'text-slate-400 cursor-not-allowed select-none'
                     }`}
                 >
                   Include Account Administration Fee
-                  {!isAdminFeeAllowed && <Lock className="w-3 h-3 text-slate-400" />}
+                  {!isLockedToSubmittedSnapshot && !isAdminFeeAllowed && <Lock className="w-3 h-3 text-slate-400" />}
                 </label>
-                {!isAdminFeeAllowed && (
+                {!isLockedToSubmittedSnapshot && !isAdminFeeAllowed && (
                   <Badge variant="outline" className="text-[10px] bg-slate-100 text-slate-600 border-slate-300 ml-1">
                     Blocked &bull; Not Applicable in Customer Settings
                   </Badge>
                 )}
-                {isSecureCashParent && isAdminFeeAllowed && (
+                {isSecureCashParent && (isLockedToSubmittedSnapshot || isAdminFeeAllowed) && (
                   <Badge variant="outline" className="text-[10px] bg-teal-50 text-teal-800 border-teal-300 ml-1">
                     Billed to Linked Account
                   </Badge>
                 )}
               </div>
 
-              {isAdminFeeAllowed && includeAdminFee && (
+              {(isLockedToSubmittedSnapshot ? includeAdminFee : (isAdminFeeAllowed && includeAdminFee)) && (
                 <div className="flex items-center gap-2.5">
                   <div className="flex items-center gap-1">
                     <span className="text-xs text-slate-500">Rate: $</span>
@@ -7375,13 +7390,13 @@ export function CreateInvoiceWorkbench({
               )}
             </div>
 
-            {!isAdminFeeAllowed && (
+            {!isLockedToSubmittedSnapshot && !isAdminFeeAllowed && (
               <div className="text-[11px] text-slate-400 italic">
                 Account Administration Fee Not Applicable is set to &ldquo;Yes&rdquo; on the customer page and cannot be added.
               </div>
             )}
 
-            {isSecureCashParent && isAdminFeeAllowed && includeAdminFee && (
+            {isSecureCashParent && (isLockedToSubmittedSnapshot ? includeAdminFee : (isAdminFeeAllowed && includeAdminFee)) && (
               <div className="flex items-center gap-1.5 text-[11px] text-teal-800 bg-teal-50 border border-teal-200/80 rounded px-2.5 py-1.5">
                 <ShieldCheck className="w-3.5 h-3.5 text-teal-600 shrink-0" />
                 <span>
@@ -7390,7 +7405,7 @@ export function CreateInvoiceWorkbench({
               </div>
             )}
 
-            {isAdminFeeAllowed && includeAdminFee && (lines.length === 0 || isZeroBillableLinesTotal) && (
+            {(isLockedToSubmittedSnapshot ? includeAdminFee : (isAdminFeeAllowed && includeAdminFee)) && (lines.length === 0 || isZeroBillableLinesTotal) && (
               <div className="flex items-center gap-1.5 text-[11px] text-amber-700 bg-amber-50 border border-amber-200/80 rounded px-2.5 py-1.5">
                 <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                 <span>
@@ -7406,37 +7421,37 @@ export function CreateInvoiceWorkbench({
               <div className="flex items-center gap-2">
                 <Checkbox
                   id="fuelSurchargeCheck"
-                  checked={isFuelSurchargeAllowed ? includeFuelSurcharge : false}
+                  checked={isLockedToSubmittedSnapshot ? includeFuelSurcharge : (isFuelSurchargeAllowed ? includeFuelSurcharge : false)}
                   disabled
                   title="Fuel surcharge inclusion is locked and controlled by customer settings"
                 />
                 <label
                   htmlFor="fuelSurchargeCheck"
                   title="Fuel surcharge inclusion is locked and controlled by customer settings"
-                  className={`text-xs font-semibold flex items-center gap-1.5 cursor-not-allowed select-none ${isFuelSurchargeAllowed
+                  className={`text-xs font-semibold flex items-center gap-1.5 cursor-not-allowed select-none ${(isLockedToSubmittedSnapshot || isFuelSurchargeAllowed)
                     ? 'text-slate-800'
                     : 'text-slate-400'
                     }`}
                 >
                   Include Fuel Surcharge
                   <Lock className="w-3 h-3 text-slate-400" />
-                  {isFuelSurchargeAllowed && fuelSurchargeLoading && (
+                  {!isLockedToSubmittedSnapshot && isFuelSurchargeAllowed && fuelSurchargeLoading && (
                     <Loader2 className="w-3 h-3 animate-spin text-[#095c7b]" />
                   )}
                 </label>
-                {!isFuelSurchargeAllowed && (
+                {!isLockedToSubmittedSnapshot && !isFuelSurchargeAllowed && (
                   <Badge variant="outline" className="text-[10px] bg-slate-100 text-slate-600 border-slate-300 ml-1">
                     Blocked &bull; Exempt in Customer Settings
                   </Badge>
                 )}
-                {isSecureCashParent && isFuelSurchargeAllowed && (
+                {isSecureCashParent && (isLockedToSubmittedSnapshot || isFuelSurchargeAllowed) && (
                   <Badge variant="outline" className="text-[10px] bg-teal-50 text-teal-800 border-teal-300 ml-1">
                     Billed to Linked Account
                   </Badge>
                 )}
               </div>
 
-              {isFuelSurchargeAllowed && includeFuelSurcharge && (
+              {(isLockedToSubmittedSnapshot ? includeFuelSurcharge : (isFuelSurchargeAllowed && includeFuelSurcharge)) && (
                 <div className="flex items-center gap-2.5">
                   <div className="flex items-center gap-1">
                     <span className="text-xs text-slate-500">Rate:</span>
@@ -7462,7 +7477,7 @@ export function CreateInvoiceWorkbench({
               )}
             </div>
 
-            {isFuelSurchargeAllowed && includeFuelSurcharge && (
+            {(isLockedToSubmittedSnapshot ? includeFuelSurcharge : (isFuelSurchargeAllowed && includeFuelSurcharge)) && (
               <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-500 pt-1 border-t border-slate-100">
                 <span>
                   Calculated on {isSecureCashParent ? 'linked account services' : 'eligible invoice subtotal'} (${(isSecureCashParent ? linkedFuelSurchargeBaseSubtotal : fuelSurchargeBaseSubtotal).toFixed(2)})
@@ -7482,7 +7497,7 @@ export function CreateInvoiceWorkbench({
               </div>
             )}
 
-            {!isFuelSurchargeAllowed && (
+            {!isLockedToSubmittedSnapshot && !isFuelSurchargeAllowed && (
               <div className="text-[11px] text-slate-400 italic">
                 Service Fuel Surcharge is set to &ldquo;No&rdquo; on the customer page and cannot be added.
               </div>
