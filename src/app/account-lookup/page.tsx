@@ -53,6 +53,8 @@ interface Site {
   } | null;
   lastInvoiceDate: string | null;
   lastInvoiceNumber: string | null;
+  matchedInvoiceNumber?: string | null;
+  matchedInvoiceId?: string | null;
   matchedCallId?: string | null;
   matchedCallDetails?: {
     callId?: string;
@@ -92,6 +94,19 @@ interface Ticket {
   createdAt: string | null;
 }
 
+interface InvoiceResult {
+  id: string;
+  invoiceNumber: string;
+  companyId: string;
+  companyType: 'company' | 'lead';
+  companyName: string;
+  status: string | null;
+  invoiceDate: string | null;
+  totalAmount: number | null;
+  franchisee: string;
+  url?: string;
+}
+
 export default function AccountLookupPage() {
   const { user, userProfile } = useAuth();
   const greetingName =
@@ -107,10 +122,11 @@ export default function AccountLookupPage() {
   const [searchingPackage, setSearchingPackage] = useState(false);
   const [packageResult, setPackageResult] = useState<any>(null);
   const [showScans, setShowScans] = useState(false);
-  const [results, setResults] = useState<{ groups: Group[]; individuals: Site[]; tickets: Ticket[] }>({
+  const [results, setResults] = useState<{ groups: Group[]; individuals: Site[]; tickets: Ticket[]; invoices: InvoiceResult[] }>({
     groups: [],
     individuals: [],
     tickets: [],
+    invoices: [],
   });
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [groupSiteFilter, setGroupSiteFilter] = useState<Record<string, string>>({});
@@ -185,7 +201,7 @@ export default function AccountLookupPage() {
   useEffect(() => {
     const trimmedQuery = debouncedQuery.trim();
     if (trimmedQuery.length < 2) {
-      setResults({ groups: [], individuals: [], tickets: [] });
+      setResults({ groups: [], individuals: [], tickets: [], invoices: [] });
       setPackageResult(null);
       return;
     }
@@ -215,7 +231,11 @@ export default function AccountLookupPage() {
           headers,
         });
         const data = await res.json();
-        const hasData = (data.groups && data.groups.length > 0) || (data.individuals && data.individuals.length > 0) || (data.tickets && data.tickets.length > 0);
+        const hasData =
+          (data.groups && data.groups.length > 0) ||
+          (data.individuals && data.individuals.length > 0) ||
+          (data.tickets && data.tickets.length > 0) ||
+          (data.invoices && data.invoices.length > 0);
         if (hasData) {
           addRecentSearch(trimmedQuery);
         }
@@ -223,6 +243,7 @@ export default function AccountLookupPage() {
           groups: data.groups || [],
           individuals: data.individuals || [],
           tickets: data.tickets || [],
+          invoices: data.invoices || [],
         });
         setExpandedGroups({});
         setGroupSiteFilter({});
@@ -274,7 +295,7 @@ export default function AccountLookupPage() {
 
   const handleClear = () => {
     setQuery('');
-    setResults({ groups: [], individuals: [], tickets: [] });
+    setResults({ groups: [], individuals: [], tickets: [], invoices: [] });
     setPackageResult(null);
     setShowScans(false);
     setExpandedGroups({});
@@ -305,7 +326,7 @@ export default function AccountLookupPage() {
     return parts.join(', ');
   };
 
-  const hasResults = results.groups.length > 0 || results.individuals.length > 0 || results.tickets.length > 0 || packageResult !== null;
+  const hasResults = results.groups.length > 0 || results.individuals.length > 0 || results.tickets.length > 0 || results.invoices.length > 0 || packageResult !== null;
   const isSearching = loading || searchingPackage || (query.trim().length >= 2 && query.trim() !== debouncedQuery.trim());
 
   return (
@@ -615,6 +636,8 @@ export default function AccountLookupPage() {
                       {packageResult.customerDetails?.companyId ? (
                         <Link
                           href={`/companies/${packageResult.customerDetails.companyId}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
                           className="font-semibold text-sm text-[#17414d] hover:underline flex items-center gap-1 inline-flex"
                         >
                           {packageResult.customerDetails?.company}
@@ -693,8 +716,64 @@ export default function AccountLookupPage() {
             </div>
           )}
 
-          {!isSearching && (results.groups.length > 0 || results.individuals.length > 0 || results.tickets.length > 0) && (
+          {!isSearching && (results.groups.length > 0 || results.individuals.length > 0 || results.tickets.length > 0 || results.invoices.length > 0) && (
             <div className="space-y-6">
+              {/* Render Invoice Matches */}
+              {results.invoices && results.invoices.length > 0 && (
+                <div className="space-y-3">
+                  <div className="text-xs font-bold uppercase tracking-wider text-[#4a5a50] px-1">
+                    Invoices
+                  </div>
+                  {results.invoices.map((inv) => (
+                    <Link
+                      key={`${inv.companyId}-${inv.id}`}
+                      href={inv.url || `/companies/${inv.companyId}/invoices/${encodeURIComponent(inv.id)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex flex-col sm:flex-row sm:items-center justify-between p-4 rounded-xl border border-[#e3e8e0] hover:border-[#17414d]/30 hover:bg-[#f8faf6] transition-all bg-white group shadow-sm animate-fade-in"
+                    >
+                      <div className="flex items-start gap-3">
+                        <div className="p-2 rounded-lg bg-emerald-50 text-emerald-700 mt-0.5 shrink-0">
+                          <FileText className="h-4 w-4" />
+                        </div>
+                        <div>
+                          <div className="font-semibold text-sm text-[#15251d] group-hover:text-[#17414d] flex items-center gap-1.5 transition-colors">
+                            Invoice #{inv.invoiceNumber}
+                            <ArrowRight className="h-3 w-3 opacity-0 group-hover:opacity-100 transition-opacity" />
+                          </div>
+                          <div className="text-xs text-[#4a5a50] mt-0.5">
+                            Account: <span className="font-semibold text-[#15251d]">{inv.companyName}</span>
+                            {inv.invoiceDate && (
+                              <> · Date: <span className="font-mono text-gray-500">{inv.invoiceDate}</span></>
+                            )}
+                            {inv.totalAmount != null && Number.isFinite(Number(inv.totalAmount)) && (
+                              <> · Total: <span className="font-semibold text-[#15251d]">${Number(inv.totalAmount).toFixed(2)}</span></>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="mt-2 sm:mt-0 text-left sm:text-right flex flex-col sm:items-end gap-1">
+                        <span className={`text-[10px] uppercase tracking-wider font-bold px-2.5 py-0.5 rounded-full ${
+                          inv.status?.toLowerCase() === 'paid'
+                            ? 'bg-green-100 text-green-800'
+                            : inv.status?.toLowerCase() === 'open' || inv.status?.toLowerCase() === 'overdue'
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-emerald-100 text-emerald-800'
+                        }`}>
+                          {inv.status || 'Invoice'}
+                        </span>
+                        {inv.franchisee && (
+                          <div className="text-[11px] text-[#4a5a50]">
+                            Franchisee <b className="text-[#15251d] font-semibold">{inv.franchisee}</b>
+                          </div>
+                        )}
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              )}
+
               {/* Render Ticket Matches */}
               {results.tickets && results.tickets.length > 0 && (
                 <div className="space-y-3">
@@ -705,6 +784,8 @@ export default function AccountLookupPage() {
                     <Link
                       key={ticket.id}
                       href={`/admin/tickets/${ticket.id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
                       className="flex flex-col sm:flex-row sm:items-center justify-between p-4 rounded-xl border border-[#e3e8e0] hover:border-[#17414d]/30 hover:bg-[#f8faf6] transition-all bg-white group shadow-sm animate-fade-in"
                     >
                       <div className="flex items-start gap-3">
@@ -772,6 +853,8 @@ export default function AccountLookupPage() {
                       <Link
                         key={`${site.type}-${site.id}`}
                         href={site.type === 'company' ? `/companies/${site.id}` : `/leads/${site.id}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
                         className={`flex flex-col sm:flex-row sm:items-center justify-between p-3 rounded-lg border transition-all group ${
                           highlightMatch
                             ? 'border-[#095c7b]/30 bg-[#f0f7f9]/60 hover:bg-[#e6f3f7]/80 hover:border-[#095c7b]/50 shadow-2xs'
@@ -817,6 +900,12 @@ export default function AccountLookupPage() {
                           <div className="text-[11px] text-[#4a5a50] mt-1">
                             Franchisee <b className="text-[#15251d] font-semibold">{site.franchisee}</b> · AM <b className="text-[#15251d] font-semibold">{site.accountManagerAssigned}</b>
                           </div>
+                          {site.matchedInvoiceNumber && (
+                            <div className="text-[10px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded mt-1 inline-flex items-center gap-1 mr-1">
+                              <FileText className="h-2.5 w-2.5" />
+                              <span>Invoice #{site.matchedInvoiceNumber}</span>
+                            </div>
+                          )}
                           {site.lastInvoiceNumber && (
                             <div className="text-[10px] text-gray-500 mt-0.5">
                               Last invoice {site.lastInvoiceNumber} · {site.lastInvoiceDate}
@@ -954,6 +1043,8 @@ export default function AccountLookupPage() {
                       <Link
                         key={site.id}
                         href={`/companies/${site.id}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
                         className="flex flex-col sm:flex-row sm:items-center justify-between p-4 rounded-xl border border-[#e3e8e0] hover:border-[#17414d]/30 hover:bg-[#f8faf6] transition-all bg-white group shadow-sm"
                       >
                         <div className="flex items-start gap-3">
@@ -984,6 +1075,12 @@ export default function AccountLookupPage() {
                           <div className="text-[11px] text-[#4a5a50] mt-1">
                             Franchisee <b className="text-[#15251d] font-semibold">{site.franchisee}</b> · AM <b className="text-[#15251d] font-semibold">{site.accountManagerAssigned}</b>
                           </div>
+                          {site.matchedInvoiceNumber && (
+                            <div className="text-[10px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded mt-1 inline-flex items-center gap-1 mr-1">
+                              <FileText className="h-2.5 w-2.5" />
+                              <span>Invoice #{site.matchedInvoiceNumber}</span>
+                            </div>
+                          )}
                           {site.lastInvoiceNumber && (
                             <div className="text-[10px] text-gray-500 mt-0.5">
                               Last invoice {site.lastInvoiceNumber} · {site.lastInvoiceDate}
@@ -1015,6 +1112,8 @@ export default function AccountLookupPage() {
                       <Link
                         key={site.id}
                         href={`/leads/${site.id}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
                         className="flex flex-col sm:flex-row sm:items-center justify-between p-4 rounded-xl border border-[#e3e8e0] hover:border-[#17414d]/30 hover:bg-[#f8faf6] transition-all bg-white group shadow-sm"
                       >
                         <div className="flex items-start gap-3">
@@ -1045,6 +1144,12 @@ export default function AccountLookupPage() {
                           <div className="text-[11px] text-[#4a5a50] mt-1">
                             Franchisee <b className="text-[#15251d] font-semibold">{site.franchisee}</b> · AM <b className="text-[#15251d] font-semibold">{site.accountManagerAssigned}</b>
                           </div>
+                          {site.matchedInvoiceNumber && (
+                            <div className="text-[10px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded mt-1 inline-flex items-center gap-1 mr-1">
+                              <FileText className="h-2.5 w-2.5" />
+                              <span>Invoice #{site.matchedInvoiceNumber}</span>
+                            </div>
+                          )}
                           {site.lastInvoiceNumber && (
                             <div className="text-[10px] text-gray-500 mt-0.5">
                               Last invoice {site.lastInvoiceNumber} · {site.lastInvoiceDate}

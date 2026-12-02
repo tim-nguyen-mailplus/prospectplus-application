@@ -2,13 +2,13 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { Search, X, Building2, User, Ticket, Package, History, ArrowRight, CornerDownLeft, Sparkles } from 'lucide-react';
+import { Search, X, Building2, User, Ticket, Package, FileText, History, ArrowRight, CornerDownLeft, Sparkles } from 'lucide-react';
 import { useAuth } from '@/hooks/use-auth';
 import { getScopedRecentSearchKey, matchesFranchiseeScope } from '@/lib/search/search-utils';
 
 interface SearchResultItem {
   id: string;
-  type: 'lead' | 'company' | 'ticket' | 'package';
+  type: 'lead' | 'company' | 'ticket' | 'package' | 'invoice';
   title: string;
   subtitle: string;
   badge?: string;
@@ -16,6 +16,16 @@ interface SearchResultItem {
   url: string;
   franchisee?: string;
   franchiseeId?: string;
+}
+
+function getInvoiceBadgeClasses(status?: string | null): string {
+  const s = String(status || '').toLowerCase();
+  if (s === 'paid') return 'bg-[#e4f2e6] text-[#2f7d4f]';
+  if (s === 'open' || s === 'unpaid' || s === 'overdue') return 'bg-amber-100 text-amber-900';
+  if (s === 'partial' || s === 'partially paid') return 'bg-cyan-100 text-cyan-800';
+  if (s === 'credited' || s === 'credit') return 'bg-purple-100 text-purple-800';
+  if (s === 'voided' || s === 'void') return 'bg-slate-200 text-slate-600';
+  return 'bg-emerald-100 text-emerald-800';
 }
 
 function normalizeDisplayStatus(rawStatus: unknown, isCompany: boolean): string {
@@ -193,6 +203,27 @@ export function CommandPalette() {
         const data = await res.json();
         const items: SearchResultItem[] = [];
 
+        // Add matched Invoices first so searching an invoice number opens the invoice page directly
+        (data.invoices || []).slice(0, 6).forEach((inv: any) => {
+          const amountPart =
+            inv.totalAmount != null && Number.isFinite(Number(inv.totalAmount))
+              ? ` · $${Number(inv.totalAmount).toFixed(2)}`
+              : '';
+          const datePart = inv.invoiceDate ? ` · ${inv.invoiceDate}` : '';
+          const franchiseePart = inv.franchisee ? ` · ${inv.franchisee}` : '';
+          items.push({
+            id: `invoice-${inv.companyId}-${inv.id}`,
+            type: 'invoice',
+            title: `Invoice #${inv.invoiceNumber}`,
+            subtitle: `${inv.companyName}${datePart}${amountPart}${franchiseePart}`,
+            badge: inv.status || 'Invoice',
+            badgeColor: getInvoiceBadgeClasses(inv.status),
+            url: inv.url || `/companies/${inv.companyId}/invoices/${encodeURIComponent(inv.id)}`,
+            franchisee: inv.franchisee || '',
+            franchiseeId: inv.franchiseeId || '',
+          });
+        });
+
         const seenIds = new Set<string>();
         const companyIdsSet = new Set<string>();
         const combinedAccounts: any[] = [];
@@ -261,11 +292,12 @@ export function CommandPalette() {
             const displayStatus = normalizeDisplayStatus(item.customerStatus || item.status, isCompany);
             const groupTag = item.groupName ? ` · Group: ${item.groupName}` : '';
             const callTag = item.matchedCallId ? ` · 📞 AirCall #${item.matchedCallId}` : '';
+            const invoiceTag = item.matchedInvoiceNumber ? ` · Invoice #${item.matchedInvoiceNumber}` : '';
             items.push({
               id: `${item.type}-${item.id}`,
               type: item.type,
               title: item.companyName,
-              subtitle: `${item.prospectPlusId ? `ID: ${item.prospectPlusId} · ` : ''}${item.franchisee || 'Unassigned'} · ${item.accountManagerAssigned || 'Unassigned'}${groupTag}${callTag}`,
+              subtitle: `${item.prospectPlusId ? `ID: ${item.prospectPlusId} · ` : ''}${item.franchisee || 'Unassigned'} · ${item.accountManagerAssigned || 'Unassigned'}${groupTag}${invoiceTag}${callTag}`,
               badge: displayStatus,
               badgeColor: getStatusBadgeClasses(displayStatus),
               url: isCompany ? `/companies/${item.id}` : `/leads/${item.id}`,
@@ -321,7 +353,7 @@ export function CommandPalette() {
     }
 
     setIsOpen(false);
-    router.push(item.url);
+    window.open(item.url, '_blank', 'noopener,noreferrer');
   };
 
   // Keyboard navigation within list
@@ -361,7 +393,7 @@ export function CommandPalette() {
             ref={inputRef}
             type="text"
             className="flex-1 text-base text-slate-800 placeholder-slate-400 bg-transparent outline-none border-none focus:outline-none focus:ring-0"
-            placeholder="Search company, ID, AirCall ID, email (@domain.com), address, ticket..."
+            placeholder="Search company, ID, invoice #, AirCall ID, email (@domain.com), address, ticket..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -383,14 +415,14 @@ export function CommandPalette() {
           {isPending && (
             <div className="p-8 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
               <div className="w-4 h-4 border-2 border-[#095c7b] border-t-transparent rounded-full animate-spin" />
-              Searching accounts & tickets...
+              Searching accounts, invoices & tickets...
             </div>
           )}
 
           {!isPending && results.length > 0 && (
             <div className="py-1">
               <div className="px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                Matching Accounts & Tickets
+                Matching Results
               </div>
               {results.map((item, index) => {
                 const isSelected = index === selectedIndex;
@@ -407,6 +439,7 @@ export function CommandPalette() {
                       {item.type === 'company' && <Building2 className="h-5 w-5 text-[#095c7b] shrink-0" />}
                       {item.type === 'lead' && <User className="h-5 w-5 text-amber-600 shrink-0" />}
                       {item.type === 'ticket' && <Ticket className="h-5 w-5 text-sky-600 shrink-0" />}
+                      {item.type === 'invoice' && <FileText className="h-5 w-5 text-emerald-600 shrink-0" />}
                       <div className="truncate">
                         <div className="text-sm font-medium truncate">{item.title}</div>
                         <div className="text-xs text-slate-500 truncate">{item.subtitle}</div>
@@ -449,7 +482,13 @@ export function CommandPalette() {
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <Building2 className="h-4 w-4 text-slate-400 shrink-0" />
+                      {item.type === 'invoice' ? (
+                        <FileText className="h-4 w-4 text-emerald-600 shrink-0" />
+                      ) : item.type === 'ticket' ? (
+                        <Ticket className="h-4 w-4 text-sky-600 shrink-0" />
+                      ) : (
+                        <Building2 className="h-4 w-4 text-slate-400 shrink-0" />
+                      )}
                       <div className="truncate">
                         <div className="text-sm font-medium truncate">{item.title}</div>
                         <div className="text-xs text-slate-500 truncate">{item.subtitle}</div>

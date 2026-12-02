@@ -628,11 +628,20 @@ export async function GET(req: NextRequest) {
     }
 
     // 6. Invoice Number / Document ID Queries (subcollection collectionGroup & main doc)
+    const strippedHashId = q.replace(/^#/, '').trim();
+    const invoiceLookupIds = Array.from(
+      new Set([
+        ...possibleIds,
+        ...(strippedHashId.length >= 2 && !strippedHashId.includes('/') ? [strippedHashId] : []),
+        ...(digitsOnly.length >= 2 ? [`INV${digitsOnly}`, `INV-${digitsOnly}`] : []),
+      ])
+    );
+
     if (type === 'all' || type === 'id' || type === 'invoice') {
       if (q.length >= 2) {
         const invoiceFields = ['invoiceDocumentID', 'invoiceNum', 'documentId', 'invoiceInternalID', 'tranId', 'tranid', 'number', 'id'];
 
-        for (const id of possibleIds) {
+        for (const id of invoiceLookupIds) {
           // Check lastInvoiceNumber on main lead/company docs
           leadPromises.push(db.collection('leads').where('lastInvoiceNumber', '==', id).limit(10).get());
           leadPromises.push(db.collection('leads').where('lastInvoiceNumber', '==', id.toUpperCase()).limit(10).get());
@@ -801,7 +810,25 @@ export async function GET(req: NextRequest) {
     }
 
     // Fetch parents for matched contacts and invoices with explicit item mapping
-    const parentFetchItems: { ref: any; type: 'lead' | 'company'; matchedInvoice?: string; matchedContactEmail?: string }[] = [];
+    const parentFetchItems: {
+      ref: any;
+      type: 'lead' | 'company';
+      matchedInvoice?: string;
+      matchedInvoiceId?: string;
+      matchedContactEmail?: string;
+    }[] = [];
+    const matchedInvoicesRaw = new Map<
+      string,
+      {
+        docId: string;
+        invoiceNumber: string;
+        parentType: 'lead' | 'company';
+        parentId: string;
+        status: string | null;
+        invoiceDate: string | null;
+        totalAmount: number | null;
+      }
+    >();
 
     for (const snap of contactSnaps) {
       if (snap.docs) {
@@ -827,18 +854,60 @@ export async function GET(req: NextRequest) {
     for (const snap of invoiceSnaps) {
       if (snap.docs) {
         for (const doc of snap.docs) {
-          const invData = doc.data();
-          const invDocId = invData.invoiceDocumentID || invData.invoiceNum || invData.documentId || invData.tranId || invData.tranid || doc.id;
+          const invData = doc.data() || {};
+          const invDocId = String(
+            invData.invoiceDocumentID ||
+              invData.invoiceNum ||
+              invData.documentId ||
+              invData.tranId ||
+              invData.tranid ||
+              invData.number ||
+              doc.id
+          );
           const parentRef = doc.ref.parent.parent;
           if (parentRef) {
-            const type = parentRef.path.startsWith('leads') ? 'lead' : 'company';
+            const type: 'lead' | 'company' = parentRef.path.startsWith('leads') ? 'lead' : 'company';
             const key = `${type}-${parentRef.id}`;
+            const invKey = `${key}-${doc.id}`;
+            if (!matchedInvoicesRaw.has(invKey)) {
+              const rawDate = invData.invoiceDate || invData.tranDate || invData.date || null;
+              let formattedDate: string | null = null;
+              if (typeof rawDate === 'string' && rawDate.trim()) {
+                formattedDate = rawDate.trim().slice(0, 10);
+              } else if (rawDate && typeof rawDate.toDate === 'function') {
+                try {
+                  formattedDate = rawDate.toDate().toISOString().slice(0, 10);
+                } catch {
+                  formattedDate = null;
+                }
+              }
+              const rawTotal =
+                invData.totalAmountIncGst ?? invData.totalAmount ?? invData.total ?? invData.amount ?? null;
+              const numericTotal =
+                typeof rawTotal === 'number' && Number.isFinite(rawTotal)
+                  ? rawTotal
+                  : typeof rawTotal === 'string' && rawTotal.trim() && Number.isFinite(Number(rawTotal.replace(/[$,\s]/g, '')))
+                    ? Number(rawTotal.replace(/[$,\s]/g, ''))
+                    : null;
+
+              matchedInvoicesRaw.set(invKey, {
+                docId: doc.id,
+                invoiceNumber: invDocId,
+                parentType: type,
+                parentId: parentRef.id,
+                status: invData.status || invData.invoiceStatus || null,
+                invoiceDate: formattedDate,
+                totalAmount: numericTotal,
+              });
+            }
+
             if (!rawMatchedDocs.has(key)) {
-              parentFetchItems.push({ ref: parentRef, type, matchedInvoice: invDocId });
+              parentFetchItems.push({ ref: parentRef, type, matchedInvoice: invDocId, matchedInvoiceId: doc.id });
             } else {
               const existing = rawMatchedDocs.get(key);
               if (existing && existing.data) {
                 existing.data._matchedInvoiceNumber = invDocId;
+                existing.data._matchedInvoiceId = doc.id;
               }
             }
           }
@@ -1004,6 +1073,9 @@ export async function GET(req: NextRequest) {
           if (item.matchedInvoice) {
             data._matchedInvoiceNumber = item.matchedInvoice;
           }
+          if (item.matchedInvoiceId) {
+            data._matchedInvoiceId = item.matchedInvoiceId;
+          }
           if (item.matchedContactEmail) {
             data._matchedContactEmail = item.matchedContactEmail;
           }
@@ -1041,19 +1113,24 @@ export async function GET(req: NextRequest) {
       const data = item.data;
 
       // Direct ID or URL extracted ID match check
-      const isDirectIdMatch = possibleIds.some(id =>
-        item.id.toLowerCase() === id.toLowerCase() ||
-        String(data.internalid || '').toLowerCase() === id.toLowerCase() ||
-        String(data.internalId || '').toLowerCase() === id.toLowerCase() ||
-        String(data.salesRecordInternalId || '').toLowerCase() === id.toLowerCase() ||
-        String(data.prospectPlusId || data.prospectplusId || data.prospect_plus_id || '').toLowerCase() === id.toLowerCase() ||
-        String(data.entityId || data.customerEntityId || '').toLowerCase() === id.toLowerCase() ||
-        String(data._matchedInvoiceNumber || '').toLowerCase() === id.toLowerCase() ||
-        String(data.lastInvoiceNumber || '').toLowerCase() === id.toLowerCase() ||
-        String(data._matchedCallId || '').toLowerCase() === id.toLowerCase() ||
-        String(data.callId || '').toLowerCase() === id.toLowerCase() ||
-        String(data.aircallId || '').toLowerCase() === id.toLowerCase()
-      );
+      const isDirectIdMatch =
+        possibleIds.some(id =>
+          item.id.toLowerCase() === id.toLowerCase() ||
+          String(data.internalid || '').toLowerCase() === id.toLowerCase() ||
+          String(data.internalId || '').toLowerCase() === id.toLowerCase() ||
+          String(data.salesRecordInternalId || '').toLowerCase() === id.toLowerCase() ||
+          String(data.prospectPlusId || data.prospectplusId || data.prospect_plus_id || '').toLowerCase() === id.toLowerCase() ||
+          String(data.entityId || data.customerEntityId || '').toLowerCase() === id.toLowerCase() ||
+          String(data._matchedInvoiceNumber || '').toLowerCase() === id.toLowerCase() ||
+          String(data.lastInvoiceNumber || '').toLowerCase() === id.toLowerCase() ||
+          String(data._matchedCallId || '').toLowerCase() === id.toLowerCase() ||
+          String(data.callId || '').toLowerCase() === id.toLowerCase() ||
+          String(data.aircallId || '').toLowerCase() === id.toLowerCase()
+        ) ||
+        invoiceLookupIds.some(id =>
+          String(data._matchedInvoiceNumber || '').toLowerCase() === id.toLowerCase() ||
+          String(data.lastInvoiceNumber || '').toLowerCase() === id.toLowerCase()
+        );
 
       if (isDirectIdMatch) {
         (item as any).score = 100;
@@ -1403,6 +1480,8 @@ export async function GET(req: NextRequest) {
                 address: resolveAddress(site.data),
                 lastInvoiceDate: site.data.lastInvoiceDate || null,
                 lastInvoiceNumber: site.data.lastInvoiceNumber || site.data._matchedInvoiceNumber || matchedSource?.data?._matchedInvoiceNumber || null,
+                matchedInvoiceNumber: site.data._matchedInvoiceNumber || matchedSource?.data?._matchedInvoiceNumber || null,
+                matchedInvoiceId: site.data._matchedInvoiceId || matchedSource?.data?._matchedInvoiceId || null,
                 matchedCallId: site.data._matchedCallId || matchedSource?.data?._matchedCallId || site.data.callId || site.data.aircallId || null,
                 matchedCallDetails: site.data._matchedCallDetails || matchedSource?.data?._matchedCallDetails || null,
                 isMatched,
@@ -1474,6 +1553,8 @@ export async function GET(req: NextRequest) {
           address: resolveAddress(item.data),
           lastInvoiceDate: item.data.lastInvoiceDate || null,
           lastInvoiceNumber: item.data.lastInvoiceNumber || item.data._matchedInvoiceNumber || null,
+          matchedInvoiceNumber: item.data._matchedInvoiceNumber || null,
+          matchedInvoiceId: item.data._matchedInvoiceId || null,
           matchedCallId: item.data._matchedCallId || item.data.callId || item.data.aircallId || null,
           matchedCallDetails: item.data._matchedCallDetails || null,
           isMatched: true,
@@ -1570,10 +1651,95 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    // Process matched invoices with parent context
+    const invoiceItems: any[] = [];
+    const seenInvoiceKeys = new Set<string>();
+    const invoiceLookupSet = new Set(invoiceLookupIds.map(id => id.toLowerCase()));
+
+    for (const inv of matchedInvoicesRaw.values()) {
+      const parentKey = `${inv.parentType}-${inv.parentId}`;
+      const parentEntry = matchedDocs.get(parentKey) || rawMatchedDocs.get(parentKey);
+      if (!parentEntry) continue;
+      const parentData = parentEntry.data || {};
+      if (parentData.isDuplicate) continue;
+      if (isFranchisee && !matchesUserFranchisee(parentData)) continue;
+
+      const dedupeKey = `${inv.parentId}-${inv.docId}`;
+      if (seenInvoiceKeys.has(dedupeKey)) continue;
+      seenInvoiceKeys.add(dedupeKey);
+
+      invoiceItems.push({
+        id: inv.docId,
+        invoiceNumber: inv.invoiceNumber,
+        companyId: inv.parentId,
+        companyType: inv.parentType,
+        companyName: parentData.companyName || (inv.parentType === 'lead' ? 'Unknown Lead' : 'Unknown Company'),
+        status: inv.status,
+        invoiceDate: inv.invoiceDate,
+        totalAmount: inv.totalAmount,
+        franchisee: parentData.franchisee || parentData.franchiseeName || 'Unassigned',
+        franchiseeId: parentData.franchisee_id || parentData.franchiseeId || parentData.franchiseeInternalId || '',
+        url: `/companies/${inv.parentId}/invoices/${encodeURIComponent(inv.docId)}`,
+      });
+    }
+
+    // Fallback: if an account matched via lastInvoiceNumber on the parent doc without a subcollection hit
+    if (type === 'all' || type === 'id' || type === 'invoice') {
+      for (const item of matchedDocs.values()) {
+        const parentData = item.data || {};
+        if (parentData.isDuplicate) continue;
+        if (isFranchisee && !matchesUserFranchisee(parentData)) continue;
+        const lastInv = parentData.lastInvoiceNumber ? String(parentData.lastInvoiceNumber).trim() : '';
+        if (!lastInv) continue;
+
+        const lastInvLower = lastInv.toLowerCase();
+        const matchesLastInv =
+          invoiceLookupSet.has(lastInvLower) ||
+          queryWords.every(w => {
+            const cleanW = w.replace(/^inv/i, '');
+            return lastInvLower.includes(w) || (cleanW.length >= 2 && lastInvLower.includes(cleanW));
+          });
+        if (!matchesLastInv) continue;
+
+        const alreadyIncluded = invoiceItems.some(
+          existing =>
+            existing.companyId === item.id &&
+            String(existing.invoiceNumber || '').toLowerCase() === lastInvLower
+        );
+        if (alreadyIncluded) continue;
+
+        invoiceItems.push({
+          id: lastInv,
+          invoiceNumber: lastInv,
+          companyId: item.id,
+          companyType: item.type,
+          companyName: parentData.companyName || (item.type === 'lead' ? 'Unknown Lead' : 'Unknown Company'),
+          status: null,
+          invoiceDate: parentData.lastInvoiceDate || null,
+          totalAmount: null,
+          franchisee: parentData.franchisee || parentData.franchiseeName || 'Unassigned',
+          franchiseeId: parentData.franchisee_id || parentData.franchiseeId || parentData.franchiseeInternalId || '',
+          url: `/companies/${item.id}/invoices/${encodeURIComponent(lastInv)}`,
+        });
+      }
+    }
+
+    invoiceItems.sort((a, b) => {
+      const aExact =
+        invoiceLookupSet.has(String(a.invoiceNumber || '').toLowerCase()) ||
+        invoiceLookupSet.has(String(a.id || '').toLowerCase());
+      const bExact =
+        invoiceLookupSet.has(String(b.invoiceNumber || '').toLowerCase()) ||
+        invoiceLookupSet.has(String(b.id || '').toLowerCase());
+      if (aExact !== bExact) return aExact ? -1 : 1;
+      return String(b.invoiceDate || '').localeCompare(String(a.invoiceDate || ''));
+    });
+
     return NextResponse.json({
       groups,
       individuals: deduplicatedIndividualItems,
-      tickets: ticketItems
+      tickets: ticketItems,
+      invoices: invoiceItems,
     });
   } catch (error: any) {
     console.error('API account-lookup error:', error);

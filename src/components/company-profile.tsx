@@ -319,6 +319,34 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
         invoicePortalUrl: trimmedPortalUrl,
       }));
 
+      // Sync all company params + updated Invoicing & Fee Rules to NetSuite (Script 1900)
+      try {
+        await sendCompanyCustomerUpdateToNetSuite({
+          internalId: (company as any).netsuiteId || company.id,
+          companyName: company.companyName || '',
+          email: company.customerServiceEmail || '',
+          serviceEmail: company.customerServiceEmail || '',
+          accountsEmail: company.customerEmail || '',
+          phone: company.customerPhone || '',
+          accountsPhone: (company as any).accountsPhone || '',
+          website: company.websiteUrl || '',
+          industry: company.industryCategory || '',
+          franchiseeId: (company as any).franchisee_id || (company as any).franchiseeId || '',
+          prospectPlusId: company.id,
+          abn: (company as any).abn || '',
+          accountAdminFeeNotApplicable: adminFeeNotApplicableDraft,
+          customerInvoiceTerms: customerInvoiceTermsDraft,
+          invoiceTerms: (company as any).invoiceTerms || customerInvoiceTermsDraft,
+          serviceFuelSurcharge: fuelSurchargeDraft,
+          serviceFuelSurchargeValue: updates.serviceFuelSurchargeValue,
+          maapBankAcctNo: maapBankAcctNoDraft.trim(),
+          customerPO: trimmedPo,
+          userEmail: user?.email || userProfile?.email || undefined,
+        });
+      } catch (nsErr) {
+        console.warn('[CompanyProfile] Failed to sync invoicing & fee rules to NetSuite 1900:', nsErr);
+      }
+
       toast({
         title: 'Invoicing & Fee Rules Updated',
         description: 'Customer payment terms and fee rules have been saved successfully.',

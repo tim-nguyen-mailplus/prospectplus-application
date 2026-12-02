@@ -41,6 +41,9 @@ import {
   canEditLockedHeadOfficeInvoice,
   isFranchiseeRole,
 } from '@/lib/lead-permissions';
+import { collection, getDocs } from 'firebase/firestore';
+import { firestore } from '@/lib/firebase';
+import { normalizeServiceDocToCatalogItem } from '@/lib/captured-extras';
 import {
   canCreateCustomerInvoice,
   STANDARD_NETSUITE_SERVICES,
@@ -175,7 +178,43 @@ export function InvoiceRecordClient({
   const [editAdminFeeQty, setEditAdminFeeQty] = useState(1);
   const [editAdminFeeRate, setEditAdminFeeRate] = useState(9.0);
   const [editCustomerPo, setEditCustomerPo] = useState('');
-  const [catalogItems] = useState<ServiceCatalogItem[]>(STANDARD_NETSUITE_SERVICES);
+  const [catalogItems, setCatalogItems] = useState<ServiceCatalogItem[]>(STANDARD_NETSUITE_SERVICES);
+
+  useEffect(() => {
+    let mounted = true;
+    getDocs(collection(firestore, 'services'))
+      .then((snap) => {
+        if (!mounted || snap.empty) return;
+        const fromDb: ServiceCatalogItem[] = [];
+        for (const docSnap of snap.docs) {
+          const normalized = normalizeServiceDocToCatalogItem(docSnap.id, docSnap.data());
+          if (normalized) {
+            fromDb.push(normalized);
+          }
+        }
+        if (fromDb.length === 0) return;
+
+        const seenIds = new Set(fromDb.map((i) => String(i.netsuiteItemId || i.itemId).trim()));
+        const seenCodes = new Set(fromDb.map((i) => String(i.code || '').trim().toLowerCase()));
+        const merged = [...fromDb];
+        for (const std of STANDARD_NETSUITE_SERVICES) {
+          const id = String(std.netsuiteItemId || std.itemId).trim();
+          const code = String(std.code || '').trim().toLowerCase();
+          if (!seenIds.has(id) && !seenCodes.has(code)) {
+            merged.push(std);
+          }
+        }
+        merged.sort((a, b) => a.itemName.localeCompare(b.itemName));
+        if (mounted) {
+          setCatalogItems(merged);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   useEffect(() => {
     setInvoice(initialInvoice);
@@ -346,14 +385,24 @@ export function InvoiceRecordClient({
         adminRate = Number(item.rate || 9.0);
         return;
       }
-      const catalogMatch = resolveServiceCatalogItem(
-        item.itemId || item.itemCode || item.service
-      );
+      const catalogMatch = resolveServiceCatalogItem(item, catalogItems);
       editable.push({
         id: `orig-${idx}-${item.itemId || item.service}`,
-        itemId: String(item.itemId || catalogMatch?.itemId || ''),
-        itemName: String(item.service || item.itemName || catalogMatch?.itemName || ''),
-        itemCode: String(item.itemCode || catalogMatch?.code || ''),
+        itemId: String(
+          item.itemId ||
+            item.netsuiteItemId ||
+            catalogMatch?.netsuiteItemId ||
+            catalogMatch?.itemId ||
+            ''
+        ).trim(),
+        itemName: String(
+          item.service ||
+            item.itemName ||
+            catalogMatch?.netsuiteItemName ||
+            catalogMatch?.itemName ||
+            ''
+        ).trim(),
+        itemCode: String(item.itemCode || catalogMatch?.code || '').trim(),
         qty: Number(item.qty ?? 1),
         rate: Number(item.rate ?? 0),
         previousQty: Number(item.qty ?? 1),
@@ -372,7 +421,7 @@ export function InvoiceRecordClient({
     setUpdateError(null);
     setActiveTab('document');
     setIsEditing(true);
-  }, [canEdit, invoice, rawLineItems]);
+  }, [canEdit, catalogItems, invoice, rawLineItems]);
 
   const editFinancials = useMemo(() => {
     const linesSubtotal = editLines.reduce(
@@ -481,14 +530,30 @@ export function InvoiceRecordClient({
     }
   };
 
-  const catalogOptions = useMemo(
-    () =>
-      catalogItems.map((item) => ({
-        value: item.itemId,
-        label: `${item.code || item.itemId} — ${item.itemName}`,
-      })),
-    [catalogItems]
-  );
+  const catalogOptions = useMemo(() => {
+    const baseOptions = catalogItems.map((item) => ({
+      value: item.itemId,
+      label:
+        item.code && item.code !== item.itemName
+          ? `${item.code} — ${item.itemName}`
+          : item.itemName,
+    }));
+    const seen = new Set(baseOptions.map((o) => o.value));
+    const fallbackOptions: { value: string; label: string }[] = [];
+    for (const line of editLines) {
+      if (line.itemId && !seen.has(line.itemId)) {
+        seen.add(line.itemId);
+        fallbackOptions.push({
+          value: line.itemId,
+          label:
+            line.itemCode && line.itemName && line.itemCode !== line.itemName
+              ? `${line.itemCode} — ${line.itemName}`
+              : line.itemName || line.itemCode || line.itemId,
+        });
+      }
+    }
+    return [...baseOptions, ...fallbackOptions];
+  }, [catalogItems, editLines]);
 
   const profileHref =
     company.collectionName === 'leads' ? `/leads/${companyId}` : `/companies/${companyId}`;
