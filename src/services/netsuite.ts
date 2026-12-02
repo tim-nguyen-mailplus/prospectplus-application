@@ -294,7 +294,38 @@ export async function sendContactToNetSuite(
     const firstName = (contact.firstName || nameParts[0] || '').trim();
     const lastName = (contact.lastName || nameParts.slice(1).join(' ') || '').trim();
 
-    const isCreate = !contact.id;
+    const isNumericId = (val: unknown) => /^\d+$/.test(String(val ?? '').trim());
+    const rawContactId = contact.id ? String(contact.id).trim() : '';
+    const hasNetSuiteContactId = isNumericId(rawContactId);
+    const isCreate = !hasNetSuiteContactId;
+
+    // Resolve NetSuite customer/lead internal ID if leadId is a non-numeric Firestore ID
+    let netSuiteCompanyId = String(leadId).trim();
+    if (!isNumericId(netSuiteCompanyId)) {
+        try {
+            const db = getFirestore(adminApp);
+            const targetCol = collectionName || 'leads';
+            let parentSnap = await db.collection(targetCol).doc(netSuiteCompanyId).get();
+            if (!parentSnap.exists && !collectionName) {
+                parentSnap = await db.collection('companies').doc(netSuiteCompanyId).get();
+            }
+            if (parentSnap.exists) {
+                const parentData = parentSnap.data();
+                const resolvedNsId = parentData?.netsuiteId || parentData?.internalid;
+                if (isNumericId(resolvedNsId)) {
+                    netSuiteCompanyId = String(resolvedNsId).trim();
+                } else if (parentSnap.ref.parent.id === 'leads' && parentData?.syncedWithNetSuite === false) {
+                    return {
+                        success: false,
+                        message: 'Lead is not synced with NetSuite yet.',
+                    };
+                }
+            }
+        } catch (lookupErr) {
+            console.warn(`[NetSuite Contact Service] Failed to resolve NetSuite company ID for ${leadId}:`, lookupErr);
+        }
+    }
+
     const contactRole = contact.isPrimary
         ? '-10'
         : contact.isAccountsPayable
@@ -303,7 +334,7 @@ export async function sendContactToNetSuite(
 
     const requestData = isCreate
         ? {
-            company: leadId,
+            company: netSuiteCompanyId,
             firstname: firstName,
             lastname: lastName,
             email: (contact.email || '').trim(),
@@ -312,8 +343,8 @@ export async function sendContactToNetSuite(
             title: (contact.title || '').trim(),
         }
         : {
-            contactId: contact.id,
-            company: leadId,
+            contactId: rawContactId,
+            company: netSuiteCompanyId,
             firstname: firstName,
             lastname: lastName,
             email: (contact.email || '').trim(),

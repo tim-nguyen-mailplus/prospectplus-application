@@ -2807,8 +2807,85 @@ async function updateContactInLead(leadId: string, contactId: string, contactDat
         });
         await batch.commit();
     }
-    await updateDoc(contactRef, prepareForFirestore({ ...contactData, syncedWithNetSuite: false }));
+    await setDoc(contactRef, prepareForFirestore({ ...contactData, syncedWithNetSuite: false }), { merge: true });
     await logActivity(leadId, { type: 'Update', notes: `Contact updated: ${contactData.name || ''}` }, collectionName);
+}
+
+const SYNTHETIC_CONTACT_ID_RE = /^(primary-contact|legacy-primary-contact|contact-\d+|netsuite-temp-.*)$/;
+
+/**
+ * Creates or updates a lead contact directly in Firestore (used as fallback when NetSuite sync fails for leads).
+ */
+async function upsertLeadContactInFirestore(
+    leadId: string,
+    contact: Partial<Contact> & { name: string },
+    options?: {
+        contactId?: string;
+        syncedWithNetSuite?: boolean;
+        lastNetSuiteError?: string;
+        activityNotes?: string;
+        author?: string;
+    }
+): Promise<string> {
+    const contactsRef = collection(firestore, 'leads', leadId, 'contacts');
+    const rawId = options?.contactId?.trim() || '';
+    const isSyntheticOrNew = !rawId || SYNTHETIC_CONTACT_ID_RE.test(rawId);
+
+    const { id: _ignoredId, ...contactWithoutId } = contact;
+    const payload = prepareForFirestore({
+        ...contactWithoutId,
+        syncedWithNetSuite: options?.syncedWithNetSuite ?? false,
+        ...(options?.lastNetSuiteError ? { lastNetSuiteError: options.lastNetSuiteError } : {}),
+    });
+
+    if (contact.isPrimary) {
+        const q = query(contactsRef, where('isPrimary', '==', true));
+        const snap = await getDocs(q);
+        if (!snap.empty) {
+            const batch = writeBatch(firestore);
+            snap.docs.forEach(docSnap => {
+                if (isSyntheticOrNew || docSnap.id !== rawId) {
+                    batch.update(docSnap.ref, { isPrimary: false });
+                }
+            });
+            await batch.commit();
+        }
+    }
+
+    let savedId: string;
+    let shouldIncrementCount = false;
+
+    if (isSyntheticOrNew) {
+        const docRef = await addDoc(contactsRef, payload);
+        savedId = docRef.id;
+        shouldIncrementCount = true;
+    } else {
+        const contactRef = doc(firestore, 'leads', leadId, 'contacts', rawId);
+        const existingSnap = await getDoc(contactRef);
+        shouldIncrementCount = !existingSnap.exists();
+        await setDoc(contactRef, payload, { merge: true });
+        savedId = rawId;
+    }
+
+    if (shouldIncrementCount) {
+        const parentRef = doc(firestore, 'leads', leadId);
+        const parentDoc = await getDoc(parentRef);
+        if (parentDoc.exists()) {
+            await updateDoc(parentRef, { contactCount: (parentDoc.data()?.contactCount || 0) + 1 });
+        }
+    }
+
+    await logActivity(
+        leadId,
+        {
+            type: 'Update',
+            notes: options?.activityNotes || `Contact saved locally: ${contact.name}`,
+            ...(options?.author ? { author: options.author } : {}),
+        },
+        'leads'
+    );
+
+    return savedId;
 }
 
 async function deleteContactFromLead(leadId: string, contactId: string, contactName: string, collectionName: 'leads' | 'companies' = 'leads'): Promise<void> {
@@ -5909,6 +5986,7 @@ export {
     logNoteActivity,
     updateNoteActivity,
     updateContactInLead,
+    upsertLeadContactInFirestore,
     deleteContactFromLead,
     updateLeadDetails,
     saveLeadTerritoryAudit,

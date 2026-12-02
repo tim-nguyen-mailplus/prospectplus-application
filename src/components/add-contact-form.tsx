@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
 import { useToast } from "@/hooks/use-toast"
 import { sendContactToNetSuite } from "@/services/netsuite"
+import { upsertLeadContactInFirestore } from "@/services/firebase"
 import type { Contact } from "@/lib/types"
 import { useAuth } from "@/hooks/use-auth"
 import { isFranchiseeRole } from "@/lib/lead-permissions"
@@ -59,7 +60,7 @@ interface AddContactFormProps {
 
 export function AddContactForm({ leadId, onContactAdded, collectionName = 'leads' }: AddContactFormProps) {
   const { toast } = useToast()
-  const { userProfile } = useAuth()
+  const { user, userProfile } = useAuth()
   const isFranchisee = isFranchiseeRole(userProfile)
 
   const form = useForm<z.infer<typeof formSchema>>({
@@ -95,13 +96,45 @@ export function AddContactForm({ leadId, onContactAdded, collectionName = 'leads
         isPrimary: values.isPrimary,
         isAccountsPayable: values.isAccountsPayable,
       }
-      const response = await sendContactToNetSuite({
-        leadId,
-        contact: contactData as Contact,
-        collectionName,
-      });
+      let response: { success: boolean; message: string; contactId?: string } = {
+        success: false,
+        message: 'Failed to create contact in NetSuite.',
+      };
+      try {
+        response = await sendContactToNetSuite({
+          leadId,
+          contact: contactData as Contact,
+          collectionName,
+        });
+      } catch (nsErr: any) {
+        response = {
+          success: false,
+          message: nsErr?.message || 'Failed to create contact in NetSuite.',
+        };
+      }
 
       if (!response.success) {
+        if (collectionName === 'leads') {
+          console.warn(`[AddContactForm] NetSuite contact creation failed for lead ${leadId}, saving to Firestore:`, response.message);
+          const savedContactId = await upsertLeadContactInFirestore(leadId, contactData, {
+            syncedWithNetSuite: false,
+            lastNetSuiteError: response.message,
+            activityNotes: `New contact added (pending NetSuite sync): ${fullName}${values.isPrimary ? ' (Primary Contact)' : ''}`,
+            author: user?.displayName || 'Unknown',
+          });
+
+          toast({
+            title: "Success",
+            description: "Contact saved locally (pending NetSuite sync).",
+          })
+          onContactAdded({
+            ...contactData,
+            id: savedContactId,
+            syncedWithNetSuite: false,
+          });
+          form.reset()
+          return;
+        }
         throw new Error(response.message || "Failed to create contact in NetSuite.");
       }
 

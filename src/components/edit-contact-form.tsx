@@ -16,7 +16,7 @@ import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
 import { useToast } from "@/hooks/use-toast"
 import { sendContactToNetSuite } from "@/services/netsuite"
-import { logActivity } from "@/services/firebase"
+import { logActivity, upsertLeadContactInFirestore } from "@/services/firebase"
 import type { Contact } from "@/lib/types"
 import { useAuth } from "@/hooks/use-auth"
 import { isFranchiseeRole } from "@/lib/lead-permissions"
@@ -125,26 +125,33 @@ export function EditContactForm({ leadId, contact, onContactUpdated, onClose, co
         accessToShipMate: newAccessToShipMate,
       };
 
-      const response = await sendContactToNetSuite({
-        leadId,
-        collectionName,
-        contact: {
-          id: contact.id,
-          firstName,
-          lastName,
-          name: fullName,
-          title: values.title,
-          email: values.email,
-          phone: values.phone,
-          isPrimary: values.isPrimary,
-          isAccountsPayable: values.isAccountsPayable,
-          accessToLocalMile: newAccessToLocalMile,
-          accessToShipMate: newAccessToShipMate,
-        }
-      });
-
-      if (!response.success) {
-        throw new Error(response.message || "Failed to update contact in NetSuite.");
+      let response: { success: boolean; message: string; contactId?: string } = {
+        success: false,
+        message: 'Failed to update contact in NetSuite.',
+      };
+      try {
+        response = await sendContactToNetSuite({
+          leadId,
+          collectionName,
+          contact: {
+            id: contact.id,
+            firstName,
+            lastName,
+            name: fullName,
+            title: values.title,
+            email: values.email,
+            phone: values.phone,
+            isPrimary: values.isPrimary,
+            isAccountsPayable: values.isAccountsPayable,
+            accessToLocalMile: newAccessToLocalMile,
+            accessToShipMate: newAccessToShipMate,
+          }
+        });
+      } catch (nsErr: any) {
+        response = {
+          success: false,
+          message: nsErr?.message || 'Failed to update contact in NetSuite.',
+        };
       }
 
       const localMileNote = hadLocalMileAccess && !values.accessToLocalMile
@@ -152,6 +159,32 @@ export function EditContactForm({ leadId, contact, onContactUpdated, onClose, co
         : !hadLocalMileAccess && values.accessToLocalMile
         ? ' (LocalMile access granted)'
         : '';
+
+      if (!response.success) {
+        if (collectionName === 'leads') {
+          console.warn(`[EditContactForm] NetSuite contact update failed for lead ${leadId}, saving to Firestore:`, response.message);
+          const savedContactId = await upsertLeadContactInFirestore(leadId, updatedContactData, {
+            contactId: contact.id,
+            syncedWithNetSuite: false,
+            lastNetSuiteError: response.message,
+            activityNotes: `Contact details updated locally (pending NetSuite sync) for ${fullName}. Primary: ${values.isPrimary}, Accounts Payable: ${values.isAccountsPayable}, LocalMile: ${newAccessToLocalMile}${localMileNote}`,
+            author: user?.displayName || 'Unknown',
+          });
+
+          toast({
+            title: "Success",
+            description: `Contact saved locally (pending NetSuite sync).${localMileNote}`,
+          })
+          onContactUpdated({
+            ...updatedContactData,
+            id: savedContactId,
+            syncedWithNetSuite: false,
+          });
+          onClose();
+          return;
+        }
+        throw new Error(response.message || "Failed to update contact in NetSuite.");
+      }
 
       await logActivity(leadId, {
           type: 'Update',
@@ -163,14 +196,18 @@ export function EditContactForm({ leadId, contact, onContactUpdated, onClose, co
         title: "Success",
         description: `Contact updated successfully.${localMileNote}`,
       })
-      onContactUpdated(updatedContactData);
+      onContactUpdated({
+        ...updatedContactData,
+        ...(response.contactId ? { id: response.contactId } : {}),
+        syncedWithNetSuite: true,
+      });
       onClose();
     } catch (error: any) {
       console.error("Failed to update contact:", error)
       toast({
         variant: "destructive",
         title: "Error",
-        description: "Failed to update contact. Please try again.",
+        description: error?.message || "Failed to update contact. Please try again.",
       })
     }
   }
