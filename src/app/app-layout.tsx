@@ -1018,6 +1018,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     pathname.startsWith('/privacy-policy') ||
     pathname.startsWith('/terms') ||
     pathname.startsWith('/accept-terms') ||
+    pathname.startsWith('/surcharge-offer') ||
     pathname.startsWith('/survey')
   ) {
     return <main className="flex min-h-svh flex-1 flex-col bg-[#d0dfcd]">{children}</main>;
