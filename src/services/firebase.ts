@@ -4645,6 +4645,35 @@ export async function findFranchiseeForAddress(city: string, state: string, zip:
     }
 }
 
+async function postCreateChildLeadToNetSuite(netSuitePayload: Record<string, any>): Promise<{ success: boolean; leadId?: string; salesRecordInternalId?: string; message?: string }> {
+    const auth = getAuth(app);
+    const currentUser = auth.currentUser;
+    const token = currentUser ? await currentUser.getIdToken() : null;
+
+    const response = await fetch('/api/leads/create-child', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify(netSuitePayload),
+    });
+
+    const rawText = await response.text();
+    let parsed: any = null;
+    try {
+        parsed = rawText ? JSON.parse(rawText) : null;
+    } catch {
+        throw new Error(`NetSuite child lead API returned non-JSON response (${response.status}): ${rawText.slice(0, 200)}`);
+    }
+
+    if (!response.ok || !parsed?.success || !parsed?.leadId) {
+        throw new Error(parsed?.message || `Failed to create child lead in NetSuite (HTTP ${response.status}).`);
+    }
+
+    return parsed;
+}
+
 async function createChildSiteLead(
     parentLeadId: string,
     companyName: string,
@@ -4664,12 +4693,17 @@ async function createChildSiteLead(
     const franchiseeName = franchiseeInfo.name;
     const franchiseeInternalId = franchiseeInfo.internalId;
 
-    // 2. Fetch Parent Lead Data for NetSuite Sync
+    // 2. Fetch Parent Lead Data for NetSuite Sync (check leads first, then companies)
     let parentLeadData: any = {};
     try {
         const parentDoc = await getDoc(doc(firestore, 'leads', parentLeadId));
         if (parentDoc.exists()) {
             parentLeadData = parentDoc.data();
+        } else {
+            const companyDoc = await getDoc(doc(firestore, 'companies', parentLeadId));
+            if (companyDoc.exists()) {
+                parentLeadData = companyDoc.data();
+            }
         }
     } catch (e) {
         console.warn("Could not fetch parent lead data for NetSuite sync", e);
@@ -4718,11 +4752,7 @@ async function createChildSiteLead(
         assignedTo: MULTISITE_ACCOUNT_MANAGER_UID,
     };
 
-    const nsResult = await sendNewLeadToNetSuite(netSuitePayload);
-
-    if (!nsResult || !nsResult.success || !nsResult.leadId) {
-        throw new Error(nsResult?.message || "Failed to create child lead in NetSuite.");
-    }
+    const nsResult = await postCreateChildLeadToNetSuite(netSuitePayload);
 
     const newLeadId = String(nsResult.leadId);
 
@@ -5025,10 +5055,7 @@ async function createMultiFranchiseeChildLead(parentLeadId: string, franchiseeNa
         dialerAssigned: parentLeadData.dialerAssigned || '',
     };
 
-    const nsResult = await sendNewLeadToNetSuite(netSuitePayload);
-    if (!nsResult || !nsResult.success || !nsResult.leadId) {
-        throw new Error(nsResult?.message || "Failed to create child lead in NetSuite.");
-    }
+    const nsResult = await postCreateChildLeadToNetSuite(netSuitePayload);
 
     const newLeadId = String(nsResult.leadId);
 

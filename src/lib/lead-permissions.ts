@@ -2107,6 +2107,104 @@ export function canExportForDomain(
   return assignedRoles.some((r) => allowedRoles.includes(r));
 }
 
+const INVOICE_PDF_EXEMPT_ROLES = [
+  'admin',
+  'superadmin',
+  'super admin',
+  'super_admin',
+  'super user',
+  'finance manager',
+  'finanace manager',
+];
+
+const INVOICE_PDF_MANAGER_ROLES = [
+  ...INVOICE_PDF_EXEMPT_ROLES,
+  'sales manager',
+  'operations manager',
+  'marketing manager',
+  'account manager',
+  'account managers',
+];
+
+/**
+ * Checks whether a user can download or print customer invoices as PDF without requesting manager approval.
+ * Exempt roles: admin, superadmin, super admin, super_admin, super user, finance manager.
+ * Also returns true if a manager has granted the user persistent ("always") PDF download permission.
+ */
+export function canDownloadInvoicePdfWithoutApproval(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false
+): boolean {
+  if (!userProfile && !isSuperAdmin) return false;
+  if ((userProfile as any)?.invoicePdfDownloadAlwaysAllowed === true) return true;
+
+  if (
+    isSuperAdmin ||
+    Boolean((userProfile as any)?.superAdmin) ||
+    Boolean((userProfile as any)?.isSuperAdmin) ||
+    Boolean(userProfile?.uid && SUPER_ADMIN_UIDS.includes(userProfile.uid))
+  ) {
+    return true;
+  }
+
+  const activeRoleLower = String(userProfile?.activeRole || '').toLowerCase().trim();
+  if (activeRoleLower) {
+    return INVOICE_PDF_EXEMPT_ROLES.includes(activeRoleLower);
+  }
+
+  const primaryRoleLower = String(
+    userProfile?.defaultRole || userProfile?.role || ''
+  ).toLowerCase().trim();
+  if (primaryRoleLower && INVOICE_PDF_EXEMPT_ROLES.includes(primaryRoleLower)) {
+    return true;
+  }
+
+  const assignedRoles = Array.isArray(userProfile?.assignedRoles)
+    ? userProfile.assignedRoles.map((r) => String(r).toLowerCase().trim())
+    : [];
+  return assignedRoles.some((r) => INVOICE_PDF_EXEMPT_ROLES.includes(r));
+}
+
+/**
+ * Checks whether a user is a manager who can approve or reject invoice PDF download requests.
+ * Includes admins, superadmins, finance manager, sales manager, operations manager,
+ * marketing manager, account manager, or any role ending in "manager".
+ */
+export function isInvoicePdfManager(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false
+): boolean {
+  if (!userProfile && !isSuperAdmin) return false;
+  if (
+    isSuperAdmin ||
+    Boolean((userProfile as any)?.superAdmin) ||
+    Boolean((userProfile as any)?.isSuperAdmin) ||
+    Boolean(userProfile?.uid && SUPER_ADMIN_UIDS.includes(userProfile.uid))
+  ) {
+    return true;
+  }
+
+  const matchesManager = (r: string) =>
+    INVOICE_PDF_MANAGER_ROLES.includes(r) || r.endsWith(' manager') || r.endsWith(' managers');
+
+  const activeRoleLower = String(userProfile?.activeRole || '').toLowerCase().trim();
+  if (activeRoleLower) {
+    return matchesManager(activeRoleLower);
+  }
+
+  const primaryRoleLower = String(
+    userProfile?.defaultRole || userProfile?.role || ''
+  ).toLowerCase().trim();
+  if (primaryRoleLower && matchesManager(primaryRoleLower)) {
+    return true;
+  }
+
+  const assignedRoles = Array.isArray(userProfile?.assignedRoles)
+    ? userProfile.assignedRoles.map((r) => String(r).toLowerCase().trim())
+    : [];
+  return assignedRoles.some(matchesManager);
+}
+
 
 
 

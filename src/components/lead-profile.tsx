@@ -12881,6 +12881,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                                     ''
                                                 )
                                               )}`}
+                                              target="_blank"
+                                              rel="noopener noreferrer"
                                             >
                                               <FileText className="h-3.5 w-3.5" />
                                               View Invoice

@@ -77,6 +77,7 @@ import {
   canAccessLocationsImport,
   canAccessPartnersPages,
   isExcludedAccountingUser,
+  isInvoicePdfManager,
   isMarketingSpecialistRole,
 } from "@/lib/lead-permissions"
 import {
@@ -554,6 +555,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/admin/invoicing-completion': { label: 'Invoicing Completion', category: 'Finance & Accounting', icon: CheckCircle2, href: '/admin/invoicing-completion' },
     '/admin/invoice-rate-changes': { label: 'Invoice Rate Changes', category: 'Finance & Accounting', icon: History, href: '/admin/invoice-rate-changes' },
     '/admin/invoices': { label: 'Invoices & Credits', category: 'Finance & Accounting', icon: Receipt, href: '/admin/invoices' },
+    '/admin/invoice-pdf-requests': { label: 'Invoice PDF Approvals', category: 'Finance & Accounting', icon: ShieldCheck, href: '/admin/invoice-pdf-requests' },
     '/admin/debt-management/overview': { label: 'Debt Overview', category: 'Debt Management', icon: LayoutDashboard, href: '/admin/debt-management/overview' },
     '/admin/debt-management': { label: 'Debt Management & Collections', category: 'Debt Management', icon: PhoneCall, href: '/admin/debt-management' },
     '/admin/accounts-enquiries': { label: 'Accounts Enquiries', category: 'Debt Management', icon: Mail, href: '/admin/accounts-enquiries' },
@@ -1119,6 +1121,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     isSuperAdmin,
     effectiveUid
   );
+  const canViewInvoicePdfRequests = isInvoicePdfManager(userProfile, isSuperAdmin);
   const canViewInvoicingCompletion = canAccessInvoicingCompletion(
     userProfile,
     isSuperAdmin,
@@ -1218,6 +1221,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         }
         if (canViewInvoicesAndCredits) {
           financeItems.push({ href: '/admin/invoices', label: 'Invoices & Credits', icon: Receipt });
+        }
+        if (canViewInvoicePdfRequests) {
+          financeItems.push({ href: '/admin/invoice-pdf-requests', label: 'Invoice PDF Approvals', icon: ShieldCheck });
         }
         return financeItems;
       }
@@ -3260,6 +3266,7 @@ const getPageNameFromPath = (path: string) => {
   if (path === '/admin/invoicing-completion') return 'Invoicing Completion';
   if (path === '/admin/invoice-rate-changes') return 'Invoice Rate Changes';
   if (path === '/admin/invoices') return 'Invoices & Credits';
+  if (path === '/admin/invoice-pdf-requests') return 'Invoice PDF Approvals';
   if (path === '/admin/chart-of-accounts' || path === '/admin/financial-dashboard' || path === '/admin/accounting') return 'Chart of Accounts & GL';
   if (path === '/admin/franchisee-commission') return 'Franchisee Commission';
   if (path === '/financial-reporting') return 'Financial Management Report';

@@ -35,6 +35,8 @@ import {
   Store,
   ReceiptText,
   Download,
+  Clock,
+  ShieldCheck,
 } from 'lucide-react';
 import { buildDebtInvoicePdfDataUri } from '@/lib/debt-invoice-pdf';
 import type { Invoice } from '@/lib/types';
@@ -53,6 +55,7 @@ import {
 } from '@/lib/utils';
 import { format, addDays } from 'date-fns';
 import { useAuth } from '@/hooks/use-auth';
+import { useInvoicePdfPermission } from '@/hooks/use-invoice-pdf-permission';
 import {
   canAccessAccountingAndFinance,
   canEditLockedHeadOfficeInvoice,
@@ -137,6 +140,34 @@ export function InvoiceDetailsDialog({
   const [isBillDialogOpen, setIsBillDialogOpen] = useState(false);
   const [isCreditMemoDialogOpen, setIsCreditMemoDialogOpen] = useState(false);
   const [isMarkingPaid, setIsMarkingPaid] = useState(false);
+
+  const dialogInvObj = localInvoice || invoice;
+  const dialogCompanyId = String(
+    companyId || (dialogInvObj as any)?.companyId || (dialogInvObj as any)?.customerId || ''
+  ).trim();
+  const dialogInvoiceId = String(
+    dialogInvObj?.id ||
+      dialogInvObj?.invoiceDocumentID ||
+      (dialogInvObj as any)?.documentId ||
+      dialogInvObj?.invoiceInternalID ||
+      ''
+  ).trim();
+  const dialogInvoiceNumber = String(
+    dialogInvObj?.invoiceDocumentID ||
+      (dialogInvObj as any)?.documentId ||
+      (dialogInvObj as any)?.invoiceNum ||
+      dialogInvoiceId
+  ).trim();
+
+  const pdfPermission = useInvoicePdfPermission({
+    userUid: user?.uid,
+    userProfile,
+    isSuperAdmin,
+    companyId: dialogCompanyId,
+    companyName: companyName || (dialogInvObj as any)?.companyName || dialogCompanyId,
+    invoiceId: dialogInvoiceId,
+    invoiceNumber: dialogInvoiceNumber,
+  });
 
   // Edit mode state
   const [isEditing, setIsEditing] = useState(false);
@@ -921,11 +952,12 @@ export function InvoiceDetailsDialog({
     'Valued Customer';
 
   const handlePrint = () => {
+    if (!pdfPermission.allowed) return;
     window.print();
   };
 
   const handleDownloadPdf = () => {
-    if (!activeInvoice) return;
+    if (!activeInvoice || !pdfPermission.allowed) return;
     const pdf = buildDebtInvoicePdfDataUri(
       {
         ...(activeInvoice as any),
@@ -1701,23 +1733,79 @@ export function InvoiceDetailsDialog({
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             {!isEditing && (
               <>
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={handleDownloadPdf}
-                  className="gap-1.5 text-xs font-semibold bg-[#095c7b] hover:bg-[#07475f] text-white"
-                >
-                  <Download className="h-4 w-4" /> Download PDF
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={handlePrint}
-                  className="gap-1.5 text-xs font-medium"
-                >
-                  <Printer className="h-4 w-4 text-slate-600" /> Print / Save PDF
-                </Button>
+                {pdfPermission.checking ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled
+                    className="gap-1.5 text-xs font-medium"
+                  >
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" /> Checking PDF Access...
+                  </Button>
+                ) : pdfPermission.allowed ? (
+                  <>
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={handleDownloadPdf}
+                      className="gap-1.5 text-xs font-semibold bg-[#095c7b] hover:bg-[#07475f] text-white"
+                    >
+                      <Download className="h-4 w-4" /> Download PDF
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handlePrint}
+                      className="gap-1.5 text-xs font-medium"
+                    >
+                      <Printer className="h-4 w-4 text-slate-600" /> Print / Save PDF
+                    </Button>
+                  </>
+                ) : pdfPermission.pendingRequest ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled
+                    className="gap-1.5 text-xs font-medium bg-amber-50 border-amber-300 text-amber-800"
+                  >
+                    <Clock className="h-3.5 w-3.5" /> PDF Approval Pending
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={pdfPermission.requesting}
+                    onClick={async () => {
+                      const res = await pdfPermission.requestPermission();
+                      if (res.success) {
+                        toast({
+                          title: 'PDF permission requested',
+                          description: 'A manager will review your request shortly.',
+                        });
+                      } else {
+                        toast({
+                          variant: 'destructive',
+                          title: 'Request failed',
+                          description: res.message || 'Could not submit PDF permission request.',
+                        });
+                      }
+                    }}
+                    className="gap-1.5 text-xs font-semibold border-[#095c7b]/40 text-[#095c7b] hover:bg-[#095c7b]/5"
+                  >
+                    {pdfPermission.requesting ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                    )}
+                    {pdfPermission.latestRequest?.status === 'rejected'
+                      ? 'Re-request PDF Permission'
+                      : 'Request PDF Permission'}
+                  </Button>
+                )}
               </>
             )}
 

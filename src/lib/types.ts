@@ -737,6 +737,10 @@ export interface UserProfile {
   sidebarAlwaysOpen?: boolean;
   adminApprovalStatus?: 'pending' | 'approved' | 'rejected';
   pendingAdminRequestId?: string;
+  invoicePdfDownloadAlwaysAllowed?: boolean;
+  invoicePdfDownloadGrantedAt?: string;
+  invoicePdfDownloadGrantedByName?: string;
+  invoicePdfDownloadGrantedByUid?: string;
   franchiseeRole?: 'owner' | 'investor';
   personalEmail?: string;
   abn?: string;

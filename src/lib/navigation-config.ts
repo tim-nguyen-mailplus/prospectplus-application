@@ -212,6 +212,7 @@ export const APP_FEATURES: FeatureDefinition[] = [
   { id: 'invoiceRateChanges', label: 'Invoice Rate Changes', category: 'Finance & Accounting', route: '/admin/invoice-rate-changes', parentFeatureId: 'customerInvoicing' },
   { id: 'invoiceRateChanges', label: 'Invoice Rate Changes', category: 'Finance & Accounting', route: '/admin/invoice-rate-changes', parentFeatureId: 'customerInvoicing' },
   { id: 'invoicesAndCredits', label: 'Invoices & Credits', category: 'Finance & Accounting', route: '/admin/invoices', parentFeatureId: 'customerInvoicing' },
+  { id: 'invoicePdfRequests', label: 'Invoice PDF Approvals', category: 'Finance & Accounting', route: '/admin/invoice-pdf-requests' },
   { id: 'franchiseeCommission', label: 'Franchisee Commission', category: 'Finance & Accounting', route: '/admin/franchisee-commission' },
   { id: 'financialReporting', label: 'Financial Management Report', category: 'Finance & Accounting', route: '/financial-reporting' },
   { id: 'debtManagementOverview', label: 'Debt Overview', category: 'Finance & Accounting', route: '/admin/debt-management/overview', parentFeatureId: 'debtManagement' },
@@ -356,6 +357,7 @@ export const DEFAULT_MENU_CATALOG: DefaultMenuCatalogItem[] = [
   { id: '/admin/invoice-rate-changes', defaultLabel: 'Invoice Rate Changes', defaultHref: '/admin/invoice-rate-changes', defaultGroup: 'finance-accounting', iconName: 'History', featureId: 'invoiceRateChanges' },
   { id: '/admin/invoice-rate-changes', defaultLabel: 'Invoice Rate Changes', defaultHref: '/admin/invoice-rate-changes', defaultGroup: 'finance-accounting', iconName: 'History', featureId: 'invoiceRateChanges' },
   { id: '/admin/invoices', defaultLabel: 'Invoices & Credits', defaultHref: '/admin/invoices', defaultGroup: 'finance-accounting', iconName: 'Receipt', featureId: 'invoicesAndCredits' },
+  { id: '/admin/invoice-pdf-requests', defaultLabel: 'Invoice PDF Approvals', defaultHref: '/admin/invoice-pdf-requests', defaultGroup: 'finance-accounting', iconName: 'ShieldCheck', featureId: 'invoicePdfRequests' },
 
   // Debt Management
   { id: '/admin/debt-management/overview', defaultLabel: 'Debt Overview', defaultHref: '/admin/debt-management/overview', defaultGroup: 'debt-management', iconName: 'LayoutDashboard', featureId: 'debtManagementOverview' },
@@ -501,6 +503,7 @@ const ROUTE_FEATURE_PREFIXES: Array<{ prefix: string; featureId: string; exact?:
   { prefix: '/admin/invoice-rate-changes', featureId: 'invoiceRateChanges' },
   { prefix: '/admin/invoice-rate-changes', featureId: 'invoiceRateChanges' },
   { prefix: '/admin/invoices', featureId: 'invoicesAndCredits' },
+  { prefix: '/admin/invoice-pdf-requests', featureId: 'invoicePdfRequests' },
   { prefix: '/admin/franchisee-commission', featureId: 'franchiseeCommission' },
   { prefix: '/financial-reporting', featureId: 'financialReporting' },
   { prefix: '/admin/debt-management/overview', featureId: 'debtManagementOverview' },

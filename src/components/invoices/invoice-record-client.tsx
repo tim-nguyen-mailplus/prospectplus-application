@@ -7,6 +7,8 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
+  Clock,
+  Download,
   Edit3,
   ExternalLink,
   History,
@@ -17,6 +19,7 @@ import {
   ReceiptText,
   RotateCcw,
   Save,
+  ShieldCheck,
   Store,
   X,
 } from 'lucide-react';
@@ -24,6 +27,14 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { PageHeader } from '@/components/ui/page-header';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { FranchiseeBillDialog } from '@/components/admin/franchisee-bill-dialog';
@@ -34,6 +45,8 @@ import {
 } from '@/components/invoices/invoice-activity-panel';
 import { useAuth } from '@/hooks/use-auth';
 import { useToast } from '@/hooks/use-toast';
+import { useInvoicePdfPermission } from '@/hooks/use-invoice-pdf-permission';
+import { buildDebtInvoicePdfDataUri } from '@/lib/debt-invoice-pdf';
 import type { Invoice } from '@/lib/types';
 import { isCompanyOwnedFranchisee, type FranchiseeBill } from '@/lib/accounting-types';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
@@ -281,6 +294,66 @@ export function InvoiceRecordClient({
       canEditLockedHeadOfficeInvoice(userProfile, isSuperAdmin, isHeadOfficeOwned));
 
   const canViewAccounting = canAccessAccountingAndFinance(userProfile, isSuperAdmin, user?.uid);
+
+  const [isPdfRequestDialogOpen, setIsPdfRequestDialogOpen] = useState(false);
+  const [pdfRequestReason, setPdfRequestReason] = useState('');
+
+  const invoiceDocNum = String(
+    invoice.invoiceDocumentID ||
+      (invoice as any).documentId ||
+      (invoice as any).invoiceNum ||
+      invoice.id ||
+      invoiceId
+  );
+
+  const pdfPermission = useInvoicePdfPermission({
+    userUid: user?.uid,
+    userProfile,
+    isSuperAdmin,
+    companyId,
+    companyName: company.companyName,
+    invoiceId: invoice.id || invoiceId,
+    invoiceNumber: invoiceDocNum,
+  });
+
+  const handleDownloadPdf = useCallback(() => {
+    if (!pdfPermission.allowed) return;
+    const pdf = buildDebtInvoicePdfDataUri(
+      invoice as any,
+      {
+        companyName: company.companyName,
+        abn: company.abn,
+        address: company.billingAddress || company.address || company.postalAddress,
+        maapBankAcctNo: company.maapBankAcctNo,
+        franchiseeName: company.franchiseeName || company.franchisee,
+        customerInvoiceTerms: company.customerInvoiceTerms,
+      }
+    );
+    const link = document.createElement('a');
+    link.href = pdf.url;
+    link.download = pdf.name;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }, [pdfPermission.allowed, invoice, company]);
+
+  const handleSubmitPdfRequest = async () => {
+    const res = await pdfPermission.requestPermission(pdfRequestReason);
+    if (res.success) {
+      toast({
+        title: 'PDF permission requested',
+        description: 'A manager will review your request shortly.',
+      });
+      setPdfRequestReason('');
+      setIsPdfRequestDialogOpen(false);
+    } else {
+      toast({
+        variant: 'destructive',
+        title: 'Request failed',
+        description: res.message || 'Could not submit PDF permission request.',
+      });
+    }
+  };
 
   const canRaiseCreditMemo = useMemo(() => {
     if (!userProfile) return false;
@@ -636,14 +709,60 @@ export function InvoiceRecordClient({
                     Edit Invoice
                   </Button>
                 )}
-                <Button
-                  size="sm"
-                  onClick={() => window.print()}
-                  className="bg-[#095c7b] hover:bg-[#07475f] text-white gap-1.5"
-                >
-                  <Printer className="h-3.5 w-3.5" />
-                  Print / PDF
-                </Button>
+                {pdfPermission.checking ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled
+                    className="bg-white border-slate-300 text-slate-600 gap-1.5"
+                  >
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Checking PDF Access...
+                  </Button>
+                ) : pdfPermission.allowed ? (
+                  <>
+                    <Button
+                      size="sm"
+                      onClick={handleDownloadPdf}
+                      className="bg-[#095c7b] hover:bg-[#07475f] text-white gap-1.5"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Download PDF
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => window.print()}
+                      className="bg-white border-slate-300 text-slate-800 hover:bg-slate-50 gap-1.5"
+                    >
+                      <Printer className="h-3.5 w-3.5" />
+                      Print / PDF
+                    </Button>
+                  </>
+                ) : pdfPermission.pendingRequest ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled
+                    className="bg-amber-50 border-amber-300 text-amber-800 gap-1.5"
+                    title="Waiting for a manager to approve your PDF download request"
+                  >
+                    <Clock className="h-3.5 w-3.5" />
+                    PDF Approval Pending
+                  </Button>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setIsPdfRequestDialogOpen(true)}
+                    className="bg-white border-[#095c7b]/40 text-[#095c7b] hover:bg-[#095c7b]/5 gap-1.5"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    {pdfPermission.latestRequest?.status === 'rejected'
+                      ? 'Re-request PDF Permission'
+                      : 'Request PDF Permission'}
+                  </Button>
+                )}
                 {canRaiseCreditMemo && (
                   <Button
                     size="sm"
@@ -1263,6 +1382,56 @@ export function InvoiceRecordClient({
           }}
         />
       )}
+
+      <Dialog open={isPdfRequestDialogOpen} onOpenChange={setIsPdfRequestDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Request Invoice PDF Permission</DialogTitle>
+            <DialogDescription>
+              Downloading or printing invoices as PDF requires manager approval. You can request a one-off download for this invoice or permanent access from your manager.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <div className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-1">
+              <div>
+                <span className="font-medium text-slate-800">Customer:</span> {company.companyName}
+              </div>
+              <div>
+                <span className="font-medium text-slate-800">Invoice:</span> {invoiceDocNum}
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-slate-700">
+                Reason (optional)
+              </label>
+              <Input
+                value={pdfRequestReason}
+                onChange={(e) => setPdfRequestReason(e.target.value)}
+                placeholder="e.g. Customer requested a PDF copy for AP"
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsPdfRequestDialogOpen(false)}
+              disabled={pdfPermission.requesting}
+            >
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              onClick={handleSubmitPdfRequest}
+              disabled={pdfPermission.requesting}
+              className="bg-[#095c7b] hover:bg-[#07475f] text-white gap-1.5"
+            >
+              {pdfPermission.requesting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              Submit Request
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

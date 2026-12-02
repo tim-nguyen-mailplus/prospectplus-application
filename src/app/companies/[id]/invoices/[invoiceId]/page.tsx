@@ -9,12 +9,9 @@ import { FullScreenLoader } from '@/components/ui/loader';
 import { AccessDenied } from '@/components/access-denied';
 import { Button } from '@/components/ui/button';
 import {
-  canAccessAccountingAndFinance,
-  canAccessCustomerInvoicing,
   canFranchiseeAccessLead,
   isFranchiseeRole,
 } from '@/lib/lead-permissions';
-import { canCreateCustomerInvoice } from '@/lib/invoice-services-catalog';
 import {
   InvoiceRecordClient,
   type InvoiceCompanyContext,
@@ -88,14 +85,7 @@ export default function CompanyInvoiceRecordPage() {
     return <FullScreenLoader />;
   }
 
-  const hasBaseAccess =
-    isSuperAdmin ||
-    canAccessCustomerInvoicing(userProfile, isSuperAdmin) ||
-    canAccessAccountingAndFinance(userProfile, isSuperAdmin, user?.uid) ||
-    canCreateCustomerInvoice(userProfile, isSuperAdmin) ||
-    isFranchiseeRole(userProfile);
-
-  if (!hasBaseAccess || forbidden) {
+  if (!user?.uid || forbidden) {
     return <AccessDenied customPageName="Invoice Record" />;
   }
 
