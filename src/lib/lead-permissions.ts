@@ -1362,6 +1362,35 @@ export function canViewInvoiceCreationDate(
 }
 
 /**
+ * Checks whether a user can access the Invoice Rate Changes audit page (/admin/invoice-rate-changes).
+ * Restricted strictly to Admin, SuperAdmin, Finance, and Finance Manager roles.
+ */
+export function canAccessInvoiceRateChanges(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false,
+  fallbackUid?: string | null
+): boolean {
+  const allowedRoles = [
+    'admin',
+    'superadmin',
+    'super admin',
+    'super_admin',
+    'super user',
+    'finance manager',
+    'finanace manager',
+    'finance',
+  ];
+
+  return hasRoleBasedAccountingAccess(
+    allowedRoles,
+    [...NON_ACCOUNTING_SWITCHED_ROLES, 'debt management'],
+    userProfile,
+    isSuperAdmin,
+    fallbackUid
+  );
+}
+
+/**
  * Checks whether a user is authorized to access Ask Prospect+ (Workbench & Chatbot).
  * Released to all authenticated users EXCEPT Franchisees (including role-switched or impersonated Franchisees).
  */

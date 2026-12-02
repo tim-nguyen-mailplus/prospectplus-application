@@ -34,7 +34,9 @@ import {
   CheckCircle2,
   Store,
   ReceiptText,
+  Download,
 } from 'lucide-react';
+import { buildDebtInvoicePdfDataUri } from '@/lib/debt-invoice-pdf';
 import type { Invoice } from '@/lib/types';
 import { isCompanyOwnedFranchisee, type FranchiseeBill } from '@/lib/accounting-types';
 import { FranchiseeBillDialog } from '@/components/admin/franchisee-bill-dialog';
@@ -150,18 +152,18 @@ export function InvoiceDetailsDialog({
   const isHistoricalLocked = isHistoricalLockedInvoice(localInvoice || invoice);
   const isInvoiceLocked = Boolean(
     isLocked ||
-      (localInvoice as any)?.isLocked ||
-      (invoice as any)?.isLocked ||
-      isHistoricalLocked
+    (localInvoice as any)?.isLocked ||
+    (invoice as any)?.isLocked ||
+    isHistoricalLocked
   );
   const isHeadOfficeOwned = Boolean(
     isCompanyOwned ||
-      (localInvoice as any)?.isCompanyOwned === true ||
-      (invoice as any)?.isCompanyOwned === true ||
-      isCompanyOwnedFranchisee(
-        null,
-        franchiseeName || (localInvoice as any)?.franchisee || (invoice as any)?.franchisee
-      )
+    (localInvoice as any)?.isCompanyOwned === true ||
+    (invoice as any)?.isCompanyOwned === true ||
+    isCompanyOwnedFranchisee(
+      null,
+      franchiseeName || (localInvoice as any)?.franchisee || (invoice as any)?.franchisee
+    )
   );
   const canEdit =
     !isHistoricalLocked &&
@@ -212,7 +214,7 @@ export function InvoiceDetailsDialog({
           setLinkedBill(data.bill);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
 
     return () => {
       isMounted = false;
@@ -225,11 +227,11 @@ export function InvoiceDetailsDialog({
     const inv = localInvoice || invoice;
     const directVal = String(
       (inv as any)?.maapBankAcctNo ||
-        (inv as any)?.maap_bank_acct_no ||
-        (inv as any)?.maapBankAccountNo ||
-        (inv as any)?.accountNo ||
-        maapBankAcctNo ||
-        ''
+      (inv as any)?.maap_bank_acct_no ||
+      (inv as any)?.maapBankAccountNo ||
+      (inv as any)?.accountNo ||
+      maapBankAcctNo ||
+      ''
     ).trim();
 
     if (directVal) {
@@ -271,7 +273,7 @@ export function InvoiceDetailsDialog({
               return;
             }
           }
-        } catch {}
+        } catch { }
 
         try {
           const leadSnap = await getDoc(doc(firestore, 'leads', cid));
@@ -282,7 +284,7 @@ export function InvoiceDetailsDialog({
               return;
             }
           }
-        } catch {}
+        } catch { }
       }
 
       // Secondary lookup by NetSuite internalid / customerEntityId in companies collection
@@ -316,7 +318,7 @@ export function InvoiceDetailsDialog({
               return;
             }
           }
-        } catch {}
+        } catch { }
       }
     };
 
@@ -365,7 +367,7 @@ export function InvoiceDetailsDialog({
         });
         setCatalogItems(loaded);
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       isMounted = false;
     };
@@ -489,10 +491,10 @@ export function InvoiceDetailsDialog({
         prev.map((item) =>
           item.id === row.id
             ? {
-                ...item,
-                previousQty: item.qty > 0 ? item.qty : item.previousQty || 1,
-                qty: 0,
-              }
+              ...item,
+              previousQty: item.qty > 0 ? item.qty : item.previousQty || 1,
+              qty: 0,
+            }
             : item
         )
       );
@@ -506,9 +508,9 @@ export function InvoiceDetailsDialog({
       prev.map((item) =>
         item.id === row.id
           ? {
-              ...item,
-              qty: item.previousQty && item.previousQty > 0 ? item.previousQty : 1,
-            }
+            ...item,
+            qty: item.previousQty && item.previousQty > 0 ? item.previousQty : 1,
+          }
           : item
       )
     );
@@ -592,10 +594,10 @@ export function InvoiceDetailsDialog({
 
     const targetNetSuiteId = String(
       activeInvoice.invoiceInternalID ||
-        activeInvoice.id ||
-        activeInvoice.documentId ||
-        activeInvoice.invoiceDocumentID ||
-        ''
+      activeInvoice.id ||
+      activeInvoice.documentId ||
+      activeInvoice.invoiceDocumentID ||
+      ''
     )
       .trim()
       .replace(/^#/, '');
@@ -705,10 +707,10 @@ export function InvoiceDetailsDialog({
   // Franchisee name: Invoice snapshot takes priority over live company prop
   const rawFranchisee = String(
     (activeInvoice as any)?.franchiseeName ||
-      (activeInvoice as any)?.franchisee ||
-      (activeInvoice as any)?.territoryName ||
-      franchiseeName ||
-      ''
+    (activeInvoice as any)?.franchisee ||
+    (activeInvoice as any)?.territoryName ||
+    franchiseeName ||
+    ''
   ).trim();
   const cleanFranchisee = rawFranchisee.replace(/^mail\s*plus\s*/i, '').trim();
   const displayFranchiseeWithPrefix = cleanFranchisee ? `MailPlus ${cleanFranchisee}` : 'MailPlus';
@@ -764,8 +766,8 @@ export function InvoiceDetailsDialog({
 
   const resolvedTerms = String(
     (activeInvoice as any)?.customerInvoiceTerms ||
-      (activeInvoice as any)?.terms ||
-      'Net 15 Days'
+    (activeInvoice as any)?.terms ||
+    'Net 15 Days'
   ).trim();
 
   const resolvedTermDays = (() => {
@@ -826,23 +828,38 @@ export function InvoiceDetailsDialog({
     ? editFinancials.gst
     : Number((invoiceTotal - subtotal).toFixed(2));
 
-  const lineItems = getInvoiceLineItems(activeInvoice);
+  const allLineItems = getInvoiceLineItems(activeInvoice);
+  const surchargeLineItems = allLineItems.filter((it) => isFuelSurchargeLineItem(it));
+  const lineItems = allLineItems.filter((it) => !isFuelSurchargeLineItem(it));
+  const surchargeFromLines = surchargeLineItems.reduce(
+    (sum, it) => sum + Number(it.totalAmount || 0),
+    0
+  );
+  const surchargeAmount = isEditing
+    ? Boolean((activeInvoice as any).includeFuelSurcharge)
+      ? Number(editFinancials.fuelSurchargeAmount || 0)
+      : 0
+    : surchargeFromLines > 0
+      ? Number(surchargeFromLines.toFixed(2))
+      : Number((activeInvoice as any)?.fuelSurchargeAmount || 0) > 0
+        ? Number(Number((activeInvoice as any).fuelSurchargeAmount).toFixed(2))
+        : 0;
 
   // Address, ABN, and Company Name resolution (Invoice snapshot takes priority over live company props)
   const invoiceAddr =
     (activeInvoice as any)?.billingAddress || (activeInvoice as any)?.companyAddress;
   const hasInvoiceAddr = Boolean(
     invoiceAddr &&
-      (invoiceAddr.street ||
-        invoiceAddr.street1 ||
-        invoiceAddr.street2 ||
-        invoiceAddr.city ||
-        invoiceAddr.suburb ||
-        invoiceAddr.state ||
-        invoiceAddr.postcode ||
-        invoiceAddr.postalCode ||
-        invoiceAddr.poBox ||
-        invoiceAddr.box)
+    (invoiceAddr.street ||
+      invoiceAddr.street1 ||
+      invoiceAddr.street2 ||
+      invoiceAddr.city ||
+      invoiceAddr.suburb ||
+      invoiceAddr.state ||
+      invoiceAddr.postcode ||
+      invoiceAddr.postalCode ||
+      invoiceAddr.poBox ||
+      invoiceAddr.box)
   );
 
   const poBoxLine =
@@ -866,9 +883,9 @@ export function InvoiceDetailsDialog({
     invoiceAddr?.postalCode ||
     (!hasInvoiceAddr
       ? companyAddress?.postcode ||
-        companyAddress?.postalCode ||
-        (companyAddress as any)?.zip ||
-        ''
+      companyAddress?.postalCode ||
+      (companyAddress as any)?.zip ||
+      ''
       : '');
   const cityStatePostcode = [rawCity, rawState, rawPostcode].filter(Boolean).join(' ');
 
@@ -884,12 +901,12 @@ export function InvoiceDetailsDialog({
   // MAAP Bank Account Number: Invoice snapshot, live company prop, or fetched from companies collection
   const resolvedMaapBankAcctNo = String(
     (activeInvoice as any)?.maapBankAcctNo ||
-      (activeInvoice as any)?.maap_bank_acct_no ||
-      (activeInvoice as any)?.maapBankAccountNo ||
-      (activeInvoice as any)?.accountNo ||
-      maapBankAcctNo ||
-      fetchedMaapBankAcctNo ||
-      ''
+    (activeInvoice as any)?.maap_bank_acct_no ||
+    (activeInvoice as any)?.maapBankAccountNo ||
+    (activeInvoice as any)?.accountNo ||
+    maapBankAcctNo ||
+    fetchedMaapBankAcctNo ||
+    ''
   ).trim();
 
   // Bill To Name: Invoice snapshot takes priority over live company prop
@@ -905,14 +922,41 @@ export function InvoiceDetailsDialog({
     window.print();
   };
 
+  const handleDownloadPdf = () => {
+    if (!activeInvoice) return;
+    const pdf = buildDebtInvoicePdfDataUri(
+      {
+        ...(activeInvoice as any),
+        dueDate:
+          (activeInvoice as any)?.dueDate ||
+          (activeInvoice as any)?.invoiceDueDate ||
+          (formattedDueDate && formattedDueDate !== '-' ? formattedDueDate : undefined),
+      },
+      {
+        companyName: resolvedCustomerName,
+        abn: resolvedAbn,
+        address: hasInvoiceAddr ? invoiceAddr : companyAddress,
+        maapBankAcctNo: resolvedMaapBankAcctNo,
+        franchiseeName: displayFranchiseeWithPrefix,
+        customerInvoiceTerms: resolvedTerms,
+      }
+    );
+    const link = document.createElement('a');
+    link.href = pdf.url;
+    link.download = pdf.name;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
   const handlePaymentCascade = async (action: 'mark_paid' | 'mark_unpaid') => {
     if (!activeInvoice || isMarkingPaid) return;
     const targetInvId = String(
       activeInvoice.invoiceDocumentID ||
-        activeInvoice.documentId ||
-        activeInvoice.invoiceInternalID ||
-        activeInvoice.id ||
-        ''
+      activeInvoice.documentId ||
+      activeInvoice.invoiceInternalID ||
+      activeInvoice.id ||
+      ''
     )
       .trim()
       .replace(/^#/, '');
@@ -1092,78 +1136,100 @@ export function InvoiceDetailsDialog({
           </div>
         )}
 
-        {/* Realistic Tax Invoice Document matching NetSuite Print Layout */}
+        {/* Redesigned Tax Invoice Document */}
         <div
           ref={printRef}
-          className="bg-white text-slate-900 p-8 sm:p-10 rounded-lg shadow-sm border border-slate-200 space-y-6 font-sans text-xs print:m-0 print:p-0 print:border-none print:shadow-none"
+          className="bg-white text-slate-900 p-7 sm:p-10 rounded-xl shadow-sm border border-slate-200/90 space-y-6 font-sans text-xs print:m-0 print:p-0 print:border-none print:shadow-none"
         >
           {/* Top Header: Brand Logo & Title */}
-          <div className="flex items-start justify-between">
-            <div>
-              {/* MailPlus Logo */}
-              <div className="inline-flex items-center bg-[#4a4f54] text-[#fcd34d] px-3.5 py-1.5 rounded-lg">
-                <span className="font-black text-xl tracking-tight text-[#fcd34d]">mail</span>
-                <span className="font-bold text-xl tracking-tight text-white ml-0.5">plus</span>
+          <div className="flex items-center justify-between border-b-2 border-[#095c7b] pb-4">
+            <div className="flex items-center gap-3.5">
+              <img
+                src="/og-image.jpg"
+                alt="MailPlus"
+                className="h-12 w-12 rounded-lg object-cover shadow-xs shrink-0"
+              />
+              <div>
+                <div className="text-sm font-bold text-slate-900 tracking-tight">
+                  MailPlus Australia
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  Business logistics, made simple.
+                </div>
               </div>
             </div>
 
             <div className="text-right">
-              <h1 className="text-3xl font-light text-slate-800 tracking-tight">Tax Invoice</h1>
+              <h1 className="text-2xl sm:text-3xl font-semibold text-[#095c7b] tracking-tight">
+                Tax Invoice
+              </h1>
             </div>
           </div>
 
           {/* Bill To & Invoice Info Block */}
-          <div className="grid grid-cols-2 gap-6 pt-2">
+          <div className="grid grid-cols-2 gap-6 pt-1">
             {/* Bill To */}
             <div>
-              <div className="text-[11px] font-bold text-slate-900 mb-1 uppercase tracking-wider text-slate-500">
+              <div className="text-[10px] font-semibold mb-1.5 uppercase tracking-[0.08em] text-[#095c7b]">
                 Bill To
               </div>
-              <div className="text-slate-900 font-bold text-xs">{resolvedCustomerName}</div>
-              {poBoxLine && <div className="text-slate-700 text-[11px] font-medium">{poBoxLine}</div>}
-              {streetLine && <div className="text-slate-600 text-[11px]">{streetLine}</div>}
-              {street2Line && <div className="text-slate-600 text-[11px]">{street2Line}</div>}
+              <div className="text-slate-950 font-bold text-sm leading-snug">
+                {resolvedCustomerName}
+              </div>
+              {poBoxLine && <div className="text-slate-700 text-xs font-medium mt-0.5">{poBoxLine}</div>}
+              {streetLine && <div className="text-slate-600 text-xs">{streetLine}</div>}
+              {street2Line && <div className="text-slate-600 text-xs">{street2Line}</div>}
               {cityStatePostcode && (
-                <div className="text-slate-600 text-[11px]">{cityStatePostcode}</div>
+                <div className="text-slate-600 text-xs">{cityStatePostcode}</div>
               )}
             </div>
 
             {/* Invoice Details */}
-            <div className="text-right space-y-1">
+            <div className="text-right space-y-1 tabular-nums">
               <div className="text-sm font-bold text-slate-900">
-                Invoice #: <span className="font-black text-slate-950">{invoiceId}</span>
+                Invoice #: <span className="font-extrabold text-slate-950">{invoiceId}</span>
               </div>
-              <div className="text-slate-700 text-xs font-medium">
-                Date: <strong className="text-slate-900">{formattedInvoiceDate}</strong>
+              <div className="text-slate-600 text-xs">
+                Date: <strong className="text-slate-900 font-semibold">{formattedInvoiceDate}</strong>
               </div>
-              <div className="text-slate-700 text-xs font-medium">
-                Due Date: <strong className="text-slate-900">{formattedDueDate}</strong>
+              <div className="text-slate-600 text-xs">
+                Due Date: <strong className="text-slate-900 font-semibold">{formattedDueDate}</strong>
               </div>
               {resolvedAbn ? (
-                <div className="text-slate-700 text-xs font-medium">
-                  ABN: <strong className="text-slate-900">{resolvedAbn}</strong>
+                <div className="text-slate-600 text-xs">
+                  ABN: <strong className="text-slate-900 font-semibold">{resolvedAbn}</strong>
                 </div>
               ) : null}
             </div>
           </div>
 
           {/* Terms Strip */}
-          <div className="grid grid-cols-4 bg-[#e9ecef] border border-slate-300 rounded px-3 py-2 text-center text-xs">
-            <div>
-              <div className="text-[10px] font-bold text-slate-700">Terms</div>
-              <div className="font-medium text-slate-900 mt-0.5">{resolvedTerms}</div>
+          <div className="grid grid-cols-4 bg-slate-50 border border-slate-200 rounded-lg divide-x divide-slate-200 py-2.5 text-center text-xs">
+            <div className="px-2">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                Terms
+              </div>
+              <div className="font-semibold text-slate-900 mt-0.5">{resolvedTerms}</div>
             </div>
-            <div>
-              <div className="text-[10px] font-bold text-slate-700">Services From</div>
-              <div className="font-medium text-slate-900 mt-0.5">{periodFrom}</div>
+            <div className="px-2">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                Services From
+              </div>
+              <div className="font-semibold text-slate-900 mt-0.5 tabular-nums">{periodFrom}</div>
             </div>
-            <div>
-              <div className="text-[10px] font-bold text-slate-700">Service To</div>
-              <div className="font-medium text-slate-900 mt-0.5">{periodTo}</div>
+            <div className="px-2">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                Service To
+              </div>
+              <div className="font-semibold text-slate-900 mt-0.5 tabular-nums">{periodTo}</div>
             </div>
-            <div>
-              <div className="text-[10px] font-bold text-slate-700">PO #</div>
-              <div className="font-medium text-slate-900 mt-0.5">{poNumber || '-'}</div>
+            <div className="px-2">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                PO #
+              </div>
+              <div className="font-semibold text-slate-900 mt-0.5 tabular-nums">
+                {poNumber || '-'}
+              </div>
             </div>
           </div>
 
@@ -1223,10 +1289,10 @@ export function InvoiceDetailsDialog({
                                   prev.map((it) =>
                                     it.id === row.id
                                       ? {
-                                          ...it,
-                                          previousQty: val > 0 ? val : it.previousQty,
-                                          qty: val,
-                                        }
+                                        ...it,
+                                        previousQty: val > 0 ? val : it.previousQty,
+                                        qty: val,
+                                      }
                                       : it
                                   )
                                 );
@@ -1247,10 +1313,10 @@ export function InvoiceDetailsDialog({
                                   {!catalogItems.some(
                                     (c) => (c.netsuiteItemId || c.itemId) === row.itemId
                                   ) && (
-                                    <SelectItem value={row.itemId}>
-                                      {row.itemName} (#{row.itemId})
-                                    </SelectItem>
-                                  )}
+                                      <SelectItem value={row.itemId}>
+                                        {row.itemName} (#{row.itemId})
+                                      </SelectItem>
+                                    )}
                                   {catalogItems.map((cat) => {
                                     const cid = cat.netsuiteItemId || cat.itemId;
                                     return (
@@ -1408,47 +1474,59 @@ export function InvoiceDetailsDialog({
                 )}
             </div>
           ) : (
-            <div className="border border-slate-200 rounded overflow-hidden">
+            <div className="border border-slate-200 rounded-lg overflow-hidden">
               <table className="w-full text-xs">
-                <thead className="bg-[#e9ecef] text-slate-800 font-bold border-b border-slate-300">
+                <thead className="bg-slate-100 text-slate-700 font-semibold border-b-2 border-[#095c7b]">
                   <tr>
-                    <th className="py-2 px-3 text-center w-14">Qty</th>
-                    <th className="py-2 px-3 text-left">Item</th>
-                    <th className="py-2 px-3 text-left">Details</th>
-                    <th className="py-2 px-3 text-right w-24">Rate</th>
-                    <th className="py-2 px-3 text-right w-24">Amount</th>
+                    <th className="py-2.5 px-3 text-center w-14 text-[10px] uppercase tracking-wider">
+                      Qty
+                    </th>
+                    <th className="py-2.5 px-3 text-left text-[10px] uppercase tracking-wider">
+                      Item
+                    </th>
+                    <th className="py-2.5 px-3 text-left text-[10px] uppercase tracking-wider">
+                      Details
+                    </th>
+                    <th className="py-2.5 px-3 text-right w-24 text-[10px] uppercase tracking-wider">
+                      Rate
+                    </th>
+                    <th className="py-2.5 px-3 text-right w-24 text-[10px] uppercase tracking-wider">
+                      Amount
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
                   {lineItems.length > 0 ? (
                     lineItems.map((item, idx) => (
-                      <tr key={idx} className="hover:bg-slate-50/50">
-                        <td className="py-2.5 px-3 text-center font-semibold text-slate-800">
+                      <tr key={idx} className="hover:bg-slate-50/60">
+                        <td className="py-2.5 px-3 text-center font-semibold text-slate-800 tabular-nums">
                           {item.qty}
                         </td>
                         <td className="py-2.5 px-3 font-medium text-slate-900">{item.service}</td>
                         <td className="py-2.5 px-3 text-slate-500 text-[11px]">
                           {item.itemDetails || ''}
                         </td>
-                        <td className="py-2.5 px-3 text-right text-slate-800 font-mono">
+                        <td className="py-2.5 px-3 text-right text-slate-700 tabular-nums">
                           ${item.rate.toFixed(2)}
                         </td>
-                        <td className="py-2.5 px-3 text-right text-slate-900 font-semibold font-mono">
+                        <td className="py-2.5 px-3 text-right text-slate-950 font-semibold tabular-nums">
                           ${item.totalAmount.toFixed(2)}
                         </td>
                       </tr>
                     ))
                   ) : (
                     <tr>
-                      <td className="py-2.5 px-3 text-center font-semibold text-slate-800">1</td>
+                      <td className="py-2.5 px-3 text-center font-semibold text-slate-800 tabular-nums">
+                        1
+                      </td>
                       <td className="py-2.5 px-3 font-medium text-slate-900">
                         {activeInvoice.invoiceType || 'Standard Service'}
                       </td>
                       <td className="py-2.5 px-3 text-slate-500 text-[11px]">-</td>
-                      <td className="py-2.5 px-3 text-right text-slate-800 font-mono">
+                      <td className="py-2.5 px-3 text-right text-slate-700 tabular-nums">
                         ${invoiceTotal.toFixed(2)}
                       </td>
-                      <td className="py-2.5 px-3 text-right text-slate-900 font-semibold font-mono">
+                      <td className="py-2.5 px-3 text-right text-slate-950 font-semibold tabular-nums">
                         ${invoiceTotal.toFixed(2)}
                       </td>
                     </tr>
@@ -1460,56 +1538,68 @@ export function InvoiceDetailsDialog({
 
           {/* Financial Totals (Right Aligned) */}
           <div className="flex justify-end pt-1">
-            <div className="w-72 space-y-1.5 text-xs">
+            <div className="w-72 space-y-1 text-xs">
+              {surchargeAmount > 0 && (
+                <div className="flex justify-between py-1 text-slate-700">
+                  <span className="font-semibold">Surcharge</span>
+                  <span className="tabular-nums font-medium text-slate-900">
+                    ${surchargeAmount.toFixed(2)}
+                  </span>
+                </div>
+              )}
               <div className="flex justify-between py-1 text-slate-700">
                 <span className="font-semibold">Subtotal</span>
-                <span className="font-mono font-medium">${subtotal.toFixed(2)}</span>
+                <span className="tabular-nums font-medium text-slate-900">
+                  ${subtotal.toFixed(2)}
+                </span>
               </div>
               <div className="flex justify-between py-1 text-slate-700">
                 <span className="font-semibold">GST</span>
-                <span className="font-mono font-medium">${gstAmount.toFixed(2)}</span>
+                <span className="tabular-nums font-medium text-slate-900">
+                  ${gstAmount.toFixed(2)}
+                </span>
               </div>
-              <div className="flex justify-between py-2 px-2.5 bg-[#e9ecef] rounded font-bold text-slate-950 text-sm border-t border-slate-300">
-                <span>Total</span>
-                <span className="font-mono">${invoiceTotal.toFixed(2)}</span>
+              <div className="flex justify-between py-2.5 px-3 bg-[#095c7b]/8 border border-[#095c7b]/30 rounded-lg font-bold text-slate-950 text-sm">
+                <span className="text-[#095c7b]">Total</span>
+                <span className="tabular-nums">${invoiceTotal.toFixed(2)}</span>
               </div>
 
               {(Number((activeInvoice as any).creditAmountTotalIncGst || 0) > 0 ||
                 Number((activeInvoice as any).amountPaidTotal || 0) > 0) && (
-                <div className="mt-2 pt-2 border-t border-slate-200 space-y-1">
-                  {Number((activeInvoice as any).creditAmountTotalIncGst || 0) > 0 && (
-                    <div className="flex justify-between py-0.5 text-teal-700">
-                      <span className="font-semibold">Less: Credit Memos</span>
-                      <span className="font-mono font-semibold">
-                        -${Number((activeInvoice as any).creditAmountTotalIncGst || 0).toFixed(2)}
-                      </span>
-                    </div>
-                  )}
-                  {Number((activeInvoice as any).amountPaidTotal || 0) > 0 && (
-                    <div className="flex justify-between py-0.5 text-emerald-700">
-                      <span className="font-semibold">Less: Payments</span>
-                      <span className="font-mono font-semibold">
-                        -${Number((activeInvoice as any).amountPaidTotal || 0).toFixed(2)}
-                      </span>
-                    </div>
-                  )}
-                  <div className="flex justify-between py-1.5 px-2.5 bg-slate-900 text-white rounded font-bold text-xs">
-                    <span>Net Balance Due</span>
-                    <span className="font-mono">
-                      $
-                      {Math.max(
-                        0,
-                        Number(
-                          (activeInvoice as any).amountRemaining ??
+                  <div className="mt-2 pt-2 border-t border-slate-200 space-y-1">
+                    {Number((activeInvoice as any).creditAmountTotalIncGst || 0) > 0 && (
+                      <div className="flex justify-between py-0.5 text-teal-700">
+                        <span className="font-semibold">Less: Credit Memos</span>
+                        <span className="font-mono font-semibold">
+                          -${Number((activeInvoice as any).creditAmountTotalIncGst || 0).toFixed(2)}
+                        </span>
+                      </div>
+                    )}
+                    {Number((activeInvoice as any).amountPaidTotal || 0) > 0 && (
+                      <div className="flex justify-between py-0.5 text-emerald-700">
+                        <span className="font-semibold">Less: Payments</span>
+                        <span className="font-mono font-semibold">
+                          -${Number((activeInvoice as any).amountPaidTotal || 0).toFixed(2)}
+                        </span>
+                      </div>
+                    )}
+                    <div className="flex justify-between py-1.5 px-2.5 bg-slate-900 text-white rounded font-bold text-xs">
+                      <span>Net Balance Due</span>
+                      <span className="font-mono">
+                        $
+                        {Math.max(
+                          0,
+                          Number(
+                            (activeInvoice as any).amountRemaining ??
                             invoiceTotal -
-                              Number((activeInvoice as any).creditAmountTotalIncGst || 0) -
-                              Number((activeInvoice as any).amountPaidTotal || 0)
-                        )
-                      ).toFixed(2)}
-                    </span>
+                            Number((activeInvoice as any).creditAmountTotalIncGst || 0) -
+                            Number((activeInvoice as any).amountPaidTotal || 0)
+                          )
+                        ).toFixed(2)}
+                      </span>
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
             </div>
           </div>
 
@@ -1558,44 +1648,41 @@ export function InvoiceDetailsDialog({
               </div>
             )}
 
-          {/* Franchisee & Direct Deposit Information */}
-          <div className="border-t border-slate-200 pt-6 text-[11px] text-slate-800 leading-relaxed space-y-4">
-            <div>
-              <div className="font-bold text-slate-900 underline mb-1">
+          {/* Franchisee & Direct Deposit Information (2-Column Balanced Footer) */}
+          <div className="border-t border-slate-200 pt-5 grid grid-cols-1 sm:grid-cols-2 gap-6 text-[11px] text-slate-700 leading-relaxed">
+            <div className="space-y-0.5">
+              <div className="font-bold text-[#095c7b] mb-1">
                 {displayFranchiseeWithPrefix}
               </div>
-              <div>GPO Box 586</div>
-              <div>Sydney NSW 2001</div>
-              <div>Ph: 1300 65 65 95</div>
-              <div>Fax: 1300 65 65 94</div>
-              <div>Email:</div>
+              <div>GPO Box 586, Sydney NSW 2001</div>
+              <div>Ph: 1300 65 65 95 &bull; Fax: 1300 65 65 94</div>
               <div>
+                Email:{' '}
                 <a
                   href="mailto:remittance@mailplus.com.au"
-                  className="text-slate-800 hover:underline"
+                  className="text-[#095c7b] hover:underline"
                 >
                   remittance@mailplus.com.au
                 </a>
               </div>
             </div>
 
-            <div>
-              <div className="font-bold text-slate-900 underline mb-1">
+            <div className="space-y-0.5">
+              <div className="font-bold text-[#095c7b] mb-1">
                 Direct Deposit Information
               </div>
-              <div>Commonwealth Bank of Australia</div>
-              <div>Mail Plus Pty Ltd</div>
-              <div>067-965</div>
-              {resolvedMaapBankAcctNo ? (
-                <div>{resolvedMaapBankAcctNo}</div>
-              ) : null}
-              <div className="pt-1">
-                <div>Pay with credit card online at</div>
+              <div>Commonwealth Bank of Australia &bull; Mail Plus Pty Ltd</div>
+              <div className="tabular-nums">
+                BSB: 067-965
+                {resolvedMaapBankAcctNo ? ` • Account: ${resolvedMaapBankAcctNo}` : ''}
+              </div>
+              <div className="pt-0.5">
+                Pay with credit card online at:{' '}
                 <a
                   href="https://www.bpoint.com.au/pay/mailplus"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-slate-800 underline hover:text-[#095c7b] break-all"
+                  className="text-[#095c7b] underline hover:text-[#07475f] break-all"
                 >
                   https://www.bpoint.com.au/pay/mailplus
                 </a>
@@ -1603,7 +1690,7 @@ export function InvoiceDetailsDialog({
             </div>
           </div>
 
-          <div className="text-right text-[10px] text-slate-400 pt-2 border-t border-slate-100">
+          <div className="text-right text-[10px] text-slate-400 pt-2 border-t border-slate-100 tabular-nums">
             1 of 1
           </div>
         </div>
@@ -1611,15 +1698,25 @@ export function InvoiceDetailsDialog({
         <DialogFooter className="flex flex-col sm:flex-row items-center justify-between gap-2 border-t pt-4 no-print">
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             {!isEditing && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handlePrint}
-                className="gap-1.5 text-xs font-medium"
-              >
-                <Printer className="h-4 w-4 text-slate-600" /> Print / Save PDF
-              </Button>
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleDownloadPdf}
+                  className="gap-1.5 text-xs font-semibold bg-[#095c7b] hover:bg-[#07475f] text-white"
+                >
+                  <Download className="h-4 w-4" /> Download PDF
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handlePrint}
+                  className="gap-1.5 text-xs font-medium"
+                >
+                  <Printer className="h-4 w-4 text-slate-600" /> Print / Save PDF
+                </Button>
+              </>
             )}
 
             {!isEditing && activeInvoice.invoiceURL && (
@@ -1647,14 +1744,14 @@ export function InvoiceDetailsDialog({
               !isEditing &&
               Boolean(
                 (activeInvoice as any)?.invoiceInternalId ||
-                  (activeInvoice as any)?.invoiceInternalID ||
-                  (activeInvoice as any)?.internalId
+                (activeInvoice as any)?.invoiceInternalID ||
+                (activeInvoice as any)?.internalId
               ) &&
               !['Voided', 'Credited'].includes(
                 String(
                   (activeInvoice as any)?.invoiceStatus ||
-                    (activeInvoice as any)?.status ||
-                    ''
+                  (activeInvoice as any)?.status ||
+                  ''
                 )
               ) && (
                 <Button

@@ -1,5 +1,7 @@
 import { jsPDF } from 'jspdf';
-import { getInvoiceLineItems, safeFormatDate } from './utils';
+import { addDays } from 'date-fns';
+import { getInvoiceLineItems, isFuelSurchargeLineItem, safeFormatDate } from './utils';
+import { MAILPLUS_OG_LOGO_DATA_URI } from './mailplus-logo-data';
 import { DebtInvoice, DebtStatementItem } from './debt-management-types';
 import {
   computeStatementLedger,
@@ -123,9 +125,9 @@ export function resolveCompanyAddressForPdf(cData: any): any {
 }
 
 /**
- * Generates a MailPlus Tax Invoice PDF matching the exact InvoiceDetailsDialog
- * print layout (logo badge, Bill To, 4-col Terms strip, 5-col Qty/Item/Details/Rate/Amount table,
- * Subtotal/GST/Total, MailPlus franchisee address & Commonwealth Bank / BPOINT footer).
+ * Generates a MailPlus Tax Invoice PDF matching the redesigned InvoiceDetailsDialog
+ * print layout (og-image.jpg logo, Bill To, 4-col Terms strip, 5-col Qty/Item/Details/Rate/Amount table,
+ * Surcharge above Subtotal/GST/Total, and 2-col MailPlus remittance & Direct Deposit footer).
  */
 export function buildDebtInvoicePdfDataUri(
   invoice: InvoicePdfInput,
@@ -136,31 +138,76 @@ export function buildDebtInvoicePdfDataUri(
   const pageHeight = doc.internal.pageSize.getHeight();
   const margin = 16;
   const contentWidth = pageWidth - margin * 2;
-  let y = 16;
+  let y = 15;
 
-  // 1. TOP HEADER: Dark charcoal "mailplus" badge (left) + "Tax Invoice" (right)
-  doc.setFillColor(74, 79, 84); // #4a4f54
-  doc.roundedRect(margin, y, 30, 10, 2, 2, 'F');
+  // 1. TOP HEADER: MailPlus og-image.jpg logo (left) + "Tax Invoice" (right)
+  try {
+    doc.addImage(MAILPLUS_OG_LOGO_DATA_URI, 'JPEG', margin, y, 15, 15);
+  } catch {
+    // Fallback badge if image decoding fails in a restricted runtime
+    doc.setFillColor(9, 92, 123);
+    doc.roundedRect(margin, y, 15, 15, 2, 2, 'F');
+  }
+
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13);
-  doc.setTextColor(252, 211, 77); // #fcd34d
-  doc.text('mail', margin + 4, y + 6.8);
-  const mailW = doc.getTextWidth('mail');
-  doc.setTextColor(255, 255, 255);
-  doc.text('plus', margin + 4.5 + mailW, y + 6.8);
+  doc.setFontSize(10.5);
+  doc.setTextColor(15, 23, 42); // #0f172a
+  doc.text('MailPlus Australia', margin + 18.5, y + 6.2);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(100, 116, 139); // #64748b
+  doc.text('Business logistics, made simple.', margin + 18.5, y + 10.8);
 
-  doc.setFont('times', 'normal');
-  doc.setFontSize(21);
-  doc.setTextColor(30, 41, 59); // #1e293b
-  doc.text('Tax Invoice', pageWidth - margin, y + 7.5, { align: 'right' });
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(20);
+  doc.setTextColor(9, 92, 123); // #095c7b
+  doc.text('Tax Invoice', pageWidth - margin, y + 9.5, { align: 'right' });
 
-  y += 19;
+  y += 18.5;
+  doc.setDrawColor(9, 92, 123);
+  doc.setLineWidth(0.6);
+  doc.line(margin, y, pageWidth - margin, y);
+  doc.setLineWidth(0.2);
+  y += 7;
 
   // 2. BILL TO (LEFT) & INVOICE DETAILS (RIGHT)
   const invoiceNumber =
     invoice.invoiceDocumentID || invoice.documentId || invoice.invoiceNum || invoice.id || 'N/A';
-  const formattedDate = fmtAuDate(invoice.invoiceDate || invoice.date || invoice.periodEndDate);
-  const formattedDueDate = fmtAuDate(invoice.dueDate || invoice.invoiceDueDate);
+  const rawDateStr = invoice.invoiceDate || invoice.date || invoice.periodEndDate;
+  const formattedDate = fmtAuDate(rawDateStr);
+  const resolvedTerms =
+    invoice.customerInvoiceTerms ||
+    invoice.invoiceTerms ||
+    invoice.terms ||
+    company.customerInvoiceTerms ||
+    'Net 15 Days';
+
+  let formattedDueDate = fmtAuDate(invoice.dueDate || invoice.invoiceDueDate);
+  if ((!formattedDueDate || formattedDueDate === '-') && rawDateStr) {
+    const cleaned = String(rawDateStr).trim().replace(/\s*\([^)]*\)$/, '');
+    const slashParts = cleaned.split('/');
+    let baseDate: Date | null = null;
+    if (slashParts.length === 3 && slashParts[0] && slashParts[1] && slashParts[2]) {
+      const [day, month, year] = slashParts.map(Number);
+      if (!isNaN(day) && !isNaN(month) && !isNaN(year)) {
+        baseDate = new Date(year < 100 ? 2000 + year : year, month - 1, day);
+      }
+    }
+    if (!baseDate || isNaN(baseDate.getTime())) {
+      const parsed = new Date(cleaned);
+      if (!isNaN(parsed.getTime())) baseDate = parsed;
+    }
+    if (baseDate && !isNaN(baseDate.getTime())) {
+      const lowerTerms = String(resolvedTerms).toLowerCase();
+      const termDays =
+        lowerTerms.includes('receipt') ||
+        lowerTerms.includes('immediate') ||
+        lowerTerms.includes('cod')
+          ? 0
+          : parseInt(String(resolvedTerms).match(/\d+/)?.[0] || '15', 10) || 15;
+      formattedDueDate = fmtAuDate(addDays(baseDate, termDays).toISOString());
+    }
+  }
   const resolvedAbn = invoice.abn || invoice.companyAbn || company.abn || '';
 
   // Address resolution matching InvoiceDetailsDialog
@@ -202,21 +249,21 @@ export function buildDebtInvoicePdfDataUri(
   const cityStatePostcode = [rawCity, rawState, rawPostcode].filter(Boolean).join(' ');
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  doc.setTextColor(100, 116, 139);
+  doc.setFontSize(7.5);
+  doc.setTextColor(9, 92, 123);
   doc.text('BILL TO', margin, y);
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
+  doc.setFontSize(10.5);
   doc.setTextColor(15, 23, 42);
   doc.text(`Invoice #: ${invoiceNumber}`, pageWidth - margin, y, { align: 'right' });
 
-  let leftY = y + 4.5;
+  let leftY = y + 4.8;
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
+  doc.setFontSize(9.5);
   doc.setTextColor(15, 23, 42);
   doc.text(company.companyName || 'Valued Customer', margin, leftY);
-  leftY += 4.2;
+  leftY += 4.3;
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
@@ -239,7 +286,7 @@ export function buildDebtInvoicePdfDataUri(
     leftY += 4;
   }
 
-  let rightY = y + 4.8;
+  let rightY = y + 5;
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(51, 65, 85);
@@ -254,47 +301,49 @@ export function buildDebtInvoicePdfDataUri(
 
   y = Math.max(leftY, rightY) + 6;
 
-  // 3. 4-COLUMN GRAY TERMS STRIP (#e9ecef)
-  const resolvedTerms =
-    invoice.customerInvoiceTerms ||
-    invoice.invoiceTerms ||
-    invoice.terms ||
-    company.customerInvoiceTerms ||
-    'Net 15 Days';
+  // 3. 4-COLUMN TERMS STRIP (#f8fafc)
   const periodFrom = fmtAuDate(invoice.periodStartDate || invoice.startDate || invoice.invoiceDate);
   const periodTo = fmtAuDate(invoice.periodEndDate || invoice.endDate || invoice.invoiceDate);
   const poNumber = invoice.customerPO || invoice.poNumber || invoice.customerPo || '-';
 
-  doc.setFillColor(233, 236, 239); // #e9ecef
+  doc.setFillColor(248, 250, 252); // #f8fafc
   doc.setDrawColor(203, 213, 225); // #cbd5e1
-  doc.roundedRect(margin, y, contentWidth, 13, 1.5, 1.5, 'FD');
+  doc.roundedRect(margin, y, contentWidth, 13.5, 1.5, 1.5, 'FD');
 
   const colW = contentWidth / 4;
   const stripCols: Array<[string, string]> = [
-    ['Terms', String(resolvedTerms)],
-    ['Services From', periodFrom],
-    ['Service To', periodTo],
+    ['TERMS', String(resolvedTerms)],
+    ['SERVICES FROM', periodFrom],
+    ['SERVICE TO', periodTo],
     ['PO #', String(poNumber || '-')],
   ];
   stripCols.forEach(([label, val], i) => {
     const cx = margin + colW * i + colW / 2;
+    if (i > 0) {
+      doc.setDrawColor(226, 232, 240);
+      doc.line(margin + colW * i, y + 2.5, margin + colW * i, y + 11);
+    }
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.5);
-    doc.setTextColor(71, 85, 105);
+    doc.setFontSize(7);
+    doc.setTextColor(100, 116, 139);
     doc.text(label, cx, y + 4.8, { align: 'center' });
-    doc.setFont('helvetica', 'normal');
+    doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.5);
     doc.setTextColor(15, 23, 42);
-    doc.text(val, cx, y + 9.8, { align: 'center' });
+    doc.text(val, cx, y + 10.1, { align: 'center' });
   });
 
-  y += 18;
+  y += 18.5;
 
-  // 4. LINE ITEMS TABLE (Qty | Item | Details | Rate | Amount)
+  // 4. LINE ITEMS TABLE (Qty | Item | Details | Rate | Amount) — Fuel Surcharge excluded here
   const tableHeaderH = 8.5;
-  doc.setFillColor(233, 236, 239); // #e9ecef
+  doc.setFillColor(241, 245, 249); // #f1f5f9
   doc.setDrawColor(203, 213, 225);
-  doc.rect(margin, y, contentWidth, tableHeaderH, 'FD');
+  doc.rect(margin, y, contentWidth, tableHeaderH, 'F');
+  doc.setDrawColor(9, 92, 123);
+  doc.setLineWidth(0.45);
+  doc.line(margin, y + tableHeaderH, pageWidth - margin, y + tableHeaderH);
+  doc.setLineWidth(0.2);
 
   const colQtyCenter = margin + 8;
   const colItemX = margin + 18;
@@ -303,7 +352,7 @@ export function buildDebtInvoicePdfDataUri(
   const colAmountRight = pageWidth - margin - 3;
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
+  doc.setFontSize(8);
   doc.setTextColor(30, 41, 59);
   doc.text('Qty', colQtyCenter, y + 5.7, { align: 'center' });
   doc.text('Item', colItemX, y + 5.7);
@@ -314,7 +363,17 @@ export function buildDebtInvoicePdfDataUri(
   const tableStartY = y;
   y += tableHeaderH;
 
-  const parsedItems = getInvoiceLineItems(invoice);
+  const allParsedItems = getInvoiceLineItems(invoice);
+  const surchargeItems = allParsedItems.filter((it) => isFuelSurchargeLineItem(it));
+  const parsedItems = allParsedItems.filter((it) => !isFuelSurchargeLineItem(it));
+  const surchargeFromLines = surchargeItems.reduce((sum, it) => sum + Number(it.totalAmount || 0), 0);
+  const surchargeAmount =
+    surchargeFromLines > 0
+      ? Number(surchargeFromLines.toFixed(2))
+      : Number(invoice.fuelSurchargeAmount || 0) > 0
+      ? Number(Number(invoice.fuelSurchargeAmount).toFixed(2))
+      : 0;
+
   const totalIncGst = Number(invoice.invoiceTotal || 0);
 
   const rows =
@@ -340,7 +399,7 @@ export function buildDebtInvoicePdfDataUri(
     const maxLines = Math.max(1, itemWrapped.length, detailsWrapped.length);
     const rowH = Math.max(8, maxLines * 4 + 3.5);
 
-    if (y + rowH > pageHeight - 40) {
+    if (y + rowH > pageHeight - 45) {
       doc.setDrawColor(226, 232, 240);
       doc.rect(margin, tableStartY, contentWidth, y - tableStartY);
       doc.addPage();
@@ -382,38 +441,53 @@ export function buildDebtInvoicePdfDataUri(
 
   y += 7;
 
-  // 5. FINANCIAL TOTALS (RIGHT ALIGNED)
+  // 5. FINANCIAL TOTALS (RIGHT ALIGNED) — Surcharge just above Subtotal
   const subtotal = Number((totalIncGst / 1.1).toFixed(2));
   const gstAmount = Number((totalIncGst - subtotal).toFixed(2));
 
   const totalsBoxX = pageWidth - margin - 68;
-  doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
+
+  if (surchargeAmount > 0) {
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(51, 65, 85);
+    doc.text('Surcharge', totalsBoxX, y);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(15, 23, 42);
+    doc.text(fmtMoney(surchargeAmount), pageWidth - margin - 2, y, { align: 'right' });
+    y += 5.5;
+  }
+
+  doc.setFont('helvetica', 'bold');
   doc.setTextColor(51, 65, 85);
   doc.text('Subtotal', totalsBoxX, y);
   doc.setFont('helvetica', 'normal');
+  doc.setTextColor(15, 23, 42);
   doc.text(fmtMoney(subtotal), pageWidth - margin - 2, y, { align: 'right' });
   y += 5.5;
 
   doc.setFont('helvetica', 'bold');
+  doc.setTextColor(51, 65, 85);
   doc.text('GST', totalsBoxX, y);
   doc.setFont('helvetica', 'normal');
+  doc.setTextColor(15, 23, 42);
   doc.text(fmtMoney(gstAmount), pageWidth - margin - 2, y, { align: 'right' });
   y += 4;
 
-  doc.setFillColor(233, 236, 239); // #e9ecef
-  doc.setDrawColor(203, 213, 225);
-  doc.rect(totalsBoxX - 3, y, 71, 8.5, 'FD');
+  doc.setFillColor(240, 247, 249); // Soft MailPlus teal tint
+  doc.setDrawColor(9, 92, 123);
+  doc.rect(totalsBoxX - 3, y, 71, 8.8, 'FD');
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
+  doc.setTextColor(9, 92, 123);
+  doc.text('Total', totalsBoxX, y + 5.8);
   doc.setTextColor(15, 23, 42);
-  doc.text('Total', totalsBoxX, y + 5.7);
-  doc.text(fmtMoney(totalIncGst), pageWidth - margin - 2, y + 5.7, { align: 'right' });
+  doc.text(fmtMoney(totalIncGst), pageWidth - margin - 2, y + 5.8, { align: 'right' });
 
   y += 16;
 
-  // 6. FRANCHISEE & DIRECT DEPOSIT INFORMATION FOOTER
-  if (y > pageHeight - 62) {
+  // 6. FRANCHISEE & DIRECT DEPOSIT INFORMATION FOOTER (2-COLUMN BALANCED LAYOUT)
+  if (y > pageHeight - 48) {
     doc.addPage();
     y = 20;
   }
@@ -432,41 +506,38 @@ export function buildDebtInvoicePdfDataUri(
   const cleanFranchisee = rawFranchisee.replace(/^mail\s*plus\s*/i, '').trim();
   const displayFranchiseeWithPrefix = cleanFranchisee ? `MailPlus ${cleanFranchisee}` : 'MailPlus';
 
+  const footerStartY = y;
+  let col1Y = footerStartY;
+
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
-  doc.setTextColor(15, 23, 42);
-  doc.text(displayFranchiseeWithPrefix, margin, y);
-  const franW = doc.getTextWidth(displayFranchiseeWithPrefix);
-  doc.line(margin, y + 0.8, margin + franW, y + 0.8);
-  y += 4.5;
+  doc.setTextColor(9, 92, 123);
+  doc.text(displayFranchiseeWithPrefix, margin, col1Y);
+  col1Y += 4.6;
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
-  doc.setTextColor(30, 41, 59);
+  doc.setTextColor(51, 65, 85);
   for (const line of [
-    'GPO Box 586',
-    'Sydney NSW 2001',
-    'Ph: 1300 65 65 95',
-    'Fax: 1300 65 65 94',
-    'Email:',
-    'remittance@mailplus.com.au',
+    'GPO Box 586, Sydney NSW 2001',
+    'Ph: 1300 65 65 95  |  Fax: 1300 65 65 94',
+    'Email: remittance@mailplus.com.au',
   ]) {
-    doc.text(line, margin, y);
-    y += 3.9;
+    doc.text(line, margin, col1Y);
+    col1Y += 4;
   }
 
-  y += 3;
+  const col2X = margin + contentWidth / 2 + 4;
+  let col2Y = footerStartY;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
-  doc.setTextColor(15, 23, 42);
-  doc.text('Direct Deposit Information', margin, y);
-  const ddW = doc.getTextWidth('Direct Deposit Information');
-  doc.line(margin, y + 0.8, margin + ddW, y + 0.8);
-  y += 4.5;
+  doc.setTextColor(9, 92, 123);
+  doc.text('Direct Deposit Information', col2X, col2Y);
+  col2Y += 4.6;
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
-  doc.setTextColor(30, 41, 59);
+  doc.setTextColor(51, 65, 85);
   const resolvedMaap = String(
     invoice.maapBankAcctNo ||
       invoice.maap_bank_acct_no ||
@@ -476,20 +547,21 @@ export function buildDebtInvoicePdfDataUri(
       ''
   ).trim();
   const bankLines = [
-    'Commonwealth Bank of Australia',
-    'Mail Plus Pty Ltd',
-    '067-965',
-    ...(resolvedMaap ? [resolvedMaap] : []),
-    'Pay with credit card online at',
+    'Commonwealth Bank of Australia  |  Mail Plus Pty Ltd',
+    resolvedMaap ? `BSB: 067-965  |  Account: ${resolvedMaap}` : 'BSB: 067-965',
+    'Pay with credit card online at:',
     'https://www.bpoint.com.au/pay/mailplus',
   ];
   bankLines.forEach((line, idx) => {
-    doc.text(line, margin, y);
+    doc.text(line, col2X, col2Y);
     if (idx === bankLines.length - 1) {
+      doc.setTextColor(9, 92, 123);
       const urlW = doc.getTextWidth(line);
-      doc.line(margin, y + 0.8, margin + urlW, y + 0.8);
+      doc.setDrawColor(9, 92, 123);
+      doc.line(col2X, col2Y + 0.8, col2X + urlW, col2Y + 0.8);
+      doc.setTextColor(51, 65, 85);
     }
-    y += 3.9;
+    col2Y += 4;
   });
 
   // Page footer "1 of 1"

@@ -209,6 +209,8 @@ export const APP_FEATURES: FeatureDefinition[] = [
   { id: 'nonCustomerItems', label: 'Non-Customer Items', category: 'Finance & Accounting', route: '/admin/non-customer-items', parentFeatureId: 'invoicingCatalog' },
   { id: 'customerInvoicing', label: 'Customer Invoicing', category: 'Finance & Accounting', route: '/admin/customer-invoicing' },
   { id: 'invoicingCompletion', label: 'Invoicing Completion', category: 'Finance & Accounting', route: '/admin/invoicing-completion', parentFeatureId: 'customerInvoicing' },
+  { id: 'invoiceRateChanges', label: 'Invoice Rate Changes', category: 'Finance & Accounting', route: '/admin/invoice-rate-changes', parentFeatureId: 'customerInvoicing' },
+  { id: 'invoiceRateChanges', label: 'Invoice Rate Changes', category: 'Finance & Accounting', route: '/admin/invoice-rate-changes', parentFeatureId: 'customerInvoicing' },
   { id: 'invoicesAndCredits', label: 'Invoices & Credits', category: 'Finance & Accounting', route: '/admin/invoices', parentFeatureId: 'customerInvoicing' },
   { id: 'franchiseeCommission', label: 'Franchisee Commission', category: 'Finance & Accounting', route: '/admin/franchisee-commission' },
   { id: 'financialReporting', label: 'Financial Management Report', category: 'Finance & Accounting', route: '/financial-reporting' },
@@ -351,6 +353,8 @@ export const DEFAULT_MENU_CATALOG: DefaultMenuCatalogItem[] = [
   { id: '/admin/non-customer-items', defaultLabel: 'Non-Customer Items', defaultHref: '/admin/non-customer-items', defaultGroup: 'finance-accounting', iconName: 'ShieldAlert', featureId: 'nonCustomerItems' },
   { id: '/admin/customer-invoicing', defaultLabel: 'Customer Invoicing', defaultHref: '/admin/customer-invoicing', defaultGroup: 'finance-accounting', iconName: 'FileText', featureId: 'customerInvoicing' },
   { id: '/admin/invoicing-completion', defaultLabel: 'Invoicing Completion', defaultHref: '/admin/invoicing-completion', defaultGroup: 'finance-accounting', iconName: 'CheckCircle2', featureId: 'invoicingCompletion' },
+  { id: '/admin/invoice-rate-changes', defaultLabel: 'Invoice Rate Changes', defaultHref: '/admin/invoice-rate-changes', defaultGroup: 'finance-accounting', iconName: 'History', featureId: 'invoiceRateChanges' },
+  { id: '/admin/invoice-rate-changes', defaultLabel: 'Invoice Rate Changes', defaultHref: '/admin/invoice-rate-changes', defaultGroup: 'finance-accounting', iconName: 'History', featureId: 'invoiceRateChanges' },
   { id: '/admin/invoices', defaultLabel: 'Invoices & Credits', defaultHref: '/admin/invoices', defaultGroup: 'finance-accounting', iconName: 'Receipt', featureId: 'invoicesAndCredits' },
 
   // Debt Management
@@ -494,6 +498,8 @@ const ROUTE_FEATURE_PREFIXES: Array<{ prefix: string; featureId: string; exact?:
   { prefix: '/admin/non-customer-items', featureId: 'nonCustomerItems' },
   { prefix: '/admin/customer-invoicing', featureId: 'customerInvoicing' },
   { prefix: '/admin/invoicing-completion', featureId: 'invoicingCompletion' },
+  { prefix: '/admin/invoice-rate-changes', featureId: 'invoiceRateChanges' },
+  { prefix: '/admin/invoice-rate-changes', featureId: 'invoiceRateChanges' },
   { prefix: '/admin/invoices', featureId: 'invoicesAndCredits' },
   { prefix: '/admin/franchisee-commission', featureId: 'franchiseeCommission' },
   { prefix: '/financial-reporting', featureId: 'financialReporting' },

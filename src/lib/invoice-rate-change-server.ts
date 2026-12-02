@@ -180,6 +180,8 @@ export interface NotifyAndLogInvoiceRateChangesParams {
   mode: 'create' | 'update';
   companyId: string;
   companyName: string;
+  franchiseeId?: string;
+  franchiseeName?: string;
   invoiceId: string;
   invoiceDocumentId?: string;
   billingMonth?: string;
@@ -195,6 +197,7 @@ export interface NotifyAndLogInvoiceRateChangesParams {
 
 /**
  * Logs item rate changes as an activity on both the invoice record and the company record,
+ * persists queryable audit records in `invoice_rate_changes`,
  * and sends a notification email to mailplusit@mailplus.com.au.
  */
 export async function notifyAndLogInvoiceRateChanges(
@@ -205,6 +208,8 @@ export async function notifyAndLogInvoiceRateChanges(
     mode,
     companyId,
     companyName,
+    franchiseeId,
+    franchiseeName,
     invoiceId,
     invoiceDocumentId,
     billingMonth,
@@ -254,6 +259,49 @@ export async function notifyAndLogInvoiceRateChanges(
       rateChanges,
     },
   });
+
+  // 1b. Persist structured audit documents in `invoice_rate_changes` for the Rate Changes Audit Page
+  try {
+    const nowIso = new Date().toISOString();
+    const resolvedBillingMonth =
+      String(billingMonth || '').trim() ||
+      (periodStartDate && /^\d{4}-\d{2}/.test(periodStartDate)
+        ? periodStartDate.slice(0, 7)
+        : nowIso.slice(0, 7));
+
+    await Promise.all(
+      rateChanges.map((c) =>
+        db.collection('invoice_rate_changes').add({
+          companyId: String(companyId).trim(),
+          companyName: String(companyName || 'Customer').trim(),
+          franchiseeId: String(franchiseeId || '').trim() || null,
+          franchiseeName: String(franchiseeName || '').trim() || null,
+          invoiceId: String(invoiceId).trim(),
+          invoiceDocumentId: displayInvoiceId,
+          billingMonth: resolvedBillingMonth,
+          periodStartDate: periodStartDate ? String(periodStartDate).trim() : null,
+          periodEndDate: periodEndDate ? String(periodEndDate).trim() : null,
+          mode,
+          itemName: c.itemName,
+          itemCode: c.itemCode || null,
+          previousRate: c.previousRate,
+          newRate: c.newRate,
+          rateSource: c.rateSource,
+          companyRateAtChange: c.companyRate ?? null,
+          updateRateMovingForward: c.updateRateMovingForward,
+          status: 'pending_review',
+          changedBy: String(authorName || authorEmail || 'ProspectPlus User').trim(),
+          changedByEmail: authorEmail ? String(authorEmail).trim() : null,
+          changedByUid: requestorUid ? String(requestorUid).trim() : null,
+          changedAt: nowIso,
+          source,
+          franchiseeChecks: [],
+        })
+      )
+    );
+  } catch (persistErr) {
+    console.warn('[notifyAndLogInvoiceRateChanges] Failed to persist invoice_rate_changes:', persistErr);
+  }
 
   // 2. Send email notification to mailplusit@mailplus.com.au
   try {

@@ -7571,20 +7571,23 @@ export function CreateInvoiceWorkbench({
             {/* Realistic NetSuite Tax Invoice Document */}
             <div className="bg-white border border-slate-300 rounded-lg p-5 shadow-sm text-xs space-y-4 font-sans text-slate-800">
               {/* Header Logo & Tax Invoice title */}
-              <div className="flex items-start justify-between border-b border-slate-100 pb-3">
-                <div>
-                  {/* MailPlus Logo Badge */}
-                  <div className="inline-flex items-center bg-[#4a4f54] text-[#fcd34d] px-2.5 py-1 rounded">
-                    <span className="font-black text-sm tracking-tight text-[#fcd34d]">mail</span>
-                    <span className="font-bold text-sm tracking-tight text-white ml-0.5">plus</span>
+              <div className="flex items-start justify-between border-b-2 border-[#095c7b] pb-3">
+                <div className="flex items-center gap-2.5">
+                  <img
+                    src="/og-image.jpg"
+                    alt="MailPlus"
+                    className="h-9 w-9 rounded-md object-cover shadow-xs shrink-0"
+                  />
+                  <div>
+                    <div className="text-xs font-bold text-slate-900 leading-tight">MailPlus Australia</div>
+                    {isSecureCashParent && (
+                      <div className="mt-0.5">
+                        <Badge variant="outline" className={previewTarget === 'parent' ? "bg-emerald-50 text-emerald-800 border-emerald-300 text-[9px] py-0" : "bg-teal-50 text-teal-800 border-teal-300 text-[9px] py-0"}>
+                          {previewTarget === 'parent' ? 'Secure Cash • Parent Bill' : 'Linked Account Bill'}
+                        </Badge>
+                      </div>
+                    )}
                   </div>
-                  {isSecureCashParent && (
-                    <div className="mt-1">
-                      <Badge variant="outline" className={previewTarget === 'parent' ? "bg-emerald-50 text-emerald-800 border-emerald-300 text-[9px] py-0" : "bg-teal-50 text-teal-800 border-teal-300 text-[9px] py-0"}>
-                        {previewTarget === 'parent' ? 'Secure Cash • Parent Bill' : 'Linked Account Bill'}
-                      </Badge>
-                    </div>
-                  )}
                 </div>
                 <div className="text-right">
                   <h2 className="text-xl font-light text-slate-800 tracking-tight">Tax Invoice</h2>
@@ -7794,31 +7797,7 @@ export function CreateInvoiceWorkbench({
                             </tr>
                           )}
 
-                          {showFuelSurcharge && (
-                            <tr className="bg-slate-50/50">
-                              <td className="py-1.5 px-2">
-                                <div className="flex items-center gap-1.5">
-                                  <div className="font-bold text-slate-900 leading-tight">Fuel Surcharge</div>
-                                  <span className="text-[8.5px] px-1 py-0.2 rounded font-bold border bg-emerald-50 text-emerald-700 border-emerald-200">
-                                    10% GST
-                                  </span>
-                                </div>
-                              </td>
-                              <td className="py-1.5 px-1.5 text-center font-semibold text-slate-800 align-top tabular-nums">
-                                1
-                              </td>
-                              <td className="py-1.5 px-2 text-right text-slate-600 align-top tabular-nums whitespace-nowrap">
-                                <div>${fuelSurchargeAmount.toFixed(2)}</div>
-                                <div className="text-[9px] text-slate-400">${(fuelSurchargeAmount * 1.10).toFixed(2)} inc</div>
-                              </td>
-                              <td className="py-1.5 px-2 text-right font-bold text-slate-900 align-top tabular-nums whitespace-nowrap">
-                                <div>${fuelSurchargeAmount.toFixed(2)}</div>
-                                <div className="text-[9px] text-slate-400 font-normal">${(fuelSurchargeAmount * 1.10).toFixed(2)} inc</div>
-                              </td>
-                            </tr>
-                          )}
-
-                          {activeLines.length === 0 && !showAdminFee && !showFuelSurcharge && (
+                          {activeLines.length === 0 && !showAdminFee && (
                             <tr>
                               <td colSpan={4} className="py-6 text-center text-slate-400 italic text-[11px]">
                                 No items on {isSecureCashParent ? (previewTarget === 'parent' ? 'parent' : 'linked') : ''} invoice
@@ -7829,9 +7808,17 @@ export function CreateInvoiceWorkbench({
                       </table>
                     </div>
 
-                    {/* Subtotal, GST & Total */}
+                    {/* Surcharge, Subtotal, GST & Total */}
                     <div className="flex justify-end pt-1">
                       <div className="w-60 space-y-1 text-xs">
+                        {showFuelSurcharge && (
+                          <div className="flex justify-between text-slate-600">
+                            <span>Surcharge:</span>
+                            <span className="font-semibold text-slate-800 tabular-nums">
+                              ${(isSecureCashParent ? linkedFuelSurcharge : fuelSurchargeAmount).toFixed(2)}
+                            </span>
+                          </div>
+                        )}
                         <div className="flex justify-between text-slate-600">
                           <span>Subtotal (Ex GST):</span>
                           <span className="font-semibold text-slate-800">${activeSubtotal.toFixed(2)}</span>

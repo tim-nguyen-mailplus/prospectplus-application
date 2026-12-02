@@ -1257,6 +1257,18 @@ async function handleInvoiceUpdate(req: NextRequest) {
                 existingInvoiceData?.customerName ||
                 'Customer'
             ).trim(),
+            franchiseeId: String(
+              existingInvoiceData?.franchiseeId ||
+                preUpdateCompanyData.franchisee_id ||
+                preUpdateCompanyData.franchiseeId ||
+                ''
+            ).trim() || undefined,
+            franchiseeName: String(
+              existingInvoiceData?.franchiseeName ||
+                preUpdateCompanyData.franchisee ||
+                preUpdateCompanyData.franchiseeName ||
+                ''
+            ).trim() || undefined,
             invoiceId: invoiceDocRef?.id || String(netSuiteRes.invoiceId),
             invoiceDocumentId: String(
               netSuiteRes.invoiceTranId ||

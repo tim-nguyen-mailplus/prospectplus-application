@@ -969,6 +969,10 @@ export async function POST(req: NextRequest) {
           mode: 'create',
           companyId: resolvedCompanyDocId || companyDocRef.id,
           companyName: resolvedBillingName,
+          franchiseeId: String(resolvedFranchiseeId || '').trim() || undefined,
+          franchiseeName: franchiseeName
+            ? String(franchiseeName).trim()
+            : (companyData.franchisee || companyData.franchiseeName || undefined),
           invoiceId: String(invoiceId),
           invoiceDocumentId: resolvedInvoiceDocumentId,
           billingMonth: resolvedBillingMonth,

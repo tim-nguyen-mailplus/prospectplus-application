@@ -344,6 +344,18 @@ export function InvoiceRecordClient({
   const isPaid = statusStr.toLowerCase().includes('paid');
 
   const rawLineItems = useMemo(() => getInvoiceLineItems(invoice), [invoice]);
+  const displayLineItems = useMemo(
+    () => rawLineItems.filter((it) => !isFuelSurchargeLineItem(it)),
+    [rawLineItems]
+  );
+  const surchargeAmount = useMemo(() => {
+    const fromLines = rawLineItems
+      .filter((it) => isFuelSurchargeLineItem(it))
+      .reduce((sum, it) => sum + Number(it.totalAmount ?? Number(it.rate || 0) * Number(it.qty || 1)), 0);
+    if (fromLines > 0) return Number(fromLines.toFixed(2));
+    const headerAmt = Number((invoice as any)?.fuelSurchargeAmount || 0);
+    return headerAmt > 0 ? Number(headerAmt.toFixed(2)) : 0;
+  }, [rawLineItems, invoice]);
   const totalIncGst = Number(invoice.invoiceTotal || 0);
   const creditedAmount = Number((invoice as any).creditAmountTotalIncGst || 0);
   const amountPaid = Number((invoice as any).amountPaid || (isPaid ? totalIncGst : 0));
@@ -762,11 +774,18 @@ export function InvoiceRecordClient({
             )}
 
             {/* Tax Invoice Header */}
-            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b border-slate-200 pb-5">
-              <div className="space-y-1">
-                <div className="text-xl font-bold tracking-tight text-[#095c7b]">TAX INVOICE</div>
-                <div className="text-xs text-slate-600">MailPlus Australia Pty Ltd</div>
-                <div className="text-xs text-slate-500 tabular-nums">ABN 46 609 306 914</div>
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b-2 border-[#095c7b] pb-5">
+              <div className="flex items-center gap-3.5">
+                <img
+                  src="/og-image.jpg"
+                  alt="MailPlus"
+                  className="h-12 w-12 rounded-lg object-cover shadow-xs shrink-0"
+                />
+                <div className="space-y-0.5">
+                  <div className="text-xl font-bold tracking-tight text-[#095c7b]">TAX INVOICE</div>
+                  <div className="text-xs text-slate-700 font-medium">MailPlus Australia Pty Ltd</div>
+                  <div className="text-xs text-slate-500 tabular-nums">ABN 46 609 306 914</div>
+                </div>
               </div>
               <div className="sm:text-right space-y-1 text-xs">
                 <div className="font-semibold text-slate-900 tabular-nums">
@@ -1034,14 +1053,14 @@ export function InvoiceRecordClient({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {rawLineItems.length === 0 ? (
+                    {displayLineItems.length === 0 ? (
                       <tr>
                         <td colSpan={4} className="py-6 px-4 text-center text-slate-500">
                           No line items recorded on this invoice.
                         </td>
                       </tr>
                     ) : (
-                      rawLineItems.map((item: any, idx: number) => {
+                      displayLineItems.map((item: any, idx: number) => {
                         const qty = Number(item.qty ?? 1);
                         const rate = Number(item.rate ?? 0);
                         const amount = Number(item.totalAmount ?? qty * rate);
@@ -1078,6 +1097,12 @@ export function InvoiceRecordClient({
             {/* Totals */}
             <div className="flex justify-end pt-2">
               <div className="w-full sm:w-72 space-y-2 text-xs">
+                {!isEditing && surchargeAmount > 0 && (
+                  <div className="flex justify-between text-slate-600">
+                    <span>Surcharge</span>
+                    <span className="font-medium tabular-nums">${surchargeAmount.toFixed(2)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between text-slate-600">
                   <span>Subtotal (Ex GST)</span>
                   <span className="font-medium tabular-nums">
