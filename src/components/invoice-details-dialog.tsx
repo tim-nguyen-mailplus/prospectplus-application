@@ -889,14 +889,16 @@ export function InvoiceDetailsDialog({
       : '');
   const cityStatePostcode = [rawCity, rawState, rawPostcode].filter(Boolean).join(' ');
 
-  // ABN: Invoice snapshot takes priority over live company prop
+  // ABN: Invoice snapshot takes priority over live company prop, fallback to MailPlus ABN
   const resolvedAbn =
-    (activeInvoice as any)?.companyAbn ||
-    (activeInvoice as any)?.abn ||
-    invoiceAddr?.abn ||
-    companyAbn ||
-    (companyAddress as any)?.abn ||
-    '';
+    String(
+      (activeInvoice as any)?.companyAbn ||
+        (activeInvoice as any)?.abn ||
+        invoiceAddr?.abn ||
+        companyAbn ||
+        (companyAddress as any)?.abn ||
+        ''
+    ).trim() || '14151268106';
 
   // MAAP Bank Account Number: Invoice snapshot, live company prop, or fetched from companies collection
   const resolvedMaapBankAcctNo = String(

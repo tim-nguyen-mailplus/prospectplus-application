@@ -208,7 +208,17 @@ export function buildDebtInvoicePdfDataUri(
       formattedDueDate = fmtAuDate(addDays(baseDate, termDays).toISOString());
     }
   }
-  const resolvedAbn = invoice.abn || invoice.companyAbn || company.abn || '';
+  const resolvedAbn =
+    String(
+      invoice.abn ||
+        invoice.companyAbn ||
+        invoice.billingAddress?.abn ||
+        invoice.companyAddress?.abn ||
+        invoice.custentity_abn ||
+        company.abn ||
+        company.address?.abn ||
+        ''
+    ).trim() || '14151268106';
 
   // Address resolution matching InvoiceDetailsDialog
   const hasAddrFields = (a: any): boolean =>
