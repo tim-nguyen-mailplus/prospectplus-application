@@ -21,6 +21,10 @@ import { validateCogsLineItemMemos, validateInvoiceLineItemsTotal } from '@/lib/
 import { syncFranchiseeBillAndLedgerForInvoice } from '@/lib/accounting-server';
 import { markCapturedExtrasAsInvoiced } from '@/lib/captured-extras-server';
 import { logInvoiceActivity } from '@/lib/invoice-activity-server';
+import {
+  detectInvoiceRateChanges,
+  notifyAndLogInvoiceRateChanges,
+} from '@/lib/invoice-rate-change-server';
 import { isBillingMonthPeriodLocked } from '@/lib/invoice-period-lock-server';
 
 export const dynamic = 'force-dynamic';
@@ -947,6 +951,39 @@ export async function POST(req: NextRequest) {
           );
         }
       } catch { }
+    }
+
+    // 5d. Detect item rate changes, log activity on invoice & company records, and email mailplusit@mailplus.com.au
+    try {
+      const preUpdateCompanyData = companyDocSnap.exists ? companyDocSnap.data() || {} : {};
+      const rateChanges = detectInvoiceRateChanges({
+        mode: 'create',
+        submittedLines: nonFuelLines,
+        companyServices: Array.isArray(preUpdateCompanyData.services) ? preUpdateCompanyData.services : [],
+        firestoreServices,
+        updateServiceRatesMovingForward: body.updateServiceRatesMovingForward,
+      });
+
+      if (rateChanges.length > 0) {
+        await notifyAndLogInvoiceRateChanges(db, {
+          mode: 'create',
+          companyId: resolvedCompanyDocId || companyDocRef.id,
+          companyName: resolvedBillingName,
+          invoiceId: String(invoiceId),
+          invoiceDocumentId: resolvedInvoiceDocumentId,
+          billingMonth: resolvedBillingMonth,
+          periodStartDate: String(periodStartDate),
+          periodEndDate: String(periodEndDate),
+          rateChanges,
+          source: req.headers.get('x-api-key') ? 'api' : 'app_ui',
+          authorName: resolvedAuthorName,
+          authorEmail: requestorUserData?.email || requestorEmail,
+          requestorUid,
+          baseUrl: req.nextUrl?.origin,
+        });
+      }
+    } catch (rateNotifyErr) {
+      console.warn('[Invoice Create API] Failed to notify/log rate changes:', rateNotifyErr);
     }
 
     // 6. Update company's services (and any associated lead's services) in Firestore so future invoices default to the selected frequency & rate

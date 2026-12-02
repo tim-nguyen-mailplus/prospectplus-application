@@ -29,6 +29,10 @@ import { syncFranchiseeBillAndLedgerForInvoice } from '@/lib/accounting-server';
 import { markCapturedExtrasAsInvoiced } from '@/lib/captured-extras-server';
 import { validateInvoiceLineItemsTotal } from '@/lib/invoice-line-validation';
 import { computeInvoiceDiff, logInvoiceActivity } from '@/lib/invoice-activity-server';
+import {
+  detectInvoiceRateChanges,
+  notifyAndLogInvoiceRateChanges,
+} from '@/lib/invoice-rate-change-server';
 import { isInvoicePeriodLockedServer } from '@/lib/invoice-period-lock-server';
 
 export const dynamic = 'force-dynamic';
@@ -1223,6 +1227,63 @@ async function handleInvoiceUpdate(req: NextRequest) {
         authorEmail: requestorEmail,
         requestorUid,
       });
+
+      // Detect item rate changes, log dedicated rate-change activity on invoice & company, and email mailplusit@mailplus.com.au
+      try {
+        const preUpdateCompanyData = companyDocSnap?.exists ? companyDocSnap.data() || {} : {};
+        const existingInvItems = Array.isArray(existingInvoiceData?.items)
+          ? existingInvoiceData.items
+          : Array.isArray(existingInvoiceData?.lineItems)
+            ? existingInvoiceData.lineItems
+            : [];
+        const rateChanges = detectInvoiceRateChanges({
+          mode: 'update',
+          submittedLines: activeResolvedLines,
+          companyServices: Array.isArray(preUpdateCompanyData.services)
+            ? preUpdateCompanyData.services
+            : [],
+          existingInvoiceItems: existingInvItems,
+          firestoreServices,
+          updateServiceRatesMovingForward: body.updateServiceRatesMovingForward,
+        });
+
+        if (rateChanges.length > 0) {
+          await notifyAndLogInvoiceRateChanges(db, {
+            mode: 'update',
+            companyId: resolvedCompanyDocId || companyDocRef.id,
+            companyName: String(
+              preUpdateCompanyData.companyName ||
+                existingInvoiceData?.companyName ||
+                existingInvoiceData?.customerName ||
+                'Customer'
+            ).trim(),
+            invoiceId: invoiceDocRef?.id || String(netSuiteRes.invoiceId),
+            invoiceDocumentId: String(
+              netSuiteRes.invoiceTranId ||
+                existingInvoiceData?.invoiceDocumentID ||
+                invoiceDocRef?.id ||
+                netSuiteRes.invoiceId
+            ),
+            billingMonth: String(
+              existingInvoiceData?.billingMonth || ''
+            ).trim() || undefined,
+            periodStartDate: String(
+              periodStartDate || existingInvoiceData?.periodStartDate || ''
+            ).trim() || undefined,
+            periodEndDate: String(
+              periodEndDate || existingInvoiceData?.periodEndDate || ''
+            ).trim() || undefined,
+            rateChanges,
+            source: providedKey ? 'api' : 'app_ui',
+            authorName: requestorName,
+            authorEmail: requestorEmail,
+            requestorUid,
+            baseUrl: req.nextUrl?.origin,
+          });
+        }
+      } catch (rateNotifyErr) {
+        console.warn('[API /api/invoices/update] Failed to notify/log rate changes:', rateNotifyErr);
+      }
     }
 
     const finalInvoiceSnap = invoiceDocRef ? await invoiceDocRef.get() : null;
