@@ -52,7 +52,8 @@ export function MultiSiteManager({ lead, contacts, onLocationsUpdated }: MultiSi
         'sales manager',
         'sales management',
         'outbound admin',
-        'lead gen admin'
+        'lead gen admin',
+        'marketing specialist'
     ].some(r => roleStr.includes(r) || roleStr === r));
 
     const [isOpen, setIsOpen] = useState(false);
