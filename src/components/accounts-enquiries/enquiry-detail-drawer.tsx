@@ -666,9 +666,9 @@ export function EnquiryDetailPanel({
           .toLowerCase();
         const matched = targetInvNorm
           ? list.find(
-              (inv) =>
-                inv.invoiceNumber.trim().replace(/^#/, '').toLowerCase() === targetInvNorm
-            )
+            (inv) =>
+              inv.invoiceNumber.trim().replace(/^#/, '').toLowerCase() === targetInvNorm
+          )
           : undefined;
         setSelectedCreditInvoiceDocId(matched?.docId || list[0]?.docId || '');
       })
@@ -748,14 +748,29 @@ export function EnquiryDetailPanel({
     buildCreditEmailDraft,
   ]);
 
+  const parseEmailList = (raw: string): string[] =>
+    raw
+      .split(/[,;\n]+/)
+      .map((e) => e.trim())
+      .filter(Boolean);
+
   const emailError = useMemo(() => {
-    const trimmed = emailTo.trim();
-    if (!trimmed) return 'Enter a recipient email address.';
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
-      return 'Enter a valid email address.';
+    const emails = parseEmailList(emailTo);
+    if (emails.length === 0) return 'Enter a recipient email address.';
+    if (!emails.every((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))) {
+      return 'Enter valid email address(es), separated by commas.';
     }
     return null;
   }, [emailTo]);
+
+  const ccEmailError = useMemo(() => {
+    const emails = parseEmailList(emailCc);
+    if (emails.length === 0) return null;
+    if (!emails.every((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))) {
+      return 'Enter valid CC email address(es), separated by commas.';
+    }
+    return null;
+  }, [emailCc]);
 
   if (!enquiry) return null;
 
@@ -963,24 +978,24 @@ export function EnquiryDetailPanel({
 
     const customerEmailOptions = sendConfirmEmail
       ? {
-          to: resolveToRecipients.join(', '),
-          cc:
-            resolveCcRecipients.length > 0
-              ? resolveCcRecipients.join(', ')
-              : undefined,
-          subject: resolveEmailSubject.trim() || undefined,
-          template:
-            resolveEmailMode === 'template'
-              ? resolveSelectedTemplateId
-              : 'custom',
-          ...(resolveEmailMode === 'template'
-            ? { marketingTemplateId: resolveSelectedTemplateId }
-            : { customMessage: resolveCustomBody.trim() }),
-          attachments:
-            resolveEmailAttachments.length > 0
-              ? resolveEmailAttachments.map(({ name, url }) => ({ name, url }))
-              : undefined,
-        }
+        to: resolveToRecipients.join(', '),
+        cc:
+          resolveCcRecipients.length > 0
+            ? resolveCcRecipients.join(', ')
+            : undefined,
+        subject: resolveEmailSubject.trim() || undefined,
+        template:
+          resolveEmailMode === 'template'
+            ? resolveSelectedTemplateId
+            : 'custom',
+        ...(resolveEmailMode === 'template'
+          ? { marketingTemplateId: resolveSelectedTemplateId }
+          : { customMessage: resolveCustomBody.trim() }),
+        attachments:
+          resolveEmailAttachments.length > 0
+            ? resolveEmailAttachments.map(({ name, url }) => ({ name, url }))
+            : undefined,
+      }
       : undefined;
 
     if (resolutionMode === 'close_no_change') {
@@ -1654,26 +1669,26 @@ export function EnquiryDetailPanel({
                       {(line.expectedRate !== undefined ||
                         line.expectedQty !== undefined ||
                         line.notes) && (
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-600">
-                          {line.expectedRate !== undefined && (
-                            <span>
-                              Expected Rate:{' '}
-                              <strong className="text-slate-900 tabular-nums">
-                                ${Number(line.expectedRate).toFixed(2)}
-                              </strong>
-                            </span>
-                          )}
-                          {line.expectedQty !== undefined && (
-                            <span>
-                              Expected Qty:{' '}
-                              <strong className="text-slate-900 tabular-nums">
-                                {line.expectedQty}
-                              </strong>
-                            </span>
-                          )}
-                          {line.notes && <span className="text-slate-700">· {line.notes}</span>}
-                        </div>
-                      )}
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-600">
+                            {line.expectedRate !== undefined && (
+                              <span>
+                                Expected Rate:{' '}
+                                <strong className="text-slate-900 tabular-nums">
+                                  ${Number(line.expectedRate).toFixed(2)}
+                                </strong>
+                              </span>
+                            )}
+                            {line.expectedQty !== undefined && (
+                              <span>
+                                Expected Qty:{' '}
+                                <strong className="text-slate-900 tabular-nums">
+                                  {line.expectedQty}
+                                </strong>
+                              </span>
+                            )}
+                            {line.notes && <span className="text-slate-700">· {line.notes}</span>}
+                          </div>
+                        )}
                     </div>
                   );
                 })}
@@ -2357,11 +2372,10 @@ export function EnquiryDetailPanel({
                             role="radio"
                             aria-checked={resolveEmailMode === 'template'}
                             onClick={() => setResolveEmailMode('template')}
-                            className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
-                              resolveEmailMode === 'template'
+                            className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${resolveEmailMode === 'template'
                                 ? 'bg-[#095c7b] text-white shadow-2xs'
                                 : 'text-slate-700 hover:text-slate-900'
-                            }`}
+                              }`}
                           >
                             Select Template
                           </button>
@@ -2370,11 +2384,10 @@ export function EnquiryDetailPanel({
                             role="radio"
                             aria-checked={resolveEmailMode === 'custom'}
                             onClick={() => setResolveEmailMode('custom')}
-                            className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
-                              resolveEmailMode === 'custom'
+                            className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${resolveEmailMode === 'custom'
                                 ? 'bg-[#095c7b] text-white shadow-2xs'
                                 : 'text-slate-700 hover:text-slate-900'
-                            }`}
+                              }`}
                           >
                             Write Custom Email
                           </button>
@@ -2412,11 +2425,10 @@ export function EnquiryDetailPanel({
                                 return (
                                   <div
                                     key={c.email}
-                                    className={`inline-flex items-center rounded-lg border text-[11px] overflow-hidden ${
-                                      inTo
+                                    className={`inline-flex items-center rounded-lg border text-[11px] overflow-hidden ${inTo
                                         ? 'border-[#095c7b] bg-[#095c7b]/5 text-[#095c7b]'
                                         : 'border-slate-200 bg-slate-50 text-slate-700'
-                                    }`}
+                                      }`}
                                   >
                                     <button
                                       type="button"
@@ -2424,11 +2436,10 @@ export function EnquiryDetailPanel({
                                       className="inline-flex items-center gap-1 px-2 py-1 hover:bg-slate-100/80 cursor-pointer"
                                     >
                                       <span
-                                        className={`inline-flex h-3.5 w-3.5 items-center justify-center rounded border text-[9px] ${
-                                          inTo
+                                        className={`inline-flex h-3.5 w-3.5 items-center justify-center rounded border text-[9px] ${inTo
                                             ? 'bg-[#095c7b] border-[#095c7b] text-white'
                                             : 'border-slate-300 bg-white'
-                                        }`}
+                                          }`}
                                       >
                                         {inTo && <Check className="h-2.5 w-2.5" aria-hidden="true" />}
                                       </span>
@@ -2852,8 +2863,9 @@ export function EnquiryDetailPanel({
                         {companyContacts
                           .filter((c) => Boolean(c.email))
                           .map((c) => {
-                            const selected =
-                              emailTo.trim().toLowerCase() === c.email.toLowerCase();
+                            const selected = parseEmailList(emailTo)
+                              .map((e) => e.toLowerCase())
+                              .includes(c.email.toLowerCase());
                             const label = c.name
                               ? `${c.name} (${c.email})`
                               : c.role
@@ -2863,7 +2875,19 @@ export function EnquiryDetailPanel({
                               <button
                                 key={c.email}
                                 type="button"
-                                onClick={() => setEmailTo(c.email)}
+                                onClick={() => {
+                                  const current = parseEmailList(emailTo);
+                                  const lower = c.email.toLowerCase();
+                                  const exists = current.some(
+                                    (e) => e.toLowerCase() === lower
+                                  );
+                                  const next = exists
+                                    ? current.filter(
+                                      (e) => e.toLowerCase() !== lower
+                                    )
+                                    : [...current, c.email];
+                                  setEmailTo(next.join(', '));
+                                }}
                                 className={`text-[11px] px-2 py-0.5 rounded-full border transition-colors ${selected
                                   ? 'bg-[#095c7b] text-white border-[#095c7b]'
                                   : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
@@ -2877,11 +2901,11 @@ export function EnquiryDetailPanel({
                     )}
                     <Input
                       id="email-recipient"
-                      type="email"
+                      type="text"
                       value={emailTo}
                       onChange={(e) => setEmailTo(e.target.value)}
                       onBlur={() => setEmailTouched(true)}
-                      placeholder="customer@company.com"
+                      placeholder="customer@company.com, other@company.com"
                       aria-invalid={Boolean(emailTouched && emailError)}
                       aria-describedby={
                         emailTouched && emailError
@@ -2912,9 +2936,21 @@ export function EnquiryDetailPanel({
                       type="text"
                       value={emailCc}
                       onChange={(e) => setEmailCc(e.target.value)}
-                      placeholder="colleague@company.com"
+                      placeholder="colleague@company.com, other@company.com"
+                      aria-invalid={Boolean(ccEmailError)}
+                      aria-describedby={
+                        ccEmailError ? 'email-cc-error' : undefined
+                      }
                       className="mt-1 h-9 text-sm"
                     />
+                    {ccEmailError && (
+                      <p
+                        id="email-cc-error"
+                        className="mt-1 text-xs text-rose-600"
+                      >
+                        {ccEmailError}
+                      </p>
+                    )}
                   </div>
 
                   <div>
@@ -3022,11 +3058,12 @@ export function EnquiryDetailPanel({
                     disabled={
                       busy ||
                       Boolean(emailError) ||
+                      Boolean(ccEmailError) ||
                       !selectedCampaignTemplateId
                     }
                     onClick={() => {
                       setEmailTouched(true);
-                      if (emailError || !selectedCampaignTemplateId) return;
+                      if (emailError || ccEmailError || !selectedCampaignTemplateId) return;
                       const tpl = campaignTemplates.find(
                         (t) => t.id === selectedCampaignTemplateId
                       );
@@ -3035,8 +3072,8 @@ export function EnquiryDetailPanel({
                         {
                           template: selectedCampaignTemplateId,
                           marketingTemplateId: selectedCampaignTemplateId,
-                          to: emailTo.trim(),
-                          cc: emailCc.trim() || undefined,
+                          to: parseEmailList(emailTo).join(', '),
+                          cc: parseEmailList(emailCc).join(', ') || undefined,
                           subject: emailSubject.trim() || undefined,
                           offeredRate:
                             offeredRateInput !== ''
@@ -3996,28 +4033,28 @@ export function EnquiryDetailPanel({
               prev.map((inv) =>
                 inv.docId === result.invoiceDocId
                   ? {
-                      ...inv,
-                      ...result.invoicePatch,
-                      creditMemos: Array.isArray(result.invoicePatch?.creditMemos)
-                        ? result.invoicePatch.creditMemos
-                        : [
-                            ...(inv.creditMemos || []),
-                            {
-                              creditMemoId: result.creditMemoId,
-                              creditMemoInternalId: result.creditMemoId,
-                              creditMemoNumber: cmNumber,
-                              creditDate: creditDateIso,
-                              creditMonth: creditDateIso.slice(0, 7),
-                              amountExGst: exGst,
-                              gstAmount: gst,
-                              amountIncGst: incGst,
-                              creditType:
-                                inv.totalAmountIncGst > 0 && incGst >= inv.totalAmountIncGst - 0.01
-                                  ? 'Full'
-                                  : 'Partial',
-                            },
-                          ],
-                    }
+                    ...inv,
+                    ...result.invoicePatch,
+                    creditMemos: Array.isArray(result.invoicePatch?.creditMemos)
+                      ? result.invoicePatch.creditMemos
+                      : [
+                        ...(inv.creditMemos || []),
+                        {
+                          creditMemoId: result.creditMemoId,
+                          creditMemoInternalId: result.creditMemoId,
+                          creditMemoNumber: cmNumber,
+                          creditDate: creditDateIso,
+                          creditMonth: creditDateIso.slice(0, 7),
+                          amountExGst: exGst,
+                          gstAmount: gst,
+                          amountIncGst: incGst,
+                          creditType:
+                            inv.totalAmountIncGst > 0 && incGst >= inv.totalAmountIncGst - 0.01
+                              ? 'Full'
+                              : 'Partial',
+                        },
+                      ],
+                  }
                   : inv
               )
             );
