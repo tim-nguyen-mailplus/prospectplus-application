@@ -51,7 +51,7 @@ function runTests() {
   assert.equal(canAccessAmLeaveSettings(restrictedProfile, true, RESTRICTED_UID), false);
   assert.equal(canAccessAmCalendars(restrictedProfile, true, RESTRICTED_UID), false);
   assert.equal(canAccessLocationsImport(restrictedProfile, true, RESTRICTED_UID), false);
-  assert.equal(canAccessPartnersPages(restrictedProfile, RESTRICTED_UID), false);
+  assert.equal(canAccessPartnersPages(restrictedProfile, RESTRICTED_UID), true);
   passed++;
 
   // 2. Non-restricted SuperAdmin retains full access

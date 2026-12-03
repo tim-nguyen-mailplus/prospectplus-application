@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { acceptScfAction, updateScfDetailsAction } from './actions';
 import { validateABN } from '@/lib/utils';
 import { isMailPlusHeadOfficePhone } from '@/lib/phone-utils';
+import { MAILPLUS_OG_LOGO_DATA_URI } from '@/lib/mailplus-logo-data';
 import { 
   Loader2, Mail, Phone, MapPin, Building2, User, 
   Pencil, Check, X, ChevronDown, ChevronUp, ChevronRight, Plus, PartyPopper,
@@ -393,7 +394,7 @@ export default function ScfClient({
           <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-[#095C7B] text-white p-6 sm:p-8 flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
             <div className="flex items-center gap-4">
               <img 
-                src="/og-image.jpg" 
+                src={MAILPLUS_OG_LOGO_DATA_URI} 
                 alt="MailPlus Logo" 
                 className="h-14 w-auto object-contain rounded-xl bg-white p-1 shadow-md"
               />
@@ -770,7 +771,7 @@ export default function ScfClient({
           <div className="bg-white rounded-2xl shadow-md border border-slate-200 p-6 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
             <div className="flex items-center gap-4">
               <img 
-                src="/og-image.jpg" 
+                src={MAILPLUS_OG_LOGO_DATA_URI} 
                 alt="MailPlus Logo" 
                 className="h-14 w-auto object-contain rounded-lg border border-slate-100 shadow-sm"
               />

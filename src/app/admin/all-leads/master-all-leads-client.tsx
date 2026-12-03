@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
+import { isMarketingSpecialistRole } from '@/lib/lead-permissions'
 import { useExportAccess } from '@/hooks/use-export-access'
 import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog'
 import Link from 'next/link'
@@ -169,7 +170,7 @@ export function MasterAllLeadsClient() {
 
   const isAllowed = useMemo(() => {
     const role = userProfile?.activeRole || userProfile?.role || ''
-    if (isSuperAdmin) return true
+    if (isSuperAdmin || isMarketingSpecialistRole(userProfile)) return true
     return ['admin', 'super user'].includes(role) || role.toLowerCase() === 'admin' || role.toLowerCase() === 'superadmin'
   }, [isSuperAdmin, userProfile])
 

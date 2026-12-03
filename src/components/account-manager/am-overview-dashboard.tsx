@@ -79,7 +79,7 @@ export default function AmOverviewDashboard() {
   const isAdminViewer = useMemo(
     () =>
       Boolean(isSuperAdmin || isRealAdmin) ||
-      ['admin', 'superadmin', 'super user', 'sales manager'].includes(activeRoleLower),
+      ['admin', 'superadmin', 'super user', 'sales manager', 'marketing specialist'].includes(activeRoleLower),
     [isSuperAdmin, isRealAdmin, activeRoleLower]
   );
 

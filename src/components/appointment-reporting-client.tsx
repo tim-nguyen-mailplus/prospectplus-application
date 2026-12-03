@@ -202,7 +202,8 @@ export function AppointmentReportingClient() {
     'sales_manager',
     'outbound admin',
     'outbound admins',
-    'outbound_admin'
+    'outbound_admin',
+    'marketing specialist',
   ], []);
 
   const activeRoleLower = (userProfile?.activeRole || userProfile?.role || '').toLowerCase().trim();

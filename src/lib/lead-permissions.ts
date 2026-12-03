@@ -1827,12 +1827,13 @@ export function canAccessLocationsImport(
 
 /**
  * Checks whether a user is allowed to access Partners pages (/lpo-leads, /lpo-opportunities, /lpo-reporting, /admin/import-lpos).
+ * Access is governed by the role access matrix and per-user overrides in Menu Links & Page Access.
  */
 export function canAccessPartnersPages(
-  userProfile?: UserProfile | Partial<UserProfile> | null,
-  fallbackUid?: string | null
+  _userProfile?: UserProfile | Partial<UserProfile> | null,
+  _fallbackUid?: string | null
 ): boolean {
-  return !isExcludedAccountingUser(userProfile, fallbackUid);
+  return true;
 }
 
 /**

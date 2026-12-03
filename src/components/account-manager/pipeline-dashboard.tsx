@@ -29,7 +29,7 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { parseDateString, getLeadDisplayDateValue, getLeadDisplayDateLabel } from '@/lib/utils';
 import { getLeadInitialBucket, formatBucketLabel, isLeadTransferred } from '@/lib/lead-stage-analytics';
-import { isSignedCustomer, isLostCustomerOrLead } from '@/lib/lead-permissions';
+import { isSignedCustomer, isLostCustomerOrLead, isMarketingSpecialistRole } from '@/lib/lead-permissions';
 import { AmQueueView } from './am-queue-view';
 import { StatusOutcomeGuideButton } from '@/components/status-outcome-guide';
 import { useStagedFilters } from '@/hooks/use-staged-filters';
@@ -197,7 +197,7 @@ export default function PipelineDashboard() {
         setPageName("AM Pipeline");
     }, [setIsCustom, setPageName]);
 
-    const isAdmin = isSuperAdmin || userProfile?.activeRole === 'admin' || userProfile?.activeRole === 'Sales Manager';
+    const isAdmin = isSuperAdmin || userProfile?.activeRole === 'admin' || userProfile?.activeRole === 'Sales Manager' || isMarketingSpecialistRole(userProfile);
     const isAm = userProfile?.activeRole === 'Account Managers' || userProfile?.activeRole === 'Account Manager' || userProfile?.activeRole === 'account managers';
 
     const getAmName = (am: UserProfile) => {

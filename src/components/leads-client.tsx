@@ -2164,7 +2164,7 @@ export default function LeadsClientPage({
     return Array.from(uniqueNames).map(name => ({ value: name!, label: name! })).sort((a, b) => a.label.localeCompare(b.label));
   }, [allDialers]);
 
-  const isAdminView = userProfile?.activeRole === 'admin' || userProfile?.activeRole === 'Marketing Manager' || userProfile?.activeRole === 'Lead Gen' || userProfile?.activeRole === 'Lead Gen Admin' || userProfile?.activeRole === 'Sales Manager' || userProfile?.activeRole === 'Outbound Admin';
+  const isAdminView = userProfile?.activeRole === 'admin' || userProfile?.activeRole === 'Marketing Manager' || userProfile?.activeRole === 'Marketing Specialist' || userProfile?.activeRole === 'Lead Gen' || userProfile?.activeRole === 'Lead Gen Admin' || userProfile?.activeRole === 'Sales Manager' || userProfile?.activeRole === 'Outbound Admin';
 
   if (loading || authLoading) {
     return <FullScreenLoader />;

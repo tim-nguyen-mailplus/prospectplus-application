@@ -1074,6 +1074,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const canViewAccountManagerPipeline = canView('accountManagerPipeline');
   const canViewMultisite = canView('multisiteReporting') || canViewAccountManagerPipeline;
   const canViewCustomerSuccessPipeline = canView('customerSuccessPipeline');
+  const canViewCustomerSuccessReporting = canView('customerSuccessReporting');
   const effectiveUid = userProfile?.uid || user?.uid;
   const canViewCustomerSuccessOnboarding = canView('customerSuccessOnboarding') || effectiveUid === 'Uh71ctLejpg8dietKngBQwnqivI2';
   const canViewScans = canView('scans');
@@ -1156,6 +1157,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     canViewInboundReporting ||
     canViewMultiSiteReporting ||
     canViewCustomerSuccessPipeline ||
+    canViewCustomerSuccessReporting ||
     canViewCancellationReporting ||
     canViewTickets ||
     canViewScans ||
@@ -1392,7 +1394,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         }
         if (canViewAccountManagerPipeline) items.push({ href: '/account-manager/reports', label: 'AM Reporting', icon: BarChart3 });
         if (canViewRevenueAnalysis) items.push({ href: '/revenue-analysis', label: 'Revenue Analysis', icon: DollarSign });
-        if (canViewCustomerSuccessPipeline) items.push({ href: '/customer-success/reporting', label: 'CS Reporting', icon: BarChart3 });
+        if (canViewCustomerSuccessPipeline || canViewCustomerSuccessReporting) items.push({ href: '/customer-success/reporting', label: 'CS Reporting', icon: BarChart3 });
         if (canViewCancellationReporting) items.push({ href: '/customer-success/cancellation-reporting', label: 'Cancellation Reporting', icon: TrendingDown });
         if (canAccessAccountsEnquiriesReport) items.push({ href: '/admin/accounts-enquiries/reporting', label: 'Accounts Enquiries Report', icon: BarChart3 });
         if (canViewTickets) items.push({ href: '/admin/tickets/reporting', label: 'Ticket Reporting', icon: BarChart2 });
@@ -1508,6 +1510,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       if (isExcludedAcct && catalogItem.featureId && excludedFeatureSet.has(catalogItem.featureId)) return;
       const vis = resolveMenuItemVisibility(ov, currentUid, userProfile?.activeRole, isAdminOrSuper);
       if (vis === 'hide') return;
+      if (effectiveGroup === 'customer-success-group' && !canViewCustomerSuccessPipeline && vis !== 'show') return;
       const pageGranted = Boolean(catalogItem.featureId && canView(catalogItem.featureId));
       if (vis !== 'show' && !pageGranted) return;
       const IconComp = NAV_ICON_MAP[catalogItem.iconName] || Globe;
@@ -3160,13 +3163,14 @@ const isBlockedForUserRole = (
       '/admin/dashboard',
       '/admin/mailbox',
       '/admin/brand-bot',
-      '/customer-success',
+      '/customer-success/overview',
+      '/customer-success/onboarding',
+      '/customer-success/pipeline',
+      '/customer-success/requests',
+      '/customer-success/cancellation-reporting',
       '/admin/accounts-enquiries/reporting',
       '/posthog-analytics',
-      '/multisite-reporting',
       '/admin/lifecycle-dashboard',
-      '/account-manager/reports',
-      '/revenue-analysis',
       '/scans/report',
       '/field-activity-report',
       '/admin/deployments',

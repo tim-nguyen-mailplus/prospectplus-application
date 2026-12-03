@@ -11,6 +11,7 @@ import { firestore } from '@/lib/firebase';
 import { Lead, UserProfile, Activity, Appointment, LeadStatus, Franchisee } from '@/lib/types';
 import { buildFranchiseeLookup, buildFranchiseeFilterOptions, resolveFranchiseeDisplayName } from '@/lib/franchisee-resolver';
 import { calculateMonthlyValue as calculateMonthlyValueUtil } from '@/lib/mrr';
+import { isMarketingSpecialistRole } from '@/lib/lead-permissions';
 type ExtendedAppointment = Appointment & {
     lead?: Lead;
     leadName?: string;
@@ -525,7 +526,7 @@ export default function AMReportsDashboard() {
         setExpandedAmResponsiveness(prev => ({ ...prev, [amName]: !prev[amName] }));
     };
 
-    const isAdmin = userProfile?.activeRole === 'admin' || userProfile?.activeRole === 'Sales Manager';
+    const isAdmin = userProfile?.activeRole === 'admin' || userProfile?.activeRole === 'Sales Manager' || isMarketingSpecialistRole(userProfile);
     const isAm = userProfile?.activeRole === 'Account Managers' || userProfile?.activeRole === 'Account Manager' || userProfile?.activeRole === 'account managers';
 
     const getAmName = (am: UserProfile) => {

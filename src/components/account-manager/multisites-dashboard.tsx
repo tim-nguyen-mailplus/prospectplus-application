@@ -7,6 +7,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { collection, query, where, getDocs, doc, getDoc, collectionGroup } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
 import { Lead, UserProfile, Task } from '@/lib/types';
+import { isMarketingSpecialistRole } from '@/lib/lead-permissions';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -338,7 +339,7 @@ export function MultiSitesDashboard() {
         setPageName("MultiSites Dashboard");
     }, [setIsCustom, setPageName]);
 
-    const canSeeAll = isSuperAdmin || userProfile?.activeRole === 'admin' || userProfile?.activeRole === 'Sales Manager';
+    const canSeeAll = isSuperAdmin || userProfile?.activeRole === 'admin' || userProfile?.activeRole === 'Sales Manager' || isMarketingSpecialistRole(userProfile);
 
     // Default AM selection based on role
     useEffect(() => {

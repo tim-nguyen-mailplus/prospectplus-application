@@ -62,7 +62,8 @@ export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
   missedCallsReport: ['admin', 'superadmin', 'super user', 'Data Admin', 'Sales Manager', 'Outbound Admin', 'Marketing Specialist'],
   fieldActivityReport: ['Field Sales', 'Field Sales Admin', 'Lead Gen Admin', 'Dashback', 'Sales Manager'],
   inboundReporting: ['Lead Gen Admin', 'Sales Manager', 'Account Managers', 'Account Manager', 'account managers', 'Marketing Manager', 'Marketing Specialist'],
-  amReporting: ['Sales Manager', 'Account Managers', 'Account Manager', 'account managers'],
+  amReporting: ['Sales Manager', 'Account Managers', 'Account Manager', 'account managers', 'Marketing Specialist'],
+  customerSuccessReporting: ['Customer Success', 'Marketing Manager', 'Marketing Specialist'],
   archivedLeads: ['admin', 'Marketing Manager', 'Marketing Specialist', 'Lead Gen Admin', 'Dashback', 'Sales Manager', 'Account Managers', 'Account Manager', 'account managers', 'dialers', 'Dialer', 'user', 'Outbound Admin'],
   deploymentHistory: ['Sales Manager', 'Field Sales Admin'],
   signedCustomers: ['Marketing Manager', 'Marketing Specialist', 'Lead Gen Admin', 'Franchisee', 'Account Managers', 'Account Manager', 'account managers', 'Customer Success', 'Sales Manager', 'Customer Service', 'Operations', 'operations', 'Operations Manager', 'operations manager'],
@@ -82,10 +83,10 @@ export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
   lpoOpportunities: ['superadmin', 'operations', 'admin', 'Marketing Specialist'],
   franchiseeVerification: ['admin', 'superadmin', 'Marketing Specialist'],
   customerSuccessOnboarding: ['Customer Success', 'Marketing Manager', 'superadmin', 'admin'],
-  multisiteReporting: ['admin', 'superadmin', 'Marketing Manager', 'Customer Success', 'customer success', 'customer_success', 'Account Managers', 'Account Manager', 'account managers', 'Sales Manager'],
+  multisiteReporting: ['admin', 'superadmin', 'Marketing Manager', 'Marketing Specialist', 'Customer Success', 'customer success', 'customer_success', 'Account Managers', 'Account Manager', 'account managers', 'Sales Manager'],
   cancellationReporting: ['admin', 'superadmin', 'Marketing Manager', 'marketing manager', 'Customer Success', 'customer success', 'customer_success', 'Customer Service', 'customer service'],
   posthogReporting: ['admin', 'superadmin', 'Marketing Manager', 'marketing manager'],
-  revenueAnalysis: ['admin', 'superadmin', 'super user', 'Sales Manager', 'sales manager', 'sales_manager', 'Account Managers', 'Account Manager', 'account managers'],
+  revenueAnalysis: ['admin', 'superadmin', 'super user', 'Sales Manager', 'sales manager', 'sales_manager', 'Account Managers', 'Account Manager', 'account managers', 'Marketing Specialist'],
   customerInvoicing: ['admin', 'superadmin', 'Finance', 'Debt Management', 'Finance Manager', 'Finanace Manager', 'finance', 'debt management', 'finance manager'],
   accountingAndFinance: ['admin', 'superadmin', 'super user', 'Finance', 'Debt Management', 'Finance Manager', 'Finanace Manager'],
   invoicingCatalog: ['admin', 'superadmin', 'super user', 'Finance Manager', 'Finanace Manager'],
@@ -335,6 +336,102 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
     const matrixDocRef = doc(firestore, 'settings', 'roleAccessMatrix');
     const navDocRef = doc(firestore, 'settings', 'navigationConfig');
 
+    const applyPendingPermissionSeeds = (data: Record<string, any>) => {
+      const currentFeatures: Record<string, any> = { ...(data.features || {}) };
+      let needsUpdate = false;
+      for (const [key, defaultRoles] of Object.entries(DEFAULT_ROLE_ACCESS)) {
+        if (currentFeatures[key] === undefined) {
+          currentFeatures[key] = defaultRoles;
+          needsUpdate = true;
+        }
+      }
+      // One-time seed: mirror existing Finance permissions to Debt Management
+      if (!data.debtManagementRoleSeeded) {
+        for (const [key, roles] of Object.entries(currentFeatures)) {
+          if (Array.isArray(roles)) {
+            const hasFinance = roles.some((r) => String(r).toLowerCase().trim() === 'finance');
+            const hasDebtMgmt = roles.some((r) => String(r).toLowerCase().trim() === 'debt management');
+            if (hasFinance && !hasDebtMgmt) {
+              currentFeatures[key] = [...roles, 'Debt Management'];
+            }
+          }
+        }
+        needsUpdate = true;
+      }
+      // One-time seed: populate Marketing Specialist permissions into existing Firestore matrix
+      if (!data.marketingSpecialistRoleSeeded) {
+        for (const [key, defaultRoles] of Object.entries(DEFAULT_ROLE_ACCESS)) {
+          if (
+            defaultRoles.includes('Marketing Specialist') &&
+            Array.isArray(currentFeatures[key]) &&
+            !currentFeatures[key].some(
+              (r: any) => String(r).toLowerCase().trim() === 'marketing specialist'
+            )
+          ) {
+            currentFeatures[key] = [...currentFeatures[key], 'Marketing Specialist'];
+          }
+        }
+        needsUpdate = true;
+      }
+      // One-time seed: remove Franchisee from restricted profile, LocalMile, and Sale Deals actions
+      if (!data.franchiseeRestrictedDealsPortalSeeded || !data.franchiseeRestrictedProfileActionsSeeded) {
+        for (const restrictedKey of FRANCHISEE_RESTRICTED_BUTTONS) {
+          if (Array.isArray(currentFeatures[restrictedKey])) {
+            currentFeatures[restrictedKey] = currentFeatures[restrictedKey].filter(
+              (r: any) => String(r).toLowerCase().trim() !== 'franchisee'
+            );
+          }
+        }
+        needsUpdate = true;
+      }
+      // One-time seed: ensure Marketing Specialist has access to /lpo-opportunities
+      if (!data.marketingSpecialistLpoOpportunitiesSeeded) {
+        if (
+          Array.isArray(currentFeatures.lpoOpportunities) &&
+          !currentFeatures.lpoOpportunities.some(
+            (r: any) => String(r).toLowerCase().trim() === 'marketing specialist'
+          )
+        ) {
+          currentFeatures.lpoOpportunities = [...currentFeatures.lpoOpportunities, 'Marketing Specialist'];
+        }
+        needsUpdate = true;
+      }
+      // One-time seed: ensure Marketing Specialist has access to all Sales & CRM and requested Analytics & Reports pages
+      if (!data.marketingSpecialistSalesAndReportsSeeded) {
+        const salesAndReportKeys = [
+          'newLead',
+          'outboundLeads',
+          'inboundLeads',
+          'importLeads',
+          'franchiseeVerification',
+          'inReviewLeads',
+          'unassignedLeads',
+          'archivedLeads',
+          'accountManagerPipeline',
+          'signedCustomers',
+          'reporting',
+          'appointmentReporting',
+          'inboundReporting',
+          'multisiteReporting',
+          'amReporting',
+          'revenueAnalysis',
+          'customerSuccessReporting',
+        ];
+        for (const key of salesAndReportKeys) {
+          if (
+            Array.isArray(currentFeatures[key]) &&
+            !currentFeatures[key].some(
+              (r: any) => String(r).toLowerCase().trim() === 'marketing specialist'
+            )
+          ) {
+            currentFeatures[key] = [...currentFeatures[key], 'Marketing Specialist'];
+          }
+        }
+        needsUpdate = true;
+      }
+      return { features: currentFeatures, needsUpdate };
+    };
+
     // Seed default if it doesn't exist, or add newly introduced feature keys without overwriting existing choices
     const seedDefault = async () => {
       try {
@@ -347,68 +444,11 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
             franchiseeRestrictedDealsPortalSeeded: true,
             franchiseeRestrictedProfileActionsSeeded: true,
             marketingSpecialistLpoOpportunitiesSeeded: true,
+            marketingSpecialistSalesAndReportsSeeded: true,
           });
         } else {
           const data = snapshot.data() || {};
-          const currentFeatures = data.features || {};
-          let needsUpdate = false;
-          for (const [key, defaultRoles] of Object.entries(DEFAULT_ROLE_ACCESS)) {
-            if (currentFeatures[key] === undefined) {
-              currentFeatures[key] = defaultRoles;
-              needsUpdate = true;
-            }
-          }
-          // One-time seed: mirror existing Finance permissions to Debt Management
-          if (!data.debtManagementRoleSeeded) {
-            for (const [key, roles] of Object.entries(currentFeatures)) {
-              if (Array.isArray(roles)) {
-                const hasFinance = roles.some((r) => String(r).toLowerCase().trim() === 'finance');
-                const hasDebtMgmt = roles.some((r) => String(r).toLowerCase().trim() === 'debt management');
-                if (hasFinance && !hasDebtMgmt) {
-                  currentFeatures[key] = [...roles, 'Debt Management'];
-                }
-              }
-            }
-            needsUpdate = true;
-          }
-          // One-time seed: populate Marketing Specialist permissions into existing Firestore matrix
-          if (!data.marketingSpecialistRoleSeeded) {
-            for (const [key, defaultRoles] of Object.entries(DEFAULT_ROLE_ACCESS)) {
-              if (
-                defaultRoles.includes('Marketing Specialist') &&
-                Array.isArray(currentFeatures[key]) &&
-                !currentFeatures[key].some(
-                  (r: any) => String(r).toLowerCase().trim() === 'marketing specialist'
-                )
-              ) {
-                currentFeatures[key] = [...currentFeatures[key], 'Marketing Specialist'];
-              }
-            }
-            needsUpdate = true;
-          }
-          // One-time seed: remove Franchisee from restricted profile, LocalMile, and Sale Deals actions
-          if (!data.franchiseeRestrictedDealsPortalSeeded || !data.franchiseeRestrictedProfileActionsSeeded) {
-            for (const restrictedKey of FRANCHISEE_RESTRICTED_BUTTONS) {
-              if (Array.isArray(currentFeatures[restrictedKey])) {
-                currentFeatures[restrictedKey] = currentFeatures[restrictedKey].filter(
-                  (r: any) => String(r).toLowerCase().trim() !== 'franchisee'
-                );
-              }
-            }
-            needsUpdate = true;
-          }
-          // One-time seed: ensure Marketing Specialist has access to /lpo-opportunities
-          if (!data.marketingSpecialistLpoOpportunitiesSeeded) {
-            if (
-              Array.isArray(currentFeatures.lpoOpportunities) &&
-              !currentFeatures.lpoOpportunities.some(
-                (r: any) => String(r).toLowerCase().trim() === 'marketing specialist'
-              )
-            ) {
-              currentFeatures.lpoOpportunities = [...currentFeatures.lpoOpportunities, 'Marketing Specialist'];
-            }
-            needsUpdate = true;
-          }
+          const { features: currentFeatures, needsUpdate } = applyPendingPermissionSeeds(data);
           if (needsUpdate) {
             await setDoc(
               matrixDocRef,
@@ -419,6 +459,7 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
                 franchiseeRestrictedDealsPortalSeeded: true,
                 franchiseeRestrictedProfileActionsSeeded: true,
                 marketingSpecialistLpoOpportunitiesSeeded: true,
+                marketingSpecialistSalesAndReportsSeeded: true,
               },
               { merge: true }
             );
@@ -433,7 +474,8 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
     const unsubscribeMatrix = onSnapshot(matrixDocRef, (docSnap) => {
       if (docSnap.exists()) {
         const data = docSnap.data() || {};
-        setRoleAccessMatrix(data.features || {});
+        const { features } = applyPendingPermissionSeeds(data);
+        setRoleAccessMatrix(features);
         setUserOverrides(data.userOverrides || {});
       } else {
         setRoleAccessMatrix(DEFAULT_ROLE_ACCESS);
@@ -496,7 +538,6 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
       'debtManagement',
       'debtReporting',
       'customerInvoicing',
-      'lpoLeads',
     ];
     if (
       (excludedAdminFeatures.includes(feature) || (parentFeature && excludedAdminFeatures.includes(parentFeature))) &&

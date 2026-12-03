@@ -1132,7 +1132,7 @@ export default function ArchivedLeadsClientPage() {
                   onSelect={setSelectedLeads}
                   onClear={() => setSelectedLeads([])}
                 />
-                {(userProfile?.activeRole === 'admin' || userProfile?.activeRole === 'Sales Manager') && selectedLeads.length > 0 && (
+                {(userProfile?.activeRole === 'admin' || userProfile?.activeRole === 'Sales Manager' || userProfile?.activeRole === 'Marketing Specialist') && selectedLeads.length > 0 && (
                     <AlertDialog>
                         <AlertDialogTrigger asChild>
                             <Button variant="destructive" size="sm">
@@ -1156,7 +1156,7 @@ export default function ArchivedLeadsClientPage() {
                         </AlertDialogContent>
                     </AlertDialog>
                 )}
-                {(userProfile?.activeRole === 'admin' || userProfile?.activeRole === 'Sales Manager') && (
+                {(userProfile?.activeRole === 'admin' || userProfile?.activeRole === 'Sales Manager' || userProfile?.activeRole === 'Marketing Specialist') && (
                     <Button onClick={handleExport} variant="outline" size="sm" disabled={sortedLeads.length === 0}>
                         <Download className="mr-2 h-4 w-4" />
                         Export All
@@ -1257,7 +1257,7 @@ export default function ArchivedLeadsClientPage() {
                                 <History className="mr-2 h-4 w-4" />
                                 {expandedDetails[lead.id] ? 'Hide History' : 'View History'}
                               </DropdownMenuItem>
-                              {(userProfile?.activeRole === 'admin' || userProfile?.activeRole === 'Sales Manager') && (
+                              {(userProfile?.activeRole === 'admin' || userProfile?.activeRole === 'Sales Manager' || userProfile?.activeRole === 'Marketing Specialist') && (
                                 <AlertDialog>
                                   <AlertDialogTrigger asChild>
                                     <DropdownMenuItem onSelect={(e) => e.preventDefault()} className="text-red-600 focus:text-red-600">

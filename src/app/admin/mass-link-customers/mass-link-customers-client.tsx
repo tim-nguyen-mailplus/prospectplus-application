@@ -41,6 +41,7 @@ import {
   CsvRowValidation,
 } from '@/services/mass-link-service'
 import type { Lead } from '@/lib/types'
+import { isMarketingSpecialistRole } from '@/lib/lead-permissions'
 import {
   Network,
   Search,
@@ -62,7 +63,8 @@ import {
 } from 'lucide-react'
 
 export function MassLinkCustomersClient() {
-  const { user, isSuperAdmin, loading: authLoading } = useAuth()
+  const { user, userProfile, isSuperAdmin, loading: authLoading } = useAuth()
+  const isAllowed = Boolean(isSuperAdmin || isMarketingSpecialistRole(userProfile))
   const { toast } = useToast()
 
   const [leads, setLeads] = useState<Lead[]>([])
@@ -147,10 +149,10 @@ export function MassLinkCustomersClient() {
   }
 
   useEffect(() => {
-    if (isSuperAdmin) {
+    if (isAllowed) {
       fetchData()
     }
-  }, [isSuperAdmin])
+  }, [isAllowed])
 
   // Extract Parent Domain if email present
   const parentDomain = useMemo(() => {
@@ -427,7 +429,7 @@ export function MassLinkCustomersClient() {
     return <FullScreenLoader message="Loading candidate accounts..." />
   }
 
-  if (!isSuperAdmin) {
+  if (!isAllowed) {
     return <AccessDenied />
   }
 

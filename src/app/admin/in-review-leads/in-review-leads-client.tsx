@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
+import { isMarketingSpecialistRole } from '@/lib/lead-permissions'
 import Link from 'next/link'
 import {
   Table,
@@ -137,8 +138,8 @@ export function InReviewLeadsClient() {
   const router = useRouter()
 
   const isAllowed = useMemo(() => {
-    return Boolean(isSuperAdmin)
-  }, [isSuperAdmin])
+    return Boolean(isSuperAdmin || isMarketingSpecialistRole(userProfile))
+  }, [isSuperAdmin, userProfile])
 
   const [leads, setLeads] = useState<Lead[]>([])
   const [users, setUsers] = useState<UserProfile[]>([])
