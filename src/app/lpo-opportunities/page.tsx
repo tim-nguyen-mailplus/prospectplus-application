@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { PageHeader } from '@/components/ui/page-header';
-import { collection, query, where, onSnapshot, getDocs } from 'firebase/firestore';
+import { collection, query, where, onSnapshot, getDocs, doc, getDoc } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
 import { useAuth } from '@/hooks/use-auth';
 import { usePermissions } from '@/hooks/use-permissions';
@@ -14,13 +14,20 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Building, ArrowUpRight, Search, MapPin, Briefcase, Globe, Copy, Mail, Share2, Check, User, Link2, Unlink } from 'lucide-react';
+import { Building, ArrowUpRight, Search, MapPin, Briefcase, Globe, Copy, Mail, Share2, Check, User, Link2, Unlink, Download } from 'lucide-react';
 import { Lead } from '@/lib/types';
 import { encryptLeadId } from '@/lib/localmile-security';
+import { isMarketingSpecialistRole } from '@/lib/lead-permissions';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { useToast } from '@/hooks/use-toast';
 import { ShareOpportunityDialog } from '@/components/share-opportunity-dialog';
 import { useStagedFilters } from '@/hooks/use-staged-filters';
 import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
+import {
+  FranchiseeTerritoryRecord,
+  resolveMappedLpoIdFromFranchisees,
+} from '@/lib/lpo-territory-matching';
 
 function isLeadLinkedToLpo(op: any): boolean {
   if (op.isLpoLinked !== undefined) return Boolean(op.isLpoLinked);
@@ -38,10 +45,60 @@ function isLeadLinkedToLpo(op: any): boolean {
   );
 }
 
+function getLocationString(op: Lead): string {
+  const l = op as any;
+  const rawAdd1 = l.address1 || op.address?.address1;
+  const address1Val =
+    rawAdd1 && String(rawAdd1).trim() && String(rawAdd1).toLowerCase() !== 'undefined'
+      ? String(rawAdd1).trim()
+      : '';
+
+  const streetVal = (l.street || op.address?.street || '').trim();
+  const cityVal = (l.city || op.address?.city || '').trim();
+  const stateVal = (l.state || op.address?.state || '').trim();
+  const zipVal = (l.zip || l.postcode || op.address?.zip || '').trim();
+
+  const locationParts = [address1Val, streetVal, cityVal, stateVal, zipVal].filter(Boolean);
+  return locationParts.join(', ') || 'No location';
+}
+
+function getMovedBy(op: Lead): string {
+  const l = op as any;
+  if (Array.isArray(op.bucketHistory) && op.bucketHistory.length > 0) {
+    const lpoHistory = op.bucketHistory.find(
+      (bh: any) =>
+        bh.newBucket === 'lpo_plus' ||
+        bh.newBucket === 'lpo_opportunity' ||
+        (bh.notes && String(bh.notes).toLowerCase().includes('lpo'))
+    );
+    if (lpoHistory?.author) return lpoHistory.author;
+    if (op.bucketHistory[0]?.author) return op.bucketHistory[0].author;
+  }
+  return l.lpoPushedBy || l.movedBy || l.pushedBy || l.updatedBy || l.createdBy || l.author || 'System';
+}
+
+function getLpoName(op: Lead): string {
+  const l = op as any;
+  return (
+    l.lpoName ||
+    l.ausPostLpoName ||
+    l.linkedLpoName ||
+    (l.lpoLeadId ? `LPO #${l.lpoLeadId}` : '') ||
+    (l.ausPostParentLpoId ? `LPO #${l.ausPostParentLpoId}` : '')
+  );
+}
+
+function escapeCsvCell(value: unknown): string {
+  const str = value === null || value === undefined ? '' : String(value);
+  return `"${str.replace(/"/g, '""')}"`;
+}
+
 export default function LpoOpportunitiesPage() {
   const { userProfile, loading: authLoading } = useAuth();
   const { canView, loadingPermissions } = usePermissions();
   const { toast } = useToast();
+  const exportAccess = useExportAccess('sales_leads_reporting', 'Shared Opportunities');
+  const canDirectExport = exportAccess.canExport || isMarketingSpecialistRole(userProfile);
 
   const [opportunities, setOpportunities] = useState<Lead[]>([]);
   const [loading, setLoading] = useState(true);
@@ -83,7 +140,7 @@ export default function LpoOpportunitiesPage() {
   };
 
   useEffect(() => {
-    if (authLoading || loadingPermissions || !canView('lpoLeads')) return;
+    if (authLoading || loadingPermissions || !canView('lpoOpportunities')) return;
 
     // Query leads and companies collections for lpoPlusOpportunity === true or bucket === 'lpo_plus'
     const qLeads = query(collection(firestore, 'leads'), where('lpoPlusOpportunity', '==', true));
@@ -95,6 +152,63 @@ export default function LpoOpportunitiesPage() {
     let companiesData: Lead[] = [];
     let leadsBucketData: Lead[] = [];
     let compBucketData: Lead[] = [];
+
+    let franchiseesPromise: Promise<FranchiseeTerritoryRecord[]> | null = null;
+    const getFranchisees = (): Promise<FranchiseeTerritoryRecord[]> => {
+      if (!franchiseesPromise) {
+        franchiseesPromise = getDocs(collection(firestore, 'franchisees'))
+          .then((snap) =>
+            snap.docs.map((d) => ({
+              id: d.id,
+              ...(d.data() as any),
+            }))
+          )
+          .catch((err) => {
+            console.error('Error fetching franchisees for LPO mapping:', err);
+            return [];
+          });
+      }
+      return franchiseesPromise;
+    };
+
+    const lpoNameCache = new Map<string, Promise<string | null>>();
+    const resolveLpoNameById = (lpoId: string): Promise<string | null> => {
+      const cached = lpoNameCache.get(lpoId);
+      if (cached) return cached;
+
+      const lookup = (async () => {
+        try {
+          const compSnap = await getDoc(doc(firestore, 'companies', lpoId));
+          if (compSnap.exists()) {
+            const d = compSnap.data() as any;
+            const name = d?.companyName || d?.name;
+            if (name) return String(name);
+          }
+        } catch {}
+
+        try {
+          const lpoSnap = await getDoc(doc(firestore, 'lpo_leads', lpoId));
+          if (lpoSnap.exists()) {
+            const d = lpoSnap.data() as any;
+            const name = d?.lpoName || d?.companyName || d?.name;
+            if (name) return String(name);
+          }
+        } catch {}
+
+        try {
+          const res = await fetch(`/api/lpo/${encodeURIComponent(lpoId)}`);
+          if (res.ok) {
+            const data = await res.json();
+            if (data?.success && data?.name) return String(data.name);
+          }
+        } catch {}
+
+        return null;
+      })();
+
+      lpoNameCache.set(lpoId, lookup);
+      return lookup;
+    };
 
     const unsubLeads = onSnapshot(qLeads, (snapshot) => {
       leadsData = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Lead));
@@ -147,6 +261,9 @@ export default function LpoOpportunitiesPage() {
             historyList.sort((a, b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime());
 
             let linked = isLeadLinkedToLpo(op);
+            let mappedLpoId: string | null = null;
+            let mappedLpoName: string | null = null;
+
             if (!linked) {
               // Deep check in lpo_leads for createdParentLeadId or linkedLeadId
               const lpoSnap = await getDocs(query(collection(firestore, 'lpo_leads'), where('createdParentLeadId', '==', op.id)));
@@ -158,8 +275,20 @@ export default function LpoOpportunitiesPage() {
               }
             }
 
+            if (!linked) {
+              // Fallback: resolve LPO from franchisee AusPost suburb mapping (ausPostSuburbsJson)
+              const franchisees = await getFranchisees();
+              mappedLpoId = resolveMappedLpoIdFromFranchisees(op, franchisees);
+              if (mappedLpoId) {
+                linked = true;
+                mappedLpoName = await resolveLpoNameById(mappedLpoId);
+              }
+            }
+
             return {
               ...op,
+              ...(mappedLpoId ? { ausPostParentLpoId: mappedLpoId } : {}),
+              ...(mappedLpoName ? { ausPostLpoName: mappedLpoName } : {}),
               isLpoLinked: linked,
               bucketHistory: historyList.length > 0 ? historyList : op.bucketHistory,
             };
@@ -189,7 +318,7 @@ export default function LpoOpportunitiesPage() {
     return <FullScreenLoader message="Loading LPO opportunities..." />;
   }
 
-  if (!canView('lpoLeads')) {
+  if (!canView('lpoOpportunities')) {
     return (
       <div className="flex flex-col items-center justify-center h-[60vh] text-center space-y-4">
         <h2 className="text-2xl font-bold text-destructive">Access Denied</h2>
@@ -260,42 +389,9 @@ export default function LpoOpportunitiesPage() {
         </TableHeader>
         <TableBody>
           {filtered.map((op) => {
-            const l = op as any;
-
-            // Extract root address fields
-            const rawAdd1 = l.address1 || op.address?.address1;
-            const address1Val = rawAdd1 && String(rawAdd1).trim() && String(rawAdd1).toLowerCase() !== 'undefined'
-              ? String(rawAdd1).trim()
-              : '';
-
-            const streetVal = (l.street || op.address?.street || '').trim();
-            const cityVal = (l.city || op.address?.city || '').trim();
-            const stateVal = (l.state || op.address?.state || '').trim();
-            const zipVal = (l.zip || l.postcode || op.address?.zip || '').trim();
-
-            const locationParts = [address1Val, streetVal, cityVal, stateVal, zipVal].filter(Boolean);
-            const locationStr = locationParts.join(', ') || 'No location';
-
-            // Determine author who moved this lead to LPO.Plus bucket
-            let movedBy = '';
-            if (Array.isArray(op.bucketHistory) && op.bucketHistory.length > 0) {
-              const lpoHistory = op.bucketHistory.find((bh: any) =>
-                bh.newBucket === 'lpo_plus' ||
-                bh.newBucket === 'lpo_opportunity' ||
-                (bh.notes && String(bh.notes).toLowerCase().includes('lpo'))
-              );
-              if (lpoHistory?.author) {
-                movedBy = lpoHistory.author;
-              } else if (op.bucketHistory[0]?.author) {
-                movedBy = op.bucketHistory[0].author;
-              }
-            }
-
-            if (!movedBy) {
-              movedBy = l.lpoPushedBy || l.movedBy || l.pushedBy || l.updatedBy || l.createdBy || l.author || 'System';
-            }
-
-            const lpoNameStr = l.lpoName || l.ausPostLpoName || l.linkedLpoName || (l.lpoLeadId ? `LPO #${l.lpoLeadId}` : '');
+            const locationStr = getLocationString(op);
+            const movedBy = getMovedBy(op);
+            const lpoNameStr = getLpoName(op);
 
             return (
               <TableRow key={op.id} className="hover:bg-slate-50/50 transition-colors">
@@ -380,6 +476,81 @@ export default function LpoOpportunitiesPage() {
     );
   };
 
+  const handleExportCSV = () => {
+    const grant = canDirectExport ? undefined : exportAccess.getApprovedGrant('LPO Opportunities CSV');
+    if (!canDirectExport && !grant) {
+      exportAccess.openExportRequest(
+        'LPO Opportunities CSV',
+        `${activeTab === 'linked' ? 'Linked to LPO' : 'Not Linked to LPO'}${appliedFilters.searchQuery ? ` | Search: ${appliedFilters.searchQuery}` : ''}`
+      );
+      return;
+    }
+
+    const sourceList = activeTab === 'linked' ? linkedOpps : unlinkedOpps;
+    const filtered = filterByQuery(sourceList);
+    if (filtered.length === 0) {
+      toast({
+        variant: 'destructive',
+        title: 'Nothing to export',
+        description: 'No opportunities match your current tab and search filter.',
+      });
+      return;
+    }
+
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    const headers = [
+      'ID',
+      'Company Name',
+      'Status',
+      'LPO Link Status',
+      'Linked LPO',
+      'Location',
+      'Moved To Bucket By',
+      'Dialer Assigned',
+      'Sales Rep Assigned',
+      'Account Manager Assigned',
+      'Public Opportunity URL',
+    ];
+
+    const rows = filtered.map((op) => {
+      const linked = isLeadLinkedToLpo(op);
+      const publicUrl = `${origin}/lpo-opportunities/${encodeURIComponent(encryptLeadId(op.id))}`;
+      return [
+        escapeCsvCell(op.id),
+        escapeCsvCell(op.companyName || ''),
+        escapeCsvCell(op.status || ''),
+        escapeCsvCell(linked ? 'Linked' : 'Not Linked'),
+        escapeCsvCell(linked ? getLpoName(op) || 'Linked LPO' : 'Not Linked to LPO'),
+        escapeCsvCell(getLocationString(op)),
+        escapeCsvCell(getMovedBy(op)),
+        escapeCsvCell(op.dialerAssigned || ''),
+        escapeCsvCell(op.salesRepAssigned || ''),
+        escapeCsvCell(op.accountManagerAssigned || ''),
+        escapeCsvCell(publicUrl),
+      ].join(',');
+    });
+
+    const csvContent = `\uFEFF${headers.map(escapeCsvCell).join(',')}\n${rows.join('\n')}`;
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `lpo-opportunities-${activeTab}-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+
+    if (grant) {
+      exportAccess.consumeGrant(grant.id);
+    }
+
+    toast({
+      title: 'Export Complete',
+      description: `Exported ${filtered.length} ${activeTab === 'linked' ? 'linked' : 'unlinked'} opportunity record(s) to CSV.`,
+    });
+  };
+
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
       <PageHeader
@@ -436,6 +607,16 @@ export default function LpoOpportunitiesPage() {
           onReset={() => resetFilters()}
           showPendingHint
         />
+        <Button
+          variant="outline"
+          onClick={handleExportCSV}
+          className="ml-auto bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
+        >
+          <Download className="h-4 w-4 mr-2" />
+          {canDirectExport || exportAccess.getApprovedGrant('LPO Opportunities CSV')
+            ? 'Export CSV'
+            : 'Request Export'}
+        </Button>
       </div>
 
       {/* 2 Tabs for Linked vs Not Linked */}
@@ -499,6 +680,7 @@ export default function LpoOpportunitiesPage() {
         onOpenChange={setShareModalOpen}
         lead={selectedShareLead}
       />
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

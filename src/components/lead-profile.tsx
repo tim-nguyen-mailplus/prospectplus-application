@@ -1044,6 +1044,12 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         updateData.status = 'LPO Opportunity';
         updateData.customerStatus = 'LPO Opportunity';
         updateData.bucket = 'lpo_plus';
+        if (ausPostParentLpoId && !(lead as any).ausPostParentLpoId) {
+          updateData.ausPostParentLpoId = ausPostParentLpoId;
+        }
+        if (ausPostLpoName && !(lead as any).ausPostLpoName) {
+          updateData.ausPostLpoName = ausPostLpoName;
+        }
       }
 
       await updateLeadDetails(lead.id, lead, updateData);
@@ -5430,6 +5436,12 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         extraUpdates.lpoPlusOpportunity = true;
         extraUpdates.status = 'LPO Opportunity';
         extraUpdates.customerStatus = 'LPO Opportunity';
+        if (ausPostParentLpoId && !(lead as any).ausPostParentLpoId) {
+          extraUpdates.ausPostParentLpoId = ausPostParentLpoId;
+        }
+        if (ausPostLpoName && !(lead as any).ausPostLpoName) {
+          extraUpdates.ausPostLpoName = ausPostLpoName;
+        }
       }
       await updateLeadDetails(lead.id, lead, extraUpdates);
       await logBucketChange(lead.id, oldBucket, newBucket, author);
@@ -5595,6 +5607,12 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         updateData.status = 'LPO Opportunity';
         updateData.customerStatus = 'LPO Opportunity';
         updateData.bucket = 'lpo_plus';
+        if (ausPostParentLpoId && !(lead as any).ausPostParentLpoId) {
+          updateData.ausPostParentLpoId = ausPostParentLpoId;
+        }
+        if (ausPostLpoName && !(lead as any).ausPostLpoName) {
+          updateData.ausPostLpoName = ausPostLpoName;
+        }
       }
 
       await updateLeadDetails(lead.id, lead, updateData);
@@ -5643,6 +5661,12 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         updateData.status = 'LPO Opportunity';
         updateData.customerStatus = 'LPO Opportunity';
         updateData.bucket = 'lpo_plus';
+        if (ausPostParentLpoId && !(lead as any).ausPostParentLpoId) {
+          updateData.ausPostParentLpoId = ausPostParentLpoId;
+        }
+        if (ausPostLpoName && !(lead as any).ausPostLpoName) {
+          updateData.ausPostLpoName = ausPostLpoName;
+        }
       }
 
       await updateLeadDetails(lead.id, lead, updateData);

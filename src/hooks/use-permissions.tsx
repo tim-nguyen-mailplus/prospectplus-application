@@ -79,6 +79,7 @@ export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
   territoryMap: ['superadmin', 'admin', 'Franchisee', 'franchisee', 'Executive', 'executive', 'Outbound Admin', 'outbound admin', 'Customer Service', 'customer service', 'customer_service', 'Customer Success', 'customer success', 'customer_success', 'Operations', 'operations'],
   topBarcodesUsers: ['superadmin', 'Marketing Manager', 'Marketing Specialist', 'Customer Service', 'Customer Success', 'Sales Manager', 'Account Managers', 'Account Manager', 'Franchisee', 'franchisee'],
   lpoLeads: ['superadmin', 'operations', 'admin'],
+  lpoOpportunities: ['superadmin', 'operations', 'admin', 'Marketing Specialist'],
   franchiseeVerification: ['admin', 'superadmin', 'Marketing Specialist'],
   customerSuccessOnboarding: ['Customer Success', 'Marketing Manager', 'superadmin', 'admin'],
   multisiteReporting: ['admin', 'superadmin', 'Marketing Manager', 'Customer Success', 'customer success', 'customer_success', 'Account Managers', 'Account Manager', 'account managers', 'Sales Manager'],
@@ -345,6 +346,7 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
             marketingSpecialistRoleSeeded: true,
             franchiseeRestrictedDealsPortalSeeded: true,
             franchiseeRestrictedProfileActionsSeeded: true,
+            marketingSpecialistLpoOpportunitiesSeeded: true,
           });
         } else {
           const data = snapshot.data() || {};
@@ -395,6 +397,18 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
             }
             needsUpdate = true;
           }
+          // One-time seed: ensure Marketing Specialist has access to /lpo-opportunities
+          if (!data.marketingSpecialistLpoOpportunitiesSeeded) {
+            if (
+              Array.isArray(currentFeatures.lpoOpportunities) &&
+              !currentFeatures.lpoOpportunities.some(
+                (r: any) => String(r).toLowerCase().trim() === 'marketing specialist'
+              )
+            ) {
+              currentFeatures.lpoOpportunities = [...currentFeatures.lpoOpportunities, 'Marketing Specialist'];
+            }
+            needsUpdate = true;
+          }
           if (needsUpdate) {
             await setDoc(
               matrixDocRef,
@@ -404,6 +418,7 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
                 marketingSpecialistRoleSeeded: true,
                 franchiseeRestrictedDealsPortalSeeded: true,
                 franchiseeRestrictedProfileActionsSeeded: true,
+                marketingSpecialistLpoOpportunitiesSeeded: true,
               },
               { merge: true }
             );

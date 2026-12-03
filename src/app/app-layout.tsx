@@ -1088,6 +1088,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   );
   const canViewTickets = canView('tickets');
   const canViewLpoLeads = canView('lpoLeads');
+  const canViewLpoOpportunities = canView('lpoOpportunities');
   const canAccessAsk = canView('askProspectPlus');
   const canAccessLoginReport = !isMarketingSpecialist && canAccessLoginActivity(effectiveUid, isSuperAdmin);
   const activeRoleStr = userProfile?.activeRole as string;
@@ -1316,12 +1317,19 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         }
         return items;
       }
-      case 'partners-group':
-        return canViewLpoLeads ? [
-          { href: '/lpo-leads', label: 'Participating LPOs', icon: Building },
-          { href: '/lpo-opportunities', label: 'Shared Opportunities', icon: ArrowUpRight },
-          { href: '/lpo-reporting', label: 'LPO.Plus Reporting', icon: BarChart3 },
-        ] : [];
+      case 'partners-group': {
+        const items: Array<{ href: string; label: string; icon: React.ElementType }> = [];
+        if (canViewLpoLeads) {
+          items.push({ href: '/lpo-leads', label: 'Participating LPOs', icon: Building });
+        }
+        if (canViewLpoLeads || canViewLpoOpportunities) {
+          items.push({ href: '/lpo-opportunities', label: 'Shared Opportunities', icon: ArrowUpRight });
+        }
+        if (canViewLpoLeads) {
+          items.push({ href: '/lpo-reporting', label: 'LPO.Plus Reporting', icon: BarChart3 });
+        }
+        return items;
+      }
       case 'products-usage': {
         if (!canViewScans) return [];
         const items: Array<{ href: string; label: string; icon: React.ElementType }> = [
