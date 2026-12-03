@@ -328,20 +328,31 @@ export function LogEnquiryDialog({
       .finally(() => setLoadingTemplates(false));
   }, [open]);
 
+  const wasOpenRef = useRef(false);
+  const preselectedCustomerRef = useRef(preselectedCustomer);
+  preselectedCustomerRef.current = preselectedCustomer;
+
   useEffect(() => {
-    if (!open) return;
-    if (preselectedCustomer) {
-      setLeadId(preselectedCustomer.leadId);
-      setNetsuiteId(preselectedCustomer.netsuiteId || '');
-      setCompanyName(preselectedCustomer.companyName || '');
-      setFranchisee(preselectedCustomer.franchisee || '');
-      setContactName(preselectedCustomer.contactName || '');
-      setContactEmail(preselectedCustomer.contactEmail || '');
-      setContactPhone(preselectedCustomer.contactPhone || '');
-      setMonthlySpend(String(preselectedCustomer.monthlySpend ?? 0));
+    if (!open) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
+
+    const customer = preselectedCustomerRef.current;
+    if (customer) {
+      setLeadId(customer.leadId);
+      setNetsuiteId(customer.netsuiteId || '');
+      setCompanyName(customer.companyName || '');
+      setFranchisee(customer.franchisee || '');
+      setContactName(customer.contactName || '');
+      setContactEmail(customer.contactEmail || '');
+      setContactPhone(customer.contactPhone || '');
+      setMonthlySpend(String(customer.monthlySpend ?? 0));
       setCurrentRate(
         String(
-          preselectedCustomer?.currentFuelSurchargeRate ?? DEFAULT_CURRENT_FUEL_SURCHARGE_RATE
+          customer?.currentFuelSurchargeRate ?? DEFAULT_CURRENT_FUEL_SURCHARGE_RATE
         )
       );
       setOfferedRate(String(DEFAULT_OFFERED_FUEL_SURCHARGE_RATE));
@@ -402,7 +413,7 @@ export function LogEnquiryDialog({
     setIsSubjectManuallyEdited(false);
     setCustomMessage('');
     setEmailAttachments([]);
-  }, [open, preselectedCustomer]);
+  }, [open]);
 
   // Fetch 12-month average monthly spend (Inc GST) from customer invoices
   useEffect(() => {
@@ -965,8 +976,11 @@ export function LogEnquiryDialog({
       nextErrors.contactEmail = 'Enter a valid email address.';
     }
 
-    if (!invoiceNumber.trim()) {
-      nextErrors.invoiceNumber = 'Enter the invoice number.';
+    const trimmedInvoice = invoiceNumber.trim();
+    if (!trimmedInvoice) {
+      nextErrors.invoiceNumber = 'Select an invoice or enter an invoice number.';
+    } else if (!/^INV/i.test(trimmedInvoice)) {
+      nextErrors.invoiceNumber = 'Invoice number must begin with INV (e.g. INV1349324).';
     }
 
     if (!summary.trim()) {
@@ -1220,7 +1234,7 @@ export function LogEnquiryDialog({
           enableFinanceChaseAlongsideCs:
             enableFinanceChaseAlongsideCs || parallelEval.needsFinanceFranchiseeTrack,
           channel,
-          invoiceNumber: invoiceNumber.trim() || undefined,
+          invoiceNumber: invoiceNumber.trim().toUpperCase() || undefined,
           ...(queriedLineItems.length > 0 ? { queriedLineItems } : {}),
           firstCustomerContactAt: firstContactDate
             ? new Date(`${firstContactDate}T09:00:00.000Z`).toISOString()
@@ -1334,6 +1348,15 @@ export function LogEnquiryDialog({
     <Dialog open={open} onOpenChange={handleDialogOpenChange}>
       <DialogContent
         className="max-w-3xl p-0 gap-0 overflow-hidden flex flex-col max-h-[90vh] bg-white border-slate-200/90"
+        onKeyDown={(e) => {
+          if (
+            e.key === 'Enter' &&
+            !e.defaultPrevented &&
+            (e.target as HTMLElement)?.tagName === 'INPUT'
+          ) {
+            e.preventDefault();
+          }
+        }}
         onOpenAutoFocus={(e) => {
           e.preventDefault();
           if (preselectedCustomer) {
@@ -2003,7 +2026,15 @@ export function LogEnquiryDialog({
                         setErrors((prev) => ({ ...prev, invoiceNumber: undefined }));
                       }
                     }}
-                    placeholder="e.g. INV-12345"
+                    onBlur={() => {
+                      const trimmed = invoiceNumber.trim();
+                      if (trimmed && trimmed !== invoiceNumber) {
+                        setInvoiceNumber(trimmed.toUpperCase());
+                      } else if (trimmed && trimmed !== trimmed.toUpperCase()) {
+                        setInvoiceNumber(trimmed.toUpperCase());
+                      }
+                    }}
+                    placeholder="e.g. INV1349324"
                     aria-invalid={Boolean(errors.invoiceNumber)}
                     aria-describedby={errors.invoiceNumber ? 'enquiry-invoice-error' : undefined}
                     className={cn(

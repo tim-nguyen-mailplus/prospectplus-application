@@ -37,9 +37,16 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const hasType = Boolean(body?.enquiryType) || (Array.isArray(body?.enquiryTypes) && body.enquiryTypes.length > 0);
-    if (!body?.summary || !hasType || !body?.channel || !body?.invoiceNumber?.trim()) {
+    const normalizedInvoiceNumber = String(body?.invoiceNumber || '').trim().toUpperCase();
+    if (!body?.summary || !hasType || !body?.channel || !normalizedInvoiceNumber) {
       return NextResponse.json(
         { success: false, error: 'summary, invoiceNumber, enquiryType, and channel are required' },
+        { status: 400 }
+      );
+    }
+    if (!/^INV/i.test(normalizedInvoiceNumber)) {
+      return NextResponse.json(
+        { success: false, error: 'Invoice number must begin with INV' },
         { status: 400 }
       );
     }
@@ -56,7 +63,7 @@ export async function POST(req: NextRequest) {
       enquiryTypes: body.enquiryTypes,
       enableFinanceChaseAlongsideCs: Boolean(body.enableFinanceChaseAlongsideCs),
       channel: body.channel,
-      invoiceNumber: body.invoiceNumber,
+      invoiceNumber: normalizedInvoiceNumber,
       summary: body.summary,
       monthlySpend: body.monthlySpend !== undefined ? Number(body.monthlySpend) : undefined,
       currentFuelSurchargeRate:
