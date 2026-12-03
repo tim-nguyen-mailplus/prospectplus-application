@@ -249,6 +249,13 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
     const updated = [...configuredServices];
     updated[index].startDate = val;
     setConfiguredServices(updated);
+
+    const todaySydney = new Date().toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' });
+    const prevServices: ServiceSelection[] = Array.isArray(lead.services) ? lead.services : [];
+    const existedPreviously = prevServices.some((ps) => areSameServiceItem(ps, updated[index], activeServices));
+    if (existedPreviously && val && val > todaySydney && (!effectiveDate || effectiveDate <= todaySydney)) {
+      setEffectiveDate(val);
+    }
   };
 
   const handleDescriptionChange = (index: number, val: string) => {
@@ -281,11 +288,31 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
     try {
       const previousServices: ServiceSelection[] = Array.isArray(lead.services) ? lead.services : [];
       const todaySydney = new Date().toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' });
-      const isFutureDated = Boolean(effectiveDate && effectiveDate > todaySydney && previousServices.length > 0);
+
+      // If the user set a future Start Date on a modified existing service without changing the bottom Effective Date,
+      // treat that future Start Date as the effective date so Live Active services remain intact until then.
+      let resolvedEffectiveDate = effectiveDate;
+      if (!resolvedEffectiveDate || resolvedEffectiveDate <= todaySydney) {
+        const futureModifiedStartDates = configuredServices
+          .filter((svc) => {
+            if (!svc.startDate || svc.startDate <= todaySydney) return false;
+            const prev = previousServices.find((ps) => areSameServiceItem(ps, svc, activeServices));
+            if (!prev) return false;
+            return Number(prev.rate ?? 0) !== Number(svc.rate ?? 0) ||
+              JSON.stringify(prev.frequency) !== JSON.stringify(svc.frequency);
+          })
+          .map((svc) => (svc.startDate!.includes('T') ? svc.startDate!.split('T')[0] : svc.startDate!))
+          .sort();
+        if (futureModifiedStartDates.length > 0) {
+          resolvedEffectiveDate = futureModifiedStartDates[0];
+        }
+      }
+
+      const isFutureDated = Boolean(resolvedEffectiveDate && resolvedEffectiveDate > todaySydney && previousServices.length > 0);
       const changedByName = userProfile?.displayName || userProfile?.email || 'Staff';
 
       await updateLeadServices(lead.id, configuredServices, {
-        effectiveDate,
+        effectiveDate: resolvedEffectiveDate,
         archiveHistory: true,
         reason: 'Updated via Manage Services',
         updatedBy: changedByName,
@@ -336,7 +363,7 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
             companyName: lead.companyName || 'Customer',
             previousServices,
             updatedServices: configuredServices,
-            effectiveDate,
+            effectiveDate: resolvedEffectiveDate,
             isFutureDated,
             changedByName,
             changedByEmail: userProfile?.email || '',
