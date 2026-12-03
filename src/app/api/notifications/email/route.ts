@@ -5,6 +5,7 @@ import { sendFranchiseeCancellationOutcomeEmail } from '@/lib/cancellation-franc
 import { sendLeadSignupItNotificationEmail } from '@/lib/signup-it-email';
 import { sendCsFuelSurchargeItEmail } from '@/lib/cs-fuel-surcharge-it-email';
 import { sendResellBillingItEmail } from '@/lib/resell-it-email';
+import { sendCompanyProfileServiceChangeItEmail } from '@/lib/company-service-change-email';
 
 export async function POST(request: Request) {
   try {
@@ -32,6 +33,14 @@ export async function POST(request: Request) {
 
     if (type === 'resell_billing_update_it') {
       const res = await sendResellBillingItEmail({
+        ...(payload || {}),
+        baseUrl,
+      });
+      return NextResponse.json({ ...res });
+    }
+
+    if (type === 'company_profile_service_change') {
+      const res = await sendCompanyProfileServiceChangeItEmail({
         ...(payload || {}),
         baseUrl,
       });

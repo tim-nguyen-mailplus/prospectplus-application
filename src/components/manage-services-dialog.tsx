@@ -17,6 +17,7 @@ import { Trash2, Plus, AlertCircle, Loader2, Building2, Search } from 'lucide-re
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 import { useToast } from '@/hooks/use-toast';
+import { useAuth } from '@/hooks/use-auth';
 import { firestore } from '@/lib/firebase';
 import { collection, query, where, getDocs } from 'firebase/firestore';
 import { updateLeadServices, updateLeadDetails } from '@/services/firebase';
@@ -37,6 +38,7 @@ const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] as const;
 
 export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: ManageServicesDialogProps) {
   const { toast } = useToast();
+  const { userProfile } = useAuth();
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [activeServices, setActiveServices] = useState<any[]>([]);
@@ -277,10 +279,16 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
 
     setSaving(true);
     try {
+      const previousServices: ServiceSelection[] = Array.isArray(lead.services) ? lead.services : [];
+      const todaySydney = new Date().toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' });
+      const isFutureDated = Boolean(effectiveDate && effectiveDate > todaySydney && previousServices.length > 0);
+      const changedByName = userProfile?.displayName || userProfile?.email || 'Staff';
+
       await updateLeadServices(lead.id, configuredServices, {
         effectiveDate,
         archiveHistory: true,
         reason: 'Updated via Manage Services',
+        updatedBy: changedByName,
       });
 
       if (selectedBank) {
@@ -317,6 +325,26 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
           ...h2hAddress,
         });
       }
+
+      fetch('/api/notifications/email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'company_profile_service_change',
+          payload: {
+            leadId: lead.id,
+            companyName: lead.companyName || 'Customer',
+            previousServices,
+            updatedServices: configuredServices,
+            effectiveDate,
+            isFutureDated,
+            changedByName,
+            changedByEmail: userProfile?.email || '',
+          },
+        }),
+      }).catch((emailErr) => {
+        console.warn('[ManageServicesDialog] Failed to send IT notification email:', emailErr);
+      });
 
       toast({
         title: 'Success',

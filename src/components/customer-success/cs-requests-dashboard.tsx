@@ -1508,10 +1508,54 @@ export default function CSRequestsDashboard() {
             author: userDisplayName,
           }, compSnap.exists() ? 'companies' : 'leads');
 
+          const sanitizedTo = emailTo.split(',').map(e => e.trim()).filter(Boolean).join(', ');
+          const sanitizedCc = emailCc.split(',').map(e => e.trim()).filter(Boolean).join(', ');
+
           toast({
             title: 'Service Change Scheduled for Future',
-            description: `Rates and MRR ($${calculatedNewMRR.toFixed(2)}/mo) will take effect automatically on ${targetEffectiveDate}. Current MRR ($${effectiveBaselineMRR.toFixed(2)}/mo) remains active until then.`,
+            description: `Rates and MRR ($${calculatedNewMRR.toFixed(2)}/mo) will take effect automatically on ${targetEffectiveDate}. Current MRR ($${effectiveBaselineMRR.toFixed(2)}/mo) remains active until then.${sendNotificationEmail && sanitizedTo ? ` Notification sent to ${sanitizedTo}.` : ''}`,
           });
+
+          if (sendNotificationEmail && sanitizedTo) {
+            fetch('/api/notifications/email', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                type: 'service_change_outcome',
+                payload: {
+                  outcome: 'Service Change',
+                  leadId: selectedRequest.leadId,
+                  companyName: selectedRequest.companyName,
+                  services: editServices,
+                  originalMRR: effectiveBaselineMRR,
+                  newMRR: calculatedNewMRR,
+                  mrrDelta: calculatedDelta,
+                  serviceChangeNotes,
+                  effectiveDate: targetEffectiveDate,
+                  isFutureDated: true,
+                  processedBy: userDisplayName,
+                  processedByEmail: userProfile?.email || '',
+                  customFrom: userProfile?.email ? `${userDisplayName} <${userProfile.email}>` : undefined,
+                  customTo: sanitizedTo,
+                  customCc: sanitizedCc,
+                }
+              })
+            })
+              .then(res => res.json())
+              .then(data => {
+                if (data && !data.success) {
+                  console.warn('[CS Requests] Future-dated service change email notification failed:', data.reason || data.error);
+                  toast({
+                    title: 'Email Delivery Warning',
+                    description: `Scheduled service change saved, but notification email failed: ${data.reason || 'Unknown error'}`,
+                    variant: 'destructive',
+                  });
+                }
+              })
+              .catch(err => {
+                console.warn('[CS Requests] Future-dated service change email fetch error:', err);
+              });
+          }
         } else {
           // Immediate or Back-Dated: Update live services, rates, and MRR immediately.
           const previousHistory = existingData?.serviceHistory || [];

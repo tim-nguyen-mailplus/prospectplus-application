@@ -16,6 +16,7 @@ export interface FranchiseeCancellationOutcomeData {
   saveStrategy?: string;
   savedDate?: string;
   effectiveDate?: string;
+  isFutureDated?: boolean;
   services?: ServiceSelection[];
   saveNotes?: string;
   serviceChangeNotes?: string;
@@ -140,6 +141,7 @@ export async function sendFranchiseeCancellationOutcomeEmail(
       saveStrategy,
       savedDate,
       effectiveDate,
+      isFutureDated = false,
       services = [],
       saveNotes,
       serviceChangeNotes,
@@ -185,11 +187,14 @@ export async function sendFranchiseeCancellationOutcomeEmail(
 
     const isSaved = outcome === 'Saved';
     const isServiceChange = outcome === 'Service Change';
+    const isScheduledServiceChange = isServiceChange && Boolean(isFutureDated);
     const isCancelled = outcome === 'Cancelled';
 
     let subject = '';
     if (isSaved) {
       subject = `Customer Retained: ${companyName} - Save Outcome Confirmed`;
+    } else if (isScheduledServiceChange) {
+      subject = `Service Change Scheduled: ${companyName} - Effective ${effectiveDate || 'Future Date'}`;
     } else if (isServiceChange) {
       subject = `Service Change Completed: ${companyName} - Schedule Updated`;
     } else {
@@ -243,6 +248,10 @@ export async function sendFranchiseeCancellationOutcomeEmail(
                 <p style="margin: 0 0 16px; font-size: 15px; color: #2d3748; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.6;">
                   We are pleased to inform you that customer <strong>${companyName}</strong> in your territory has been <span style="color: #10b981; font-weight: 700;">successfully saved</span> from cancellation and will continue receiving MailPlus services.
                 </p>
+              ` : isScheduledServiceChange ? `
+                <p style="margin: 0 0 16px; font-size: 15px; color: #2d3748; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.6;">
+                  Please be advised that a future-dated service change for customer <strong>${companyName}</strong> in your territory has been <span style="color: #095c7b; font-weight: 700;">scheduled for ${effectiveDate || 'a future date'}</span>.
+                </p>
               ` : isServiceChange ? `
                 <p style="margin: 0 0 16px; font-size: 15px; color: #2d3748; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.6;">
                   Please be advised that the service change request for customer <strong>${companyName}</strong> in your territory has been <span style="color: #095c7b; font-weight: 700;">processed and applied</span>.
@@ -260,7 +269,7 @@ export async function sendFranchiseeCancellationOutcomeEmail(
                     <p style="margin: 0 0 8px;"><strong style="color: #095c7b;">Company Name:</strong> ${companyName}</p>
                     <p style="margin: 0 0 8px;"><strong style="color: #095c7b;">Address:</strong> ${address}</p>
                     <p style="margin: 0 0 8px;"><strong style="color: #095c7b;">Franchise Territory:</strong> ${franInfo.franchiseeName || 'Assigned Territory'}</p>
-                    <p style="margin: 0 0 8px;"><strong style="color: #095c7b;">Outcome:</strong> <span style="color: ${isSaved ? '#059669' : isServiceChange ? '#095c7b' : '#e11d48'}; font-weight: 700;">${isSaved ? 'Customer Retained (Saved)' : isServiceChange ? 'Service Change Completed' : 'Service Cancelled'}</span></p>
+                    <p style="margin: 0 0 8px;"><strong style="color: #095c7b;">Outcome:</strong> <span style="color: ${isSaved ? '#059669' : isServiceChange ? '#095c7b' : '#e11d48'}; font-weight: 700;">${isSaved ? 'Customer Retained (Saved)' : isScheduledServiceChange ? `Service Change Scheduled (Effective ${effectiveDate || 'Future Date'})` : isServiceChange ? 'Service Change Completed' : 'Service Cancelled'}</span></p>
 
                     <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 12px 0;" />
 
@@ -280,7 +289,7 @@ export async function sendFranchiseeCancellationOutcomeEmail(
                       ${serviceChangeNotes ? `<p style="margin: 0 0 8px;"><strong style="color: #095c7b;">Resolution Notes:</strong> ${serviceChangeNotes}</p>` : ''}
                       
                       ${servicesRowsHtml ? `
-                        <p style="margin: 12px 0 6px;"><strong style="color: #095c7b;">Updated Active Service Schedule:</strong></p>
+                        <p style="margin: 12px 0 6px;"><strong style="color: #095c7b;">${isScheduledServiceChange ? `Scheduled Service Schedule (Effective ${effectiveDate || 'Future Date'}):` : 'Updated Active Service Schedule:'}</strong></p>
                         <table border="0" cellpadding="0" cellspacing="0" width="100%" style="margin: 0 0 8px;">
                           ${servicesRowsHtml}
                         </table>
@@ -310,7 +319,9 @@ export async function sendFranchiseeCancellationOutcomeEmail(
                     <td style="font-size: 13px; color: #166534; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.6;">
                       <strong>Action for Franchisee:</strong>
                       <p style="margin: 4px 0 0; color: #166534;">
-                        Please update your daily run sheets and customer schedule to reflect the updated active services above.
+                        ${isScheduledServiceChange
+                          ? `Current services remain active until <strong>${effectiveDate || 'the scheduled effective date'}</strong>. Please prepare to update your daily run sheets and customer schedule from that date.`
+                          : 'Please update your daily run sheets and customer schedule to reflect the updated active services above.'}
                       </p>
                     </td>
                   </tr>
