@@ -36,6 +36,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { PageHeader } from '@/components/ui/page-header';
+import { MAILPLUS_OG_LOGO_DATA_URI } from '@/lib/mailplus-logo-data';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { FranchiseeBillDialog } from '@/components/admin/franchisee-bill-dialog';
 import { RaiseCreditMemoDialog } from '@/components/raise-credit-memo-dialog';
@@ -896,7 +897,7 @@ export function InvoiceRecordClient({
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b-2 border-[#095c7b] pb-5">
               <div className="flex items-center gap-3.5">
                 <img
-                  src="/og-image.jpg"
+                  src={MAILPLUS_OG_LOGO_DATA_URI}
                   alt="MailPlus"
                   className="h-12 w-12 rounded-lg object-cover shadow-xs shrink-0"
                 />

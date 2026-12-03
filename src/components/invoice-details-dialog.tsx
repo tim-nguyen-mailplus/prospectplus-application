@@ -9,6 +9,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { MAILPLUS_OG_LOGO_DATA_URI } from '@/lib/mailplus-logo-data';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -1179,7 +1180,7 @@ export function InvoiceDetailsDialog({
           <div className="flex items-center justify-between border-b-2 border-[#095c7b] pb-4">
             <div className="flex items-center gap-3.5">
               <img
-                src="/og-image.jpg"
+                src={MAILPLUS_OG_LOGO_DATA_URI}
                 alt="MailPlus"
                 className="h-12 w-12 rounded-lg object-cover shadow-xs shrink-0"
               />

@@ -10,6 +10,7 @@ import {
   DialogFooter
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { MAILPLUS_OG_LOGO_DATA_URI } from '@/lib/mailplus-logo-data';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
@@ -7582,7 +7583,7 @@ export function CreateInvoiceWorkbench({
               <div className="flex items-start justify-between border-b-2 border-[#095c7b] pb-3">
                 <div className="flex items-center gap-2.5">
                   <img
-                    src="/og-image.jpg"
+                    src={MAILPLUS_OG_LOGO_DATA_URI}
                     alt="MailPlus"
                     className="h-9 w-9 rounded-md object-cover shadow-xs shrink-0"
                   />

@@ -251,9 +251,7 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
     setConfiguredServices(updated);
 
     const todaySydney = new Date().toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' });
-    const prevServices: ServiceSelection[] = Array.isArray(lead.services) ? lead.services : [];
-    const existedPreviously = prevServices.some((ps) => areSameServiceItem(ps, updated[index], activeServices));
-    if (existedPreviously && val && val > todaySydney && (!effectiveDate || effectiveDate <= todaySydney)) {
+    if (val && val > todaySydney && (!effectiveDate || effectiveDate <= todaySydney)) {
       setEffectiveDate(val);
     }
   };
@@ -289,22 +287,24 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
       const previousServices: ServiceSelection[] = Array.isArray(lead.services) ? lead.services : [];
       const todaySydney = new Date().toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' });
 
-      // If the user set a future Start Date on a modified existing service without changing the bottom Effective Date,
+      // If the user set a future Start Date on any added or modified service without changing the bottom Effective Date,
       // treat that future Start Date as the effective date so Live Active services remain intact until then.
       let resolvedEffectiveDate = effectiveDate;
       if (!resolvedEffectiveDate || resolvedEffectiveDate <= todaySydney) {
-        const futureModifiedStartDates = configuredServices
+        const futureStartDates = configuredServices
           .filter((svc) => {
-            if (!svc.startDate || svc.startDate <= todaySydney) return false;
+            if (!svc.startDate) return false;
+            const ymd = svc.startDate.includes('T') ? svc.startDate.split('T')[0] : svc.startDate;
+            if (ymd <= todaySydney) return false;
             const prev = previousServices.find((ps) => areSameServiceItem(ps, svc, activeServices));
-            if (!prev) return false;
+            if (!prev) return true; // Newly added service with a future start date
             return Number(prev.rate ?? 0) !== Number(svc.rate ?? 0) ||
               JSON.stringify(prev.frequency) !== JSON.stringify(svc.frequency);
           })
           .map((svc) => (svc.startDate!.includes('T') ? svc.startDate!.split('T')[0] : svc.startDate!))
           .sort();
-        if (futureModifiedStartDates.length > 0) {
-          resolvedEffectiveDate = futureModifiedStartDates[0];
+        if (futureStartDates.length > 0) {
+          resolvedEffectiveDate = futureStartDates[0];
         }
       }
 
