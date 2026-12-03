@@ -37,7 +37,8 @@ import type { Address, CheckinQuestion, DiscoveryData, VisitNote, UserProfile } 
 import { useToast } from '@/hooks/use-toast';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { industryCategories, salesReps, MULTISITE_ACCOUNT_MANAGER_UID, isMultisiteCampaign } from '@/lib/constants';
+import { industryCategories, salesReps, MULTISITE_ACCOUNT_MANAGER_UID, MULTISITE_ACCOUNT_MANAGER_EMAIL, isMultisiteCampaign, isMultiSiteBucket } from '@/lib/constants';
+import { resolveMultisiteAccountManager } from '@/services/firebase';
 import { extractContactsFromDiscoveryData } from '@/lib/contact-utils';
 import { getLeadCampaigns, LeadCampaign } from '@/services/lead-campaigns';
 import { addContactToLead, createNewLead, checkForDuplicateLead, updateVisitNote, logActivity, getAllUsers, getAllFranchisees } from '@/services/firebase';
@@ -906,29 +907,26 @@ export function NewLeadForm() {
         }
     }
 
+    const isMultisiteBucketSelected = isMultiSiteBucket(finalValues.bucket);
     const isMultisite = isMultisiteCampaign(finalValues.campaign);
-    if (isMultisite) {
+    if (isMultisite && !isMultisiteBucketSelected) {
         finalValues.bucket = 'account_manager';
     }
 
-    // Resolve Account Manager for UID AR2TfLJJCAQBUVf4IxHa6P3AKqG2
+    // Resolve Account Manager for Michael.OHalloran@mailplus.com.au
     let targetAmForMultisite = values.accountManagerAssigned;
-    if (isMultisite || values.campaign === 'MultiSite' || values.campaign === 'Multisite') {
-        const foundAm = allUsers.find(u => u.uid === MULTISITE_ACCOUNT_MANAGER_UID || (u as any).id === MULTISITE_ACCOUNT_MANAGER_UID);
+    let targetAmUidForMultisite: string | undefined = undefined;
+    if (isMultisite || isMultisiteBucketSelected || values.campaign === 'MultiSite' || values.campaign === 'Multisite') {
+        const foundAm = allUsers.find(
+            u => (u.email || '').toLowerCase() === MULTISITE_ACCOUNT_MANAGER_EMAIL.toLowerCase() || u.uid === MULTISITE_ACCOUNT_MANAGER_UID || (u as any).id === MULTISITE_ACCOUNT_MANAGER_UID
+        );
         if (foundAm) {
             targetAmForMultisite = foundAm.displayName || `${foundAm.firstName || ''} ${foundAm.lastName || ''}`.trim() || MULTISITE_ACCOUNT_MANAGER_UID;
+            targetAmUidForMultisite = foundAm.uid || (foundAm as any).id || MULTISITE_ACCOUNT_MANAGER_UID;
         } else {
-            try {
-                const amSnap = await getDoc(doc(firestore, 'users', MULTISITE_ACCOUNT_MANAGER_UID));
-                if (amSnap.exists()) {
-                    const amData = amSnap.data();
-                    targetAmForMultisite = amData.displayName || `${amData.firstName || ''} ${amData.lastName || ''}`.trim() || MULTISITE_ACCOUNT_MANAGER_UID;
-                } else {
-                    targetAmForMultisite = MULTISITE_ACCOUNT_MANAGER_UID;
-                }
-            } catch (e) {
-                targetAmForMultisite = MULTISITE_ACCOUNT_MANAGER_UID;
-            }
+            const resolved = await resolveMultisiteAccountManager();
+            targetAmForMultisite = resolved.displayName;
+            targetAmUidForMultisite = resolved.uid;
         }
     }
 
@@ -942,14 +940,16 @@ export function NewLeadForm() {
     }
     
     let finalSalesRep = undefined;
-    if (finalValues.campaign === 'Outbound' || finalValues.campaign === 'Door-to-Door') {
+    if (isMultisiteBucketSelected || isMultisite) {
+        finalSalesRep = targetAmForMultisite;
+    } else if (finalValues.campaign === 'Outbound' || finalValues.campaign === 'Door-to-Door') {
         finalSalesRep = Math.random() < 0.5 ? "Lee Russell" : "Kerina Helliwell";
-    } else if (isMultisite || finalValues.campaign === 'MultiSite' || finalValues.campaign === 'Multisite' || finalValues.campaign === 'Account Manager Generated') {
-        finalSalesRep = isMultisite ? targetAmForMultisite : (values.accountManagerAssigned || targetAmForMultisite);
+    } else if (finalValues.campaign === 'MultiSite' || finalValues.campaign === 'Multisite' || finalValues.campaign === 'Account Manager Generated') {
+        finalSalesRep = values.accountManagerAssigned || targetAmForMultisite;
     }
     
-    const finalAccountManager = (isMultisite || finalValues.campaign === 'MultiSite' || finalValues.campaign === 'Multisite' || finalValues.campaign === 'Account Manager Generated') 
-        ? (isMultisite ? targetAmForMultisite : (values.accountManagerAssigned || targetAmForMultisite)) 
+    const finalAccountManager = (isMultisiteBucketSelected || isMultisite || finalValues.campaign === 'MultiSite' || finalValues.campaign === 'Multisite' || finalValues.campaign === 'Account Manager Generated') 
+        ? ((isMultisite || isMultisiteBucketSelected) ? targetAmForMultisite : (values.accountManagerAssigned || targetAmForMultisite)) 
         : undefined;
 
     const selectedFranchiseeObj = matchedFranchisees.find(f => f.internalId === values.franchisee) || franchisees.find(f => f.internalId === values.franchisee);
@@ -1077,11 +1077,15 @@ export function NewLeadForm() {
                 assignmentUpdates.bucket = finalValues.bucket;
             }
         }
-        if (isMultisite || finalValues.campaign === 'MultiSite' || finalValues.campaign === 'Multisite') {
+        if (isMultisiteBucketSelected || isMultisite || finalValues.campaign === 'MultiSite' || finalValues.campaign === 'Multisite') {
             assignmentUpdates.salesRepAssigned = finalSalesRep || targetAmForMultisite;
             assignmentUpdates.accountManagerAssigned = finalAccountManager || targetAmForMultisite;
+            if (targetAmUidForMultisite) {
+                assignmentUpdates.accountManagerUid = targetAmUidForMultisite;
+                assignmentUpdates.assignedTo = targetAmUidForMultisite;
+            }
             assignmentUpdates.campaign = finalValues.campaign || 'MultiSite';
-            assignmentUpdates.bucket = 'account_manager';
+            assignmentUpdates.bucket = isMultisiteBucketSelected ? 'multisite' : 'account_manager';
         } else if (finalValues.campaign === 'Outbound') {
             if (!isFranchiseeRole || isPriority) {
                 assignmentUpdates.dialerAssigned = finalDialer || '';

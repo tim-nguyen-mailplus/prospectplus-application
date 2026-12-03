@@ -3,7 +3,7 @@
 import { firestore } from '@/lib/firebase'
 import { doc, getDoc, setDoc, updateDoc, writeBatch } from 'firebase/firestore'
 import { Lead } from '@/lib/types'
-import { logActivity } from '@/services/firebase'
+import { logActivity, resolveMultisiteAccountManager } from '@/services/firebase'
 
 export interface BulkLinkResult {
   success: boolean
@@ -59,6 +59,7 @@ export async function bulkLinkLeadsToParent(
 
     const parentName = parentData.companyName || parentData.company_name || 'Parent Account'
     const nowIso = new Date().toISOString()
+    const multisiteAm = await resolveMultisiteAccountManager()
 
     // 2. Ensure Parent Record has parent flags set
     const parentCompanyRef = doc(firestore, 'companies', parentLeadId)
@@ -73,6 +74,10 @@ export async function bulkLinkLeadsToParent(
         accountType: 'parent',
         bucket: 'multisite',
         campaign: 'MultiSite',
+        accountManagerAssigned: multisiteAm.displayName,
+        salesRepAssigned: multisiteAm.displayName,
+        accountManagerUid: multisiteAm.uid,
+        assignedTo: multisiteAm.uid,
         updatedAt: nowIso,
       },
       { merge: true }
@@ -86,6 +91,10 @@ export async function bulkLinkLeadsToParent(
         accountType: 'parent',
         bucket: 'multisite',
         campaign: 'MultiSite',
+        accountManagerAssigned: multisiteAm.displayName,
+        salesRepAssigned: multisiteAm.displayName,
+        accountManagerUid: multisiteAm.uid,
+        assignedTo: multisiteAm.uid,
         updatedAt: nowIso,
       })
     }
@@ -109,6 +118,10 @@ export async function bulkLinkLeadsToParent(
             isChildSite: true,
             bucket: 'multisite',
             campaign: 'MultiSite',
+            accountManagerAssigned: multisiteAm.displayName,
+            salesRepAssigned: multisiteAm.displayName,
+            accountManagerUid: multisiteAm.uid,
+            assignedTo: multisiteAm.uid,
             linkedByName: userEmail || 'Superadmin',
             updatedAt: nowIso,
           })
@@ -123,6 +136,10 @@ export async function bulkLinkLeadsToParent(
             isChildSite: true,
             bucket: 'multisite',
             campaign: 'MultiSite',
+            accountManagerAssigned: multisiteAm.displayName,
+            salesRepAssigned: multisiteAm.displayName,
+            accountManagerUid: multisiteAm.uid,
+            assignedTo: multisiteAm.uid,
             linkedByName: userEmail || 'Superadmin',
             updatedAt: nowIso,
           })

@@ -16,7 +16,65 @@ import { generateRandomAlphanumeric } from '@/lib/prospect-plus-id';
 import { deactivateLocalMileAccessForLead } from './localmile-deactivation';
 import { deactivateMailPlusCustomerForLead } from './mailplus-customer-deactivation';
 import { REVERSE_OUTCOME_TO_STATUS_MAP } from '@/lib/status-outcome-mapping';
-import { MULTISITE_ACCOUNT_MANAGER_UID, isMultisiteCampaign } from '@/lib/constants';
+import {
+    MULTISITE_ACCOUNT_MANAGER_UID,
+    MULTISITE_ACCOUNT_MANAGER_EMAIL,
+    MULTISITE_ACCOUNT_MANAGER_FALLBACK_NAME,
+    isMultisiteCampaign,
+    isMultiSiteBucket,
+} from '@/lib/constants';
+
+let cachedMultisiteAm: { uid: string; displayName: string; email: string } | null = null;
+
+/**
+ * Resolves the MultiSite Account Manager user (Michael.OHalloran@mailplus.com.au),
+ * caching the result for subsequent calls.
+ */
+async function resolveMultisiteAccountManager(): Promise<{ uid: string; displayName: string; email: string }> {
+    if (cachedMultisiteAm) return cachedMultisiteAm;
+
+    try {
+        const usersRef = collection(firestore, 'users');
+        const emailSnap = await getDocs(
+            query(
+                usersRef,
+                where('email', 'in', [MULTISITE_ACCOUNT_MANAGER_EMAIL, MULTISITE_ACCOUNT_MANAGER_EMAIL.toLowerCase()]),
+                limit(1)
+            )
+        );
+        if (!emailSnap.empty) {
+            const docSnap = emailSnap.docs[0];
+            const data = docSnap.data();
+            const displayName = data.displayName || `${data.firstName || ''} ${data.lastName || ''}`.trim() || MULTISITE_ACCOUNT_MANAGER_FALLBACK_NAME;
+            cachedMultisiteAm = {
+                uid: data.uid || docSnap.id,
+                displayName,
+                email: data.email || MULTISITE_ACCOUNT_MANAGER_EMAIL,
+            };
+            return cachedMultisiteAm;
+        }
+
+        const uidSnap = await getDoc(doc(firestore, 'users', MULTISITE_ACCOUNT_MANAGER_UID));
+        if (uidSnap.exists()) {
+            const data = uidSnap.data();
+            const displayName = data.displayName || `${data.firstName || ''} ${data.lastName || ''}`.trim() || MULTISITE_ACCOUNT_MANAGER_FALLBACK_NAME;
+            cachedMultisiteAm = {
+                uid: data.uid || uidSnap.id,
+                displayName,
+                email: data.email || MULTISITE_ACCOUNT_MANAGER_EMAIL,
+            };
+            return cachedMultisiteAm;
+        }
+    } catch (e) {
+        console.warn('Could not resolve MultiSite Account Manager user doc:', e);
+    }
+
+    return {
+        uid: MULTISITE_ACCOUNT_MANAGER_UID,
+        displayName: MULTISITE_ACCOUNT_MANAGER_FALLBACK_NAME,
+        email: MULTISITE_ACCOUNT_MANAGER_EMAIL,
+    };
+}
 import { calculateMonthlyValue } from '@/lib/mrr';
 import { registerFranchiseesInCache } from '@/lib/franchisee-resolver';
 
@@ -2421,6 +2479,16 @@ async function updateLeadSingleBucket(
             updates.accountManagerAssigned = options?.assignee || "Kerry O'Neill";
         }
 
+        let resolvedMultisiteAmName: string | null = null;
+        if (isMultiSiteBucket(newBucket)) {
+            const multisiteAm = await resolveMultisiteAccountManager();
+            resolvedMultisiteAmName = multisiteAm.displayName;
+            updates.accountManagerAssigned = multisiteAm.displayName;
+            updates.salesRepAssigned = multisiteAm.displayName;
+            updates.accountManagerUid = multisiteAm.uid;
+            updates.assignedTo = multisiteAm.uid;
+        }
+
         await updateDoc(leadRef, updates);
 
         // Log bucket history
@@ -2435,7 +2503,9 @@ async function updateLeadSingleBucket(
         // Log activity note
         const isDataMgmt = Boolean(options?.isDataManagement || options?.source === 'data_management' || (reason && reason.toLowerCase().includes('data management')));
         let logNotes = `Bucket changed from ${oldBucket || 'unassigned'} to ${newBucket} via Data Management${reason ? ` (${reason})` : ''}`;
-        if (options?.assignee) {
+        if (resolvedMultisiteAmName) {
+            logNotes = `Bucket changed to ${newBucket} and automatically assigned to ${resolvedMultisiteAmName}${reason ? ` (${reason})` : ''}`;
+        } else if (options?.assignee) {
             logNotes = `Bucket changed to ${newBucket} and assigned to ${options.assignee} via Data Management${reason ? ` (${reason})` : ''}`;
         }
 
@@ -2984,6 +3054,13 @@ async function updateLeadDetails(
     }
     if (newLeadData.dialerAssigned !== undefined && newLeadData.dialerAssigned !== (oldLead as any).dialerAssigned) {
         dataToSave.assignedToDialerAt = now;
+    }
+    if (dataToSave.bucket && isMultiSiteBucket(dataToSave.bucket)) {
+        const multisiteAm = await resolveMultisiteAccountManager();
+        dataToSave.accountManagerAssigned = multisiteAm.displayName;
+        dataToSave.salesRepAssigned = multisiteAm.displayName;
+        (dataToSave as any).accountManagerUid = multisiteAm.uid;
+        (dataToSave as any).assignedTo = multisiteAm.uid;
     }
 
     const fieldDiffs: string[] = [];
@@ -4103,12 +4180,23 @@ async function bulkMoveLeadsToBucket(data: any): Promise<void> {
         console.error("Failed to fetch old buckets:", e);
     }
 
+    const isMultisiteTarget = isMultiSiteBucket(newBucket);
+    const multisiteAm = isMultisiteTarget ? await resolveMultisiteAccountManager() : null;
+
     data.leadIds.forEach((id: string) => {
         const updatePayload: any = {
             fieldSales: data.fieldSales || newBucket === 'field_sales',
-            dialerAssigned: data.assigneeDisplayName,
             bucket: newBucket
         };
+        if (data.assigneeDisplayName !== undefined) {
+            updatePayload.dialerAssigned = data.assigneeDisplayName;
+        }
+        if (isMultisiteTarget && multisiteAm) {
+            updatePayload.accountManagerAssigned = multisiteAm.displayName;
+            updatePayload.salesRepAssigned = multisiteAm.displayName;
+            updatePayload.accountManagerUid = multisiteAm.uid;
+            updatePayload.assignedTo = multisiteAm.uid;
+        }
         if (newBucket === 'lpo_plus') {
             updatePayload.lpoPlusOpportunity = true;
             updatePayload.status = 'LPO Opportunity';
@@ -4127,6 +4215,9 @@ async function bulkMoveLeadsToBucket(data: any): Promise<void> {
 
 async function bulkAssignUnassignedLeads(leadIds: string[], newBucket: string, assignmentMap: Record<string, string>, author: string): Promise<void> {
     const batch = writeBatch(firestore);
+    const isMultisiteTarget = isMultiSiteBucket(newBucket);
+    const multisiteAm = isMultisiteTarget ? await resolveMultisiteAccountManager() : null;
+
     leadIds.forEach(id => {
         const updateData: any = { bucket: newBucket };
         if (newBucket === 'outbound') updateData.dialerAssigned = assignmentMap[id];
@@ -4135,6 +4226,12 @@ async function bulkAssignUnassignedLeads(leadIds: string[], newBucket: string, a
         if (newBucket === 'account_manager') updateData.accountManagerAssigned = assignmentMap[id];
         if (newBucket === 'customer_success') updateData.customerSuccessAssigned = assignmentMap[id];
         if (newBucket === 'lpo_network') updateData.accountManagerAssigned = assignmentMap[id] || "Kerry O'Neill";
+        if (isMultisiteTarget && multisiteAm) {
+            updateData.accountManagerAssigned = multisiteAm.displayName;
+            updateData.salesRepAssigned = multisiteAm.displayName;
+            updateData.accountManagerUid = multisiteAm.uid;
+            updateData.assignedTo = multisiteAm.uid;
+        }
 
         batch.update(doc(firestore, 'leads', id), updateData);
         addBucketChangeToBatch(batch, id, 'unassigned', newBucket, author);
@@ -4149,6 +4246,8 @@ async function bulkReassignLeads(
     author: string,
     leadCurrentBuckets?: Record<string, string>
 ): Promise<void> {
+    const isMultisiteTarget = isMultiSiteBucket(newBucket);
+    const multisiteAm = isMultisiteTarget ? await resolveMultisiteAccountManager() : null;
     const chunkSize = 450;
     for (let i = 0; i < leadIds.length; i += chunkSize) {
         const chunk = leadIds.slice(i, i + chunkSize);
@@ -4162,6 +4261,12 @@ async function bulkReassignLeads(
             if (newBucket === 'account_manager') updateData.accountManagerAssigned = assignmentMap[id] || '';
             if (newBucket === 'customer_success') updateData.customerSuccessAssigned = assignmentMap[id] || '';
             if (newBucket === 'lpo_network') updateData.accountManagerAssigned = assignmentMap[id] || "Kerry O'Neill";
+            if (isMultisiteTarget && multisiteAm) {
+                updateData.accountManagerAssigned = multisiteAm.displayName;
+                updateData.salesRepAssigned = multisiteAm.displayName;
+                updateData.accountManagerUid = multisiteAm.uid;
+                updateData.assignedTo = multisiteAm.uid;
+            }
 
             batch.update(doc(firestore, 'leads', id), updateData);
             const oldBucket = leadCurrentBuckets?.[id] || 'unassigned';
@@ -4786,17 +4891,10 @@ async function createChildSiteLead(
         console.warn("Could not fetch parent lead data for NetSuite sync", e);
     }
 
-    // Resolve Account Manager for UID AR2TfLJJCAQBUVf4IxHa6P3AKqG2
-    let targetAmName = MULTISITE_ACCOUNT_MANAGER_UID;
-    try {
-        const amSnap = await getDoc(doc(firestore, 'users', MULTISITE_ACCOUNT_MANAGER_UID));
-        if (amSnap.exists()) {
-            const amData = amSnap.data();
-            targetAmName = amData.displayName || `${amData.firstName || ''} ${amData.lastName || ''}`.trim() || MULTISITE_ACCOUNT_MANAGER_UID;
-        }
-    } catch (e) {
-        console.warn("Could not fetch Account Manager user doc in createChildSiteLead", e);
-    }
+    // Resolve Account Manager for Michael.OHalloran@mailplus.com.au
+    const multisiteAm = await resolveMultisiteAccountManager();
+    const targetAmName = multisiteAm.displayName;
+    const targetAmUid = multisiteAm.uid;
 
     const resolvedCustomerPhone = companyPhone || localManager.phone || parentLeadData.customerPhone || '1300656595';
     const resolvedCustomerEmail = companyEmail || localManager.email || parentLeadData.customerServiceEmail || 'abc@abc.com';
@@ -4825,8 +4923,8 @@ async function createChildSiteLead(
         parentCustomer: parentLeadId,
         dialerAssigned: parentLeadData.dialerAssigned || '',
         bucket: 'multisite',
-        accountManagerUid: MULTISITE_ACCOUNT_MANAGER_UID,
-        assignedTo: MULTISITE_ACCOUNT_MANAGER_UID,
+        accountManagerUid: targetAmUid,
+        assignedTo: targetAmUid,
     };
 
     const nsResult = await postCreateChildLeadToNetSuite(netSuitePayload);
@@ -4843,8 +4941,8 @@ async function createChildSiteLead(
         ...(nsResult.salesRecordInternalId ? { salesRecordInternalId: nsResult.salesRecordInternalId } : {}),
         address: siteAddress,
         bucket: 'multisite',
-        accountManagerUid: MULTISITE_ACCOUNT_MANAGER_UID,
-        assignedTo: MULTISITE_ACCOUNT_MANAGER_UID,
+        accountManagerUid: targetAmUid,
+        assignedTo: targetAmUid,
         accountManagerAssigned: targetAmName,
         salesRepAssigned: targetAmName,
         customerServiceEmail: resolvedCustomerEmail,
@@ -6067,6 +6165,7 @@ export {
     updateLeadCommReg,
     updateUserRoute,
     bulkMoveLeadsToBucket,
+    resolveMultisiteAccountManager,
     bulkMoveLeadsToNurtureCampaign,
     deleteLeadsByCampaign,
     updateContactSendEmail,

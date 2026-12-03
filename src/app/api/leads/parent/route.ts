@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { canAssignToAm } from '@/lib/leave-utils';
-import { MULTISITE_ACCOUNT_MANAGER_UID, isMultisiteCampaign } from '@/lib/constants';
+import { MULTISITE_ACCOUNT_MANAGER_UID, isMultisiteCampaign, isMultiSiteBucket } from '@/lib/constants';
+import { resolveMultisiteAccountManagerAdmin } from '@/lib/multisite-server';
 
 const db = getFirestore(adminApp);
 const API_KEY = process.env.PROSPECTPLUS_API_KEY;
@@ -122,7 +123,7 @@ export async function POST(req: NextRequest) {
       routingNote = `No territory matched. Defaulted to MailPlus Pty Ltd (Out of Territory).`;
     }
 
-    const isMultisite = isMultisiteCampaign(body.campaign) || Boolean(body.parentLeadId);
+    const isMultisite = isMultisiteCampaign(body.campaign) || Boolean(body.parentLeadId) || isMultiSiteBucket(body.bucket);
 
     // Assign Account Manager
     let assignedAccountManager = isMultisite ? MULTISITE_ACCOUNT_MANAGER_UID : (body.accountManagerAssigned || null);
@@ -130,50 +131,58 @@ export async function POST(req: NextRequest) {
     let accountManagerCalendly: string | null = null;
     let accountManagerEmail: string | null = null;
 
-    try {
-      const usersRef = db.collection('users');
-      if (!assignedAccountManager) {
-        const amQuery = usersRef.where('assignedRoles', 'array-contains', 'Account Manager');
-        const amSnap = await amQuery.get();
-        if (!amSnap.empty) {
-          const amUsers = amSnap.docs.map(docSnap => ({ id: docSnap.id, data: docSnap.data() })).filter(u => canAssignToAm(u.data as any));
-          if (amUsers.length > 0) {
-            const randomAm = amUsers[Math.floor(Math.random() * amUsers.length)];
-            assignedAccountManager = randomAm.id;
-            accountManagerName = randomAm.data.displayName || `${randomAm.data.firstName || ''} ${randomAm.data.lastName || ''}`.trim() || 'Unknown';
-            accountManagerCalendly = randomAm.data.calendlyLink || randomAm.data.calendly || null;
-            accountManagerEmail = randomAm.data.email || null;
-            routingNote += ` Randomly assigned Account Manager: ${accountManagerName}.`;
+    if (isMultisite) {
+      const multisiteAm = await resolveMultisiteAccountManagerAdmin(db);
+      assignedAccountManager = multisiteAm.uid;
+      accountManagerName = multisiteAm.displayName;
+      accountManagerCalendly = multisiteAm.calendlyLink;
+      accountManagerEmail = multisiteAm.email;
+    } else {
+      try {
+        const usersRef = db.collection('users');
+        if (!assignedAccountManager) {
+          const amQuery = usersRef.where('assignedRoles', 'array-contains', 'Account Manager');
+          const amSnap = await amQuery.get();
+          if (!amSnap.empty) {
+            const amUsers = amSnap.docs.map(docSnap => ({ id: docSnap.id, data: docSnap.data() })).filter(u => canAssignToAm(u.data as any));
+            if (amUsers.length > 0) {
+              const randomAm = amUsers[Math.floor(Math.random() * amUsers.length)];
+              assignedAccountManager = randomAm.id;
+              accountManagerName = randomAm.data.displayName || `${randomAm.data.firstName || ''} ${randomAm.data.lastName || ''}`.trim() || 'Unknown';
+              accountManagerCalendly = randomAm.data.calendlyLink || randomAm.data.calendly || null;
+              accountManagerEmail = randomAm.data.email || null;
+              routingNote += ` Randomly assigned Account Manager: ${accountManagerName}.`;
+            } else {
+              routingNote += ` No active Account Managers found in system for assignment.`;
+            }
           } else {
-            routingNote += ` No active Account Managers found in system for assignment.`;
+            routingNote += ` No Account Managers found in system for assignment.`;
           }
         } else {
-          routingNote += ` No Account Managers found in system for assignment.`;
-        }
-      } else {
-        const amDoc = await db.collection('users').doc(assignedAccountManager).get();
-        if (amDoc.exists) {
-          const data = amDoc.data()!;
-          accountManagerName = data.displayName || `${data.firstName || ''} ${data.lastName || ''}`.trim() || 'Unknown';
-          accountManagerCalendly = data.calendlyLink || data.calendly || null;
-          accountManagerEmail = data.email || null;
-        } else {
-          const nameQuery = usersRef.where('displayName', '==', assignedAccountManager).limit(1);
-          const nameSnap = await nameQuery.get();
-          if (!nameSnap.empty) {
-            const data = nameSnap.docs[0].data();
-            assignedAccountManager = nameSnap.docs[0].id;
+          const amDoc = await db.collection('users').doc(assignedAccountManager).get();
+          if (amDoc.exists) {
+            const data = amDoc.data()!;
             accountManagerName = data.displayName || `${data.firstName || ''} ${data.lastName || ''}`.trim() || 'Unknown';
             accountManagerCalendly = data.calendlyLink || data.calendly || null;
             accountManagerEmail = data.email || null;
           } else {
-            accountManagerName = assignedAccountManager;
+            const nameQuery = usersRef.where('displayName', '==', assignedAccountManager).limit(1);
+            const nameSnap = await nameQuery.get();
+            if (!nameSnap.empty) {
+              const data = nameSnap.docs[0].data();
+              assignedAccountManager = nameSnap.docs[0].id;
+              accountManagerName = data.displayName || `${data.firstName || ''} ${data.lastName || ''}`.trim() || 'Unknown';
+              accountManagerCalendly = data.calendlyLink || data.calendly || null;
+              accountManagerEmail = data.email || null;
+            } else {
+              accountManagerName = assignedAccountManager;
+            }
           }
         }
+      } catch (err) {
+        console.warn('Failed to assign or fetch account manager', err);
+        if (!accountManagerName && assignedAccountManager) accountManagerName = assignedAccountManager;
       }
-    } catch (err) {
-      console.warn('Failed to assign or fetch account manager', err);
-      if (!accountManagerName && assignedAccountManager) accountManagerName = assignedAccountManager;
     }
 
     // Build the lead data
@@ -198,8 +207,8 @@ export async function POST(req: NextRequest) {
       ...(potentialFranchisees && { potentialFranchisees }),
       accountManagerAssigned: isMultisite ? (accountManagerName || MULTISITE_ACCOUNT_MANAGER_UID) : (accountManagerName || assignedAccountManager || undefined),
       salesRepAssigned: isMultisite ? (accountManagerName || MULTISITE_ACCOUNT_MANAGER_UID) : (body.salesRepAssigned || undefined),
-      accountManagerUid: isMultisite ? MULTISITE_ACCOUNT_MANAGER_UID : (assignedAccountManager || undefined),
-      assignedTo: isMultisite ? MULTISITE_ACCOUNT_MANAGER_UID : undefined,
+      accountManagerUid: isMultisite ? (assignedAccountManager || MULTISITE_ACCOUNT_MANAGER_UID) : (assignedAccountManager || undefined),
+      assignedTo: isMultisite ? (assignedAccountManager || MULTISITE_ACCOUNT_MANAGER_UID) : undefined,
       bucket: isMultisite ? 'multisite' : (body.bucket || 'inbound'),
       dateLeadEntered: new Date().toISOString(),
       createdAt: FieldValue.serverTimestamp(),

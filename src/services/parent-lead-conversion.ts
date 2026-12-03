@@ -3,7 +3,8 @@
 import { firestore } from '@/lib/firebase';
 import { collection, doc, getDoc, setDoc, updateDoc, query, where, getDocs, serverTimestamp } from 'firebase/firestore';
 import { Lead } from '@/lib/types';
-import { logActivity } from '@/services/firebase';
+import { logActivity, resolveMultisiteAccountManager } from '@/services/firebase';
+import { isMultiSiteBucket } from '@/lib/constants';
 
 /**
  * Converts a Parent Lead in the 'leads' collection into a Parent Signed Customer in the 'companies' collection,
@@ -41,6 +42,10 @@ export async function convertParentLeadToSignedCustomer(parentLeadId: string, ch
         // 2. Ensure Parent Signed Customer exists in 'companies' collection
         const companyRef = doc(firestore, 'companies', parentLeadId);
 
+        const isLpoParent = parentData.bucket === 'lpo_network' || parentData.bucket === 'LPO Network' || parentData.lpoLeadId || parentData.linkedLpoLeadId || /(\bLPO\b|Post Office)/i.test(parentData.companyName || parentData.company_name || '');
+        const resolvedBucket = isLpoParent ? 'lpo_network' : (parentData.bucket || 'multisite');
+        const multisiteAm = isMultiSiteBucket(resolvedBucket) ? await resolveMultisiteAccountManager() : null;
+
         const parentCompanyPayload: any = {
             id: parentLeadId,
             companyName: parentData.companyName || parentData.company_name || 'Parent Corporate Account',
@@ -50,8 +55,13 @@ export async function convertParentLeadToSignedCustomer(parentLeadId: string, ch
             isParentLead: true,
             accountType: 'parent',
             prospectPlusId: parentData.prospectPlusId || parentLeadId,
-            accountManagerAssigned: (parentData.bucket === 'lpo_network' || parentData.bucket === 'LPO Network' || parentData.lpoLeadId || parentData.linkedLpoLeadId || /(\bLPO\b|Post Office)/i.test(parentData.companyName || parentData.company_name || '')) ? "Kerry O'Neill" : (parentData.accountManagerAssigned || 'MultiSite Account Manager'),
-            bucket: (parentData.bucket === 'lpo_network' || parentData.bucket === 'LPO Network' || parentData.lpoLeadId || parentData.linkedLpoLeadId || /(\bLPO\b|Post Office)/i.test(parentData.companyName || parentData.company_name || '')) ? 'lpo_network' : (parentData.bucket || 'multisite'),
+            accountManagerAssigned: isLpoParent ? "Kerry O'Neill" : (multisiteAm ? multisiteAm.displayName : (parentData.accountManagerAssigned || 'MultiSite Account Manager')),
+            ...(multisiteAm ? {
+                salesRepAssigned: multisiteAm.displayName,
+                accountManagerUid: multisiteAm.uid,
+                assignedTo: multisiteAm.uid,
+            } : {}),
+            bucket: resolvedBucket,
             franchisee: parentData.franchisee || 'MailPlus Pty Ltd',
             franchiseeName: parentData.franchiseeName || 'MailPlus Pty Ltd',
             leadType: parentData.leadType || 'Service',

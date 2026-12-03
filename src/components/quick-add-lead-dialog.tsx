@@ -27,7 +27,8 @@ import { createNewLead, checkForDuplicateLead, getAllFranchisees } from '@/servi
 import { useAuth } from '@/hooks/use-auth';
 import { canManageSpecialCustomers } from '@/lib/lead-permissions';
 import { useRouter } from 'next/navigation';
-import { MULTISITE_ACCOUNT_MANAGER_UID, isMultisiteCampaign } from '@/lib/constants';
+import { MULTISITE_ACCOUNT_MANAGER_UID, isMultisiteCampaign, isMultiSiteBucket } from '@/lib/constants';
+import { resolveMultisiteAccountManager } from '@/services/firebase';
 import { firestore } from '@/lib/firebase';
 import { doc, getDoc } from 'firebase/firestore';
 import { PlusCircle, Camera, ShieldCheck } from 'lucide-react';
@@ -361,21 +362,14 @@ export function QuickAddLeadDialog({ isOpen, onOpenChange }: QuickAddLeadDialogP
 
     try {
         const defaultCampaign = userProfile.activeRole?.includes('Field Sales') ? 'Door-to-Door' : (userProfile.activeRole === 'Franchisee' || userProfile.activeRole?.toLowerCase() === 'franchisee' ? 'Franchisee Generated' : 'Outbound');
-        const isMultisite = isMultisiteCampaign(defaultCampaign) || bucket === 'multisite';
+        const isMultisite = isMultisiteCampaign(defaultCampaign) || isMultiSiteBucket(bucket);
 
         let targetAmName: string | undefined = undefined;
+        let targetAmUid: string | undefined = undefined;
         if (isMultisite) {
-            try {
-                const amSnap = await getDoc(doc(firestore, 'users', MULTISITE_ACCOUNT_MANAGER_UID));
-                if (amSnap.exists()) {
-                    const amData = amSnap.data();
-                    targetAmName = amData.displayName || `${amData.firstName || ''} ${amData.lastName || ''}`.trim() || MULTISITE_ACCOUNT_MANAGER_UID;
-                } else {
-                    targetAmName = MULTISITE_ACCOUNT_MANAGER_UID;
-                }
-            } catch (e) {
-                targetAmName = MULTISITE_ACCOUNT_MANAGER_UID;
-            }
+            const multisiteAm = await resolveMultisiteAccountManager();
+            targetAmName = multisiteAm.displayName;
+            targetAmUid = multisiteAm.uid;
         }
 
         const targetBucket = isMultisite ? 'multisite' : (isFranchiseeRole ? (bucket || 'outbound') : (userProfile.activeRole === 'Outbound Admin' ? 'outbound' : bucket));
@@ -442,6 +436,8 @@ export function QuickAddLeadDialog({ isOpen, onOpenChange }: QuickAddLeadDialogP
             bucket: targetBucket,
             accountManagerAssigned: isMultisite ? targetAmName : undefined,
             salesRepAssigned: isMultisite ? targetAmName : undefined,
+            accountManagerUid: isMultisite ? targetAmUid : undefined,
+            assignedTo: isMultisite ? targetAmUid : undefined,
             franchiseeInternalId,
             franchiseeName,
             isZeeCreated: isFranchiseeRole,

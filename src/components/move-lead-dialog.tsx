@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import type { Lead, UserProfile } from '@/lib/types'
 import { getAllUsers, bulkMoveLeadsToBucket } from '@/services/firebase'
+import { isMultiSiteBucket, MULTISITE_ACCOUNT_MANAGER_EMAIL, MULTISITE_ACCOUNT_MANAGER_UID, MULTISITE_ACCOUNT_MANAGER_FALLBACK_NAME } from '@/lib/constants'
 import { canAssignToAm } from '@/lib/leave-utils'
 import { useToast } from '@/hooks/use-toast'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog'
@@ -27,12 +28,24 @@ export function MoveLeadDialog({ leads, isOpen, onOpenChange, onLeadsMoved, targ
     const [isMoving, setIsMoving] = useState(false);
     const { toast } = useToast();
     
+    const isMultisiteTarget = isMultiSiteBucket(targetBucket);
+
     useEffect(() => {
         const fetchUsers = async () => {
             if (!isOpen) return;
 
             setIsLoadingUsers(true);
             const allUsers = await getAllUsers();
+            if (isMultisiteTarget) {
+                const michael = allUsers.find(
+                    u => (u.email || '').toLowerCase() === MULTISITE_ACCOUNT_MANAGER_EMAIL.toLowerCase() || u.uid === MULTISITE_ACCOUNT_MANAGER_UID
+                );
+                const resolvedName = michael?.displayName || MULTISITE_ACCOUNT_MANAGER_FALLBACK_NAME;
+                setUsers(michael ? [michael] : []);
+                setSelectedUser(resolvedName);
+                setIsLoadingUsers(false);
+                return;
+            }
             const filteredUsers = allUsers.filter(u => {
                 if (targetBucket === 'field' || targetBucket === 'field_sales') {
                     return u.assignedRoles?.includes('Field Sales') || u.assignedRoles?.includes('Dashback') || u.assignedRoles?.includes('admin');
@@ -60,7 +73,7 @@ export function MoveLeadDialog({ leads, isOpen, onOpenChange, onLeadsMoved, targ
             setIsLoadingUsers(false);
         };
         fetchUsers();
-    }, [isOpen, targetBucket]);
+    }, [isOpen, targetBucket, isMultisiteTarget]);
 
     const handleMoveLeads = async () => {
         if (leads.length === 0 || !selectedUser) {
@@ -106,6 +119,11 @@ export function MoveLeadDialog({ leads, isOpen, onOpenChange, onLeadsMoved, targ
                 <div className="space-y-4 py-4">
                     <div className="space-y-2">
                         <Label>Assign To</Label>
+                        {isMultisiteTarget ? (
+                            <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
+                                Automatically assigned to <span className="font-semibold">{selectedUser || MULTISITE_ACCOUNT_MANAGER_FALLBACK_NAME}</span> ({MULTISITE_ACCOUNT_MANAGER_EMAIL})
+                            </div>
+                        ) : (
                          <Select value={selectedUser} onValueChange={setSelectedUser}>
                             <SelectTrigger disabled={isLoadingUsers}>
                                 <SelectValue placeholder={isLoadingUsers ? 'Loading users...' : `Select a ${repType}`} />
@@ -118,6 +136,7 @@ export function MoveLeadDialog({ leads, isOpen, onOpenChange, onLeadsMoved, targ
                                 ))}
                             </SelectContent>
                          </Select>
+                        )}
                     </div>
                 </div>
                 <DialogFooter>

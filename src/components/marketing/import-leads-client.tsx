@@ -27,7 +27,7 @@ import { collection, getDocs, getDoc, doc, writeBatch, serverTimestamp, query, w
 import { canAssignToAm } from '@/lib/leave-utils';
 import { evaluateDuplicateScore, extractCoreBrandName, normalizeCompanyName, cleanAbn } from '@/lib/duplicate-detector';
 import { getLeadCampaigns, LeadCampaign } from '@/services/lead-campaigns';
-import { MULTISITE_ACCOUNT_MANAGER_UID, isMultisiteCampaign } from '@/lib/constants';
+import { MULTISITE_ACCOUNT_MANAGER_UID, MULTISITE_ACCOUNT_MANAGER_EMAIL, MULTISITE_ACCOUNT_MANAGER_FALLBACK_NAME, isMultisiteCampaign, isMultiSiteBucket } from '@/lib/constants';
 import { rekeyLeadToNetSuite } from '@/services/rekey-lead';
 import { cn } from '@/lib/utils';
 
@@ -1380,12 +1380,15 @@ export function ImportLeadsClient() {
           return selected;
         };
 
-        if (isMultisite || selectedBucket === 'multisite') {
+        if (isMultisite || isMultiSiteBucket(selectedBucket)) {
           leadData.bucket = 'multisite';
-          leadData.accountManagerUid = MULTISITE_ACCOUNT_MANAGER_UID;
-          leadData.assignedTo = MULTISITE_ACCOUNT_MANAGER_UID;
-          const foundAm = allUsers.find(u => (u as any).id === MULTISITE_ACCOUNT_MANAGER_UID || u.uid === MULTISITE_ACCOUNT_MANAGER_UID);
-          const targetAmName = foundAm ? (foundAm.displayName || `${foundAm.firstName || ''} ${foundAm.lastName || ''}`.trim() || MULTISITE_ACCOUNT_MANAGER_UID) : MULTISITE_ACCOUNT_MANAGER_UID;
+          const foundAm = allUsers.find(
+            u => (u.email || '').toLowerCase() === MULTISITE_ACCOUNT_MANAGER_EMAIL.toLowerCase() || (u as any).id === MULTISITE_ACCOUNT_MANAGER_UID || u.uid === MULTISITE_ACCOUNT_MANAGER_UID
+          );
+          const targetAmUid = foundAm ? ((foundAm as any).id || foundAm.uid || MULTISITE_ACCOUNT_MANAGER_UID) : MULTISITE_ACCOUNT_MANAGER_UID;
+          const targetAmName = foundAm ? (foundAm.displayName || `${foundAm.firstName || ''} ${foundAm.lastName || ''}`.trim() || MULTISITE_ACCOUNT_MANAGER_FALLBACK_NAME) : MULTISITE_ACCOUNT_MANAGER_FALLBACK_NAME;
+          leadData.accountManagerUid = targetAmUid;
+          leadData.assignedTo = targetAmUid;
           leadData.accountManagerAssigned = targetAmName;
           leadData.salesRepAssigned = targetAmName;
           leadData.campaign = effectiveCampaign || 'MultiSite';

@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
+import { isMultiSiteBucket } from '@/lib/constants';
+import { resolveMultisiteAccountManagerAdmin } from '@/lib/multisite-server';
 
 const db = getFirestore(adminApp);
 
@@ -90,6 +92,15 @@ export async function GET(request: Request) {
         updates.accountManagerAssigned = targetUser;
       }
       activityNote += ` Assigned user updated to '${targetUser}'.`;
+    }
+
+    if (targetBucket && isMultiSiteBucket(targetBucket)) {
+      const multisiteAm = await resolveMultisiteAccountManagerAdmin(db);
+      updates.accountManagerAssigned = multisiteAm.displayName;
+      updates.salesRepAssigned = multisiteAm.displayName;
+      updates.accountManagerUid = multisiteAm.uid;
+      updates.assignedTo = multisiteAm.uid;
+      activityNote += ` Automatically assigned to '${multisiteAm.displayName}'.`;
     }
 
     // Apply updates to lead if there are any

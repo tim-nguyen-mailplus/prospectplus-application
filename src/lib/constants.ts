@@ -135,6 +135,8 @@ export const GOOGLE_MAPS_LIBRARIES: ('places' | 'drawing' | 'geometry' | 'visual
 ];
 
 export const MULTISITE_ACCOUNT_MANAGER_UID = 'AR2TfLJJCAQBUVf4IxHa6P3AKqG2';
+export const MULTISITE_ACCOUNT_MANAGER_EMAIL = 'Michael.OHalloran@mailplus.com.au';
+export const MULTISITE_ACCOUNT_MANAGER_FALLBACK_NAME = "Michael O'Halloran";
 
 export function isMultisiteCampaign(campaign?: string | null): boolean {
   if (!campaign) return false;

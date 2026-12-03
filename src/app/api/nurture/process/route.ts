@@ -6,6 +6,8 @@ import { sendSms, sendBulkSms } from '@/services/sms-service';
 import { replaceTemplatePlaceholders, extractUserMobile } from '@/lib/template-replacer';
 import { getCurrentFuelSurchargeRate } from '@/lib/fuel-surcharge-history-server';
 import { requireCronOrAdmin } from '@/lib/api-auth';
+import { isMultiSiteBucket } from '@/lib/constants';
+import { resolveMultisiteAccountManagerAdmin } from '@/lib/multisite-server';
 
 const db = getFirestore(adminApp);
 
@@ -843,6 +845,14 @@ export async function POST(request: Request) {
                 updates.accountManagerAssigned = reassignUser;
               }
               logs += ` Reassigned to ${reassignRole} '${reassignUser}'.`;
+            }
+            if (newBucket && isMultiSiteBucket(newBucket)) {
+              const multisiteAm = await resolveMultisiteAccountManagerAdmin(db);
+              updates.accountManagerAssigned = multisiteAm.displayName;
+              updates.salesRepAssigned = multisiteAm.displayName;
+              updates.accountManagerUid = multisiteAm.uid;
+              updates.assignedTo = multisiteAm.uid;
+              logs += ` Automatically assigned to '${multisiteAm.displayName}'.`;
             }
 
             if (Object.keys(updates).length > 0) {
