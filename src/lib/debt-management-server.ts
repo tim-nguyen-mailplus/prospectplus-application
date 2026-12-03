@@ -1609,6 +1609,9 @@ export async function applyCustomerPricingAdjustment(
 
   if (serviceFuelSurchargeValue !== undefined) {
     updates.serviceFuelSurchargeValue = serviceFuelSurchargeValue;
+    const numericVal = Number(String(serviceFuelSurchargeValue).replace('%', '').trim());
+    updates.fixedFuelSurcharge =
+      serviceFuelSurcharge !== 'No' && !isNaN(numericVal) && numericVal > 0;
     auditChanges.push(`Fuel Surcharge Rate set to ${serviceFuelSurchargeValue}%`);
   }
 

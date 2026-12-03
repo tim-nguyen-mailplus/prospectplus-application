@@ -76,6 +76,7 @@ export async function POST(
     const {
       serviceFuelSurcharge,
       serviceFuelSurchargeValue,
+      fixedFuelSurcharge,
       effectiveFrom,
       source = 'profile_edit',
       reason,
@@ -92,6 +93,7 @@ export async function POST(
       companyId,
       serviceFuelSurcharge,
       serviceFuelSurchargeValue,
+      fixedFuelSurcharge: typeof fixedFuelSurcharge === 'boolean' ? fixedFuelSurcharge : undefined,
       effectiveFrom,
       source,
       reason,

@@ -14,6 +14,7 @@ interface ImportRowInput {
   accountAdminFeeNotApplicable?: string;
   fsSurchargeRate?: string;
   serviceFuelSurcharge?: string;
+  fixedFuelSurcharge?: string;
 }
 
 interface RowError {
@@ -117,22 +118,40 @@ function parseAdminFeeNotApplicable(raw?: string): {
 
 function parseFuelSurchargeInputs(
   rawRate?: string,
-  rawStatus?: string
+  rawStatus?: string,
+  rawFixed?: string
 ): {
   provided: boolean;
   serviceFuelSurcharge?: 'Yes' | 'No';
   serviceFuelSurchargeValue?: number | null;
+  fixedFuelSurcharge?: boolean;
   error?: string;
 } {
   const rateStr = String(rawRate ?? '').trim();
   const statusStr = String(rawStatus ?? '').trim();
+  const fixedStr = String(rawFixed ?? '').trim();
 
-  if (!rateStr && !statusStr) {
+  if (!rateStr && !statusStr && !fixedStr) {
     return { provided: false };
   }
 
   let derivedStatus: 'Yes' | 'No' | undefined;
   let derivedValue: number | null | undefined;
+  let derivedFixed: boolean | undefined;
+
+  if (fixedStr) {
+    const fixedLower = fixedStr.toLowerCase();
+    if (['yes', 'y', 'true', '1', 'fixed'].includes(fixedLower)) {
+      derivedFixed = true;
+    } else if (['no', 'n', 'false', '0', 'monthly', 'default'].includes(fixedLower)) {
+      derivedFixed = false;
+    } else {
+      return {
+        provided: true,
+        error: `Invalid Fixed Fuel Surcharge value "${fixedStr}". Expected Yes or No.`,
+      };
+    }
+  }
 
   if (statusStr) {
     const statusLower = statusStr.toLowerCase();
@@ -141,6 +160,7 @@ function parseFuelSurchargeInputs(
     } else if (['no', 'n', 'false', '0', 'exempt'].includes(statusLower)) {
       derivedStatus = 'No';
       derivedValue = 0;
+      derivedFixed = false;
     } else {
       return {
         provided: true,
@@ -154,9 +174,11 @@ function parseFuelSurchargeInputs(
     if (['exempt', 'no', 'n/a', 'waived'].includes(rateLower)) {
       derivedStatus = 'No';
       derivedValue = 0;
+      derivedFixed = false;
     } else if (['default', 'standard', 'mailplus', 'clear'].includes(rateLower)) {
       derivedStatus = derivedStatus ?? 'Yes';
       derivedValue = null;
+      derivedFixed = false;
     } else {
       const cleaned = rateStr.replace(/%/g, '').trim();
       const num = Number(cleaned);
@@ -169,17 +191,25 @@ function parseFuelSurchargeInputs(
       if (num === 0) {
         derivedStatus = 'No';
         derivedValue = 0;
+        derivedFixed = false;
       } else {
         derivedStatus = derivedStatus === 'No' ? 'No' : 'Yes';
         derivedValue = Number(num.toFixed(2));
+        derivedFixed = derivedFixed !== undefined ? derivedFixed : derivedStatus === 'Yes';
       }
     }
+  } else if (derivedFixed === false && derivedStatus !== 'No') {
+    derivedStatus = derivedStatus ?? 'Yes';
+    derivedValue = null;
+  } else if (derivedFixed === true && derivedStatus !== 'No') {
+    derivedStatus = derivedStatus ?? 'Yes';
   }
 
   return {
     provided: true,
     ...(derivedStatus !== undefined ? { serviceFuelSurcharge: derivedStatus } : {}),
     ...(derivedValue !== undefined ? { serviceFuelSurchargeValue: derivedValue } : {}),
+    ...(derivedFixed !== undefined ? { fixedFuelSurcharge: derivedFixed } : {}),
   };
 }
 
@@ -234,7 +264,11 @@ export async function POST(req: NextRequest) {
         continue;
       }
 
-      const fuelParsed = parseFuelSurchargeInputs(raw.fsSurchargeRate, raw.serviceFuelSurcharge);
+      const fuelParsed = parseFuelSurchargeInputs(
+        raw.fsSurchargeRate,
+        raw.serviceFuelSurcharge,
+        raw.fixedFuelSurcharge
+      );
       if (fuelParsed.error) {
         errors.push({ rowNumber, companyId, reason: fuelParsed.error });
         continue;
@@ -260,6 +294,9 @@ export async function POST(req: NextRequest) {
         if (fuelParsed.serviceFuelSurchargeValue !== undefined) {
           updates.serviceFuelSurchargeValue = fuelParsed.serviceFuelSurchargeValue;
         }
+        if (fuelParsed.fixedFuelSurcharge !== undefined) {
+          updates.fixedFuelSurcharge = fuelParsed.fixedFuelSurcharge;
+        }
       }
 
       // If duplicate companyId appears later in the CSV, last row wins
@@ -280,6 +317,7 @@ export async function POST(req: NextRequest) {
       companyId: string;
       serviceFuelSurcharge?: string;
       serviceFuelSurchargeValue?: number | null;
+      fixedFuelSurcharge?: boolean;
     }> = [];
 
     const nowIso = new Date().toISOString();
@@ -313,6 +351,29 @@ export async function POST(req: NextRequest) {
         }
 
         const compData = compSnap.data() || {};
+        if (
+          entry.updates.fixedFuelSurcharge === true &&
+          entry.updates.serviceFuelSurchargeValue === undefined
+        ) {
+          const existingVal = Number(
+            String(compData.serviceFuelSurchargeValue ?? '').replace('%', '').trim()
+          );
+          if (
+            compData.serviceFuelSurchargeValue === undefined ||
+            compData.serviceFuelSurchargeValue === null ||
+            String(compData.serviceFuelSurchargeValue).trim() === '' ||
+            isNaN(existingVal) ||
+            existingVal <= 0
+          ) {
+            errors.push({
+              rowNumber: entry.rowNumber,
+              companyId: entry.companyId,
+              reason:
+                'Fixed Fuel Surcharge is Yes, but no FS Surcharge Rate was provided and company has no existing rate.',
+            });
+            continue;
+          }
+        }
         const payload = {
           ...entry.updates,
           updatedAt: nowIso,
@@ -339,6 +400,10 @@ export async function POST(req: NextRequest) {
               entry.updates.serviceFuelSurchargeValue !== undefined
                 ? entry.updates.serviceFuelSurchargeValue
                 : compData.serviceFuelSurchargeValue,
+            fixedFuelSurcharge:
+              entry.updates.fixedFuelSurcharge !== undefined
+                ? entry.updates.fixedFuelSurcharge
+                : compData.fixedFuelSurcharge,
           });
         }
       }
@@ -358,6 +423,7 @@ export async function POST(req: NextRequest) {
             companyId: task.companyId,
             serviceFuelSurcharge: task.serviceFuelSurcharge,
             serviceFuelSurchargeValue: task.serviceFuelSurchargeValue,
+            fixedFuelSurcharge: typeof task.fixedFuelSurcharge === 'boolean' ? task.fixedFuelSurcharge : undefined,
             source: 'profile_edit',
             reason: 'Bulk updated via Admin Data Management CSV Import',
             updatedBy: caller.name,

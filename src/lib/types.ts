@@ -943,6 +943,7 @@ export interface Lead {
   poNumber?: string;
   serviceFuelSurcharge?: string;
   serviceFuelSurchargeValue?: string | number;
+  fixedFuelSurcharge?: boolean;
   requiresPortalInvoiceSubmission?: boolean;
   invoicePortalUrl?: string;
   ampoRate?: number;

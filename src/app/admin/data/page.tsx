@@ -443,9 +443,9 @@ export default function AdminDataPage() {
       list.push(
         {
           id: 'bulk-import-company-fee-rules',
-          title: 'Bulk Update Company Admin Fee & FS Surcharge Rate (CSV)',
+          title: 'Bulk Update Company Admin Fee & Fixed FS Surcharge Rate (CSV)',
           description:
-            'Upload a CSV or Excel file of Company Doc IDs to bulk update Account Admin Fee Not Applicable (Yes/No) and FS Surcharge Rate (custom %, Exempt, or Default).',
+            'Upload a CSV or Excel file of Company Doc IDs to bulk update Account Admin Fee Not Applicable (Yes/No), Fixed Fuel Surcharge (Yes/No), and FS Surcharge Rate (fixed %, Exempt, or Default).',
           category: 'import-export',
           badge: 'Fee & Surcharge Sync',
           keywords: [
@@ -455,6 +455,8 @@ export default function AdminDataPage() {
             'admin fee',
             'accountAdminFeeNotApplicable',
             'fuel surcharge',
+            'fixed fuel surcharge',
+            'fixed fs',
             'fs surcharge',
             'rate',
             'csv',

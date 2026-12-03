@@ -148,11 +148,17 @@ export function extractMonthKeyFromDate(dateStr?: string | null): string | null 
  */
 export function deriveFuelSurchargeMode(
   serviceFuelSurcharge?: string | null,
-  serviceFuelSurchargeValue?: string | number | null
+  serviceFuelSurchargeValue?: string | number | null,
+  fixedFuelSurcharge?: boolean | null
 ): { mode: FuelSurchargeMode; customRate: number | null } {
   const statusStr = String(serviceFuelSurcharge ?? '').trim().toLowerCase();
   if (statusStr === 'no') {
     return { mode: 'exempt', customRate: 0 };
+  }
+
+  // If explicitly marked as not fixed, always follow the monthly MailPlus website rate
+  if (fixedFuelSurcharge === false) {
+    return { mode: 'mailplus_standard', customRate: null };
   }
 
   if (

@@ -1591,6 +1591,7 @@ export async function acceptEnquiryOffer(
     const rateUpdatePayload = {
       serviceFuelSurcharge: targetRate === 0 ? 'No' : 'Yes',
       serviceFuelSurchargeValue: targetRate,
+      fixedFuelSurcharge: targetRate > 0,
       fuelSurchargeUpdatedAt: nowIso,
       fuelSurchargeUpdatedBy: input.actor,
       fuelSurchargeOfferDecision: 'accepted',

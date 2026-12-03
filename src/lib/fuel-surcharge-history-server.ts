@@ -219,6 +219,7 @@ export async function recordCustomerFuelSurchargeChange(params: {
   companyId: string;
   serviceFuelSurcharge?: string | null;
   serviceFuelSurchargeValue?: string | number | null;
+  fixedFuelSurcharge?: boolean | null;
   effectiveFrom?: string;
   source: CustomerFuelSurchargeHistoryEntry['source'];
   reason?: string;
@@ -238,7 +239,8 @@ export async function recordCustomerFuelSurchargeChange(params: {
 
   const { mode, customRate } = deriveFuelSurchargeMode(
     params.serviceFuelSurcharge,
-    params.serviceFuelSurchargeValue
+    params.serviceFuelSurchargeValue,
+    params.fixedFuelSurcharge
   );
 
   const histCol = adminDb
@@ -287,6 +289,7 @@ export async function getCustomerFuelSurchargeHistory(companyId: string): Promis
   current: {
     mode: FuelSurchargeMode;
     customRate: number | null;
+    fixedFuelSurcharge?: boolean;
     serviceFuelSurcharge?: string;
     serviceFuelSurchargeValue?: string | number | null;
   };
@@ -304,7 +307,8 @@ export async function getCustomerFuelSurchargeHistory(companyId: string): Promis
   const compData = compSnap.exists ? compSnap.data() || {} : {};
   const derived = deriveFuelSurchargeMode(
     compData.serviceFuelSurcharge,
-    compData.serviceFuelSurchargeValue
+    compData.serviceFuelSurchargeValue,
+    typeof compData.fixedFuelSurcharge === 'boolean' ? compData.fixedFuelSurcharge : undefined
   );
 
   const history: CustomerFuelSurchargeHistoryEntry[] = histSnap.docs.map(d => ({
@@ -329,6 +333,7 @@ export async function getCustomerFuelSurchargeHistory(companyId: string): Promis
     current: {
       mode: derived.mode,
       customRate: derived.customRate,
+      fixedFuelSurcharge: Boolean(compData.fixedFuelSurcharge),
       serviceFuelSurcharge: compData.serviceFuelSurcharge,
       serviceFuelSurchargeValue: compData.serviceFuelSurchargeValue ?? null,
     },
@@ -492,7 +497,8 @@ export async function backfillFuelSurchargeHistory(options?: {
 
     const currentDerived = deriveFuelSurchargeMode(
       comp.serviceFuelSurcharge,
-      comp.serviceFuelSurchargeValue
+      comp.serviceFuelSurchargeValue,
+      typeof comp.fixedFuelSurcharge === 'boolean' ? comp.fixedFuelSurcharge : undefined
     );
 
     const compInvoices = (invoicesByCompany.get(companyId) || []).sort((a, b) =>

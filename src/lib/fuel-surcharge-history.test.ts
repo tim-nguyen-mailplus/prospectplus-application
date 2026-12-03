@@ -45,6 +45,14 @@ test('deriveFuelSurchargeMode classifies standard, custom, and exempt', () => {
     mode: 'exempt',
     customRate: 0,
   });
+  assert.deepEqual(deriveFuelSurchargeMode('Yes', 28.6, false), {
+    mode: 'mailplus_standard',
+    customRate: null,
+  });
+  assert.deepEqual(deriveFuelSurchargeMode('Yes', 28.6, true), {
+    mode: 'custom',
+    customRate: 28.6,
+  });
 });
 
 test('resolveCustomerFuelSurchargeTimeline resolves website rates and mode transitions', () => {

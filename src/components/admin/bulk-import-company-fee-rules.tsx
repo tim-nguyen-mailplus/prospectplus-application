@@ -24,6 +24,7 @@ interface ParsedFeeRuleRow {
   accountAdminFeeNotApplicable: string;
   fsSurchargeRate: string;
   serviceFuelSurcharge: string;
+  fixedFuelSurcharge: string;
 }
 
 interface ImportRowError {
@@ -91,13 +92,22 @@ function mapRawRows(rawRows: Record<string, any>[]): ParsedFeeRuleRow[] {
         'Service Fuel Surcharge',
         'serviceFuelSurcharge',
       ]),
+      fixedFuelSurcharge: getFieldIgnoreCase(row, [
+        'Fixed Fuel Surcharge',
+        'fixedFuelSurcharge',
+        'Fixed FS',
+        'fixedFS',
+        'Is Fixed FS',
+        'Fixed Rate',
+      ]),
     }))
     .filter(
       (r) =>
         r.companyId ||
         r.accountAdminFeeNotApplicable ||
         r.fsSurchargeRate ||
-        r.serviceFuelSurcharge
+        r.serviceFuelSurcharge ||
+        r.fixedFuelSurcharge
     );
 }
 
@@ -115,11 +125,12 @@ export function BulkImportCompanyFeeRules() {
       'Company Doc ID',
       'Account Admin Fee Not Applicable',
       'FS Surcharge Rate',
+      'Fixed Fuel Surcharge',
     ];
     const sampleRows = [
-      ['exampleCompanyDocId1', 'Yes', '22.8'],
-      ['exampleCompanyDocId2', 'No', 'Default'],
-      ['exampleCompanyDocId3', 'Yes', '0'],
+      ['exampleCompanyDocId1', 'Yes', '22.8', 'Yes'],
+      ['exampleCompanyDocId2', 'No', 'Default', 'No'],
+      ['exampleCompanyDocId3', 'Yes', '0', 'No'],
     ];
 
     const csvContent = [
@@ -294,6 +305,13 @@ export function BulkImportCompanyFeeRules() {
             <code className="px-1 py-0.5 rounded bg-white border text-[11px]">Exempt</code> to exempt, or{' '}
             <code className="px-1 py-0.5 rounded bg-white border text-[11px]">Default</code> to use the MailPlus monthly rate. Leave blank to keep unchanged.
           </li>
+          <li>
+            <strong>Fixed Fuel Surcharge</strong> (optional):{' '}
+            <code className="px-1 py-0.5 rounded bg-white border text-[11px]">Yes</code> to lock the FS rate so it is never updated from the monthly website rate, or{' '}
+            <code className="px-1 py-0.5 rounded bg-white border text-[11px]">No</code> to follow the monthly website rate. Providing a numeric{' '}
+            <code className="px-1 py-0.5 rounded bg-white border text-[11px]">FS Surcharge Rate</code> (&gt; 0) automatically marks Fixed Fuel Surcharge as{' '}
+            <code className="px-1 py-0.5 rounded bg-white border text-[11px]">Yes</code>.
+          </li>
         </ul>
       </div>
 
@@ -351,6 +369,7 @@ export function BulkImportCompanyFeeRules() {
                   <th className="py-2 px-3 text-left font-medium">Company Doc ID</th>
                   <th className="py-2 px-3 text-left font-medium">Account Admin Fee Not Applicable</th>
                   <th className="py-2 px-3 text-left font-medium">FS Surcharge Rate</th>
+                  <th className="py-2 px-3 text-left font-medium">Fixed Fuel Surcharge</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -366,6 +385,11 @@ export function BulkImportCompanyFeeRules() {
                     <td className="py-2 px-3 text-slate-700">
                       {row.fsSurchargeRate || (
                         <span className="text-slate-400 italic">unchanged</span>
+                      )}
+                    </td>
+                    <td className="py-2 px-3 text-slate-700">
+                      {row.fixedFuelSurcharge || (
+                        <span className="text-slate-400 italic">auto</span>
                       )}
                     </td>
                   </tr>

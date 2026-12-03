@@ -1811,6 +1811,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [invoiceTermsDraft, setInvoiceTermsDraft] = useState('');
   const [fuelSurchargeDraft, setFuelSurchargeDraft] = useState('');
   const [fuelSurchargeValueDraft, setFuelSurchargeValueDraft] = useState('');
+  const [fixedFuelSurchargeDraft, setFixedFuelSurchargeDraft] = useState(false);
   const [maapBankAcctNoDraft, setMaapBankAcctNoDraft] = useState('');
   const [customerPoDraft, setCustomerPoDraft] = useState('');
   const [requiresPortalInvoiceDraft, setRequiresPortalInvoiceDraft] = useState(false);
@@ -1827,6 +1828,16 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       lead.serviceFuelSurchargeValue !== undefined && lead.serviceFuelSurchargeValue !== null
         ? String(lead.serviceFuelSurchargeValue)
         : ''
+    );
+    const hasCustomVal =
+      lead.serviceFuelSurchargeValue !== undefined &&
+      lead.serviceFuelSurchargeValue !== null &&
+      String(lead.serviceFuelSurchargeValue).trim() !== '';
+    const isFuelExempt = (lead.serviceFuelSurcharge || '').toLowerCase() === 'no';
+    setFixedFuelSurchargeDraft(
+      typeof lead.fixedFuelSurcharge === 'boolean'
+        ? lead.fixedFuelSurcharge
+        : !isFuelExempt && hasCustomVal
     );
     setMaapBankAcctNoDraft(lead.maapBankAcctNo || (lead as any)?.maap_bank_acct_no || (lead as any)?.maapBankAccountNo || '');
     setCustomerPoDraft(
@@ -1851,10 +1862,24 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       return;
     }
     try {
+      const isFuelExempt = fuelSurchargeDraft.toLowerCase() === 'no';
+      const effectiveFixed = !isFuelExempt && fixedFuelSurchargeDraft;
+      let effectiveFuelValue: number | null = null;
+      if (effectiveFixed) {
+        const cleanedRate = fuelSurchargeValueDraft.replace('%', '').trim();
+        const parsedNum = parseFloat(cleanedRate);
+        if (!cleanedRate || isNaN(parsedNum) || parsedNum < 0 || parsedNum > 100) {
+          toast({
+            title: 'Invalid Fixed Fuel Surcharge Rate',
+            description: 'Please enter a valid percentage (0–100) when Fixed Fuel Surcharge is enabled.',
+            variant: 'destructive',
+          });
+          return;
+        }
+        effectiveFuelValue = Number(parsedNum.toFixed(2));
+      }
+
       setSavingInvoicingRules(true);
-      const parsedFuelRate = fuelSurchargeValueDraft.trim()
-        ? (parseFloat(fuelSurchargeValueDraft.trim()) || fuelSurchargeValueDraft.trim())
-        : '';
       const trimmedPo = customerPoDraft.trim();
       const trimmedPortalUrl = invoicePortalUrlDraft.trim();
       const updates: Partial<Lead> = {
@@ -1862,7 +1887,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         customerInvoiceTerms: customerInvoiceTermsDraft,
         invoiceTerms: invoiceTermsDraft.trim(),
         serviceFuelSurcharge: fuelSurchargeDraft,
-        serviceFuelSurchargeValue: parsedFuelRate as any,
+        serviceFuelSurchargeValue: effectiveFuelValue as any,
+        fixedFuelSurcharge: effectiveFixed,
         maapBankAcctNo: maapBankAcctNoDraft.trim(),
         customerPO: trimmedPo,
         customerPo: trimmedPo,
@@ -1883,7 +1909,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
               customerInvoiceTerms: customerInvoiceTermsDraft,
               invoiceTerms: invoiceTermsDraft.trim(),
               serviceFuelSurcharge: fuelSurchargeDraft,
-              serviceFuelSurchargeValue: fuelSurchargeValueDraft.trim() ? parsedFuelRate : null,
+              serviceFuelSurchargeValue: effectiveFuelValue,
+              fixedFuelSurcharge: effectiveFixed,
               maapBankAcctNo: maapBankAcctNoDraft.trim(),
               customerPO: trimmedPo,
               customerPo: trimmedPo,
@@ -1901,7 +1928,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         customerInvoiceTerms: customerInvoiceTermsDraft,
         invoiceTerms: invoiceTermsDraft.trim(),
         serviceFuelSurcharge: fuelSurchargeDraft,
-        serviceFuelSurchargeValue: fuelSurchargeValueDraft.trim() ? (parsedFuelRate as any) : undefined,
+        serviceFuelSurchargeValue: effectiveFuelValue !== null ? effectiveFuelValue : undefined,
+        fixedFuelSurcharge: effectiveFixed,
         maapBankAcctNo: maapBankAcctNoDraft.trim(),
         customerPO: trimmedPo,
         customerPo: trimmedPo,
@@ -1922,7 +1950,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
             },
             body: JSON.stringify({
               serviceFuelSurcharge: fuelSurchargeDraft,
-              serviceFuelSurchargeValue: fuelSurchargeValueDraft.trim() ? parsedFuelRate : null,
+              serviceFuelSurchargeValue: effectiveFuelValue,
+              fixedFuelSurcharge: effectiveFixed,
               source: 'profile_edit',
               reason: 'Updated via Customer Profile Invoicing Rules',
             }),
@@ -1952,7 +1981,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
           customerInvoiceTerms: customerInvoiceTermsDraft,
           invoiceTerms: invoiceTermsDraft.trim(),
           serviceFuelSurcharge: fuelSurchargeDraft,
-          serviceFuelSurchargeValue: fuelSurchargeValueDraft.trim() ? parsedFuelRate : null,
+          serviceFuelSurchargeValue: effectiveFuelValue,
           maapBankAcctNo: maapBankAcctNoDraft.trim(),
           customerPO: trimmedPo,
           userEmail: user?.email || userProfile?.email || undefined,
@@ -12343,9 +12372,28 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                           icon={Percent}
                           label="Fuel Surcharge Rate"
                           value={
-                            lead.serviceFuelSurchargeValue !== undefined && lead.serviceFuelSurchargeValue !== null && String(lead.serviceFuelSurchargeValue).trim() !== ''
-                              ? `${String(lead.serviceFuelSurchargeValue).replace('%', '')}% (Custom Rate)`
-                              : 'MailPlus Monthly Default'
+                            lead.serviceFuelSurcharge?.toLowerCase() === 'no'
+                              ? '0% (Exempt)'
+                              : (lead.fixedFuelSurcharge === true || (lead.fixedFuelSurcharge !== false && lead.serviceFuelSurchargeValue !== undefined && lead.serviceFuelSurchargeValue !== null && String(lead.serviceFuelSurchargeValue).trim() !== '')) &&
+                                lead.serviceFuelSurchargeValue !== undefined &&
+                                lead.serviceFuelSurchargeValue !== null &&
+                                String(lead.serviceFuelSurchargeValue).trim() !== ''
+                                ? `${String(lead.serviceFuelSurchargeValue).replace('%', '')}% (Fixed Rate)`
+                                : 'MailPlus Monthly Default'
+                          }
+                          actionIcon={canManageInvoicingRules ? Edit : undefined}
+                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                        />
+                        <DetailItem
+                          icon={LockIcon}
+                          label="Fixed Fuel Surcharge"
+                          value={
+                            lead.serviceFuelSurcharge?.toLowerCase() === 'no'
+                              ? 'No (Exempt)'
+                              : lead.fixedFuelSurcharge === true || (lead.fixedFuelSurcharge !== false && lead.serviceFuelSurchargeValue !== undefined && lead.serviceFuelSurchargeValue !== null && String(lead.serviceFuelSurchargeValue).trim() !== '')
+                                ? 'Yes (Fixed — Not updated from website)'
+                                : 'No (Follows monthly website rate)'
                           }
                           actionIcon={canManageInvoicingRules ? Edit : undefined}
                           onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
@@ -14922,7 +14970,12 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
               <Label className="text-xs font-semibold text-slate-700">Service Fuel Surcharge</Label>
               <Select
                 value={fuelSurchargeDraft || 'Yes'}
-                onValueChange={setFuelSurchargeDraft}
+                onValueChange={(val) => {
+                  setFuelSurchargeDraft(val);
+                  if (val.toLowerCase() === 'no') {
+                    setFixedFuelSurchargeDraft(false);
+                  }
+                }}
               >
                 <SelectTrigger className="h-8 text-xs mt-1 bg-white border-slate-300">
                   <SelectValue placeholder="Select surcharge status" />
@@ -14937,18 +14990,43 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
               </p>
             </div>
 
-            <div>
-              <Label className="text-xs font-semibold text-slate-700">Custom Fuel Surcharge Rate (%)</Label>
-              <Input
-                value={fuelSurchargeValueDraft}
-                onChange={e => setFuelSurchargeValueDraft(e.target.value)}
-                placeholder="e.g. 28.60 (leave blank for MailPlus monthly rate)"
-                className="h-8 text-xs mt-1 bg-white border-slate-300"
-              />
-              <p className="text-[10px] text-slate-500 mt-1">
-                Fixed percentage override. If left blank, uses the official monthly rate from mailplus.com.au/surcharges.
-              </p>
-            </div>
+            {(fuelSurchargeDraft || 'Yes').toLowerCase() !== 'no' && (
+              <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <Label className="text-xs font-semibold text-slate-800">Fixed Fuel Surcharge</Label>
+                    <p className="text-[10px] text-slate-500">
+                      When enabled, FS is locked at the rate below and will not be updated from the monthly website rate.
+                    </p>
+                  </div>
+                  <Switch
+                    checked={fixedFuelSurchargeDraft}
+                    onCheckedChange={(checked) => {
+                      setFixedFuelSurchargeDraft(checked);
+                      if (!checked) {
+                        setFuelSurchargeValueDraft('');
+                      }
+                    }}
+                  />
+                </div>
+
+                {fixedFuelSurchargeDraft ? (
+                  <div>
+                    <Label className="text-xs font-semibold text-slate-700">Fixed Fuel Surcharge Rate (%)</Label>
+                    <Input
+                      value={fuelSurchargeValueDraft}
+                      onChange={e => setFuelSurchargeValueDraft(e.target.value)}
+                      placeholder="e.g. 28.60"
+                      className="h-8 text-xs mt-1 bg-white border-slate-300"
+                    />
+                  </div>
+                ) : (
+                  <p className="text-[10px] text-emerald-700 font-medium">
+                    Uses the official monthly rate from mailplus.com.au/surcharges.
+                  </p>
+                )}
+              </div>
+            )}
 
             <div>
               <Label className="text-xs font-semibold text-slate-700">MAAP Bank Account No.</Label>

@@ -2062,6 +2062,7 @@ export function CreateInvoiceWorkbench({
     // Fuel surcharge rate is strictly controlled by company profile or MailPlus monthly default (never overridden by template)
     const rawFuelSurcharge = String((company as any)?.serviceFuelSurcharge ?? '').trim().toLowerCase();
     const rawFuelValue = (company as any)?.serviceFuelSurchargeValue;
+    const isExplicitlyNotFixed = (company as any)?.fixedFuelSurcharge === false;
     if (rawFuelSurcharge === 'no') {
       setIncludeFuelSurcharge(false);
       setFuelSurchargeSource('none');
@@ -2069,7 +2070,7 @@ export function CreateInvoiceWorkbench({
       if (tmpl.includeFuelSurcharge !== undefined) {
         setIncludeFuelSurcharge(tmpl.includeFuelSurcharge);
       }
-      if (rawFuelValue !== undefined && rawFuelValue !== null && String(rawFuelValue).trim() !== '') {
+      if (!isExplicitlyNotFixed && rawFuelValue !== undefined && rawFuelValue !== null && String(rawFuelValue).trim() !== '') {
         const parsed = parseFloat(String(rawFuelValue).replace('%', '').trim());
         if (!isNaN(parsed)) {
           setFuelSurchargePercent(parsed);
@@ -2383,11 +2384,13 @@ export function CreateInvoiceWorkbench({
               const liveFuelStatus = String(liveData.serviceFuelSurcharge ?? '').trim().toLowerCase();
               setLiveServiceFuelSurcharge(String(liveData.serviceFuelSurcharge ?? '').trim());
               if (!isLockedToSubmittedSnapshotRef.current) {
+                const liveNotFixed = liveData.fixedFuelSurcharge === false;
                 if (liveFuelStatus === 'no') {
                   setIncludeFuelSurcharge(false);
                   setFuelSurchargePercent(0);
                   setFuelSurchargeSource('none');
                 } else if (
+                  !liveNotFixed &&
                   liveData.serviceFuelSurchargeValue !== undefined &&
                   liveData.serviceFuelSurchargeValue !== null &&
                   String(liveData.serviceFuelSurchargeValue).trim() !== ''
@@ -2523,11 +2526,12 @@ export function CreateInvoiceWorkbench({
 
     const rawFuelSurcharge = String((company as any)?.serviceFuelSurcharge ?? '').trim().toLowerCase();
     const rawFuelValue = (company as any)?.serviceFuelSurchargeValue;
+    const isExplicitlyNotFixed = (company as any)?.fixedFuelSurcharge === false;
     if (rawFuelSurcharge === 'no') {
       setIncludeFuelSurcharge(false);
       setFuelSurchargePercent(0);
       setFuelSurchargeSource('none');
-    } else if (rawFuelValue !== undefined && rawFuelValue !== null && String(rawFuelValue).trim() !== '') {
+    } else if (!isExplicitlyNotFixed && rawFuelValue !== undefined && rawFuelValue !== null && String(rawFuelValue).trim() !== '') {
       const parsed = parseFloat(String(rawFuelValue).replace('%', '').trim());
       if (!isNaN(parsed)) {
         setIncludeFuelSurcharge(true);
@@ -2822,8 +2826,10 @@ export function CreateInvoiceWorkbench({
     if (rawFuelSurcharge === 'no') return;
 
     const rawFuelValue = (company as any)?.serviceFuelSurchargeValue;
-    if (rawFuelValue !== undefined && rawFuelValue !== null && String(rawFuelValue).trim() !== '') {
-      // Company has a custom rate in database, preserve it
+    const isFixedFuel = (company as any)?.fixedFuelSurcharge === true;
+    const isExplicitlyNotFixed = (company as any)?.fixedFuelSurcharge === false;
+    if (isFixedFuel || (!isExplicitlyNotFixed && rawFuelValue !== undefined && rawFuelValue !== null && String(rawFuelValue).trim() !== '')) {
+      // Company has a fixed/custom rate in database, preserve it and do not update from monthly website rate
       return;
     }
 
@@ -3527,11 +3533,12 @@ export function CreateInvoiceWorkbench({
 
       const rawFuelSurcharge = String((company as any)?.serviceFuelSurcharge ?? '').trim().toLowerCase();
       const rawFuelValue = (company as any)?.serviceFuelSurchargeValue;
+      const isExplicitlyNotFixed = (company as any)?.fixedFuelSurcharge === false;
       if (rawFuelSurcharge === 'no') {
         setIncludeFuelSurcharge(false);
         setFuelSurchargePercent(0);
         setFuelSurchargeSource('none');
-      } else if (rawFuelValue !== undefined && rawFuelValue !== null && String(rawFuelValue).trim() !== '') {
+      } else if (!isExplicitlyNotFixed && rawFuelValue !== undefined && rawFuelValue !== null && String(rawFuelValue).trim() !== '') {
         const parsed = parseFloat(String(rawFuelValue).replace('%', '').trim());
         setIncludeFuelSurcharge(true);
         setFuelSurchargePercent(!isNaN(parsed) ? parsed : 28.60);
@@ -3569,11 +3576,12 @@ export function CreateInvoiceWorkbench({
 
     const rawFuelSurcharge = String((company as any)?.serviceFuelSurcharge ?? '').trim().toLowerCase();
     const rawFuelValue = (company as any)?.serviceFuelSurchargeValue;
+    const isExplicitlyNotFixed = (company as any)?.fixedFuelSurcharge === false;
     if (rawFuelSurcharge === 'no') {
       setIncludeFuelSurcharge(false);
       setFuelSurchargePercent(0);
       setFuelSurchargeSource('none');
-    } else if (rawFuelValue !== undefined && rawFuelValue !== null && String(rawFuelValue).trim() !== '') {
+    } else if (!isExplicitlyNotFixed && rawFuelValue !== undefined && rawFuelValue !== null && String(rawFuelValue).trim() !== '') {
       const parsed = parseFloat(String(rawFuelValue).replace('%', '').trim());
       setIncludeFuelSurcharge(true);
       setFuelSurchargePercent(!isNaN(parsed) ? parsed : 28.60);
@@ -7509,7 +7517,7 @@ export function CreateInvoiceWorkbench({
                 </span>
                 {fuelSurchargeSource === 'company' ? (
                   <Badge variant="outline" className="text-[10px] bg-blue-50 text-blue-700 border-blue-200">
-                    Company Profile Rate ({fuelSurchargePercent.toFixed(2)}%)
+                    {(company as any)?.fixedFuelSurcharge ? 'Fixed FS Rate' : 'Company Profile Rate'} ({fuelSurchargePercent.toFixed(2)}%)
                   </Badge>
                 ) : fuelSurchargeSource === 'mailplus' ? (
                   <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200">
