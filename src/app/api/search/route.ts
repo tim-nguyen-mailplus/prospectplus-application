@@ -11,6 +11,7 @@ export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const q = searchParams.get('q')?.trim() || '';
+    const includeDuplicates = searchParams.get('includeDuplicates') === 'true';
 
     if (q.length < 2) {
       return NextResponse.json({ results: [] });
@@ -142,6 +143,29 @@ export async function GET(req: NextRequest) {
     // Prepare arrays to hold parallel query promises
     const leadPromises: Promise<any>[] = [];
     const companyPromises: Promise<any>[] = [];
+
+    // Direct document ID and numeric prospectPlusId lookup
+    if (!q.includes('/')) {
+      leadPromises.push(
+        db.collection('leads').doc(q).get()
+          .then(snap => ({ docs: snap.exists ? [snap] : [] }))
+          .catch(() => ({ docs: [] }))
+      );
+      companyPromises.push(
+        db.collection('companies').doc(q).get()
+          .then(snap => ({ docs: snap.exists ? [snap] : [] }))
+          .catch(() => ({ docs: [] }))
+      );
+      if (/^\d+$/.test(q)) {
+        const numId = Number(q);
+        leadPromises.push(
+          db.collection('leads').where('prospectPlusId', '==', numId).limit(5).get().catch(() => ({ docs: [] }))
+        );
+        companyPromises.push(
+          db.collection('companies').where('prospectPlusId', '==', numId).limit(5).get().catch(() => ({ docs: [] }))
+        );
+      }
+    }
     const contactPromises: Promise<any>[] = [];
     const invoicePromises: Promise<any>[] = [];
     const callActivityPromises: { promise: Promise<any>; callId: string; source: 'activity' | 'transcript' | 'unassigned' }[] = [];
@@ -481,7 +505,7 @@ export async function GET(req: NextRequest) {
     // Process leads
     for (const snap of leadSnapshots) {
       for (const doc of snap.docs) {
-        if (doc.data().isDuplicate) continue;
+        if (!includeDuplicates && doc.data().isDuplicate) continue;
         const data = doc.data();
         if (isFranchisee && !matchesUserFranchisee(data)) continue;
         const entityId = data.customerEntityId || data.entityId || '';
@@ -768,7 +792,7 @@ export async function GET(req: NextRequest) {
         if (!snap || !snap.exists) return;
         const match = invoiceParentQueue[idx];
         const data = snap.data() || {};
-        if (data.isDuplicate) return;
+        if (!includeDuplicates && data.isDuplicate) return;
         if (isFranchisee && !matchesUserFranchisee(data)) return;
         const entityId = data.customerEntityId || data.entityId || '';
         const prospectPlusId = data.prospectPlusId ? ` • ${data.prospectPlusId}` : '';

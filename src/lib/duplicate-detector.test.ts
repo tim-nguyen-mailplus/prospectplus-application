@@ -76,7 +76,22 @@ assert.strictEqual(domainMatch.isMatch, true);
 assert.strictEqual(domainMatch.confidence, 'Medium');
 assert.strictEqual(domainMatch.score, 75);
 
-// 8. No Match Test
+// 8. Shared Multi-Word Brand Prefix Match (e.g. Sisters of Charity Foundation vs Sisters of Charity Australia)
+const sharedPrefixMatch = evaluateDuplicateScore(
+  { companyName: 'Sisters of Charity Foundation' },
+  { companyName: 'Sisters of Charity Australia' }
+);
+assert.strictEqual(sharedPrefixMatch.isMatch, true);
+assert.ok(sharedPrefixMatch.matchedCriteria.includes('Company Name'));
+
+// 9. Single-word prefix should NOT falsely match unrelated companies
+const singleWordNoMatch = evaluateDuplicateScore(
+  { companyName: 'Sydney Plumbing Services' },
+  { companyName: 'Sydney Electrical Services' }
+);
+assert.strictEqual(singleWordNoMatch.isMatch, false);
+
+// 10. No Match Test
 const noMatch = evaluateDuplicateScore(
   { companyName: 'Alpha Logistics', customerServiceEmail: 'info@alpha.com' },
   { companyName: 'Beta Supplies', customerServiceEmail: 'info@beta.com' }

@@ -108,6 +108,38 @@ export function normalizeAddress(address?: any): { street: string; suburb: strin
 }
 
 /**
+ * Checks whether two normalized company names share a strong multi-word prefix
+ * (e.g. "Sisters of Charity Foundation" vs "Sisters of Charity Australia").
+ */
+const CONNECTOR_STOP_WORDS = new Set(['of', 'the', 'and', 'for', 'in', 'at', 'by', 'to', 'a', 'an']);
+
+function hasStrongSharedNamePrefix(compA: string, compB: string): boolean {
+  const wordsA = compA.split(/\s+/).filter(Boolean);
+  const wordsB = compB.split(/\s+/).filter(Boolean);
+  const minLen = Math.min(wordsA.length, wordsB.length);
+  if (minLen < 2) return false;
+
+  const prefixWords: string[] = [];
+  for (let i = 0; i < minLen; i++) {
+    if (wordsA[i] === wordsB[i]) {
+      prefixWords.push(wordsA[i]);
+    } else {
+      break;
+    }
+  }
+
+  const meaningfulPrefix = prefixWords.filter(w => !CONNECTOR_STOP_WORDS.has(w) && w.length >= 2);
+  if (meaningfulPrefix.length < 2) return false;
+
+  const meaningfulA = wordsA.filter(w => !CONNECTOR_STOP_WORDS.has(w) && w.length >= 2);
+  const meaningfulB = wordsB.filter(w => !CONNECTOR_STOP_WORDS.has(w) && w.length >= 2);
+  const minMeaningful = Math.min(meaningfulA.length, meaningfulB.length);
+  if (minMeaningful === 0) return false;
+
+  return prefixWords.join(' ').length >= 8 && (meaningfulPrefix.length / minMeaningful) >= 0.5;
+}
+
+/**
  * Evaluates duplicate match tier and confidence score between two lead entities
  */
 export function evaluateDuplicateScore(
@@ -134,7 +166,12 @@ export function evaluateDuplicateScore(
   // 2. Company Name Comparison
   const compA = normalizeCompanyName(leadA.companyName);
   const compB = normalizeCompanyName(leadB.companyName);
-  const isCompMatch = compA.length >= 2 && compB.length >= 2 && (compA === compB || compA.includes(compB) || compB.includes(compA));
+  const isCompMatch = compA.length >= 2 && compB.length >= 2 && (
+    compA === compB ||
+    compA.includes(compB) ||
+    compB.includes(compA) ||
+    hasStrongSharedNamePrefix(compA, compB)
+  );
 
   if (isCompMatch) {
     matchedCriteria.push('Company Name');

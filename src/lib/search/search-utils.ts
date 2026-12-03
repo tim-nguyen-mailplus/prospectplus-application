@@ -2,6 +2,17 @@
  * Search Utilities for Prospect+ Universal Lookup
  */
 
+// Normalize text for token matching by splitting on delimiters and stripping punctuation (e.g. apostrophes)
+export function normalizeForSearchMatch(text: string): string {
+  if (!text) return '';
+  return text
+    .toLowerCase()
+    .split(/[\s,./\\_\-+()@&]+/)
+    .map((w) => w.replace(/[^a-z0-9]/g, ''))
+    .filter(Boolean)
+    .join(' ');
+}
+
 // Generate normalized search keywords array for a Firestore document (lead / company / ticket)
 export function generateSearchKeywords(data: any): string[] {
   if (!data) return [];
@@ -203,7 +214,9 @@ export function scoreSearchResult(item: { id: string; type: string; data: any },
   let score = 0;
 
   const rawLower = queryRaw.toLowerCase().trim();
+  const rawNormalized = normalizeForSearchMatch(rawLower);
   const companyNameLower = String(data.companyName || '').toLowerCase().trim();
+  const companyNameNormalized = normalizeForSearchMatch(companyNameLower);
   const prospectPlusIdLower = String(data.prospectPlusId || '').toLowerCase().trim();
   const internalidLower = String(data.internalid || data.internalId || '').toLowerCase().trim();
   const entityIdLower = String(data.entityId || data.customerEntityId || '').toLowerCase().trim();
@@ -231,22 +244,24 @@ export function scoreSearchResult(item: { id: string; type: string; data: any },
   }
 
   // 2. Exact Company Name match: 95
-  if (companyNameLower === rawLower) {
+  if (companyNameLower === rawLower || (rawNormalized && companyNameNormalized === rawNormalized)) {
     return 95;
   }
 
   // 3. Company Name starts with full query: 90
-  if (companyNameLower.startsWith(rawLower)) {
+  if (companyNameLower.startsWith(rawLower) || (rawNormalized && companyNameNormalized.startsWith(rawNormalized))) {
     score = Math.max(score, 90);
   }
 
   // 4. Company Name contains full query: 80
-  if (companyNameLower.includes(rawLower)) {
+  if (companyNameLower.includes(rawLower) || (rawNormalized && companyNameNormalized.includes(rawNormalized))) {
     score = Math.max(score, 80);
   }
 
   // 5. Every query word matches company name: 75
-  const allWordsInCompany = queryWords.length > 0 && queryWords.every(w => companyNameLower.includes(w));
+  const allWordsInCompany =
+    queryWords.length > 0 &&
+    queryWords.every(w => companyNameLower.includes(w) || companyNameNormalized.includes(w));
   if (allWordsInCompany) {
     score = Math.max(score, 75);
   }

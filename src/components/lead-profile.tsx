@@ -160,7 +160,7 @@ import { MapModal } from '@/components/map-modal'
 import { useAuth } from '@/hooks/use-auth'
 import { useDialingSession } from '@/hooks/use-dialing-session'
 import { doc, getDoc, collection, getDocs, query, where, onSnapshot, updateDoc, setDoc, limit, addDoc, serverTimestamp } from 'firebase/firestore'
-import { firestore, storage } from '@/lib/firebase'
+import { auth, firestore, storage } from '@/lib/firebase'
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage'
 import { PostCallOutcomeDialog } from './post-call-outcome-dialog'
 import { LossReasonPicker } from './loss-reason-picker'
@@ -1539,15 +1539,21 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
             collection(firestore, 'leads'),
             where('companyName', '>=', coreUpper),
             where('companyName', '<=', coreUpper + '\uf8ff'),
-            limit(15)
+            limit(25)
           );
         }
 
         // Query 3: Check companies collection for existing active customers
         const qCompanies = query(collection(firestore, 'companies'), where('companyName', '==', lead.companyName), limit(5));
 
-        // Additional Queries for leads: prospectPlusId, email, phone, abn
+        // Additional Queries for leads: case-insensitive name/keywords, prospectPlusId, email, phone, abn
         const extraLeadQueries: Promise<any>[] = [];
+        if (coreBrand && coreBrand.length >= 3) {
+          extraLeadQueries.push(
+            getDocs(query(collection(firestore, 'leads'), where('companyNameLower', '>=', coreBrand), where('companyNameLower', '<=', coreBrand + '\uf8ff'), limit(25))).catch(() => null),
+            getDocs(query(collection(firestore, 'leads'), where('searchKeywords', 'array-contains', coreBrand), limit(25))).catch(() => null)
+          );
+        }
         if (lead.prospectPlusId) {
           extraLeadQueries.push(getDocs(query(collection(firestore, 'leads'), where('prospectPlusId', '==', lead.prospectPlusId), limit(10))).catch(() => null));
         }
@@ -16062,10 +16068,118 @@ function MergeDuplicatesDialog({
   const [additionalCandidates, setAdditionalCandidates] = useState<Lead[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchingLead, setIsSearchingLead] = useState(false);
+  const [searchResults, setSearchResults] = useState<Array<{ id: string; title: string; description: string }>>([]);
+  const [addingLeadId, setAddingLeadId] = useState<string | null>(null);
   const { toast } = useToast();
 
+  const extractLeadSearchInput = (raw: string): string => {
+    const trimmed = raw.trim();
+    const urlMatch = trimmed.match(/\/leads\/([^/?#]+)/i);
+    return urlMatch ? decodeURIComponent(urlMatch[1]).trim() : trimmed;
+  };
+
+  const allCandidates = useMemo(() => {
+    const combined = [currentLead, ...duplicates, ...additionalCandidates];
+    const uniqueMap = new Map<string, Lead>();
+    combined.forEach(c => {
+      if (!isMultiSiteBucket(c)) {
+        uniqueMap.set(c.id, c);
+      }
+    });
+    return Array.from(uniqueMap.values());
+  }, [currentLead, duplicates, additionalCandidates]);
+
+  const addCandidateLead = useCallback((foundLead: Lead) => {
+    if (isMultiSiteBucket(foundLead)) {
+      toast({ variant: "destructive", title: "Cannot Add MultiSite Lead", description: "Leads in the Multi Site bucket cannot be merged." });
+      return false;
+    }
+    if (foundLead.id === currentLead.id) {
+      toast({ title: "Same Lead", description: "This is already the current lead." });
+      return false;
+    }
+    if (allCandidates.some(c => c.id === foundLead.id)) {
+      toast({ title: "Already Added", description: "This lead is already in the candidates list." });
+      return false;
+    }
+    setAdditionalCandidates(prev => [...prev, foundLead]);
+    setSelectedSourceIds(prev => Array.from(new Set([...prev, foundLead.id])));
+    toast({ title: "Lead Added", description: `Added ${foundLead.companyName} (${foundLead.id}) to candidates list.` });
+    setSearchQuery('');
+    setSearchResults([]);
+    return true;
+  }, [allCandidates, currentLead.id, toast]);
+
+  const fetchSearchLeadResults = useCallback(async (queryText: string, signal?: AbortSignal) => {
+    const headers: Record<string, string> = {};
+    const token = await auth.currentUser?.getIdToken().catch(() => null);
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+
+    const res = await fetch(
+      `/api/search?q=${encodeURIComponent(queryText)}&includeDuplicates=true`,
+      { headers, signal }
+    );
+    if (!res.ok) throw new Error('Search request failed');
+    const data = await res.json();
+    const existingIds = new Set(allCandidates.map(c => c.id));
+    return (data.results || [])
+      .filter((item: any) => item.type === 'lead' && item.id && !existingIds.has(item.id))
+      .map((item: any) => ({
+        id: String(item.id),
+        title: String(item.title || 'Unknown Lead'),
+        description: String(item.description || ''),
+      }));
+  }, [allCandidates]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setSearchQuery('');
+      setSearchResults([]);
+      return;
+    }
+    const normalized = extractLeadSearchInput(searchQuery);
+    if (normalized.length < 2) {
+      setSearchResults([]);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const results = await fetchSearchLeadResults(normalized, controller.signal);
+        setSearchResults(results);
+      } catch (err: any) {
+        if (err?.name !== 'AbortError') {
+          console.warn('Live search for merge candidate failed:', err);
+        }
+      }
+    }, 300);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [isOpen, searchQuery, fetchSearchLeadResults]);
+
+  const handleSelectSearchResult = async (leadId: string) => {
+    setAddingLeadId(leadId);
+    try {
+      const foundLead = await getLeadFromFirebase(leadId, false);
+      if (foundLead) {
+        addCandidateLead(foundLead);
+      } else {
+        toast({ variant: "destructive", title: "Not Found", description: `Could not load lead "${leadId}".` });
+      }
+    } catch (err) {
+      console.error("Error loading selected lead for merge:", err);
+      toast({ variant: "destructive", title: "Error", description: "Failed to load selected lead." });
+    } finally {
+      setAddingLeadId(null);
+    }
+  };
+
   const handleSearchAddLead = async () => {
-    const trimmed = searchQuery.trim();
+    const trimmed = extractLeadSearchInput(searchQuery);
     if (!trimmed) return;
     setIsSearchingLead(true);
     try {
@@ -16073,6 +16187,13 @@ function MergeDuplicatesDialog({
       if (!foundLead) {
         const qPid = query(collection(firestore, 'leads'), where('prospectPlusId', '==', trimmed), limit(1));
         const snap = await getDocs(qPid);
+        if (!snap.empty) {
+          foundLead = { id: snap.docs[0].id, ...snap.docs[0].data() } as Lead;
+        }
+      }
+      if (!foundLead && /^\d+$/.test(trimmed)) {
+        const qPidNum = query(collection(firestore, 'leads'), where('prospectPlusId', '==', Number(trimmed)), limit(1));
+        const snap = await getDocs(qPidNum);
         if (!snap.empty) {
           foundLead = { id: snap.docs[0].id, ...snap.docs[0].data() } as Lead;
         }
@@ -16086,21 +16207,38 @@ function MergeDuplicatesDialog({
       }
 
       if (foundLead) {
-        if (isMultiSiteBucket(foundLead)) {
-          toast({ variant: "destructive", title: "Cannot Add MultiSite Lead", description: "Leads in the Multi Site bucket cannot be merged." });
-        } else if (foundLead.id === currentLead.id) {
-          toast({ title: "Same Lead", description: "This is already the current lead." });
-        } else if (allCandidates.some(c => c.id === foundLead.id)) {
-          toast({ title: "Already Added", description: "This lead is already in the candidates list." });
-        } else {
-          setAdditionalCandidates(prev => [...prev, foundLead]);
-          setSelectedSourceIds(prev => Array.from(new Set([...prev, foundLead.id])));
-          toast({ title: "Lead Added", description: `Added ${foundLead.companyName} (${foundLead.id}) to candidates list.` });
-          setSearchQuery('');
-        }
-      } else {
-        toast({ variant: "destructive", title: "Not Found", description: `No lead found matching "${trimmed}".` });
+        addCandidateLead(foundLead);
+        return;
       }
+
+      // Fallback to /api/search for case-insensitive, partial, keyword, and duplicate-flagged matching
+      const apiResults = await fetchSearchLeadResults(trimmed);
+      if (apiResults.length === 1) {
+        const singleLead = await getLeadFromFirebase(apiResults[0].id, false);
+        if (singleLead) {
+          addCandidateLead(singleLead);
+          return;
+        }
+      } else if (apiResults.length > 1) {
+        const exactTitleMatches = apiResults.filter(
+          (r: { id: string; title: string; description: string }) => r.title.toLowerCase().trim() === trimmed.toLowerCase()
+        );
+        if (exactTitleMatches.length === 1) {
+          const exactLead = await getLeadFromFirebase(exactTitleMatches[0].id, false);
+          if (exactLead) {
+            addCandidateLead(exactLead);
+            return;
+          }
+        }
+        setSearchResults(apiResults);
+        toast({
+          title: "Multiple Leads Found",
+          description: `Found ${apiResults.length} matching leads. Select one from the list below to add it.`,
+        });
+        return;
+      }
+
+      toast({ variant: "destructive", title: "Not Found", description: `No lead found matching "${trimmed}".` });
     } catch (err) {
       console.error("Error searching lead for merge:", err);
       toast({ variant: "destructive", title: "Error", description: "Failed to search lead." });
@@ -16108,17 +16246,6 @@ function MergeDuplicatesDialog({
       setIsSearchingLead(false);
     }
   };
-
-  const allCandidates = useMemo(() => {
-    const combined = [currentLead, ...duplicates, ...additionalCandidates];
-    const uniqueMap = new Map<string, Lead>();
-    combined.forEach(c => {
-      if (!isMultiSiteBucket(c)) {
-        uniqueMap.set(c.id, c);
-      }
-    });
-    return Array.from(uniqueMap.values());
-  }, [currentLead, duplicates, additionalCandidates]);
 
   // Initialize or sync selectedSourceIds whenever allCandidates or selectedTargetId changes
   useEffect(() => {
@@ -16226,27 +16353,57 @@ function MergeDuplicatesDialog({
         </DialogHeader>
 
         <div className="py-4 space-y-4">
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 p-3 bg-slate-50 border rounded-xl">
-            <div className="flex-1 flex items-center gap-2 bg-white px-3 py-1.5 border rounded-lg">
-              <Search className="h-4 w-4 text-slate-400 shrink-0" />
-              <input
-                type="text"
-                className="w-full text-xs outline-none bg-transparent"
-                placeholder="Search & add candidate lead by ID, Prospect+ ID, or company name..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && handleSearchAddLead()}
-              />
+          <div className="space-y-2 p-3 bg-slate-50 border rounded-xl">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <div className="flex-1 flex items-center gap-2 bg-white px-3 py-1.5 border rounded-lg">
+                <Search className="h-4 w-4 text-slate-400 shrink-0" />
+                <input
+                  type="text"
+                  className="w-full text-xs outline-none bg-transparent"
+                  placeholder="Search & add candidate lead by ID, URL, Prospect+ ID, or company name..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && handleSearchAddLead()}
+                />
+              </div>
+              <Button
+                size="sm"
+                onClick={handleSearchAddLead}
+                disabled={isSearchingLead || !searchQuery.trim()}
+                className="bg-[#095c7b] hover:bg-[#084c66] text-white shrink-0"
+              >
+                {isSearchingLead ? <Loader className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Plus className="mr-1.5 h-3.5 w-3.5" />}
+                Add Lead
+              </Button>
             </div>
-            <Button
-              size="sm"
-              onClick={handleSearchAddLead}
-              disabled={isSearchingLead || !searchQuery.trim()}
-              className="bg-[#095c7b] hover:bg-[#084c66] text-white shrink-0"
-            >
-              {isSearchingLead ? <Loader className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Plus className="mr-1.5 h-3.5 w-3.5" />}
-              Add Lead
-            </Button>
+            {searchResults.length > 0 && (
+              <div className="bg-white border rounded-lg divide-y max-h-48 overflow-y-auto">
+                {searchResults.map((res) => (
+                  <div
+                    key={res.id}
+                    className="flex items-center justify-between gap-2 px-3 py-2 text-xs hover:bg-slate-50"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold text-slate-800 truncate">{res.title}</p>
+                      <p className="text-[11px] text-slate-500 truncate">
+                        ID: {res.id}{res.description ? ` • ${res.description}` : ''}
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={addingLeadId === res.id}
+                      onClick={() => handleSelectSearchResult(res.id)}
+                      className="h-7 px-2.5 text-[11px] shrink-0 border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/10"
+                    >
+                      {addingLeadId === res.id ? <Loader className="h-3 w-3 animate-spin" /> : <Plus className="mr-1 h-3 w-3" />}
+                      Add
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="flex items-center justify-between">

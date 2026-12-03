@@ -4,7 +4,7 @@ import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 import { resolveImpersonatedUid } from '@/lib/api-auth';
-import { scoreSearchResult } from '@/lib/search/search-utils';
+import { scoreSearchResult, normalizeForSearchMatch } from '@/lib/search/search-utils';
 import { findAllLeadsByPhoneNumberServer } from '@/services/firebase-server';
 
 export const dynamic = 'force-dynamic';
@@ -1171,6 +1171,9 @@ export async function GET(req: NextRequest) {
         : '';
 
       const fullCombinedStr = `${companyNameStr} ${prospectPlusIdStr} ${entityIdStr} ${emailFieldStr} ${docEmails.join(' ')} ${addressStr} ${phoneFieldStr} ${phoneDigits} ${matchedInvoiceStr} ${lastInvoiceNumberStr}`.toLowerCase();
+      const companyNameNormalized = normalizeForSearchMatch(companyNameStr);
+      const addressNormalized = normalizeForSearchMatch(addressStr);
+      const fullCombinedNormalized = normalizeForSearchMatch(fullCombinedStr);
 
       const checkWords = significantQueryWords.length > 0 ? significantQueryWords : queryWords;
 
@@ -1185,7 +1188,7 @@ export async function GET(req: NextRequest) {
         });
         if (!matchesDomain) continue;
       } else if (type === 'company') {
-        const matches = checkWords.every(w => companyNameStr.includes(w));
+        const matches = checkWords.every(w => companyNameStr.includes(w) || companyNameNormalized.includes(w));
         if (!matches) continue;
       } else if (type === 'id') {
         const matches = queryWords.every(w => {
@@ -1212,7 +1215,7 @@ export async function GET(req: NextRequest) {
         });
         if (!matchesCall) continue;
       } else if (type === 'address') {
-        const matches = queryWords.every(w => addressStr.includes(w));
+        const matches = queryWords.every(w => addressStr.includes(w) || addressNormalized.includes(w));
         if (!matches) continue;
       } else if (type === 'email') {
         const matches = docEmails.some(e => {
@@ -1237,7 +1240,12 @@ export async function GET(req: NextRequest) {
         // 'all' type: every significant query word must appear somewhere in the combined document text
         const matches = checkWords.every(w => {
           const cleanW = w.replace(/^inv/i, '');
-          return fullCombinedStr.includes(w) || (cleanW.length >= 2 && fullCombinedStr.includes(cleanW)) || (digitsOnly.length >= 3 && phoneDigits.includes(w));
+          return (
+            fullCombinedStr.includes(w) ||
+            fullCombinedNormalized.includes(w) ||
+            (cleanW.length >= 2 && (fullCombinedStr.includes(cleanW) || fullCombinedNormalized.includes(cleanW))) ||
+            (digitsOnly.length >= 3 && phoneDigits.includes(w))
+          );
         });
         if (!matches) continue;
       }
@@ -1615,15 +1623,17 @@ export async function GET(req: NextRequest) {
 
         const ticketNumberStr = String(data.ticketNumber || id).toLowerCase();
         const companyStr = String(data.customerCompany || data.customerName || '').toLowerCase();
+        const companyNormalized = normalizeForSearchMatch(companyStr);
         const enquiryStr = String(typeof data.enquiryType === 'string' ? data.enquiryType : (data.enquiryType?.label || data.enquiryType?.name || '')).toLowerCase();
         const combinedTicket = `${ticketNumberStr} ${companyStr} ${enquiryStr}`;
+        const combinedTicketNormalized = normalizeForSearchMatch(combinedTicket);
 
         if (type === 'ticket') {
           if (!queryWords.every(w => ticketNumberStr.includes(w))) return;
         } else if (type === 'company') {
-          if (!queryWords.every(w => companyStr.includes(w))) return;
+          if (!queryWords.every(w => companyStr.includes(w) || companyNormalized.includes(w))) return;
         } else if (type === 'all') {
-          if (!queryWords.every(w => combinedTicket.includes(w))) return;
+          if (!queryWords.every(w => combinedTicket.includes(w) || combinedTicketNormalized.includes(w))) return;
         } else {
           return;
         }
