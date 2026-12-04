@@ -46,44 +46,43 @@ export async function processLpoCancellationCascade(options: LpoCancellationCasc
       Boolean(data.isParentLead) ||
       Boolean(data.parentLeadId);
 
+    const hasDistinctParent = Boolean(
+      (data.parentLeadId && String(data.parentLeadId).trim() !== String(leadId).trim()) ||
+      (data.parentCompanyId && String(data.parentCompanyId).trim() !== String(leadId).trim())
+    );
+    const isParentLpoAccount = Boolean(data.isParentLead) || (!data.isChildLead && !hasDistinctParent);
+
     const childLeadIds = new Set<string>();
     const childCompIds = new Set<string>();
     const lpoLeadIdsToUpdate = new Set<string>();
 
-    if (data.lpoLeadId) lpoLeadIdsToUpdate.add(data.lpoLeadId);
-    if (data.linkedLpoLeadId) lpoLeadIdsToUpdate.add(data.linkedLpoLeadId);
-    if (data.createdParentLeadId) lpoLeadIdsToUpdate.add(data.createdParentLeadId);
+    // Only link/disable Parent LPO records when cancelling the Parent LPO itself,
+    // never when cancelling a child location or LPO sub-customer.
+    if (isParentLpoAccount) {
+      if (data.lpoLeadId) lpoLeadIdsToUpdate.add(data.lpoLeadId);
+      if (data.linkedLpoLeadId) lpoLeadIdsToUpdate.add(data.linkedLpoLeadId);
+      if (data.createdParentLeadId) lpoLeadIdsToUpdate.add(data.createdParentLeadId);
+    }
 
-    // Query child leads and companies
-    const parentIdToSearch = data.parentLeadId || leadId;
+    // Query direct child leads and companies of this record
     const [qChildLeads, qChildComps] = await Promise.all([
-      adminDb.collection('leads').where('parentLeadId', '==', parentIdToSearch).get(),
-      adminDb.collection('companies').where('parentLeadId', '==', parentIdToSearch).get()
+      adminDb.collection('leads').where('parentLeadId', '==', leadId).get(),
+      adminDb.collection('companies').where('parentLeadId', '==', leadId).get()
     ]);
 
     qChildLeads.docs.forEach(d => { if (d.id !== leadId) childLeadIds.add(d.id); });
     qChildComps.docs.forEach(d => { if (d.id !== leadId) childCompIds.add(d.id); });
 
-    // Also search for child leads where parentLeadId == leadId
-    if (parentIdToSearch !== leadId) {
-      const [qChildLeads2, qChildComps2] = await Promise.all([
-        adminDb.collection('leads').where('parentLeadId', '==', leadId).get(),
-        adminDb.collection('companies').where('parentLeadId', '==', leadId).get()
+    // Find linked lpo_leads docs only if cancelling the Parent LPO itself
+    if (isParentLpoAccount) {
+      const [qLpo1, qLpo2] = await Promise.all([
+        adminDb.collection('lpo_leads').where('createdParentLeadId', '==', leadId).get(),
+        adminDb.collection('lpo_leads').where('linkedLeadId', '==', leadId).get(),
       ]);
-      qChildLeads2.docs.forEach(d => { if (d.id !== leadId) childLeadIds.add(d.id); });
-      qChildComps2.docs.forEach(d => { if (d.id !== leadId) childCompIds.add(d.id); });
+
+      qLpo1.docs.forEach(d => lpoLeadIdsToUpdate.add(d.id));
+      qLpo2.docs.forEach(d => lpoLeadIdsToUpdate.add(d.id));
     }
-
-    // Find linked lpo_leads docs
-    const [qLpo1, qLpo2, qLpo3] = await Promise.all([
-      adminDb.collection('lpo_leads').where('createdParentLeadId', '==', parentIdToSearch).get(),
-      adminDb.collection('lpo_leads').where('linkedLeadId', '==', leadId).get(),
-      adminDb.collection('lpo_leads').where('createdChildLeadIds', 'array-contains', leadId).get()
-    ]);
-
-    qLpo1.docs.forEach(d => lpoLeadIdsToUpdate.add(d.id));
-    qLpo2.docs.forEach(d => lpoLeadIdsToUpdate.add(d.id));
-    qLpo3.docs.forEach(d => lpoLeadIdsToUpdate.add(d.id));
 
     let childCount = 0;
     // Note: Per policy rules, when a parent or child company is marked lost, child leads and child companies are NOT automatically marked lost unless explicitly selected by the user (e.g. LPO Network parent cancellation).
@@ -209,8 +208,8 @@ export async function processLpoCancellationCascade(options: LpoCancellationCasc
       }
     }
 
-    // Disable LPO.Plus account directly for main customer if LPO context
-    if (isLpoContext) {
+    // Disable LPO.Plus account directly for main customer only if cancelling a Parent LPO
+    if (isLpoContext && isParentLpoAccount) {
       const mainNetsuiteId = data.netsuiteId || data.lpoId || data.lpoLeadId || leadId;
       const mainEmail = data.customerServiceEmail || data.email || data.contactEmail || '';
       await disableLpoPlusAccount(mainNetsuiteId, mainEmail);
