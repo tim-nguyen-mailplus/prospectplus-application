@@ -21,7 +21,6 @@ const PERIOD_MANAGER_ROLES = new Set([
   'super admin',
   'super user',
   'admin',
-  'finance',
   'finance manager',
   'finanace manager',
 ]);
