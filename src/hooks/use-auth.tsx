@@ -486,7 +486,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             !pathname.startsWith('/privacy-policy') &&
             !pathname.startsWith('/terms') &&
             !pathname.startsWith('/accept-terms') &&
-            !pathname.startsWith('/surcharge-offer')
+            !pathname.startsWith('/surcharge-offer') &&
+            !pathname.startsWith('/survey')
         ) {
             router.push('/signin');
         }

@@ -2,7 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
-import { buildDetractorAlertEmailHtml, resolveSurveyBaseUrl } from '@/lib/survey-server';
+import {
+  buildDetractorAlertEmailHtml,
+  matchCustomerOrLeadByEmail,
+  resolveOptionalSurveyAuthUser,
+  resolveSurveyBaseUrl,
+} from '@/lib/survey-server';
 import {
   SurveyAnswerValue,
   SurveyDocument,
@@ -117,37 +122,149 @@ export async function POST(
       }
     }
 
-    let recipientType: SurveyResponseDocument['recipientType'] = 'anonymous';
-    let entityId: string | undefined;
-    let recipientName = String(body.respondentName || '').trim() || undefined;
-    let recipientEmail = String(body.respondentEmail || '').trim().toLowerCase() || undefined;
-    let companyName: string | undefined;
-    let franchiseeName: string | undefined;
+    let inviteDoc: FirebaseFirestore.DocumentSnapshot | null = null;
+    let inviteData: (Omit<SurveyInvite, 'id'>) | null = null;
 
     if (token) {
-      const inviteRef = db.collection('survey_invites').doc(token);
-      const inviteDoc = await inviteRef.get();
-      if (inviteDoc.exists) {
-        const invite = inviteDoc.data() as Omit<SurveyInvite, 'id'>;
-        if (invite.surveyId === surveyId) {
-          if (invite.status === 'completed') {
+      const candidate = await db.collection('survey_invites').doc(token).get();
+      if (candidate.exists) {
+        const data = candidate.data() as Omit<SurveyInvite, 'id'>;
+        if (data.surveyId === surveyId) {
+          inviteDoc = candidate;
+          inviteData = data;
+        }
+      }
+    }
+
+    const requiresAuth =
+      surveyData.targetAudience === 'franchisees' ||
+      inviteData?.recipientType === 'franchisee';
+
+    const authUser = await resolveOptionalSurveyAuthUser(request);
+    if (requiresAuth && !authUser) {
+      return NextResponse.json(
+        {
+          success: false,
+          requiresAuth: true,
+          message: 'Please sign in with your Prospect+ franchisee account to submit this survey.',
+        },
+        { status: 401 }
+      );
+    }
+
+    let recipientType: SurveyResponseDocument['recipientType'] = 'anonymous';
+    let entityId: string | undefined;
+    let submittedByUid: string | undefined;
+    let recipientName = String(body.respondentName || '').trim() || undefined;
+    let recipientEmail = String(body.respondentEmail || '').trim().toLowerCase() || undefined;
+    let companyName = String(body.companyName || '').trim() || undefined;
+    let franchiseeName: string | undefined;
+
+    if (requiresAuth && authUser) {
+      submittedByUid = authUser.uid;
+      recipientType = 'franchisee';
+      entityId = inviteData?.entityId || authUser.franchiseeId || authUser.uid;
+      recipientName = authUser.name || inviteData?.recipientName || recipientName;
+      recipientEmail = authUser.email || inviteData?.recipientEmail || recipientEmail;
+      franchiseeName = inviteData?.franchiseeName || authUser.franchiseeName;
+      companyName = inviteData?.companyName || franchiseeName;
+
+      if (!inviteDoc) {
+        const invitesSnap = await db
+          .collection('survey_invites')
+          .where('surveyId', '==', surveyId)
+          .get();
+        const matched = invitesSnap.docs.find((d) => {
+          const inv = d.data() as Omit<SurveyInvite, 'id'>;
+          if (authUser.franchiseeId && inv.entityId === authUser.franchiseeId) return true;
+          if (authUser.email && inv.recipientEmail?.toLowerCase() === authUser.email) return true;
+          return false;
+        });
+        if (matched) {
+          inviteDoc = matched;
+          inviteData = matched.data() as Omit<SurveyInvite, 'id'>;
+        }
+      }
+
+      if (inviteDoc && inviteData) {
+        if (inviteData.status === 'completed') {
+          return NextResponse.json(
+            { success: false, message: 'You have already submitted a response for this survey.' },
+            { status: 409 }
+          );
+        }
+        await inviteDoc.ref.update({
+          status: 'completed',
+          completedAt: new Date().toISOString(),
+          partialAnswers: FieldValue.delete(),
+        });
+      }
+    } else if (inviteDoc && inviteData) {
+      if (inviteData.status === 'completed') {
+        return NextResponse.json(
+          { success: false, message: 'You have already submitted a response for this survey.' },
+          { status: 409 }
+        );
+      }
+      recipientType = inviteData.recipientType;
+      entityId = inviteData.entityId;
+      recipientName = inviteData.recipientName || recipientName;
+      recipientEmail = inviteData.recipientEmail || recipientEmail;
+      companyName = inviteData.companyName || companyName;
+      franchiseeName = inviteData.franchiseeName;
+
+      await inviteDoc.ref.update({
+        status: 'completed',
+        completedAt: new Date().toISOString(),
+        partialAnswers: FieldValue.delete(),
+      });
+    } else {
+      if (surveyData.allowAnonymous === false && (!recipientName || !recipientEmail)) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: 'Please enter your name and email address to submit this survey.',
+          },
+          { status: 400 }
+        );
+      }
+
+      if (recipientEmail) {
+        const inviteMatchSnap = await db
+          .collection('survey_invites')
+          .where('surveyId', '==', surveyId)
+          .where('recipientEmail', '==', recipientEmail)
+          .limit(1)
+          .get();
+
+        if (!inviteMatchSnap.empty) {
+          const matchedInviteDoc = inviteMatchSnap.docs[0];
+          const matchedInvite = matchedInviteDoc.data() as Omit<SurveyInvite, 'id'>;
+          if (matchedInvite.status === 'completed') {
             return NextResponse.json(
               { success: false, message: 'You have already submitted a response for this survey.' },
               { status: 409 }
             );
           }
-          recipientType = invite.recipientType;
-          entityId = invite.entityId;
-          recipientName = invite.recipientName || recipientName;
-          recipientEmail = invite.recipientEmail || recipientEmail;
-          companyName = invite.companyName;
-          franchiseeName = invite.franchiseeName;
-
-          await inviteRef.update({
+          recipientType = matchedInvite.recipientType;
+          entityId = matchedInvite.entityId;
+          recipientName = recipientName || matchedInvite.recipientName;
+          companyName = companyName || matchedInvite.companyName;
+          franchiseeName = matchedInvite.franchiseeName;
+          await matchedInviteDoc.ref.update({
             status: 'completed',
             completedAt: new Date().toISOString(),
             partialAnswers: FieldValue.delete(),
           });
+        } else {
+          const crmMatch = await matchCustomerOrLeadByEmail(recipientEmail);
+          if (crmMatch) {
+            recipientType = crmMatch.recipientType;
+            entityId = crmMatch.entityId;
+            companyName = companyName || crmMatch.companyName;
+            franchiseeName = crmMatch.franchiseeName;
+            recipientName = recipientName || crmMatch.contactName;
+          }
         }
       }
     }
@@ -158,6 +275,7 @@ export async function POST(
       ...(token ? { inviteToken: token } : {}),
       recipientType,
       ...(entityId ? { entityId } : {}),
+      ...(submittedByUid ? { submittedByUid } : {}),
       ...(recipientName ? { recipientName } : {}),
       ...(recipientEmail ? { recipientEmail } : {}),
       ...(companyName ? { companyName } : {}),

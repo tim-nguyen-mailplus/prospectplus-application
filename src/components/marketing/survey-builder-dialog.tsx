@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -32,6 +32,8 @@ import {
   CheckCircle2,
   GitBranch,
   ShieldCheck,
+  Save,
+  RotateCcw,
 } from 'lucide-react';
 import {
   SurveyDocument,
@@ -96,6 +98,14 @@ export function SurveyBuilderDialog({
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState<'build' | 'settings' | 'preview'>('build');
   const [saving, setSaving] = useState(false);
+  const [activeSurvey, setActiveSurvey] = useState<SurveyDocument | null>(editingSurvey);
+  const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
+  const [recoverableDraft, setRecoverableDraft] = useState<{
+    savedAt: string;
+    data: Record<string, any>;
+  } | null>(null);
+  const baselineSnapshotRef = useRef<string>('');
+  const wasOpenRef = useRef(false);
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -113,29 +123,92 @@ export function SurveyBuilderDialog({
   const [detractorAlertEmail, setDetractorAlertEmail] = useState('');
   const [questions, setQuestions] = useState<SurveyQuestion[]>([createBlankQuestion('rating')]);
 
+  const draftStorageKey = `mailplus_survey_builder_draft_${activeSurvey?.id || editingSurvey?.id || 'new'}`;
+
+  const currentSnapshot = useMemo(
+    () =>
+      JSON.stringify({
+        title,
+        description,
+        targetAudience,
+        status,
+        thankYouTitle,
+        thankYouMessage,
+        allowAnonymous,
+        closesAt,
+        maxResponses,
+        isTemplate,
+        logToCrmTimeline,
+        detractorAlertEmail,
+        questions,
+      }),
+    [
+      title,
+      description,
+      targetAudience,
+      status,
+      thankYouTitle,
+      thankYouMessage,
+      allowAnonymous,
+      closesAt,
+      maxResponses,
+      isTemplate,
+      logToCrmTimeline,
+      detractorAlertEmail,
+      questions,
+    ]
+  );
+
+  const hasUnsavedChanges =
+    open && baselineSnapshotRef.current !== '' && currentSnapshot !== baselineSnapshotRef.current;
+
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
+
     setActiveTab('build');
+    setActiveSurvey(editingSurvey);
+    setLastSavedAt(null);
+    setRecoverableDraft(null);
+
+    let initState: {
+      title: string;
+      description: string;
+      targetAudience: SurveyTargetAudience;
+      status: SurveyStatus;
+      thankYouTitle: string;
+      thankYouMessage: string;
+      allowAnonymous: boolean;
+      closesAt: string;
+      maxResponses: string;
+      isTemplate: boolean;
+      logToCrmTimeline: boolean;
+      detractorAlertEmail: string;
+      questions: SurveyQuestion[];
+    };
+
     if (editingSurvey) {
-      setTitle(editingSurvey.title || '');
-      setDescription(editingSurvey.description || '');
-      setTargetAudience(editingSurvey.targetAudience || 'customers');
-      setStatus(editingSurvey.status || 'active');
-      setThankYouTitle(editingSurvey.thankYouTitle || 'Thank you for your feedback!');
-      setThankYouMessage(
-        editingSurvey.thankYouMessage ||
-          'Your response has been recorded. We appreciate your time!'
-      );
-      setAllowAnonymous(editingSurvey.allowAnonymous !== false);
-      setClosesAt(editingSurvey.closesAt ? editingSurvey.closesAt.slice(0, 16) : '');
-      setMaxResponses(
-        typeof editingSurvey.maxResponses === 'number' ? String(editingSurvey.maxResponses) : ''
-      );
-      setIsTemplate(Boolean(editingSurvey.isTemplate));
-      setLogToCrmTimeline(editingSurvey.logToCrmTimeline !== false);
-      setDetractorAlertEmail(editingSurvey.detractorAlertEmail || '');
-      setQuestions(
-        editingSurvey.questions?.length
+      initState = {
+        title: editingSurvey.title || '',
+        description: editingSurvey.description || '',
+        targetAudience: editingSurvey.targetAudience || 'customers',
+        status: editingSurvey.status || 'active',
+        thankYouTitle: editingSurvey.thankYouTitle || 'Thank you for your feedback!',
+        thankYouMessage:
+          editingSurvey.thankYouMessage ||
+          'Your response has been recorded. We appreciate your time!',
+        allowAnonymous: editingSurvey.allowAnonymous !== false,
+        closesAt: editingSurvey.closesAt ? editingSurvey.closesAt.slice(0, 16) : '',
+        maxResponses:
+          typeof editingSurvey.maxResponses === 'number' ? String(editingSurvey.maxResponses) : '',
+        isTemplate: Boolean(editingSurvey.isTemplate),
+        logToCrmTimeline: editingSurvey.logToCrmTimeline !== false,
+        detractorAlertEmail: editingSurvey.detractorAlertEmail || '',
+        questions: editingSurvey.questions?.length
           ? editingSurvey.questions.map((q) => ({
               ...q,
               page: q.page || 1,
@@ -143,45 +216,131 @@ export function SurveyBuilderDialog({
               rows: q.rows ? [...q.rows] : undefined,
               columns: q.columns ? [...q.columns] : undefined,
             }))
-          : [createBlankQuestion('rating')]
-      );
+          : [createBlankQuestion('rating')],
+      };
     } else if (initialDraft) {
-      setTitle(initialDraft.title || '');
-      setDescription(initialDraft.description || '');
-      setTargetAudience(initialDraft.targetAudience || 'customers');
-      setStatus(initialDraft.status || 'active');
-      setThankYouTitle(initialDraft.thankYouTitle || 'Thank you for your feedback!');
-      setThankYouMessage(
-        initialDraft.thankYouMessage ||
-          'Your response has been recorded. We appreciate your time!'
-      );
-      setAllowAnonymous(true);
-      setClosesAt('');
-      setMaxResponses('');
-      setIsTemplate(false);
-      setLogToCrmTimeline(true);
-      setDetractorAlertEmail('');
-      setQuestions(
-        initialDraft.questions?.length
+      initState = {
+        title: initialDraft.title || '',
+        description: initialDraft.description || '',
+        targetAudience: initialDraft.targetAudience || 'customers',
+        status: initialDraft.status || 'active',
+        thankYouTitle: initialDraft.thankYouTitle || 'Thank you for your feedback!',
+        thankYouMessage:
+          initialDraft.thankYouMessage ||
+          'Your response has been recorded. We appreciate your time!',
+        allowAnonymous: true,
+        closesAt: '',
+        maxResponses: '',
+        isTemplate: false,
+        logToCrmTimeline: true,
+        detractorAlertEmail: '',
+        questions: initialDraft.questions?.length
           ? initialDraft.questions.map((q) => ({ ...q }))
-          : [createBlankQuestion('rating')]
-      );
+          : [createBlankQuestion('rating')],
+      };
     } else {
-      setTitle('');
-      setDescription('');
-      setTargetAudience('customers');
-      setStatus('active');
-      setThankYouTitle('Thank you for your feedback!');
-      setThankYouMessage('Your response has been recorded. We appreciate your time!');
-      setAllowAnonymous(true);
-      setClosesAt('');
-      setMaxResponses('');
-      setIsTemplate(false);
-      setLogToCrmTimeline(true);
-      setDetractorAlertEmail('');
-      setQuestions([createBlankQuestion('rating')]);
+      initState = {
+        title: '',
+        description: '',
+        targetAudience: 'customers',
+        status: 'active',
+        thankYouTitle: 'Thank you for your feedback!',
+        thankYouMessage: 'Your response has been recorded. We appreciate your time!',
+        allowAnonymous: true,
+        closesAt: '',
+        maxResponses: '',
+        isTemplate: false,
+        logToCrmTimeline: true,
+        detractorAlertEmail: '',
+        questions: [createBlankQuestion('rating')],
+      };
+    }
+
+    setTitle(initState.title);
+    setDescription(initState.description);
+    setTargetAudience(initState.targetAudience);
+    setStatus(initState.status);
+    setThankYouTitle(initState.thankYouTitle);
+    setThankYouMessage(initState.thankYouMessage);
+    setAllowAnonymous(initState.allowAnonymous);
+    setClosesAt(initState.closesAt);
+    setMaxResponses(initState.maxResponses);
+    setIsTemplate(initState.isTemplate);
+    setLogToCrmTimeline(initState.logToCrmTimeline);
+    setDetractorAlertEmail(initState.detractorAlertEmail);
+    setQuestions(initState.questions);
+    baselineSnapshotRef.current = JSON.stringify(initState);
+
+    if (!initialDraft && typeof window !== 'undefined') {
+      try {
+        const key = `mailplus_survey_builder_draft_${editingSurvey?.id || 'new'}`;
+        const raw = window.localStorage.getItem(key);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed?.data && parsed?.savedAt) {
+            setRecoverableDraft(parsed);
+          }
+        }
+      } catch {
+        // ignore localStorage read errors
+      }
     }
   }, [open, editingSurvey, initialDraft]);
+
+  useEffect(() => {
+    if (!open || !hasUnsavedChanges || typeof window === 'undefined') return;
+    const timer = window.setTimeout(() => {
+      try {
+        window.localStorage.setItem(
+          draftStorageKey,
+          JSON.stringify({
+            savedAt: new Date().toISOString(),
+            data: JSON.parse(currentSnapshot),
+          })
+        );
+      } catch {
+        // ignore localStorage write errors
+      }
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [open, hasUnsavedChanges, currentSnapshot, draftStorageKey]);
+
+  const handleRestoreDraft = () => {
+    if (!recoverableDraft?.data) return;
+    const d = recoverableDraft.data;
+    setTitle(d.title || '');
+    setDescription(d.description || '');
+    setTargetAudience(d.targetAudience || 'customers');
+    setStatus(d.status || 'draft');
+    setThankYouTitle(d.thankYouTitle || 'Thank you for your feedback!');
+    setThankYouMessage(
+      d.thankYouMessage || 'Your response has been recorded. We appreciate your time!'
+    );
+    setAllowAnonymous(d.allowAnonymous !== false);
+    setClosesAt(d.closesAt || '');
+    setMaxResponses(d.maxResponses || '');
+    setIsTemplate(Boolean(d.isTemplate));
+    setLogToCrmTimeline(d.logToCrmTimeline !== false);
+    setDetractorAlertEmail(d.detractorAlertEmail || '');
+    setQuestions(
+      Array.isArray(d.questions) && d.questions.length > 0
+        ? d.questions
+        : [createBlankQuestion('rating')]
+    );
+    setRecoverableDraft(null);
+    toast({ title: 'Draft restored', description: 'Your previous unsaved edits were restored.' });
+  };
+
+  const handleDiscardRecoverableDraft = () => {
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.removeItem(draftStorageKey);
+      } catch {
+        // ignore
+      }
+    }
+    setRecoverableDraft(null);
+  };
 
   const applyPreset = (presetId: string) => {
     const custom = customTemplates.find((t) => t.id === presetId);
@@ -344,11 +503,26 @@ export function SurveyBuilderDialog({
     );
   };
 
-  const handleSave = async () => {
-    if (!title.trim()) {
-      toast({ variant: 'destructive', title: 'Missing title', description: 'Please enter a survey title.' });
-      return;
+  const handleSave = async (options?: { asDraft?: boolean; closeAfterSave?: boolean }) => {
+    const asDraft = Boolean(options?.asDraft);
+    const closeAfterSave = options?.closeAfterSave ?? true;
+    const effectiveStatus: SurveyStatus = asDraft ? 'draft' : status;
+
+    let effectiveTitle = title.trim();
+    if (!effectiveTitle) {
+      if (effectiveStatus === 'draft') {
+        effectiveTitle = 'Untitled Survey Draft';
+        setTitle(effectiveTitle);
+      } else {
+        toast({
+          variant: 'destructive',
+          title: 'Missing title',
+          description: 'Please enter a survey title, or use "Save as Draft" to save your progress.',
+        });
+        return;
+      }
     }
+
     const cleanQuestions = questions.map((q) => ({
       ...q,
       title: q.title.trim(),
@@ -360,11 +534,11 @@ export function SurveyBuilderDialog({
       condition:
         q.condition && q.condition.questionId && q.condition.value ? q.condition : null,
     }));
-    if (cleanQuestions.some((q) => !q.title)) {
+    if (effectiveStatus !== 'draft' && cleanQuestions.some((q) => !q.title)) {
       toast({
         variant: 'destructive',
         title: 'Incomplete question',
-        description: 'Every question must have a question prompt.',
+        description: 'Every question must have a question prompt before publishing, or save as a Draft to finish later.',
       });
       return;
     }
@@ -374,10 +548,10 @@ export function SurveyBuilderDialog({
       const headers = await getAuthHeaders();
       const parsedMax = Number(maxResponses);
       const payload = {
-        title: title.trim(),
+        title: effectiveTitle,
         description: description.trim(),
         targetAudience,
-        status,
+        status: effectiveStatus,
         thankYouTitle: thankYouTitle.trim(),
         thankYouMessage: thankYouMessage.trim(),
         allowAnonymous,
@@ -389,10 +563,11 @@ export function SurveyBuilderDialog({
         questions: cleanQuestions,
       };
 
-      const url = editingSurvey
-        ? `/api/marketing/surveys/${editingSurvey.id}`
+      const targetId = activeSurvey?.id;
+      const url = targetId
+        ? `/api/marketing/surveys/${targetId}`
         : '/api/marketing/surveys';
-      const method = editingSurvey ? 'PATCH' : 'POST';
+      const method = targetId ? 'PATCH' : 'POST';
 
       const res = await fetch(url, {
         method,
@@ -404,12 +579,52 @@ export function SurveyBuilderDialog({
         throw new Error(data.message || 'Failed to save survey.');
       }
 
+      if (typeof window !== 'undefined') {
+        try {
+          window.localStorage.removeItem(draftStorageKey);
+          if (!targetId) {
+            window.localStorage.removeItem('mailplus_survey_builder_draft_new');
+          }
+        } catch {
+          // ignore
+        }
+      }
+
+      setActiveSurvey(data.survey);
+      setStatus(effectiveStatus);
+      setQuestions(cleanQuestions);
+      setLastSavedAt(new Date());
+      setRecoverableDraft(null);
+      baselineSnapshotRef.current = JSON.stringify({
+        title: effectiveTitle,
+        description,
+        targetAudience,
+        status: effectiveStatus,
+        thankYouTitle,
+        thankYouMessage,
+        allowAnonymous,
+        closesAt,
+        maxResponses,
+        isTemplate,
+        logToCrmTimeline,
+        detractorAlertEmail,
+        questions: cleanQuestions,
+      });
+
       toast({
-        title: editingSurvey ? 'Survey updated' : 'Survey created',
-        description: `"${data.survey.title}" has been saved.`,
+        title: asDraft
+          ? 'Saved as draft'
+          : targetId
+            ? 'Survey updated'
+            : 'Survey created',
+        description: asDraft
+          ? `"${data.survey.title}" was saved as a draft. You can come back to edit it anytime.`
+          : `"${data.survey.title}" has been saved.`,
       });
       onSaved(data.survey);
-      onOpenChange(false);
+      if (closeAfterSave) {
+        onOpenChange(false);
+      }
     } catch (error: any) {
       toast({
         variant: 'destructive',
@@ -421,22 +636,32 @@ export function SurveyBuilderDialog({
     }
   };
 
+  const handleDialogOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen && hasUnsavedChanges && !saving) {
+      const confirmed = window.confirm(
+        'You have unsaved changes. Close without saving to the server? (Your edits are backed up locally, or click Cancel and use "Save as Draft" / "Save & Continue" to keep your work.)'
+      );
+      if (!confirmed) return;
+    }
+    onOpenChange(nextOpen);
+  };
+
   const maxPageNum = Math.max(1, ...questions.map((q) => q.page || 1));
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleDialogOpenChange}>
       <DialogContent className="max-w-4xl max-h-[90vh] flex flex-col bg-white p-0 overflow-hidden">
         <DialogHeader className="px-6 pt-6 pb-4 border-b border-slate-200 shrink-0">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <DialogTitle className="text-xl text-[#1A3D33]">
-                {editingSurvey ? 'Edit Survey' : 'Create New Survey'}
+                {activeSurvey ? 'Edit Survey' : 'Create New Survey'}
               </DialogTitle>
               <DialogDescription className="text-slate-600 mt-1">
                 Build multi-page surveys with conditional skip logic, quotas, and CRM alerts.
               </DialogDescription>
             </div>
-            {!editingSurvey && (
+            {!activeSurvey && (
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-xs font-semibold text-slate-600 flex items-center gap-1">
                   <Sparkles className="h-3.5 w-3.5 text-[#095c7b]" /> Quick Start:
@@ -490,6 +715,44 @@ export function SurveyBuilderDialog({
           </div>
 
           <TabsContent value="build" className="flex-1 overflow-y-auto px-6 py-5 space-y-6 mt-0">
+            {recoverableDraft && (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl border border-amber-200 bg-amber-50 text-amber-900 text-xs">
+                <div className="flex items-center gap-2">
+                  <RotateCcw className="h-4 w-4 text-amber-700 shrink-0" />
+                  <span>
+                    Unsaved local edits found from{' '}
+                    <strong>
+                      {new Date(recoverableDraft.savedAt).toLocaleString([], {
+                        month: 'short',
+                        day: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </strong>
+                    . Would you like to restore them?
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={handleDiscardRecoverableDraft}
+                    className="h-7 text-xs border-amber-300 bg-white hover:bg-amber-100"
+                  >
+                    Discard
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={handleRestoreDraft}
+                    className="h-7 text-xs bg-amber-700 hover:bg-amber-800 text-white"
+                  >
+                    Restore Edits
+                  </Button>
+                </div>
+              </div>
+            )}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 rounded-xl border border-slate-200 bg-slate-50/60">
               <div className="md:col-span-2 space-y-1.5">
                 <Label className="text-xs font-semibold text-slate-700">Survey Title *</Label>
@@ -908,6 +1171,19 @@ export function SurveyBuilderDialog({
                 </div>
               </div>
               <div className="flex items-center gap-2 pt-1">
+                <Switch
+                  checked={targetAudience === 'franchisees' ? false : allowAnonymous}
+                  onCheckedChange={setAllowAnonymous}
+                  disabled={targetAudience === 'franchisees'}
+                  id="allow-anonymous"
+                />
+                <Label htmlFor="allow-anonymous" className="text-xs text-slate-700 cursor-pointer">
+                  {targetAudience === 'franchisees'
+                    ? 'Franchisee surveys require Prospect+ login (anonymous responses disabled)'
+                    : 'Allow anonymous responses on public link (when off, Name & Email are required)'}
+                </Label>
+              </div>
+              <div className="flex items-center gap-2 pt-1">
                 <Switch checked={isTemplate} onCheckedChange={setIsTemplate} id="is-template" />
                 <Label htmlFor="is-template" className="text-xs text-slate-700 cursor-pointer">
                   Save as reusable Quick-Start template for the Marketing team
@@ -1053,19 +1329,91 @@ export function SurveyBuilderDialog({
           </TabsContent>
         </Tabs>
 
-        <DialogFooter className="px-6 py-4 border-t border-slate-200 bg-slate-50 shrink-0">
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            onClick={handleSave}
-            disabled={saving}
-            className="bg-[#095c7b] hover:bg-[#074860] text-white"
-          >
-            {saving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-            {editingSurvey ? 'Save Changes' : 'Create Survey'}
-          </Button>
+        <DialogFooter className="px-6 py-4 border-t border-slate-200 bg-slate-50 shrink-0 flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="text-xs flex items-center gap-2">
+            {hasUnsavedChanges ? (
+              <span className="text-amber-700 font-medium flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-amber-500 inline-block" />
+                Unsaved changes
+              </span>
+            ) : lastSavedAt ? (
+              <span className="text-emerald-700 font-medium flex items-center gap-1.5">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                Saved at{' '}
+                {lastSavedAt.toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+              </span>
+            ) : (
+              <span className="text-slate-500">
+                {activeSurvey ? 'All changes saved' : 'Save as draft anytime to continue later'}
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => handleDialogOpenChange(false)}
+              disabled={saving}
+            >
+              {hasUnsavedChanges ? 'Cancel' : 'Close'}
+            </Button>
+            {!activeSurvey ? (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => handleSave({ asDraft: true, closeAfterSave: true })}
+                  disabled={saving}
+                  className="border-[#095c7b]/40 text-[#095c7b] hover:bg-[#095c7b]/5"
+                >
+                  {saving ? (
+                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  ) : (
+                    <Save className="h-4 w-4 mr-2" />
+                  )}
+                  Save as Draft
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => handleSave({ asDraft: false, closeAfterSave: true })}
+                  disabled={saving}
+                  className="bg-[#095c7b] hover:bg-[#074860] text-white"
+                >
+                  {saving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                  Create Survey
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => handleSave({ asDraft: false, closeAfterSave: false })}
+                  disabled={saving}
+                  className="border-[#095c7b]/40 text-[#095c7b] hover:bg-[#095c7b]/5"
+                >
+                  {saving ? (
+                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  ) : (
+                    <Save className="h-4 w-4 mr-2" />
+                  )}
+                  Save &amp; Continue
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => handleSave({ asDraft: false, closeAfterSave: true })}
+                  disabled={saving}
+                  className="bg-[#095c7b] hover:bg-[#074860] text-white"
+                >
+                  {saving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                  Save Changes
+                </Button>
+              </>
+            )}
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>

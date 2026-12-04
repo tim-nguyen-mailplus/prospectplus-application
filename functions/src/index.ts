@@ -208,3 +208,4 @@ export * from './syncAccountTypes';
 export * from './backupExport';
 export * from './weeklyReleaseDeckReport';
 export * from './cancellationReminders';
+export * from './searchKeywords';

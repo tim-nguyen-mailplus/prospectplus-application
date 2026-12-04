@@ -127,7 +127,7 @@ import { generateNextBestAction } from '@/ai/flows/next-best-action'
 import { gatherCompanyInsights } from '@/ai/flows/gather-company-insights'
 import { initiateOutboundCall, resolveUserTelephonyProvider, buildInitiatedCallActivity } from '@/lib/telephony'
 import { MobileCallQrButton } from '@/components/telephony/mobile-call-qr-button'
-import { logActivity, updateLeadAvatar, updateLeadStatus, updateLeadDialerRep, getLeadFromFirebase, addTaskToLead, updateTaskInLead, snoozeTaskInLead, clearTaskSnoozeInLead, updateTaskCompletion, deleteTaskFromLead, updateLeadDiscoveryData, logCallActivity, deleteLead, getLastNote, getLastActivity, updateLeadFieldSales, updateLeadDetails, updateLeadServices, updateContactInLead, updateLeadNextBestAction, deleteContactFromLead, getScfRecords, updateScfStatus, updateScfPdfUrl, logBucketChange, addCompanyInsight, getAllUsers, setupMultiFranchiseeArchitecture, getSiblingLeads, ensureLeadFranchiseeId, deleteAdditionalAddress, updateNoteActivity, mergeMultipleLeads, dismissDuplicateWarning, getOperatorsForFranchisee, getCompanyFromFirebase, getServices, isLostLeadStatus, getPendingItemsForLead, resolvePendingItemsForLead, getAllFranchisees } from '@/services/firebase'
+import { logActivity, updateLeadAvatar, updateLeadStatus, updateLeadDialerRep, getLeadFromFirebase, addTaskToLead, updateTaskInLead, snoozeTaskInLead, clearTaskSnoozeInLead, updateTaskCompletion, deleteTaskFromLead, updateLeadDiscoveryData, logCallActivity, deleteLead, getLastNote, getLastActivity, updateLeadFieldSales, updateLeadDetails, updateLeadServices, updateContactInLead, updateLeadNextBestAction, deleteContactFromLead, getScfRecords, updateScfStatus, updateScfPdfUrl, logBucketChange, addCompanyInsight, getAllUsers, setupMultiFranchiseeArchitecture, getSiblingLeads, ensureLeadFranchiseeId, deleteAdditionalAddress, updateNoteActivity, mergeMultipleLeads, dismissDuplicateWarning, getOperatorsForFranchisee, getCompanyFromFirebase, getServices, isLostLeadStatus, getPendingItemsForLead, resolvePendingItemsForLead, getAllFranchisees, safeGetStatus } from '@/services/firebase'
 import { ResolvePendingItemsModal, type AppointmentResolution, type TaskResolution } from '@/components/resolve-pending-items-modal'
 import { evaluateDuplicateScore, extractCoreBrandName, normalizeCompanyName } from '@/lib/duplicate-detector'
 import { isMultiSiteBucket, MULTISITE_ACCOUNT_MANAGER_UID } from '@/lib/constants'
@@ -1591,7 +1591,12 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
 
           const scoreRes = evaluateDuplicateScore(lead, candidateData as any);
           if (scoreRes.isMatch || isDirectFieldMatch) {
-            matches.push({ id: docSnap.id, ...candidateData } as Lead);
+            matches.push({
+              id: docSnap.id,
+              ...candidateData,
+              status: safeGetStatus(candidateData.customerStatus ?? candidateData.status),
+              bucket: candidateData.bucket || (candidateData.fieldSales ? 'field_sales' : 'outbound'),
+            } as Lead);
           }
         }
 
@@ -16266,21 +16271,21 @@ function MergeDuplicatesDialog({
         const qPid = query(collection(firestore, 'leads'), where('prospectPlusId', '==', trimmed), limit(1));
         const snap = await getDocs(qPid);
         if (!snap.empty) {
-          foundLead = { id: snap.docs[0].id, ...snap.docs[0].data() } as Lead;
+          foundLead = await getLeadFromFirebase(snap.docs[0].id, false);
         }
       }
       if (!foundLead && /^\d+$/.test(trimmed)) {
         const qPidNum = query(collection(firestore, 'leads'), where('prospectPlusId', '==', Number(trimmed)), limit(1));
         const snap = await getDocs(qPidNum);
         if (!snap.empty) {
-          foundLead = { id: snap.docs[0].id, ...snap.docs[0].data() } as Lead;
+          foundLead = await getLeadFromFirebase(snap.docs[0].id, false);
         }
       }
       if (!foundLead) {
         const qComp = query(collection(firestore, 'leads'), where('companyName', '==', trimmed), limit(1));
         const snap = await getDocs(qComp);
         if (!snap.empty) {
-          foundLead = { id: snap.docs[0].id, ...snap.docs[0].data() } as Lead;
+          foundLead = await getLeadFromFirebase(snap.docs[0].id, false);
         }
       }
 
@@ -16535,7 +16540,7 @@ function MergeDuplicatesDialog({
                     </div>
 
                     <div className="flex flex-wrap gap-1 pt-1">
-                      <Badge variant="outline" className="text-[10px] capitalize">{cand.status || 'New'}</Badge>
+                      <Badge variant="outline" className="text-[10px] capitalize">{cand.status || safeGetStatus((cand as any).customerStatus)}</Badge>
                       <Badge variant="secondary" className="text-[10px] uppercase bg-slate-100">{cand.bucket || 'outbound'}</Badge>
                     </div>
 

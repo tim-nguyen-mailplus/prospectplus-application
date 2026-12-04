@@ -6050,6 +6050,7 @@ async function deleteCompanyInvoiceFromFirebase(
 
 export {
     computeIsAiEnriched,
+    safeGetStatus,
     extractInvoiceYearMonth,
     isMpProductsInvoice,
     isMpShopInvoice,

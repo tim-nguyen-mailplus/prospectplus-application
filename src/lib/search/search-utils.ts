@@ -38,6 +38,16 @@ export function generateSearchKeywords(data: any): string[] {
         keywords.add(cleanWord);
         cleanWords.push(cleanWord);
       }
+      // Also index apostrophe-split parts (e.g. "vincent's" / "vincent’s" -> "vincent", "o'connor" -> "connor")
+      if (/['’\u2018\u2019]/.test(w)) {
+        const subParts = w.split(/['’\u2018\u2019]+/).filter(Boolean);
+        for (const sub of subParts) {
+          const cleanSub = sub.toLowerCase().replace(/[^a-z0-9]/g, '');
+          if (cleanSub.length >= 2) {
+            keywords.add(cleanSub);
+          }
+        }
+      }
     }
 
     // Add 2-word bigrams for multi-word phrases (e.g. "subway yarrabilba")

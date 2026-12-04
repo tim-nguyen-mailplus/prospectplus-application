@@ -106,6 +106,7 @@ export interface SurveyResponseDocument {
   inviteToken?: string;
   recipientType: 'customer' | 'lead' | 'franchisee' | 'anonymous';
   entityId?: string;
+  submittedByUid?: string;
   recipientName?: string;
   recipientEmail?: string;
   companyName?: string;

@@ -283,11 +283,21 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    const searchStrings = Array.from(
+    const withSpaceVariants = Array.from(
       new Set([
         ...baseSearchStrings,
         ...Array.from(baseSearchStrings).map(s => s.replace(/ /g, '\u00a0')),
         ...Array.from(baseSearchStrings).map(s => s.replace(/\u00a0/g, ' ')),
+      ])
+    );
+
+    const searchStrings = Array.from(
+      new Set([
+        ...withSpaceVariants,
+        ...withSpaceVariants.map(s => s.replace(/'/g, '\u2019')),
+        ...withSpaceVariants.map(s => s.replace(/[\u2018\u2019]/g, "'")),
+        ...withSpaceVariants.map(s => s.replace(/\b(St|Mt|Dr|Mr|Mrs|Ms)\.\s+/gi, '$1 ')),
+        ...withSpaceVariants.map(s => s.replace(/\b(St|Mt|Dr|Mr|Mrs|Ms)\s+/gi, '$1. ')),
       ])
     ).filter(s => Boolean(s) && !s.includes('://'));
 
@@ -345,14 +355,26 @@ export async function GET(req: NextRequest) {
     const nonStopWords = queryWords.filter(w => !STOP_WORDS.has(w) && w.length >= 2).sort((a, b) => b.length - a.length);
     const distinctiveWords = nonStopWords.filter(w => w.length >= 4);
     const distinctiveBigrams = queryBigrams.filter(bg => bg.split(' ').some(w => w.length >= 4));
+    const apostrophePossessiveVariants = Array.from(new Set(
+      rawWords.flatMap(rw => {
+        const clean = rw.replace(/[^a-z0-9]/g, '');
+        const variants: string[] = [];
+        if (/['’\u2018\u2019]s$/i.test(rw) && clean.length >= 4) {
+          variants.push(clean.slice(0, -1));
+        } else if (!/['’\u2018\u2019]/.test(rw) && clean.length >= 4 && !clean.endsWith('s')) {
+          variants.push(`${clean}s`);
+        }
+        return variants;
+      })
+    ));
 
     // When the query contains distinctive longer words (e.g. "SC - Imaging Associates Footscray"),
     // exclude 2-3 letter prefixes like "sc" from the array-contains-any query so Firestore doesn't
     // fill the 60-doc limit with arbitrary "SC - ..." records before reaching the specific site.
     let arrayQueryWords = Array.from(new Set(
       distinctiveWords.length > 0
-        ? [...distinctiveBigrams, ...distinctiveWords, rawLowerQuery]
-        : [...queryBigrams, ...nonStopWords, rawLowerQuery]
+        ? [...distinctiveBigrams, ...distinctiveWords, ...apostrophePossessiveVariants, rawLowerQuery]
+        : [...queryBigrams, ...nonStopWords, ...apostrophePossessiveVariants, rawLowerQuery]
     )).filter(w => w.length >= 2).slice(0, 10);
 
     if (isEmailDomain && domainQuery) {
@@ -1140,6 +1162,10 @@ export async function GET(req: NextRequest) {
       }
 
       const companyNameStr = (data.companyName || '').toLowerCase();
+      const altNamesStr = [data.tradingName, data.businessName, data.legalName]
+        .filter(Boolean)
+        .map(n => String(n).toLowerCase())
+        .join(' ');
       const prospectPlusIdStr = (data.prospectPlusId || data.prospectplusId || data.prospect_plus_id || '').toLowerCase();
       const entityIdStr = (data.entityId || data.customerEntityId || '').toLowerCase();
       const emailFieldStr = (data.customerServiceEmail || data.email || '').toLowerCase();
@@ -1170,7 +1196,7 @@ export async function GET(req: NextRequest) {
         ? `${resolvedAddr.address1} ${resolvedAddr.street} ${resolvedAddr.city} ${resolvedAddr.state} ${resolvedAddr.zip}`.toLowerCase()
         : '';
 
-      const fullCombinedStr = `${companyNameStr} ${prospectPlusIdStr} ${entityIdStr} ${emailFieldStr} ${docEmails.join(' ')} ${addressStr} ${phoneFieldStr} ${phoneDigits} ${matchedInvoiceStr} ${lastInvoiceNumberStr}`.toLowerCase();
+      const fullCombinedStr = `${companyNameStr} ${altNamesStr} ${prospectPlusIdStr} ${entityIdStr} ${emailFieldStr} ${docEmails.join(' ')} ${addressStr} ${phoneFieldStr} ${phoneDigits} ${matchedInvoiceStr} ${lastInvoiceNumberStr}`.toLowerCase();
       const companyNameNormalized = normalizeForSearchMatch(companyNameStr);
       const addressNormalized = normalizeForSearchMatch(addressStr);
       const fullCombinedNormalized = normalizeForSearchMatch(fullCombinedStr);

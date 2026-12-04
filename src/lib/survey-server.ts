@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireUser, AuthUser } from '@/lib/api-auth';
+import { getAuth } from 'firebase-admin/auth';
+import { getFirestore } from 'firebase-admin/firestore';
+import { adminApp } from '@/lib/firebase-admin';
+import { requireUser, resolveImpersonatedUid, AuthUser } from '@/lib/api-auth';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
 import { SurveyTargetAudience } from '@/lib/survey-types';
+
+const surveyServerDb = getFirestore(adminApp);
 
 const ALLOWED_MARKETING_ROLES = new Set([
   'admin',
@@ -311,4 +316,130 @@ export function mapAudienceToRecipientType(
   if (audience === 'customers') return 'customer';
   if (audience === 'franchisees') return 'franchisee';
   return 'lead';
+}
+
+export interface SurveyAuthenticatedUser {
+  uid: string;
+  email?: string;
+  name: string;
+  role: string;
+  franchiseeId?: string;
+  franchiseeName?: string;
+}
+
+/**
+ * Verifies a Bearer ID token if present on a survey request, resolving the
+ * user's profile and linked franchisee metadata without rejecting unauthenticated callers.
+ */
+export async function resolveOptionalSurveyAuthUser(
+  request: NextRequest
+): Promise<SurveyAuthenticatedUser | null> {
+  const authHeader = request.headers.get('authorization') || request.headers.get('Authorization') || '';
+  if (!authHeader.startsWith('Bearer ')) return null;
+  const idToken = authHeader.slice(7).trim();
+  if (!idToken) return null;
+
+  try {
+    const decoded = await getAuth(adminApp).verifyIdToken(idToken);
+    const effectiveUid = await resolveImpersonatedUid(request, decoded.uid);
+    const userDoc = await surveyServerDb.collection('users').doc(effectiveUid).get();
+    const userData = userDoc.exists ? userDoc.data() || {} : {};
+
+    const name =
+      String(
+        userData.displayName ||
+          `${userData.firstName || ''} ${userData.lastName || ''}`.trim() ||
+          decoded.name ||
+          userData.email ||
+          decoded.email ||
+          'Franchisee User'
+      ).trim();
+
+    const email = String(userData.email || decoded.email || '')
+      .trim()
+      .toLowerCase() || undefined;
+
+    const franchiseeId =
+      String(
+        userData.franchiseeId ||
+          (Array.isArray(userData.linkedFranchisees) ? userData.linkedFranchisees[0] : '') ||
+          ''
+      ).trim() || undefined;
+
+    let franchiseeName = String(userData.franchiseeName || '').trim() || undefined;
+    if (franchiseeId && !franchiseeName) {
+      const franDoc = await surveyServerDb.collection('franchisees').doc(franchiseeId).get();
+      if (franDoc.exists) {
+        const franData = franDoc.data() || {};
+        franchiseeName = String(franData.name || '').trim() || undefined;
+      }
+    }
+
+    return {
+      uid: effectiveUid,
+      email,
+      name,
+      role: String(userData.activeRole || userData.role || 'Franchisee'),
+      franchiseeId,
+      franchiseeName,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Attempts to match a public survey respondent's email against signed customers
+ * (`companies`) or prospects (`leads`) so public submissions still link to CRM records.
+ */
+export async function matchCustomerOrLeadByEmail(email: string): Promise<{
+  recipientType: 'customer' | 'lead';
+  entityId: string;
+  companyName?: string;
+  franchiseeName?: string;
+  contactName?: string;
+} | null> {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized || !normalized.includes('@')) return null;
+
+  const emailFields = ['customerEmail', 'email', 'contactEmail'];
+  for (const field of emailFields) {
+    const compSnap = await surveyServerDb
+      .collection('companies')
+      .where(field, '==', normalized)
+      .limit(1)
+      .get();
+    if (!compSnap.empty) {
+      const doc = compSnap.docs[0];
+      const data = doc.data() || {};
+      return {
+        recipientType: 'customer',
+        entityId: doc.id,
+        companyName: String(data.companyName || data.company || data.name || '').trim() || undefined,
+        franchiseeName: String(data.franchiseeName || data.franchisee || '').trim() || undefined,
+        contactName: String(data.contactName || data.customerName || '').trim() || undefined,
+      };
+    }
+  }
+
+  for (const field of emailFields) {
+    const leadSnap = await surveyServerDb
+      .collection('leads')
+      .where(field, '==', normalized)
+      .limit(1)
+      .get();
+    if (!leadSnap.empty) {
+      const doc = leadSnap.docs[0];
+      const data = doc.data() || {};
+      return {
+        recipientType: 'lead',
+        entityId: doc.id,
+        companyName: String(data.companyName || data.company || data.name || '').trim() || undefined,
+        franchiseeName: String(data.franchiseeName || data.franchisee || '').trim() || undefined,
+        contactName: String(data.contactName || data.customerName || '').trim() || undefined,
+      };
+    }
+  }
+
+  return null;
 }

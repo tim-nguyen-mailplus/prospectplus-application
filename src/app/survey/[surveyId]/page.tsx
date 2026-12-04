@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
+import { useAuth } from '@/hooks/use-auth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -17,6 +19,9 @@ import {
   ArrowDown,
   ChevronLeft,
   ChevronRight,
+  Lock,
+  UserCheck,
+  Building2,
 } from 'lucide-react';
 import {
   SurveyQuestion,
@@ -28,10 +33,19 @@ interface PublicSurveyPayload {
   id: string;
   title: string;
   description?: string;
+  targetAudience?: string;
+  requiresAuth?: boolean;
   questions: SurveyQuestion[];
   thankYouTitle: string;
   thankYouMessage: string;
   allowAnonymous: boolean;
+}
+
+interface AuthenticatedRespondent {
+  uid: string;
+  name: string;
+  email?: string;
+  franchiseeName?: string;
 }
 
 export default function PublicSurveyPage() {
@@ -39,12 +53,18 @@ export default function PublicSurveyPage() {
   const searchParams = useSearchParams();
   const surveyId = params?.surveyId;
   const token = searchParams?.get('t') || '';
+  const { user, loading: authLoading } = useAuth();
 
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [requiresAuth, setRequiresAuth] = useState(false);
+  const [authSurveyTitle, setAuthSurveyTitle] = useState('');
+  const [authenticatedUser, setAuthenticatedUser] = useState<AuthenticatedRespondent | null>(null);
   const [survey, setSurvey] = useState<PublicSurveyPayload | null>(null);
   const [recipientName, setRecipientName] = useState('');
   const [recipientEmail, setRecipientEmail] = useState('');
+  const [companyName, setCompanyName] = useState('');
+  const [inviteCompanyName, setInviteCompanyName] = useState('');
   const [isTokenInvite, setIsTokenInvite] = useState(false);
 
   const [answers, setAnswers] = useState<Record<string, SurveyAnswerValue>>({});
@@ -60,17 +80,31 @@ export default function PublicSurveyPage() {
   const storageKey = surveyId ? `mp_survey_draft_${surveyId}_${token || 'anon'}` : '';
 
   useEffect(() => {
-    if (!surveyId) return;
+    if (!surveyId || authLoading) return;
     let cancelled = false;
     const loadSurvey = async () => {
       setLoading(true);
+      setRequiresAuth(false);
+      setErrorMessage(null);
       try {
+        const headers: HeadersInit = {};
+        if (user) {
+          const idToken = await user.getIdToken();
+          if (idToken) headers.Authorization = `Bearer ${idToken}`;
+        }
+
         const url = token
           ? `/api/public/surveys/${surveyId}?t=${encodeURIComponent(token)}`
           : `/api/public/surveys/${surveyId}`;
-        const res = await fetch(url);
+        const res = await fetch(url, { headers });
         const data = await res.json();
         if (cancelled) return;
+
+        if (res.status === 401 && data.requiresAuth) {
+          setRequiresAuth(true);
+          setAuthSurveyTitle(data.surveyTitle || '');
+          return;
+        }
 
         if (!res.ok || !data.success) {
           setErrorMessage(data.message || 'This survey is unavailable.');
@@ -78,6 +112,9 @@ export default function PublicSurveyPage() {
         }
 
         setSurvey(data.survey);
+        if (data.authenticatedUser) {
+          setAuthenticatedUser(data.authenticatedUser);
+        }
         setThankYou({
           title: data.survey.thankYouTitle || 'Thank you for your feedback!',
           message:
@@ -90,6 +127,9 @@ export default function PublicSurveyPage() {
           setIsTokenInvite(true);
           if (data.recipientInfo.recipientName) {
             setRecipientName(data.recipientInfo.recipientName);
+          }
+          if (data.recipientInfo.companyName) {
+            setInviteCompanyName(data.recipientInfo.companyName);
           }
           if (data.recipientInfo.alreadyCompleted) {
             setSubmitted(true);
@@ -124,7 +164,7 @@ export default function PublicSurveyPage() {
     return () => {
       cancelled = true;
     };
-  }, [surveyId, token]);
+  }, [surveyId, token, user, authLoading]);
 
   // Auto-save partial answers locally & to server when token exists
   useEffect(() => {
@@ -136,15 +176,24 @@ export default function PublicSurveyPage() {
     }
 
     if (!token) return;
-    const timer = setTimeout(() => {
+    const timer = setTimeout(async () => {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (user) {
+        try {
+          const idToken = await user.getIdToken();
+          if (idToken) headers.Authorization = `Bearer ${idToken}`;
+        } catch {
+          // ignore
+        }
+      }
       fetch(`/api/public/surveys/${survey.id}/respond`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ token, answers }),
       }).catch(() => {});
     }, 1200);
     return () => clearTimeout(timer);
-  }, [answers, survey, submitted, token, storageKey]);
+  }, [answers, survey, submitted, token, storageKey, user]);
 
   const visibleQuestions = useMemo(() => {
     if (!survey) return [];
@@ -220,7 +269,27 @@ export default function PublicSurveyPage() {
     return null;
   };
 
+  const validateRespondentDetails = (): string | null => {
+    if (!survey || isTokenInvite || authenticatedUser) return null;
+    if (survey.allowAnonymous === false) {
+      if (!recipientName.trim()) {
+        return 'Please enter your name.';
+      }
+      if (!recipientEmail.trim() || !recipientEmail.includes('@')) {
+        return 'Please enter a valid email address.';
+      }
+    }
+    return null;
+  };
+
   const handleNextPage = () => {
+    if (safePageIndex === 0) {
+      const identityErr = validateRespondentDetails();
+      if (identityErr) {
+        setSubmitError(identityErr);
+        return;
+      }
+    }
     const err = validateQuestions(pageQuestions);
     if (err) {
       setSubmitError(err);
@@ -235,6 +304,12 @@ export default function PublicSurveyPage() {
     e.preventDefault();
     if (!survey) return;
 
+    const identityErr = validateRespondentDetails();
+    if (identityErr) {
+      setSubmitError(identityErr);
+      return;
+    }
+
     const err = validateQuestions(visibleQuestions);
     if (err) {
       setSubmitError(err);
@@ -244,13 +319,23 @@ export default function PublicSurveyPage() {
     setSubmitting(true);
     setSubmitError(null);
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (user) {
+        const idToken = await user.getIdToken();
+        if (idToken) headers.Authorization = `Bearer ${idToken}`;
+      }
+
       const res = await fetch(`/api/public/surveys/${survey.id}/respond`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           token: token || undefined,
-          respondentName: !isTokenInvite ? recipientName.trim() || undefined : undefined,
-          respondentEmail: !isTokenInvite ? recipientEmail.trim() || undefined : undefined,
+          respondentName:
+            !isTokenInvite && !authenticatedUser ? recipientName.trim() || undefined : undefined,
+          respondentEmail:
+            !isTokenInvite && !authenticatedUser ? recipientEmail.trim() || undefined : undefined,
+          companyName:
+            !isTokenInvite && !authenticatedUser ? companyName.trim() || undefined : undefined,
           answers,
         }),
       });
@@ -292,6 +377,35 @@ export default function PublicSurveyPage() {
               <Loader2 className="h-7 w-7 animate-spin text-[#095c7b] mb-3" />
               <p className="text-sm">Loading survey...</p>
             </div>
+          ) : requiresAuth ? (
+            <div className="py-14 px-6 text-center space-y-4">
+              <div className="h-14 w-14 rounded-full bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center mx-auto">
+                <Lock className="h-7 w-7" />
+              </div>
+              <div className="space-y-1.5">
+                <h2 className="text-xl font-semibold text-[#1A3D33]">
+                  Prospect+ Sign-In Required
+                </h2>
+                {authSurveyTitle && (
+                  <p className="text-sm font-medium text-slate-700">{authSurveyTitle}</p>
+                )}
+                <p className="text-sm text-slate-600 max-w-md mx-auto leading-relaxed">
+                  This survey is for MailPlus Franchisees. Please sign in to your Prospect+ account
+                  so we can verify your identity and record your submission.
+                </p>
+              </div>
+              <div className="pt-2">
+                <Button asChild className="bg-[#095c7b] hover:bg-[#074860] text-white">
+                  <Link
+                    href={`/signin?redirect=${encodeURIComponent(
+                      `/survey/${surveyId}${token ? `?t=${token}` : ''}`
+                    )}`}
+                  >
+                    Sign In to Prospect+
+                  </Link>
+                </Button>
+              </div>
+            </div>
           ) : errorMessage ? (
             <div className="py-16 px-6 text-center space-y-3">
               <AlertCircle className="h-10 w-10 text-amber-500 mx-auto" />
@@ -311,11 +425,31 @@ export default function PublicSurveyPage() {
           ) : (
             <form onSubmit={handleSubmit} className="p-6 sm:p-8 space-y-7">
               <div className="border-b border-slate-100 pb-5">
-                {isTokenInvite && recipientName && (
-                  <p className="text-xs font-semibold uppercase tracking-wider text-[#095c7b] mb-1">
-                    Hi {recipientName.split(' ')[0]},
-                  </p>
-                )}
+                {authenticatedUser ? (
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#095c7b]/10 text-[#095c7b] text-xs font-medium mb-3">
+                    <UserCheck className="h-3.5 w-3.5" />
+                    <span>
+                      Signed in as {authenticatedUser.name}
+                      {authenticatedUser.franchiseeName
+                        ? ` • ${authenticatedUser.franchiseeName}`
+                        : authenticatedUser.email
+                          ? ` (${authenticatedUser.email})`
+                          : ''}
+                    </span>
+                  </div>
+                ) : isTokenInvite && recipientName ? (
+                  <div className="mb-2 flex flex-wrap items-center gap-2">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-[#095c7b]">
+                      Hi {recipientName.split(' ')[0]},
+                    </p>
+                    {inviteCompanyName && (
+                      <span className="inline-flex items-center gap-1 text-xs text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">
+                        <Building2 className="h-3 w-3" />
+                        {inviteCompanyName}
+                      </span>
+                    )}
+                  </div>
+                ) : null}
                 <h1 className="text-2xl sm:text-3xl font-normal tracking-[-0.02em] text-[#1A3D33]">
                   {survey?.title}
                 </h1>
@@ -341,30 +475,69 @@ export default function PublicSurveyPage() {
                 )}
               </div>
 
-              {!isTokenInvite && safePageIndex === 0 && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200/80">
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-semibold text-slate-700">
-                      Your Name (optional)
-                    </Label>
-                    <Input
-                      value={recipientName}
-                      onChange={(e) => setRecipientName(e.target.value)}
-                      placeholder="Jane Smith"
-                      className="bg-white"
-                    />
+              {!isTokenInvite && !authenticatedUser && safePageIndex === 0 && (
+                <div className="space-y-3 p-4 rounded-xl bg-slate-50 border border-slate-200/80">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-slate-600">
+                      Your Details
+                    </p>
+                    <span className="text-[11px] text-slate-500">
+                      {survey?.allowAnonymous === false
+                        ? 'Required to record your response'
+                        : 'Optional — helps us link your feedback to your account'}
+                    </span>
                   </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-semibold text-slate-700">
-                      Your Email (optional)
-                    </Label>
-                    <Input
-                      type="email"
-                      value={recipientEmail}
-                      onChange={(e) => setRecipientEmail(e.target.value)}
-                      placeholder="jane@company.com.au"
-                      className="bg-white"
-                    />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-semibold text-slate-700">
+                        Your Name{' '}
+                        {survey?.allowAnonymous === false ? (
+                          <span className="text-rose-500">*</span>
+                        ) : (
+                          '(optional)'
+                        )}
+                      </Label>
+                      <Input
+                        value={recipientName}
+                        onChange={(e) => {
+                          setRecipientName(e.target.value);
+                          if (submitError) setSubmitError(null);
+                        }}
+                        placeholder="Jane Smith"
+                        className="bg-white"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-semibold text-slate-700">
+                        Your Email{' '}
+                        {survey?.allowAnonymous === false ? (
+                          <span className="text-rose-500">*</span>
+                        ) : (
+                          '(optional)'
+                        )}
+                      </Label>
+                      <Input
+                        type="email"
+                        value={recipientEmail}
+                        onChange={(e) => {
+                          setRecipientEmail(e.target.value);
+                          if (submitError) setSubmitError(null);
+                        }}
+                        placeholder="jane@company.com.au"
+                        className="bg-white"
+                      />
+                    </div>
+                    <div className="sm:col-span-2 space-y-1.5">
+                      <Label className="text-xs font-semibold text-slate-700">
+                        Business / Company Name (optional)
+                      </Label>
+                      <Input
+                        value={companyName}
+                        onChange={(e) => setCompanyName(e.target.value)}
+                        placeholder="Acme Pty Ltd"
+                        className="bg-white"
+                      />
+                    </div>
                   </div>
                 </div>
               )}
