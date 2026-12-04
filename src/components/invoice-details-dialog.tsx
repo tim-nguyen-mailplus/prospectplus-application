@@ -39,7 +39,7 @@ import {
   Clock,
   ShieldCheck,
 } from 'lucide-react';
-import { buildDebtInvoicePdfDataUri } from '@/lib/debt-invoice-pdf';
+import { buildDebtInvoicePdfDataUri, printDebtInvoicePdf } from '@/lib/debt-invoice-pdf';
 import type { Invoice } from '@/lib/types';
 import { isCompanyOwnedFranchisee, type FranchiseeBill } from '@/lib/accounting-types';
 import { FranchiseeBillDialog } from '@/components/admin/franchisee-bill-dialog';
@@ -952,30 +952,39 @@ export function InvoiceDetailsDialog({
     companyName ||
     'Valued Customer';
 
-  const handlePrint = () => {
-    if (!pdfPermission.allowed) return;
-    window.print();
-  };
-
-  const handleDownloadPdf = () => {
-    if (!activeInvoice || !pdfPermission.allowed) return;
-    const pdf = buildDebtInvoicePdfDataUri(
-      {
+  const getPdfInputs = () => {
+    if (!activeInvoice) return null;
+    return {
+      invoiceInput: {
         ...(activeInvoice as any),
         dueDate:
           (activeInvoice as any)?.dueDate ||
           (activeInvoice as any)?.invoiceDueDate ||
           (formattedDueDate && formattedDueDate !== '-' ? formattedDueDate : undefined),
       },
-      {
+      companyContext: {
         companyName: resolvedCustomerName,
         abn: resolvedAbn,
         address: hasInvoiceAddr ? invoiceAddr : companyAddress,
         maapBankAcctNo: resolvedMaapBankAcctNo,
         franchiseeName: displayFranchiseeWithPrefix,
         customerInvoiceTerms: resolvedTerms,
-      }
-    );
+      },
+    };
+  };
+
+  const handlePrint = () => {
+    if (!pdfPermission.allowed) return;
+    const inputs = getPdfInputs();
+    if (!inputs) return;
+    printDebtInvoicePdf(inputs.invoiceInput, inputs.companyContext);
+  };
+
+  const handleDownloadPdf = () => {
+    if (!pdfPermission.allowed) return;
+    const inputs = getPdfInputs();
+    if (!inputs) return;
+    const pdf = buildDebtInvoicePdfDataUri(inputs.invoiceInput, inputs.companyContext);
     const link = document.createElement('a');
     link.href = pdf.url;
     link.download = pdf.name;

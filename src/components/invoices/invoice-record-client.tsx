@@ -47,7 +47,7 @@ import {
 import { useAuth } from '@/hooks/use-auth';
 import { useToast } from '@/hooks/use-toast';
 import { useInvoicePdfPermission } from '@/hooks/use-invoice-pdf-permission';
-import { buildDebtInvoicePdfDataUri } from '@/lib/debt-invoice-pdf';
+import { buildDebtInvoicePdfDataUri, printDebtInvoicePdf } from '@/lib/debt-invoice-pdf';
 import type { Invoice } from '@/lib/types';
 import { isCompanyOwnedFranchisee, type FranchiseeBill } from '@/lib/accounting-types';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
@@ -317,26 +317,33 @@ export function InvoiceRecordClient({
     invoiceNumber: invoiceDocNum,
   });
 
+  const pdfCompanyContext = useMemo(
+    () => ({
+      companyName: company.companyName,
+      abn: company.abn,
+      address: company.billingAddress || company.address || company.postalAddress,
+      maapBankAcctNo: company.maapBankAcctNo,
+      franchiseeName: company.franchiseeName || company.franchisee,
+      customerInvoiceTerms: company.customerInvoiceTerms,
+    }),
+    [company]
+  );
+
   const handleDownloadPdf = useCallback(() => {
     if (!pdfPermission.allowed) return;
-    const pdf = buildDebtInvoicePdfDataUri(
-      invoice as any,
-      {
-        companyName: company.companyName,
-        abn: company.abn,
-        address: company.billingAddress || company.address || company.postalAddress,
-        maapBankAcctNo: company.maapBankAcctNo,
-        franchiseeName: company.franchiseeName || company.franchisee,
-        customerInvoiceTerms: company.customerInvoiceTerms,
-      }
-    );
+    const pdf = buildDebtInvoicePdfDataUri(invoice as any, pdfCompanyContext);
     const link = document.createElement('a');
     link.href = pdf.url;
     link.download = pdf.name;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-  }, [pdfPermission.allowed, invoice, company]);
+  }, [pdfPermission.allowed, invoice, pdfCompanyContext]);
+
+  const handlePrintPdf = useCallback(() => {
+    if (!pdfPermission.allowed) return;
+    printDebtInvoicePdf(invoice as any, pdfCompanyContext);
+  }, [pdfPermission.allowed, invoice, pdfCompanyContext]);
 
   const handleSubmitPdfRequest = async () => {
     const res = await pdfPermission.requestPermission(pdfRequestReason);
@@ -733,7 +740,7 @@ export function InvoiceRecordClient({
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => window.print()}
+                      onClick={handlePrintPdf}
                       className="bg-white border-slate-300 text-slate-800 hover:bg-slate-50 gap-1.5"
                     >
                       <Printer className="h-3.5 w-3.5" />

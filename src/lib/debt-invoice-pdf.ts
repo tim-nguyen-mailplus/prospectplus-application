@@ -129,10 +129,10 @@ export function resolveCompanyAddressForPdf(cData: any): any {
  * print layout (og-image.jpg logo, Bill To, 4-col Terms strip, 5-col Qty/Item/Details/Rate/Amount table,
  * Surcharge above Subtotal/GST/Total, and 2-col MailPlus remittance & Direct Deposit footer).
  */
-export function buildDebtInvoicePdfDataUri(
+function buildDebtInvoicePdfDoc(
   invoice: InvoicePdfInput,
   company: InvoicePdfCompanyContext
-): { name: string; url: string } {
+): { name: string; doc: jsPDF } {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
@@ -585,12 +585,76 @@ export function buildDebtInvoicePdfDataUri(
   }
 
   const safeDocId = String(invoiceNumber).replace(/[^a-zA-Z0-9_-]/g, '_');
-  const dataUri = doc.output('datauristring');
-
   return {
     name: `Invoice-${safeDocId}.pdf`,
-    url: dataUri,
+    doc,
   };
+}
+
+/**
+ * Generates a MailPlus Tax Invoice PDF as a base64 data URI.
+ */
+export function buildDebtInvoicePdfDataUri(
+  invoice: InvoicePdfInput,
+  company: InvoicePdfCompanyContext
+): { name: string; url: string } {
+  const { name, doc } = buildDebtInvoicePdfDoc(invoice, company);
+  return {
+    name,
+    url: doc.output('datauristring'),
+  };
+}
+
+/**
+ * Generates the MailPlus Tax Invoice PDF and triggers the browser print dialog
+ * for that exact PDF document.
+ */
+export function printDebtInvoicePdf(
+  invoice: InvoicePdfInput,
+  company: InvoicePdfCompanyContext
+): void {
+  const { doc } = buildDebtInvoicePdfDoc(invoice, company);
+  const blob = doc.output('blob');
+  const blobUrl = URL.createObjectURL(blob);
+
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '1px';
+  iframe.style.height = '1px';
+  iframe.style.opacity = '0';
+  iframe.style.pointerEvents = 'none';
+  iframe.style.border = '0';
+  iframe.src = blobUrl;
+
+  let cleanedUp = false;
+  const cleanup = () => {
+    if (cleanedUp) return;
+    cleanedUp = true;
+    if (iframe.parentNode) {
+      iframe.parentNode.removeChild(iframe);
+    }
+    URL.revokeObjectURL(blobUrl);
+  };
+
+  iframe.onload = () => {
+    try {
+      const win = iframe.contentWindow;
+      if (win) {
+        win.addEventListener('afterprint', cleanup, { once: true });
+        win.focus();
+        win.print();
+      } else {
+        window.open(blobUrl, '_blank', 'noopener,noreferrer');
+      }
+    } catch {
+      window.open(blobUrl, '_blank', 'noopener,noreferrer');
+    }
+    setTimeout(cleanup, 60_000);
+  };
+
+  document.body.appendChild(iframe);
 }
 
 export interface StatementPdfInput {
