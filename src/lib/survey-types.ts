@@ -40,6 +40,8 @@ export interface SurveyQuestion {
   minLabel?: string;
   maxLabel?: string;
   condition?: SurveyQuestionCondition | null;
+  conditions?: SurveyQuestionCondition[];
+  conditionLogic?: 'and' | 'or';
 }
 
 export interface SurveyStats {
@@ -158,11 +160,10 @@ export const SURVEY_AUDIENCE_LABELS: Record<SurveyTargetAudience, string> = {
   all: 'All Audiences',
 };
 
-export function isQuestionVisible(
-  question: SurveyQuestion,
+function evaluateSingleCondition(
+  cond: SurveyQuestionCondition,
   answers: Record<string, SurveyAnswerValue>
 ): boolean {
-  const cond = question.condition;
   if (!cond || !cond.questionId || !cond.value) return true;
 
   const targetVal = answers[cond.questionId];
@@ -190,6 +191,23 @@ export function isQuestionVisible(
   return true;
 }
 
+export function isQuestionVisible(
+  question: SurveyQuestion,
+  answers: Record<string, SurveyAnswerValue>
+): boolean {
+  if (Array.isArray(question.conditions) && question.conditions.length > 0) {
+    const validConditions = question.conditions.filter((c) => c && c.questionId && c.value);
+    if (validConditions.length > 0) {
+      return question.conditionLogic === 'or'
+        ? validConditions.some((c) => evaluateSingleCondition(c, answers))
+        : validConditions.every((c) => evaluateSingleCondition(c, answers));
+    }
+  }
+
+  if (!question.condition) return true;
+  return evaluateSingleCondition(question.condition, answers);
+}
+
 export function getVisibleQuestions(
   questions: SurveyQuestion[],
   answers: Record<string, SurveyAnswerValue>
@@ -205,10 +223,216 @@ export interface SurveyPresetTemplate {
   description: string;
   thankYouTitle: string;
   thankYouMessage: string;
+  pages?: SurveyPage[];
   questions: SurveyQuestion[];
 }
 
+function buildSecureCashPersonQuestions(personNum: 1 | 2 | 3): SurveyQuestion[] {
+  const prefix = `person_${personNum}`;
+  const label = `Person ${personNum}`;
+  const isRequired = personNum === 1;
+  const optionalHint = isRequired
+    ? undefined
+    : 'Optional — complete only if another person will deliver the service.';
+
+  return [
+    {
+      id: `${prefix}_name`,
+      type: 'short_text',
+      title: `${label} — Full name of the person delivering the service`,
+      description: optionalHint,
+      required: isRequired,
+      page: 5,
+    },
+    {
+      id: `${prefix}_police_check`,
+      type: 'yes_no',
+      title: `${label} — Is this person prepared to complete a police check?`,
+      required: isRequired,
+      page: 5,
+    },
+    {
+      id: `${prefix}_cert_ii_held`,
+      type: 'yes_no',
+      title: `${label} — Does this person hold a Certificate II in Security Operations?`,
+      required: isRequired,
+      page: 5,
+    },
+    {
+      id: `${prefix}_cert_ii_obtain`,
+      type: 'yes_no',
+      title: `${label} — Is this person prepared to obtain a Certificate II in Security Operations?`,
+      required: isRequired,
+      page: 5,
+      condition: {
+        questionId: `${prefix}_cert_ii_held`,
+        operator: 'equals',
+        value: 'No',
+      },
+    },
+    {
+      id: `${prefix}_licence_course`,
+      type: 'yes_no',
+      title: `${label} — Is this person prepared to complete the course to become licensed in your state to carry cash? (10 consecutive days or five weekends.)`,
+      required: isRequired,
+      page: 5,
+    },
+    {
+      id: `${prefix}_course_format`,
+      type: 'multiple_choice',
+      title: `${label} — Which course format suits this person?`,
+      required: isRequired,
+      page: 5,
+      options: ['10 consecutive days', 'Five weekends', 'Either'],
+      condition: {
+        questionId: `${prefix}_licence_course`,
+        operator: 'equals',
+        value: 'Yes',
+      },
+    },
+  ];
+}
+
 export const SURVEY_PRESET_TEMPLATES: SurveyPresetTemplate[] = [
+  {
+    id: 'securecash-participation',
+    name: 'SecureCash Participation',
+    targetAudience: 'franchisees',
+    title: 'SecureCash Service Participation Survey',
+    description:
+      'Please complete this survey to confirm your territory coverage, capacity, banking access, cash-carrying readiness, and licensing details for delivering SecureCash services.',
+    thankYouTitle: 'Thank you for completing the SecureCash survey!',
+    thankYouMessage:
+      'Your response has been recorded. Our team will review your territory coverage, capacity, and licensing details and follow up with next steps.',
+    pages: [
+      { id: 'page-1', title: 'Coverage' },
+      { id: 'page-2', title: 'Capacity' },
+      { id: 'page-3', title: 'Banking services' },
+      { id: 'page-4', title: 'Carrying cash' },
+      {
+        id: 'page-5',
+        title: 'People, licensing and checks',
+        description:
+          'Answer for every person who will deliver the service, including yourself. Each person needs a police check and a security licence to carry cash in your state. The licence course takes 10 consecutive days or five weekends. It is a formal licensing course, not SecureCash training.',
+      },
+      { id: 'page-6', title: 'Commitment' },
+    ],
+    questions: [
+      {
+        id: 'territories',
+        type: 'long_text',
+        title: 'Which territory or territories are you proposing to service?',
+        required: true,
+        page: 1,
+      },
+      {
+        id: 'neighbouring',
+        type: 'yes_no',
+        title: 'Would you be willing to service neighbouring or currently unallocated territories, if required?',
+        required: true,
+        page: 1,
+      },
+      {
+        id: 'capacity_existing',
+        type: 'yes_no',
+        title: 'Do you have the capacity to service the existing SecureCash work in your territory or territories?',
+        required: true,
+        page: 2,
+      },
+      {
+        id: 'capacity_new',
+        type: 'yes_no',
+        title: 'Do you have the capacity to take on new SecureCash work in your area as it comes on?',
+        required: true,
+        page: 2,
+      },
+      {
+        id: 'capacity_limits',
+        type: 'long_text',
+        title: 'What limits your capacity?',
+        required: false,
+        page: 2,
+        conditionLogic: 'or',
+        conditions: [
+          { questionId: 'capacity_existing', operator: 'equals', value: 'No' },
+          { questionId: 'capacity_new', operator: 'equals', value: 'No' },
+        ],
+      },
+      {
+        id: 'banks_all',
+        type: 'yes_no',
+        title: 'Do you have access to all the major banks in the area you will service?',
+        required: true,
+        page: 3,
+      },
+      {
+        id: 'banks_missing',
+        type: 'short_text',
+        title: 'Which banks can you not reach?',
+        required: true,
+        page: 3,
+        condition: {
+          questionId: 'banks_all',
+          operator: 'equals',
+          value: 'No',
+        },
+      },
+      {
+        id: 'express_banking',
+        type: 'yes_no',
+        title: 'Are you able to do express banking?',
+        required: true,
+        page: 3,
+      },
+      {
+        id: 'otc_petty_cash',
+        type: 'yes_no',
+        title: 'Are you available to do over-the-counter petty cash services from time to time?',
+        required: true,
+        page: 3,
+      },
+      {
+        id: 'cash_limit',
+        type: 'multiple_choice',
+        title: 'What is the most cash you are prepared to carry at one time?',
+        required: true,
+        page: 4,
+        options: ['Up to $25,000', 'Up to $50,000'],
+      },
+      {
+        id: 'safe_box',
+        type: 'multiple_choice',
+        title: 'Are you prepared to install a safe box in your vehicle?',
+        required: true,
+        page: 4,
+        options: ['Yes', 'Already installed', 'No'],
+      },
+      {
+        id: 'petty_cash_float',
+        type: 'yes_no',
+        title: 'Are you prepared to maintain a petty cash float?',
+        required: true,
+        page: 4,
+      },
+      ...buildSecureCashPersonQuestions(1),
+      ...buildSecureCashPersonQuestions(2),
+      ...buildSecureCashPersonQuestions(3),
+      {
+        id: 'confirm',
+        type: 'yes_no',
+        title: 'Do you confirm your intention to participate, subject to completing the licensing, police check and onboarding?',
+        required: true,
+        page: 6,
+      },
+      {
+        id: 'concerns',
+        type: 'long_text',
+        title: 'Is there anything that might prevent you from taking part, or anything else we should know?',
+        required: false,
+        page: 6,
+      },
+    ],
+  },
   {
     id: 'customer-csat',
     name: 'Customer Satisfaction (CSAT)',

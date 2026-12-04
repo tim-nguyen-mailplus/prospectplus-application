@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import {
   SurveyQuestion,
+  SurveyPage,
   SurveyAnswerValue,
   getVisibleQuestions,
 } from '@/lib/survey-types';
@@ -35,6 +36,7 @@ interface PublicSurveyPayload {
   description?: string;
   targetAudience?: string;
   requiresAuth?: boolean;
+  pages?: SurveyPage[];
   questions: SurveyQuestion[];
   thankYouTitle: string;
   thankYouMessage: string;
@@ -207,6 +209,14 @@ export default function PublicSurveyPage() {
 
   const safePageIndex = Math.min(currentPageIndex, pageNumbers.length - 1);
   const activePageNumber = pageNumbers[safePageIndex] || 1;
+  const activePageMeta = useMemo(() => {
+    if (!survey?.pages || survey.pages.length === 0) return null;
+    return (
+      survey.pages.find((p) => p.id === `page-${activePageNumber}`) ||
+      survey.pages[activePageNumber - 1] ||
+      null
+    );
+  }, [survey, activePageNumber]);
   const pageQuestions = useMemo(
     () => visibleQuestions.filter((q) => (q.page || 1) === activePageNumber),
     [visibleQuestions, activePageNumber]
@@ -539,6 +549,21 @@ export default function PublicSurveyPage() {
                       />
                     </div>
                   </div>
+                </div>
+              )}
+
+              {activePageMeta && (activePageMeta.title || activePageMeta.description) && (
+                <div className="rounded-xl bg-[#095c7b]/5 border border-[#095c7b]/15 p-4 space-y-1.5">
+                  {activePageMeta.title && (
+                    <h2 className="text-base font-semibold text-[#1A3D33]">
+                      {activePageMeta.title}
+                    </h2>
+                  )}
+                  {activePageMeta.description && (
+                    <p className="text-sm text-slate-600 leading-relaxed">
+                      {activePageMeta.description}
+                    </p>
+                  )}
                 </div>
               )}
 

@@ -694,10 +694,10 @@ export default function CSRequestsDashboard() {
   const fetchRequests = async () => {
     setLoading(true);
     try {
-      // Helper to identify public portal, company profile, or franchisee invoicing requests
+      // Helper to identify public portal, company profile, franchisee invoicing, or accounts enquiries requests
       const isPublicOrProfileRequest = (item: any) => {
         if (!item) return false;
-        if (item.source === 'public_portal' || item.source === 'company_profile' || item.source === 'franchisee_invoicing') return true;
+        if (item.source === 'public_portal' || item.source === 'company_profile' || item.source === 'franchisee_invoicing' || item.source === 'accounts_enquiries') return true;
         if (item.origin === 'franchisee_invoicing') return true;
         if (item.cancellationTheme === 'Customer Portal Request' || item.cancellationTheme === 'Company Profile Request' || item.cancellationTheme === 'Franchisee Invoicing Reconciliation') return true;
         if (item.processedBy === 'Customer Online Portal') return true;

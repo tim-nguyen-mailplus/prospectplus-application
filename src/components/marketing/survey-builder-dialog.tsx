@@ -37,6 +37,7 @@ import {
 } from 'lucide-react';
 import {
   SurveyDocument,
+  SurveyPage,
   SurveyQuestion,
   SurveyQuestionType,
   SurveyStatus,
@@ -121,6 +122,7 @@ export function SurveyBuilderDialog({
   const [isTemplate, setIsTemplate] = useState(false);
   const [logToCrmTimeline, setLogToCrmTimeline] = useState(true);
   const [detractorAlertEmail, setDetractorAlertEmail] = useState('');
+  const [pages, setPages] = useState<SurveyPage[]>([]);
   const [questions, setQuestions] = useState<SurveyQuestion[]>([createBlankQuestion('rating')]);
 
   const draftStorageKey = `mailplus_survey_builder_draft_${activeSurvey?.id || editingSurvey?.id || 'new'}`;
@@ -268,6 +270,7 @@ export function SurveyBuilderDialog({
     setIsTemplate(initState.isTemplate);
     setLogToCrmTimeline(initState.logToCrmTimeline);
     setDetractorAlertEmail(initState.detractorAlertEmail);
+    setPages(editingSurvey?.pages ? [...editingSurvey.pages] : []);
     setQuestions(initState.questions);
     baselineSnapshotRef.current = JSON.stringify(initState);
 
@@ -370,12 +373,30 @@ export function SurveyBuilderDialog({
     setTargetAudience(preset.targetAudience);
     setThankYouTitle(preset.thankYouTitle);
     setThankYouMessage(preset.thankYouMessage);
+    setPages(preset.pages ? preset.pages.map((p) => ({ ...p })) : []);
+    const baseTs = Date.now();
+    const idMap = new Map<string, string>();
+    preset.questions.forEach((q, idx) => {
+      idMap.set(q.id, `q-${baseTs}-${idx}`);
+    });
     setQuestions(
       preset.questions.map((q, idx) => ({
         ...q,
-        id: `q-${Date.now()}-${idx}`,
-        page: 1,
+        id: idMap.get(q.id) || `q-${baseTs}-${idx}`,
+        page: q.page || 1,
         options: q.options ? [...q.options] : undefined,
+        condition: q.condition
+          ? {
+              ...q.condition,
+              questionId: idMap.get(q.condition.questionId) || q.condition.questionId,
+            }
+          : undefined,
+        conditions: q.conditions
+          ? q.conditions.map((c) => ({
+              ...c,
+              questionId: idMap.get(c.questionId) || c.questionId,
+            }))
+          : undefined,
       }))
     );
     toast({
@@ -560,6 +581,7 @@ export function SurveyBuilderDialog({
         isTemplate,
         logToCrmTimeline,
         detractorAlertEmail: detractorAlertEmail.trim() || undefined,
+        ...(pages.length > 0 ? { pages } : {}),
         questions: cleanQuestions,
       };
 
