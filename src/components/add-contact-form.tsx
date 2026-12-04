@@ -101,11 +101,19 @@ export function AddContactForm({ leadId, onContactAdded, collectionName = 'leads
         message: 'Failed to create contact in NetSuite.',
       };
       try {
-        response = await sendContactToNetSuite({
+        const nsResponse = await sendContactToNetSuite({
           leadId,
           contact: contactData as Contact,
           collectionName,
         });
+        if (nsResponse && typeof nsResponse === 'object') {
+          response = nsResponse;
+        } else {
+          response = {
+            success: false,
+            message: 'No response received from server. Please refresh the page and try again.',
+          };
+        }
       } catch (nsErr: any) {
         response = {
           success: false,

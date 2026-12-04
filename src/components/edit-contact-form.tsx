@@ -130,7 +130,7 @@ export function EditContactForm({ leadId, contact, onContactUpdated, onClose, co
         message: 'Failed to update contact in NetSuite.',
       };
       try {
-        response = await sendContactToNetSuite({
+        const nsResponse = await sendContactToNetSuite({
           leadId,
           collectionName,
           contact: {
@@ -147,6 +147,14 @@ export function EditContactForm({ leadId, contact, onContactUpdated, onClose, co
             accessToShipMate: newAccessToShipMate,
           }
         });
+        if (nsResponse && typeof nsResponse === 'object') {
+          response = nsResponse;
+        } else {
+          response = {
+            success: false,
+            message: 'No response received from server. Please refresh the page and try again.',
+          };
+        }
       } catch (nsErr: any) {
         response = {
           success: false,
