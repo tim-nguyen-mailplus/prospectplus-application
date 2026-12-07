@@ -79,6 +79,7 @@ const LeadTagManager = dynamic(() => import('@/components/admin/lead-tag-manager
 const LeadStatusUpdater = dynamic(() => import('@/components/admin/lead-status-updater').then(m => m.LeadStatusUpdater));
 const BulkBucketUpdater = dynamic(() => import('@/components/admin/bulk-bucket-updater').then(m => m.BulkBucketUpdater));
 const BulkAccountManagerUpdater = dynamic(() => import('@/components/admin/bulk-account-manager-updater').then(m => m.BulkAccountManagerUpdater));
+const BulkFranchiseeUpdater = dynamic(() => import('@/components/admin/bulk-franchisee-updater').then(m => m.BulkFranchiseeUpdater));
 const DialerAssignmentDateUpdater = dynamic(() => import('@/components/admin/dialer-assignment-date-updater').then(m => m.DialerAssignmentDateUpdater));
 const DailyReportRecipients = dynamic(() => import('@/components/admin/daily-report-recipients').then(m => m.DailyReportRecipients));
 const MailPlusTerritoryAuditor = dynamic(() => import('@/components/admin/mailplus-territory-auditor').then(m => m.MailPlusTerritoryAuditor));
@@ -366,6 +367,17 @@ export default function AdminDataPage() {
         keywords: ['account manager', 'am', 'reassign', 'round robin', 'staff', 'owner'],
         icon: Users,
         render: () => <BulkAccountManagerUpdater />,
+      },
+      {
+        id: 'bulk-franchisee-updater',
+        title: 'Bulk Franchisee Updater (Leads & Companies)',
+        description:
+          'Filter and bulk-select both Leads and Companies by type, current franchisee, status, bucket, state, or date created to reassign their franchisee in bulk.',
+        category: 'lead-ops',
+        badge: 'Franchisee Reassign',
+        keywords: ['franchisee', 'reassign', 'bulk', 'leads', 'companies', 'territory', 'change franchisee'],
+        icon: Building2,
+        render: () => <BulkFranchiseeUpdater />,
       },
       {
         id: 'dialer-assignment-date-updater',

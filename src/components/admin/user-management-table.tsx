@@ -122,6 +122,8 @@ export function UserManagementTable({
   const [isUpdating, setIsUpdating] = useState(false);
   const [newFirstName, setNewFirstName] = useState('');
   const [newLastName, setNewLastName] = useState('');
+  const [newLoginEmail, setNewLoginEmail] = useState('');
+  const [newHistoricalFranchiseeIds, setNewHistoricalFranchiseeIds] = useState<string[]>([]);
   const [newAssignedRoles, setNewAssignedRoles] = useState<UserRole[]>([]);
   const [newDefaultRole, setNewDefaultRole] = useState<UserRole | ''>('');
   const [newLinkedSalesRep, setNewLinkedSalesRep] = useState('');
@@ -441,6 +443,12 @@ export function UserManagementTable({
       setNewDialpadUserId(userToEdit.dialpadUserId || '');
       setNewPreferredTelephonyProvider(userToEdit.preferredTelephonyProvider || 'default');
       setNewFranchiseeRole(userToEdit.franchiseeRole || linkedFran?.relationship || 'owner');
+      setNewLoginEmail(userToEdit.email || '');
+      setNewHistoricalFranchiseeIds(
+        Array.isArray((userToEdit as any).historicalFranchiseeIds)
+          ? (userToEdit as any).historicalFranchiseeIds.map(String)
+          : []
+      );
       setNewPersonalEmail(userToEdit.personalEmail || '');
       setNewAbn(userToEdit.abn || '');
       setNewStreet(userToEdit.addressDetails?.street || '');
@@ -1092,6 +1100,29 @@ export function UserManagementTable({
         updateData.linkedSalesRep = '';
         updateData.linkedBDR = '';
         updateData.franchisee = '';
+      }
+
+      if (newAssignedRoles.includes('Franchisee') || newHistoricalFranchiseeIds.length > 0) {
+        updateData.historicalFranchiseeIds = newHistoricalFranchiseeIds;
+      }
+
+      const trimmedNewLoginEmail = newLoginEmail.trim().toLowerCase();
+      const currentLoginEmail = (userToEdit.email || '').trim().toLowerCase();
+      if (trimmedNewLoginEmail && trimmedNewLoginEmail !== currentLoginEmail) {
+        const headers = await getAuthHeaders();
+        const emailRes = await fetch('/api/admin/users/update-email', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            uid: userToEdit.uid,
+            newEmail: trimmedNewLoginEmail,
+          }),
+        });
+        const emailData = await emailRes.json();
+        if (!emailRes.ok || !emailData.success) {
+          throw new Error(emailData.message || 'Failed to update login email');
+        }
+        updateData.email = trimmedNewLoginEmail;
       }
 
       await updateUser(userToEdit.uid, updateData);
@@ -3226,6 +3257,20 @@ export function UserManagementTable({
               </div>
             </div>
 
+            <div className="space-y-1.5 pb-2 border-b">
+              <Label htmlFor="edit-login-email">Login Email Address</Label>
+              <Input
+                id="edit-login-email"
+                type="email"
+                value={newLoginEmail}
+                onChange={(e) => setNewLoginEmail(e.target.value)}
+                placeholder="e.g. user@mailplus.com.au"
+              />
+              <p className="text-[11px] text-muted-foreground">
+                Updates both Firebase Authentication login email and user profile email.
+              </p>
+            </div>
+
             {newAssignedRoles.includes('Franchisee') ? (
               <div className="space-y-1 pb-1">
                 <Label>User Role</Label>
@@ -3463,6 +3508,43 @@ export function UserManagementTable({
                     </div>
                   )}
                   <p className="text-[11px] text-muted-foreground">Link one or multiple franchise entities to this single user account. The user will be able to switch between them from the header bar after logging in.</p>
+                </div>
+
+                <div className="space-y-2 pt-2 border-t">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs font-semibold">Historical Franchisee Access (Former Owner)</Label>
+                    <span className="text-[11px] text-muted-foreground tabular-nums">
+                      {newHistoricalFranchiseeIds.length} selected
+                    </span>
+                  </div>
+                  <MultiSelectCombobox
+                    options={Array.from(
+                      new Map<string, { value: string; label: string }>([
+                        ...allFranchisees.map((fr): [string, { value: string; label: string }] => [
+                          String(fr.internalId),
+                          {
+                            value: String(fr.internalId),
+                            label: `${fr.name || 'Unnamed'} (${fr.internalId})`,
+                          },
+                        ]),
+                        ...newHistoricalFranchiseeIds
+                          .filter((id) => !allFranchisees.some((fr) => String(fr.internalId) === id))
+                          .map((id): [string, { value: string; label: string }] => [
+                            id,
+                            { value: id, label: `Legacy Franchisee (${id})` },
+                          ]),
+                      ]).values()
+                    )}
+                    selected={newHistoricalFranchiseeIds}
+                    onSelectedChange={setNewHistoricalFranchiseeIds}
+                    placeholder="Select historical franchisees..."
+                    searchPlaceholder="Search franchisee name or ID..."
+                    emptyMessage="No matching franchisees"
+                    sortAlphabetically={true}
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Grants a former owner read access to their historical leads and pre-takeover invoices (up to their endDate in ownership history).
+                  </p>
                 </div>
                 <div className="space-y-2">
                   <Label className="text-xs font-semibold">Personal Backup Email Address</Label>

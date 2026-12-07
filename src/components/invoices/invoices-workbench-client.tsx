@@ -43,6 +43,7 @@ const STATUS_OPTIONS = [
   { value: 'Open', label: 'Open' },
   { value: 'Partial', label: 'Partial' },
   { value: 'Credited', label: 'Credited' },
+  { value: 'has_credits', label: 'With Credit Memos' },
   { value: 'Paid', label: 'Paid' },
   { value: 'Voided', label: 'Voided' },
   { value: 'All', label: 'All Statuses' },
@@ -450,9 +451,15 @@ export function InvoicesWorkbenchClient() {
                   id="invoice-search-input"
                   ref={searchInputRef}
                   value={draftFilters.query}
-                  onChange={(e) => updateDraftFilter('query', e.target.value)}
+                  onChange={(e) => {
+                    const nextQuery = e.target.value;
+                    updateDraftFilter('query', nextQuery);
+                    if (/^cm[-_]?\d+/i.test(nextQuery.trim()) && draftFilters.status === 'Open') {
+                      updateDraftFilter('status', 'All');
+                    }
+                  }}
                   onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
-                  placeholder="Invoice #, Customer Name, Account #, or NS ID... (/)"
+                  placeholder="Invoice #, Credit Memo #, Customer Name, Account #, or NS ID... (/)"
                   className="pl-9 pr-8 bg-white border-slate-200 focus-visible:ring-[#095c7b]"
                   aria-label="Search invoices"
                 />
@@ -764,14 +771,30 @@ export function InvoicesWorkbenchClient() {
                         </td>
                         <td
                           className={`py-3 px-4 text-right tabular-nums ${
-                            inv.creditedAmount > 0
+                            inv.creditedAmount > 0 || (inv.creditMemos && inv.creditMemos.length > 0)
                               ? 'text-[#095c7b] font-medium'
                               : 'text-slate-400'
                           }`}
                         >
-                          {inv.creditedAmount > 0
-                            ? formatCurrency(inv.creditedAmount)
-                            : '—'}
+                          <div>
+                            {inv.creditedAmount > 0
+                              ? formatCurrency(inv.creditedAmount)
+                              : '—'}
+                          </div>
+                          {Array.isArray(inv.creditMemos) && inv.creditMemos.length > 0 && (
+                            <div className="flex flex-wrap justify-end gap-1 mt-1">
+                              {inv.creditMemos.map((cm, cmIdx) => (
+                                <Badge
+                                  key={cm.creditMemoId || cm.creditMemoNumber || cmIdx}
+                                  variant="outline"
+                                  className="text-[10px] font-mono px-1.5 py-0 h-4 bg-teal-50 text-teal-800 border-teal-200"
+                                  title={cm.memo || `${cm.creditMemoNumber} (${formatCurrency(cm.amountIncGst)})`}
+                                >
+                                  {cm.creditMemoNumber || cm.creditMemoId}
+                                </Badge>
+                              ))}
+                            </div>
+                          )}
                         </td>
                         <td
                           className={`py-3 px-4 text-right font-semibold tabular-nums ${

@@ -884,10 +884,14 @@ export function CustomerInvoicingClient() {
         try {
           const controller = new AbortController();
           const timer = setTimeout(() => controller.abort(), 8000);
+          const chunkParams = new URLSearchParams({
+            onlyInvoices: 'true',
+            companyIds: chunk.join(','),
+          });
+          if (userUid) chunkParams.set('uid', userUid);
+          chunkParams.set('isFranchisee', isFranchisee ? 'true' : 'false');
           const res = await fetch(
-            `/api/invoices/customer-invoicing?onlyInvoices=true&companyIds=${encodeURIComponent(
-              chunk.join(',')
-            )}`,
+            `/api/invoices/customer-invoicing?${chunkParams.toString()}`,
             { cache: 'no-store', signal: controller.signal }
           );
           clearTimeout(timer);
@@ -1912,8 +1916,15 @@ export function CustomerInvoicingClient() {
     const controller = new AbortController();
     setIsSearchingInvoiceId(true);
 
+    const searchParams = new URLSearchParams({
+      onlyInvoices: 'true',
+      invoiceId: query,
+    });
+    if (userUid) searchParams.set('uid', userUid);
+    searchParams.set('isFranchisee', isFranchisee ? 'true' : 'false');
+
     fetch(
-      `/api/invoices/customer-invoicing?onlyInvoices=true&invoiceId=${encodeURIComponent(query)}`,
+      `/api/invoices/customer-invoicing?${searchParams.toString()}`,
       { cache: 'no-store', signal: controller.signal }
     )
       .then((res) => (res.ok ? res.json() : null))

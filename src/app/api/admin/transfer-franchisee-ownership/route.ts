@@ -92,25 +92,39 @@ export async function POST(request: Request) {
     }, { merge: true });
 
     // 4. Update Franchisee Document
-    const currentHistory = franData.ownershipHistory || [];
-    const newHistoryRecord = {
+    const currentHistory = Array.isArray(franData.ownershipHistory)
+      ? [...franData.ownershipHistory]
+      : [];
+    const oldOwnerHistoryRecord = {
       userId: currentOwnerUid || 'unknown',
       ownerName: franData.mainContact || 'Former Owner',
       sharedEmail: newOwnerEmail,
       personalEmail: oldOwnerPersonalEmail || '',
-      startDate: franData.updatedAt || nowStr,
+      startDate: franData.currentOwnerStartDate || franData.updatedAt || nowStr,
       endDate: nowStr,
+    };
+    const newOwnerHistoryRecord = {
+      userId: newOwnerUid,
+      ownerName: newOwnerName || franData.mainContact || franchiseeName,
+      sharedEmail: newOwnerEmail,
+      personalEmail: '',
+      startDate: nowStr,
     };
 
     const existingLinked: string[] = franData.linkedUserIds || [];
     const updatedLinked = Array.from(new Set([...existingLinked, newOwnerUid]));
 
+    const updatedHistory = oldOwnerPersonalEmail
+      ? [...currentHistory, oldOwnerHistoryRecord, newOwnerHistoryRecord]
+      : [...currentHistory, newOwnerHistoryRecord];
+
     await franRef.update({
       currentOwnerUserId: newOwnerUid,
+      currentOwnerStartDate: nowStr,
       linkedUserIds: updatedLinked,
       linkedUserEmail: newOwnerEmail,
       mainContact: newOwnerName || franData.mainContact || franchiseeName,
-      ownershipHistory: oldOwnerPersonalEmail ? [...currentHistory, newHistoryRecord] : currentHistory,
+      ownershipHistory: updatedHistory,
       updatedAt: nowStr,
     });
 

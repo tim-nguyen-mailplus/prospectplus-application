@@ -136,6 +136,7 @@ import { Button } from '@/components/ui/button'
 import { UnifiedIntelligenceHub, FindDecisionMakersDialog } from '@/components/leads/agent-reach-intelligence'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from '@/components/ui/card'
 import { LeadStatusBadge } from '@/components/lead-status-badge'
+import { filterInvoicesByOwnershipPeriod, isUnrestrictedInvoiceViewer } from '@/lib/invoice-visibility'
 import {
   Table,
   TableBody,
@@ -194,6 +195,7 @@ import { EmailVerificationBadge } from '@/components/ui/email-verification-badge
 import { verifyEmailsClient } from '@/lib/verify-email-client'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SelectGroup, SelectLabel } from '@/components/ui/select'
+import { SearchableSelect } from '@/components/ui/searchable-select'
 import { CreateInvoiceDialog } from '@/components/create-invoice-dialog'
 import { InvoiceDetailsDialog } from '@/components/invoice-details-dialog'
 import { canCreateInvoiceFromCompanyProfile, deduplicateCompanyServices, areSameServiceItem } from '@/lib/invoice-services-catalog'
@@ -2537,6 +2539,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [invoiceSortOrder, setInvoiceSortOrder] = useState<'desc' | 'asc'>('desc');
   const [invoiceIdFilter, setInvoiceIdFilter] = useState('');
   const [invoiceStatusFilter, setInvoiceStatusFilter] = useState('all');
+  const [invoiceActivityFilter, setInvoiceActivityFilter] = useState<'all' | 'has_credits' | 'has_payments' | 'unpaid'>('all');
   const [invoiceDateFrom, setInvoiceDateFrom] = useState('');
   const [invoiceDateTo, setInvoiceDateTo] = useState('');
 
@@ -2655,6 +2658,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const hasActiveInvoiceFilters = Boolean(
     invoiceIdFilter.trim() ||
     invoiceStatusFilter !== 'all' ||
+    invoiceActivityFilter !== 'all' ||
     invoiceDateFrom ||
     invoiceDateTo
   );
@@ -2668,10 +2672,33 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     const toTime = invoiceDateTo ? new Date(`${invoiceDateTo}T23:59:59.999`).getTime() : null;
 
     return baseList.filter(inv => {
+      const creditMemos: any[] = Array.isArray(inv?.creditMemos) ? inv.creditMemos : [];
+      const payments: any[] = Array.isArray(inv?.payments) ? inv.payments : [];
+      const creditedTotal = Math.max(
+        Number(inv?.creditAmountTotalIncGst ?? inv?.creditedAmount ?? 0),
+        creditMemos.reduce((sum, cm) => sum + Number(cm?.amountIncGst ?? cm?.totalIncGst ?? 0), 0)
+      );
+      const paidTotal = Math.max(
+        Number(inv?.amountPaidTotal ?? inv?.paidAmount ?? inv?.amountPaid ?? 0),
+        payments.reduce((sum, p) => sum + Number(p?.amountPaid ?? 0), 0)
+      );
+
       if (idQuery) {
         const displayId = getInvoiceDisplayId(inv).toLowerCase();
         const internalId = String(inv?.invoiceInternalID || inv?.id || '').toLowerCase();
-        if (!displayId.includes(idQuery) && !internalId.includes(idQuery)) {
+        const cmMatch = creditMemos.some(cm =>
+          [cm?.creditMemoNumber, cm?.creditMemoInternalId, cm?.creditMemoId, cm?.memo]
+            .filter(Boolean)
+            .some(v => String(v).toLowerCase().includes(idQuery))
+        );
+        const payMatch =
+          String(inv?.paymentReference || '').toLowerCase().includes(idQuery) ||
+          payments.some(p =>
+            [p?.paymentNumber, p?.paymentInternalId, p?.paymentId, p?.paymentMethod]
+              .filter(Boolean)
+              .some(v => String(v).toLowerCase().includes(idQuery))
+          );
+        if (!displayId.includes(idQuery) && !internalId.includes(idQuery) && !cmMatch && !payMatch) {
           return false;
         }
       }
@@ -2680,6 +2707,17 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         if (statusStr !== invoiceStatusFilter.toLowerCase()) {
           return false;
         }
+      }
+      if (invoiceActivityFilter === 'has_credits' && creditedTotal <= 0.01 && creditMemos.length === 0) {
+        return false;
+      }
+      if (invoiceActivityFilter === 'has_payments' && paidTotal <= 0.01 && payments.length === 0) {
+        return false;
+      }
+      if (invoiceActivityFilter === 'unpaid') {
+        const statusStr = String(inv?.invoiceStatus || inv?.status || '').trim().toLowerCase();
+        const isFullySettled = statusStr === 'paid' || statusStr === 'credited' || statusStr === 'voided';
+        if (isFullySettled) return false;
       }
       if (fromTime !== null || toTime !== null) {
         const invTime = getInvoiceTimestampMs(inv);
@@ -2696,6 +2734,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     recentInvoices,
     invoiceIdFilter,
     invoiceStatusFilter,
+    invoiceActivityFilter,
     invoiceDateFrom,
     invoiceDateTo,
     getInvoiceDisplayId,
@@ -4030,10 +4069,19 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
             // ignore
           }
         }
-        const invoicesData = invoicesSnapshot.docs.map(doc => ({
+        let invoicesData = invoicesSnapshot.docs.map(doc => ({
           id: doc.id,
           ...doc.data()
         }));
+        if (userProfile && !isUnrestrictedInvoiceViewer(userProfile)) {
+          const allFranchisees = await getAllFranchisees();
+          invoicesData = filterInvoicesByOwnershipPeriod(
+            invoicesData,
+            userProfile,
+            allFranchisees,
+            lead
+          );
+        }
         // Sort with robust date parsing so the latest invoice is always on top
         invoicesData.sort(compareInvoicesByDateDesc);
         setInvoices(invoicesData);
@@ -12833,17 +12881,17 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                   </CardHeader>
                   <CardContent className="pt-5 space-y-4">
                     {!loadingInvoices && invoices.length > 0 && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-[minmax(180px,1.5fr)_repeat(3,minmax(130px,1fr))_minmax(170px,1.2fr)_auto] items-end gap-3 p-3.5 rounded-xl border bg-muted/20">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-[minmax(200px,1.6fr)_repeat(4,minmax(130px,1fr))_minmax(170px,1.2fr)_auto] items-end gap-3 p-3.5 rounded-xl border bg-muted/20">
                         <div className="w-full min-w-0">
                           <Label className="text-[11px] font-semibold text-muted-foreground mb-1 block">
-                            Filter by Invoice ID
+                            Search Invoice / CM / Payment
                           </Label>
                           <div className="relative">
                             <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                             <Input
                               value={invoiceIdFilter}
                               onChange={(e) => setInvoiceIdFilter(e.target.value)}
-                              placeholder="e.g. INV1368520 or 5514789..."
+                              placeholder="e.g. INV1378267, CM21077, PYMT..."
                               className="h-8 pl-8 text-xs bg-white"
                             />
                           </div>
@@ -12853,19 +12901,43 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                           <Label className="text-[11px] font-semibold text-muted-foreground mb-1 block">
                             Status
                           </Label>
-                          <Select value={invoiceStatusFilter} onValueChange={setInvoiceStatusFilter}>
-                            <SelectTrigger className="h-8 text-xs bg-white">
-                              <SelectValue placeholder="All Statuses" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="all">All Statuses</SelectItem>
-                              {availableInvoiceStatuses.map((statusOption) => (
-                                <SelectItem key={statusOption} value={statusOption}>
-                                  {statusOption}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                          <SearchableSelect
+                            value={invoiceStatusFilter}
+                            onValueChange={setInvoiceStatusFilter}
+                            options={[
+                              { value: 'all', label: 'All Statuses' },
+                              ...availableInvoiceStatuses.map((statusOption) => ({
+                                value: statusOption,
+                                label: statusOption,
+                              })),
+                            ]}
+                            placeholder="All Statuses"
+                            searchPlaceholder="Search status..."
+                            emptyMessage="No matching status"
+                            triggerClassName="h-8 text-xs bg-white"
+                          />
+                        </div>
+
+                        <div className="w-full min-w-0">
+                          <Label className="text-[11px] font-semibold text-muted-foreground mb-1 block">
+                            Credits &amp; Payments
+                          </Label>
+                          <SearchableSelect
+                            value={invoiceActivityFilter}
+                            onValueChange={(val) =>
+                              setInvoiceActivityFilter(val as 'all' | 'has_credits' | 'has_payments' | 'unpaid')
+                            }
+                            options={[
+                              { value: 'all', label: 'All Records' },
+                              { value: 'has_credits', label: 'With Credit Memos' },
+                              { value: 'has_payments', label: 'With Payments' },
+                              { value: 'unpaid', label: 'Open / Unpaid' },
+                            ]}
+                            placeholder="All Records"
+                            searchPlaceholder="Filter activity..."
+                            emptyMessage="No matching option"
+                            triggerClassName="h-8 text-xs bg-white"
+                          />
                         </div>
 
                         <div className="w-full min-w-0">
@@ -12896,24 +12968,24 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                           <Label className="text-[11px] font-semibold text-muted-foreground mb-1 block">
                             Sort By
                           </Label>
-                          <Select
+                          <SearchableSelect
                             value={`${invoiceSortBy}:${invoiceSortOrder}`}
                             onValueChange={(val) => {
                               const [by, order] = val.split(':') as ['date' | 'invoiceId', 'desc' | 'asc'];
                               setInvoiceSortBy(by);
                               setInvoiceSortOrder(order);
                             }}
-                          >
-                            <SelectTrigger className="h-8 text-xs bg-white">
-                              <SelectValue placeholder="Sort invoices" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="date:desc">Date: Latest First</SelectItem>
-                              <SelectItem value="date:asc">Date: Oldest First</SelectItem>
-                              <SelectItem value="invoiceId:desc">Invoice ID: High → Low</SelectItem>
-                              <SelectItem value="invoiceId:asc">Invoice ID: Low → High</SelectItem>
-                            </SelectContent>
-                          </Select>
+                            options={[
+                              { value: 'date:desc', label: 'Date: Latest First' },
+                              { value: 'date:asc', label: 'Date: Oldest First' },
+                              { value: 'invoiceId:desc', label: 'Invoice ID: High → Low' },
+                              { value: 'invoiceId:asc', label: 'Invoice ID: Low → High' },
+                            ]}
+                            placeholder="Sort invoices"
+                            searchPlaceholder="Search sort..."
+                            emptyMessage="No matching option"
+                            triggerClassName="h-8 text-xs bg-white"
+                          />
                         </div>
 
                         {hasActiveInvoiceFilters && (
@@ -12924,6 +12996,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                             onClick={() => {
                               setInvoiceIdFilter('');
                               setInvoiceStatusFilter('all');
+                              setInvoiceActivityFilter('all');
                               setInvoiceDateFrom('');
                               setInvoiceDateTo('');
                             }}
@@ -13000,6 +13073,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                 </TableHead>
                                 <TableHead>Invoice Type</TableHead>
                                 <TableHead>Status</TableHead>
+                                <TableHead>Credit Memos</TableHead>
+                                <TableHead>Payments</TableHead>
                                 <TableHead className="text-center">Items</TableHead>
                                 <TableHead className="text-right">Total</TableHead>
                                 <TableHead className="text-right">Action</TableHead>
@@ -13023,10 +13098,23 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                     ? 'Service'
                                     : rawInvoiceType;
 
+                                const invCreditMemos: any[] = Array.isArray(inv.creditMemos) ? inv.creditMemos : [];
+                                const invPayments: any[] = Array.isArray(inv.payments) ? inv.payments : [];
+                                const creditedTotal = Math.max(
+                                  Number(inv.creditAmountTotalIncGst ?? inv.creditedAmount ?? 0),
+                                  invCreditMemos.reduce((sum, cm) => sum + Number(cm?.amountIncGst ?? cm?.totalIncGst ?? 0), 0)
+                                );
+                                const paidTotal = Math.max(
+                                  Number(inv.amountPaidTotal ?? inv.paidAmount ?? inv.amountPaid ?? 0),
+                                  invPayments.reduce((sum, p) => sum + Number(p?.amountPaid ?? 0), 0)
+                                );
+
                                 let badgeClass = "bg-slate-50 text-slate-700 border-slate-200 dark:bg-slate-900/40 dark:text-slate-300 dark:border-slate-800";
                                 const lowerStatus = statusStr.toLowerCase();
                                 if (lowerStatus.includes('paid') && !lowerStatus.includes('unpaid')) {
                                   badgeClass = "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800";
+                                } else if (lowerStatus.includes('credited')) {
+                                  badgeClass = "bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950/40 dark:text-teal-300 dark:border-teal-800";
                                 } else if (lowerStatus.includes('overdue')) {
                                   badgeClass = "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800";
                                 } else if (lowerStatus.includes('open') || lowerStatus.includes('unpaid') || lowerStatus.includes('pending')) {
@@ -13066,6 +13154,66 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                         <Badge variant="outline" className={`text-xs font-semibold px-2.5 py-0.5 ${badgeClass}`}>
                                           {statusStr}
                                         </Badge>
+                                      </TableCell>
+                                      <TableCell>
+                                        {invCreditMemos.length > 0 || creditedTotal > 0 ? (
+                                          <div className="space-y-1">
+                                            {creditedTotal > 0 && (
+                                              <div className="text-xs font-semibold text-teal-700 tabular-nums">
+                                                -${creditedTotal.toFixed(2)}
+                                              </div>
+                                            )}
+                                            {invCreditMemos.length > 0 && (
+                                              <div className="flex flex-wrap gap-1">
+                                                {invCreditMemos.map((cm, cmIdx) => (
+                                                  <Badge
+                                                    key={cm.creditMemoId || cm.creditMemoNumber || cmIdx}
+                                                    variant="outline"
+                                                    className="text-[10px] font-mono px-1.5 py-0 h-4 bg-teal-50 text-teal-800 border-teal-200"
+                                                    title={cm.memo || `${cm.creditMemoNumber || cm.creditMemoId} ($${Number(cm.amountIncGst ?? cm.totalIncGst ?? 0).toFixed(2)})`}
+                                                  >
+                                                    {cm.creditMemoNumber || cm.creditMemoId}
+                                                  </Badge>
+                                                ))}
+                                              </div>
+                                            )}
+                                          </div>
+                                        ) : (
+                                          <span className="text-xs text-muted-foreground">—</span>
+                                        )}
+                                      </TableCell>
+                                      <TableCell>
+                                        {invPayments.length > 0 || paidTotal > 0 ? (
+                                          <div className="space-y-1">
+                                            {paidTotal > 0 && (
+                                              <div className="text-xs font-semibold text-emerald-700 tabular-nums">
+                                                ${paidTotal.toFixed(2)}
+                                              </div>
+                                            )}
+                                            {invPayments.length > 0 ? (
+                                              <div className="flex flex-wrap gap-1">
+                                                {invPayments.map((p, pIdx) => (
+                                                  <Badge
+                                                    key={p.paymentId || p.paymentNumber || pIdx}
+                                                    variant="outline"
+                                                    className="text-[10px] font-mono px-1.5 py-0 h-4 bg-emerald-50 text-emerald-800 border-emerald-200"
+                                                    title={`${p.paymentDate || ''} • ${p.paymentMethod || 'Payment'} ($${Number(p.amountPaid || 0).toFixed(2)})`}
+                                                  >
+                                                    {p.paymentNumber || p.paymentInternalId || p.paymentMethod || 'Paid'}
+                                                  </Badge>
+                                                ))}
+                                              </div>
+                                            ) : (
+                                              (inv.paymentReference || inv.paymentMethod || inv.paidAt) && (
+                                                <div className="text-[10px] text-muted-foreground">
+                                                  {[inv.paymentReference, inv.paymentMethod, inv.paidAt].filter(Boolean).join(' • ')}
+                                                </div>
+                                              )
+                                            )}
+                                          </div>
+                                        ) : (
+                                          <span className="text-xs text-muted-foreground">—</span>
+                                        )}
                                       </TableCell>
                                       <TableCell className="text-center">
                                         <button
@@ -13119,7 +13267,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                     </TableRow>
                                     {isExpanded && (
                                       <TableRow className="bg-muted/20 hover:bg-muted/20 border-t-0">
-                                        <TableCell colSpan={8} className="py-3 px-6">
+                                        <TableCell colSpan={10} className="py-3 px-6 space-y-3">
                                           <div className="rounded-lg border bg-background p-3 shadow-xs">
                                             <div className="flex items-center justify-between mb-2">
                                               <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
@@ -13152,6 +13300,73 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                               <p className="text-xs text-muted-foreground italic py-2">No itemized breakdown recorded for this invoice.</p>
                                             )}
                                           </div>
+
+                                          {(invCreditMemos.length > 0 || invPayments.length > 0 || paidTotal > 0) && (
+                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                              {invCreditMemos.length > 0 && (
+                                                <div className="rounded-lg border bg-background p-3 shadow-xs">
+                                                  <div className="text-xs font-bold uppercase tracking-wider text-teal-800 mb-2">
+                                                    Applied Credit Memos ({invCreditMemos.length})
+                                                  </div>
+                                                  <div className="divide-y divide-slate-100 text-xs">
+                                                    {invCreditMemos.map((cm, cmIdx) => (
+                                                      <div key={cm.creditMemoId || cm.creditMemoNumber || cmIdx} className="py-1.5 flex items-center justify-between gap-2">
+                                                        <div>
+                                                          <span className="font-mono font-semibold text-slate-900">
+                                                            {cm.creditMemoNumber || cm.creditMemoId}
+                                                          </span>
+                                                          <span className="text-muted-foreground ml-2">
+                                                            {cm.creditDate || cm.tranDate || '—'}
+                                                            {cm.memo ? ` • ${cm.memo}` : cm.creditType ? ` • ${cm.creditType}` : ''}
+                                                          </span>
+                                                        </div>
+                                                        <span className="font-semibold text-teal-700 tabular-nums">
+                                                          -${Number(cm.amountIncGst ?? cm.totalIncGst ?? 0).toFixed(2)}
+                                                        </span>
+                                                      </div>
+                                                    ))}
+                                                  </div>
+                                                </div>
+                                              )}
+
+                                              {(invPayments.length > 0 || paidTotal > 0) && (
+                                                <div className="rounded-lg border bg-background p-3 shadow-xs">
+                                                  <div className="text-xs font-bold uppercase tracking-wider text-emerald-800 mb-2">
+                                                    Recorded Payments ({invPayments.length > 0 ? invPayments.length : 1})
+                                                  </div>
+                                                  {invPayments.length > 0 ? (
+                                                    <div className="divide-y divide-slate-100 text-xs">
+                                                      {invPayments.map((p, pIdx) => (
+                                                        <div key={p.paymentId || p.paymentNumber || pIdx} className="py-1.5 flex items-center justify-between gap-2">
+                                                          <div>
+                                                            <span className="font-mono font-semibold text-slate-900">
+                                                              {p.paymentNumber || p.paymentInternalId || 'Payment'}
+                                                            </span>
+                                                            <span className="text-muted-foreground ml-2">
+                                                              {p.paymentDate || '—'}
+                                                              {p.paymentMethod ? ` • ${p.paymentMethod}` : ''}
+                                                            </span>
+                                                          </div>
+                                                          <span className="font-semibold text-emerald-700 tabular-nums">
+                                                            ${Number(p.amountPaid ?? 0).toFixed(2)}
+                                                          </span>
+                                                        </div>
+                                                      ))}
+                                                    </div>
+                                                  ) : (
+                                                    <div className="py-1.5 flex items-center justify-between text-xs">
+                                                      <span className="text-muted-foreground">
+                                                        {[inv.paymentReference, inv.paymentMethod, inv.paidAt].filter(Boolean).join(' • ') || 'Payment recorded'}
+                                                      </span>
+                                                      <span className="font-semibold text-emerald-700 tabular-nums">
+                                                        ${paidTotal.toFixed(2)}
+                                                      </span>
+                                                    </div>
+                                                  )}
+                                                </div>
+                                              )}
+                                            </div>
+                                          )}
                                         </TableCell>
                                       </TableRow>
                                     )}

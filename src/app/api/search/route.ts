@@ -4,6 +4,8 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 import { resolveImpersonatedUid } from '@/lib/api-auth';
 import { findAllLeadsByPhoneNumberServer } from '@/services/firebase-server';
+import { filterInvoicesByOwnershipPeriod } from '@/lib/invoice-visibility';
+import { loadFranchiseeOwnershipRecords } from '@/lib/invoice-visibility-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,6 +25,7 @@ export async function GET(req: NextRequest) {
     const authHeader = req.headers.get('Authorization');
     const activeRoleHeader = req.headers.get('X-Active-Role');
     let isFranchisee = false;
+    let viewerProfileForVisibility: Record<string, any> | null = null;
     const userFranchiseeNames = new Set<string>();
     const userFranchiseeIds = new Set<string>();
     const userIdentities = new Set<string>();
@@ -37,6 +40,11 @@ export async function GET(req: NextRequest) {
           const userProfile = userDoc.data() || {};
           const role = activeRoleHeader || userProfile.activeRole || userProfile.role || '';
           isFranchisee = role.toLowerCase().trim() === 'franchisee';
+          viewerProfileForVisibility = {
+            uid,
+            ...userProfile,
+            activeRole: role,
+          };
 
           if (userProfile.franchisee) userFranchiseeNames.add(userProfile.franchisee.trim().toLowerCase());
           if (userProfile.franchiseeName) userFranchiseeNames.add(userProfile.franchiseeName.trim().toLowerCase());
@@ -168,6 +176,7 @@ export async function GET(req: NextRequest) {
     }
     const contactPromises: Promise<any>[] = [];
     const invoicePromises: Promise<any>[] = [];
+    const creditMemoPromises: Promise<any>[] = [];
     const callActivityPromises: { promise: Promise<any>; callId: string; source: 'activity' | 'transcript' | 'unassigned' }[] = [];
 
     const strippedAircallId = q.replace(/^(aircall|call)[\s\-_:]*/i, '').trim();
@@ -397,6 +406,35 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    // Search customer_credit_memos by creditMemoNumber / creditMemoInternalId
+    for (const candidate of invoiceCandidates) {
+      creditMemoPromises.push(
+        db.collection('customer_credit_memos')
+          .where('creditMemoNumber', '==', candidate)
+          .limit(5)
+          .get()
+          .catch(() => null),
+        db.collection('customer_credit_memos')
+          .where('creditMemoInternalId', '==', candidate)
+          .limit(5)
+          .get()
+          .catch(() => null)
+      );
+    }
+    if (qUpper.length >= 3 && !qUpper.includes('/')) {
+      const prefixClean = qUpper.replace(/^#/, '');
+      if (prefixClean.length >= 3) {
+        creditMemoPromises.push(
+          db.collection('customer_credit_memos')
+            .where('creditMemoNumber', '>=', prefixClean)
+            .where('creditMemoNumber', '<=', prefixClean + '\uf8ff')
+            .limit(8)
+            .get()
+            .catch(() => null)
+        );
+      }
+    }
+
     for (const searchStr of searchStrings) {
       // 1. Search leads by companyName
       leadPromises.push(
@@ -474,11 +512,12 @@ export async function GET(req: NextRequest) {
     }
 
     // Resolve all queries in parallel
-    const [leadSnapshots, companySnapshots, contactSnapshots, invoiceSnapshots, callSnapshots] = await Promise.all([
+    const [leadSnapshots, companySnapshots, contactSnapshots, invoiceSnapshots, creditMemoSnapshots, callSnapshots] = await Promise.all([
       Promise.all(leadPromises),
       Promise.all(companyPromises),
       Promise.all(contactPromises),
       Promise.all(invoicePromises),
+      Promise.all(creditMemoPromises),
       Promise.all(
         callActivityPromises.map(item =>
           item.promise
@@ -748,6 +787,11 @@ export async function GET(req: NextRequest) {
     }> = [];
     const seenInvoiceParentKeys = new Set<string>();
 
+    const franOwnershipForSearch =
+      isFranchisee && viewerProfileForVisibility
+        ? await loadFranchiseeOwnershipRecords(db)
+        : [];
+
     for (const snap of invoiceSnapshots) {
       if (!snap || snap.empty) continue;
       for (const invDoc of snap.docs) {
@@ -756,6 +800,17 @@ export async function GET(req: NextRequest) {
         const parentType: 'lead' | 'company' = parentRef.parent.id === 'leads' ? 'lead' : 'company';
         const parentId = parentRef.id;
         const invData = invDoc.data() || {};
+        if (
+          isFranchisee &&
+          viewerProfileForVisibility &&
+          filterInvoicesByOwnershipPeriod(
+            [{ id: invDoc.id, ...invData }],
+            viewerProfileForVisibility,
+            franOwnershipForSearch
+          ).length === 0
+        ) {
+          continue;
+        }
         const invNo = String(
           invData.invoiceDocumentID ||
           invData.invoiceNum ||
@@ -819,6 +874,87 @@ export async function GET(req: NextRequest) {
       });
     }
 
+    // Resolve matched credit memos to their parent company
+    const cmParentQueue: Array<{
+      companyId: string;
+      cmNumber: string;
+      invNumber: string;
+    }> = [];
+    const seenCmKeys = new Set<string>();
+
+    for (const snap of creditMemoSnapshots) {
+      if (!snap || snap.empty) continue;
+      for (const cmDoc of snap.docs) {
+        const cmData = cmDoc.data() || {};
+        if (
+          isFranchisee &&
+          viewerProfileForVisibility &&
+          filterInvoicesByOwnershipPeriod(
+            [{ id: cmDoc.id, ...cmData }],
+            viewerProfileForVisibility,
+            franOwnershipForSearch
+          ).length === 0
+        ) {
+          continue;
+        }
+        const companyId = String(cmData.linkedCompanyId || '').trim();
+        if (!companyId) continue;
+        const cmNumber = String(cmData.creditMemoNumber || cmData.creditMemoInternalId || cmDoc.id).trim();
+        const invNumber = String(cmData.invoiceDocumentNumber || cmData.linkedInvoiceId || '').trim();
+        const dedupeKey = `${companyId}-${cmNumber}`;
+        if (seenCmKeys.has(dedupeKey)) continue;
+        seenCmKeys.add(dedupeKey);
+
+        const existingKey = `company-${companyId}`;
+        if (resultsMap.has(existingKey)) {
+          const existing = resultsMap.get(existingKey);
+          if (!existing.matchedCreditMemoNumber) {
+            existing.matchedCreditMemoNumber = cmNumber;
+          }
+          if (!existing.description.includes(`Credit Memo: ${cmNumber}`)) {
+            existing.description += ` • Matched Credit Memo: ${cmNumber}`;
+          }
+        } else {
+          cmParentQueue.push({ companyId, cmNumber, invNumber });
+        }
+      }
+    }
+
+    if (cmParentQueue.length > 0) {
+      const compSnaps = await Promise.all(
+        cmParentQueue.map(item => db.collection('companies').doc(item.companyId).get().catch(() => null))
+      );
+      compSnaps.forEach((snap, idx) => {
+        if (!snap || !snap.exists) return;
+        const match = cmParentQueue[idx];
+        const data = snap.data() || {};
+        if (!includeDuplicates && data.isDuplicate) return;
+        if (isFranchisee && !matchesUserFranchisee(data)) return;
+        const entityId = data.customerEntityId || data.entityId || '';
+        const prospectPlusId = data.prospectPlusId ? ` • ${data.prospectPlusId}` : '';
+        const actualStatus = resolveSearchStatus(data, 'company');
+        const key = `company-${match.companyId}`;
+        if (resultsMap.has(key)) {
+          const existing = resultsMap.get(key);
+          if (!existing.matchedCreditMemoNumber) {
+            existing.matchedCreditMemoNumber = match.cmNumber;
+          }
+          if (!existing.description.includes(`Credit Memo: ${match.cmNumber}`)) {
+            existing.description += ` • Matched Credit Memo: ${match.cmNumber}`;
+          }
+          return;
+        }
+        resultsMap.set(key, {
+          type: 'company',
+          id: match.companyId,
+          title: data.companyName || 'Unknown Company',
+          description: `Company • ${actualStatus}${entityId ? ` (${entityId})` : ''}${prospectPlusId} • Matched Credit Memo: ${match.cmNumber}${match.invNumber ? ` (Inv ${match.invNumber})` : ''}`,
+          entityId,
+          matchedCreditMemoNumber: match.cmNumber,
+        });
+      });
+    }
+
     // Score and rank results so exact/full matches and matched invoices surface above generic single-word overlaps
     const qNorm = q.toLowerCase().trim();
     const invoiceCandidateSet = new Set(invoiceCandidates.map(c => c.toLowerCase()));
@@ -828,12 +964,16 @@ export async function GET(req: NextRequest) {
       const entityLower = String(item.entityId || '').toLowerCase().trim();
       const descLower = String(item.description || '').toLowerCase();
       const invLower = String(item.matchedInvoiceNumber || '').toLowerCase().trim();
+      const cmLower = String(item.matchedCreditMemoNumber || '').toLowerCase().trim();
 
       let score = 0;
 
       if (titleLower === qNorm || (entityLower && entityLower === qNorm)) {
         score += 1000;
-      } else if (invLower && invoiceCandidateSet.has(invLower)) {
+      } else if (
+        (invLower && invoiceCandidateSet.has(invLower)) ||
+        (cmLower && invoiceCandidateSet.has(cmLower))
+      ) {
         score += 950;
       } else if (titleLower.startsWith(qNorm)) {
         score += 800;

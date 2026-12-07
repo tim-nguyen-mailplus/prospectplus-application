@@ -115,6 +115,7 @@ import { logActivity, updateLeadDetails, getAllUsers, getCompanyFromFirebase, de
 import { initiateOutboundCall, resolveUserTelephonyProvider, buildInitiatedCallActivity } from '@/lib/telephony'
 import { MobileCallQrButton } from '@/components/telephony/mobile-call-qr-button'
 import { formatInTimezone, parseDateString, safeFormatDate, getLeadDisplayDateValue, getLeadDisplayDateLabel, getInvoiceLineItems } from '@/lib/utils'
+import { filterInvoicesByOwnershipPeriod, isUnrestrictedInvoiceViewer } from '@/lib/invoice-visibility'
 import { getMergedCancellationHierarchy, autoMapLostOutcome, getCancellationTypeInfo } from '@/lib/cancellation-reasons-mapper'
 import { extractCancellationAttachments, getScheduledCancellationFinishInfo, isScheduledCancellationActive } from '@/lib/scheduled-cancellation-helper'
 import { RetentionHistoryCard } from '@/components/customer-success/retention-history-card'
@@ -2398,7 +2399,16 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
           }
         }
 
-        const invoicesData = Array.from(dedupedMap.values());
+        let invoicesData = Array.from(dedupedMap.values());
+        if (userProfile && !isUnrestrictedInvoiceViewer(userProfile)) {
+          const allFranchisees = await getAllFranchisees();
+          invoicesData = filterInvoicesByOwnershipPeriod(
+            invoicesData,
+            userProfile,
+            allFranchisees,
+            company
+          );
+        }
         invoicesData.sort(compareInvoicesByDateDesc);
         setInvoices(invoicesData);
       } catch (error) {

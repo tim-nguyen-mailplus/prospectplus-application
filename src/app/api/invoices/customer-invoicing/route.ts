@@ -11,6 +11,15 @@ import { isEligibleOrNpCustomerForInvoicing } from '@/lib/special-customer-utils
 import { isEligibleCustomerForBillingMonth } from '@/lib/service-period-proration';
 import { getInvoiceLineItems } from '@/lib/utils';
 import { matchesInvoiceIdQuery } from '@/lib/customer-invoicing-utils';
+import {
+  filterInvoicesByOwnershipPeriod,
+  isUnrestrictedInvoiceViewer,
+  type FranchiseeOwnershipRecord,
+} from '@/lib/invoice-visibility';
+import {
+  loadFranchiseeOwnershipRecords,
+  loadUserProfileForVisibility,
+} from '@/lib/invoice-visibility-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -621,6 +630,37 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const companyIdParam = searchParams.get('companyId')?.trim() || '';
     const billingMonthParam = searchParams.get('billingMonth')?.trim() || '';
+    const uidParam = searchParams.get('uid')?.trim() || '';
+    const isFranchiseeQueryEarly = searchParams.get('isFranchisee');
+
+    let cachedViewerProfile: Partial<UserProfile> | null | undefined;
+    let cachedFranchiseeOwnership: FranchiseeOwnershipRecord[] | undefined;
+    const getViewerProfileForVisibility = async (): Promise<Partial<UserProfile> | null> => {
+      if (!uidParam) return null;
+      if (cachedViewerProfile === undefined) {
+        cachedViewerProfile = await loadUserProfileForVisibility(db, uidParam);
+        if (cachedViewerProfile && isFranchiseeQueryEarly === 'true') {
+          cachedViewerProfile = {
+            ...cachedViewerProfile,
+            role: 'Franchisee',
+            activeRole: 'Franchisee',
+          };
+        } else if (cachedViewerProfile && isFranchiseeQueryEarly === 'false') {
+          cachedViewerProfile = {
+            ...cachedViewerProfile,
+            role: 'admin',
+            activeRole: 'admin',
+          };
+        }
+      }
+      return cachedViewerProfile;
+    };
+    const getFranchiseeOwnership = async (): Promise<FranchiseeOwnershipRecord[]> => {
+      if (!cachedFranchiseeOwnership) {
+        cachedFranchiseeOwnership = await loadFranchiseeOwnershipRecords(db);
+      }
+      return cachedFranchiseeOwnership;
+    };
 
     // Mode 1: Single-company workbench fetch (/companies/[id]/invoices/create)
     if (companyIdParam) {
@@ -683,13 +723,24 @@ export async function GET(request: NextRequest) {
         }
       }
 
-      const allInvoices: Invoice[] = (invoicesSnap?.docs || [])
+      const rawAllInvoices: Invoice[] = (invoicesSnap?.docs || [])
         .map((d) => mapDocToInvoice(d.id, d.data()))
         .sort((a, b) => {
           const diff = parseInvoiceTimestamp(b) - parseInvoiceTimestamp(a);
           if (diff !== 0) return diff;
           return String(b.id || '').localeCompare(String(a.id || ''));
         });
+
+      const viewerProfile = await getViewerProfileForVisibility();
+      const allInvoices: Invoice[] =
+        viewerProfile && !isUnrestrictedInvoiceViewer(viewerProfile)
+          ? filterInvoicesByOwnershipPeriod(
+              rawAllInvoices,
+              viewerProfile,
+              await getFranchiseeOwnership(),
+              company
+            )
+          : rawAllInvoices;
 
       const additionalAddresses: TaggedAddress[] = (addressesSnap?.docs || []).map(
         (d) => ({ id: d.id, ...sanitizeData(d.data()) } as TaggedAddress)
@@ -787,7 +838,23 @@ export async function GET(request: NextRequest) {
           }
         }
 
+        const viewerProfile = await getViewerProfileForVisibility();
+        const shouldFilterOwnership =
+          Boolean(viewerProfile) && !isUnrestrictedInvoiceViewer(viewerProfile);
+        const franOwnership = shouldFilterOwnership ? await getFranchiseeOwnership() : [];
+
         for (const cid of Object.keys(groupedInvoices)) {
+          if (shouldFilterOwnership && viewerProfile) {
+            groupedInvoices[cid] = filterInvoicesByOwnershipPeriod(
+              groupedInvoices[cid],
+              viewerProfile,
+              franOwnership
+            );
+            if (groupedInvoices[cid].length === 0) {
+              delete groupedInvoices[cid];
+              continue;
+            }
+          }
           groupedInvoices[cid].sort((a, b) => {
             const diff = parseInvoiceTimestamp(b) - parseInvoiceTimestamp(a);
             if (diff !== 0) return diff;
@@ -813,6 +880,21 @@ export async function GET(request: NextRequest) {
         .slice(0, 300);
 
       const groupedInvoices: Record<string, Invoice[]> = {};
+      const viewerProfile = await getViewerProfileForVisibility();
+      const shouldFilterOwnership =
+        Boolean(viewerProfile) && !isUnrestrictedInvoiceViewer(viewerProfile);
+      const franOwnership = shouldFilterOwnership ? await getFranchiseeOwnership() : [];
+      const companyMetaById = new Map<string, any>();
+      if (shouldFilterOwnership && targetCompanyIds.length > 0) {
+        const compRefs = targetCompanyIds.map((cid) => db.collection('companies').doc(cid));
+        for (let i = 0; i < compRefs.length; i += 100) {
+          const snaps = await db.getAll(...compRefs.slice(i, i + 100)).catch(() => []);
+          for (const s of snaps) {
+            if (s.exists) companyMetaById.set(s.id, s.data());
+          }
+        }
+      }
+
       const BATCH_SIZE = 50;
       for (let i = 0; i < targetCompanyIds.length; i += BATCH_SIZE) {
         const batch = targetCompanyIds.slice(i, i + BATCH_SIZE);
@@ -825,7 +907,16 @@ export async function GET(request: NextRequest) {
               .get()
               .catch(() => null);
             if (!invSnap || invSnap.empty) return;
-            const list = invSnap.docs.map((d) => mapDocToInvoice(d.id, d.data()));
+            let list = invSnap.docs.map((d) => mapDocToInvoice(d.id, d.data()));
+            if (shouldFilterOwnership && viewerProfile) {
+              list = filterInvoicesByOwnershipPeriod(
+                list,
+                viewerProfile,
+                franOwnership,
+                companyMetaById.get(cid)
+              );
+              if (list.length === 0) return;
+            }
             list.sort((a, b) => {
               const diff = parseInvoiceTimestamp(b) - parseInvoiceTimestamp(a);
               if (diff !== 0) return diff;
@@ -1074,6 +1165,17 @@ export async function GET(request: NextRequest) {
       if ((userProfile as any).activeFranchiseeId) {
         authorizedIds.add(String((userProfile as any).activeFranchiseeId).trim());
       }
+      if (Array.isArray((userProfile as any).historicalFranchiseeIds)) {
+        for (const hId of (userProfile as any).historicalFranchiseeIds) {
+          const clean = String(hId || '').trim();
+          if (clean) {
+            authorizedIds.add(clean);
+            if (candidateIds.size === 0 && candidateNames.size === 0 && !franchiseeParam && !franchiseeIdParam) {
+              candidateIds.add(clean);
+            }
+          }
+        }
+      }
       if (Array.isArray(userProfile.linkedFranchisees)) {
         for (const item of userProfile.linkedFranchisees as any[]) {
           if (typeof item === 'string' && item.trim()) {
@@ -1231,6 +1333,7 @@ export async function GET(request: NextRequest) {
             }))
           : userProfile?.linkedFranchisees,
       linkedFranchiseeIds: Array.from(candidateIds),
+      historicalFranchiseeIds: (userProfile as any)?.historicalFranchiseeIds,
     };
 
     const companyDocsMap = new Map<string, any>();
@@ -1431,6 +1534,8 @@ export async function GET(request: NextRequest) {
       (includeInvoicesParam !== 'false' && signedCompanies.length <= 300);
 
     if (shouldIncludeInvoices && signedCompanies.length > 0) {
+      const franOwnership =
+        effectiveIsFranchisee ? await getFranchiseeOwnership() : [];
       // Fast-path: fetch subcollections directly in parallel batches
       const BATCH_SIZE = 50;
       for (let i = 0; i < signedCompanies.length; i += BATCH_SIZE) {
@@ -1444,7 +1549,16 @@ export async function GET(request: NextRequest) {
               .get()
               .catch(() => null);
             if (!invSnap || invSnap.empty) return;
-            const list = invSnap.docs.map((d) => mapDocToInvoice(d.id, d.data()));
+            let list = invSnap.docs.map((d) => mapDocToInvoice(d.id, d.data()));
+            if (effectiveIsFranchisee) {
+              list = filterInvoicesByOwnershipPeriod(
+                list,
+                effectiveProfile,
+                franOwnership,
+                c
+              );
+              if (list.length === 0) return;
+            }
             list.sort((a, b) => {
               const diff = parseInvoiceTimestamp(b) - parseInvoiceTimestamp(a);
               if (diff !== 0) return diff;

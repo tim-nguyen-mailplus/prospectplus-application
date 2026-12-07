@@ -44,6 +44,7 @@ import { EmailDialog } from '@/components/email-dialog';
 import { useAuth } from '@/hooks/use-auth';
 import { BulkImportOperators } from '@/components/admin/bulk-import-operators';
 import { UploadAgreementDialog } from '@/components/admin/upload-agreement-dialog';
+import { FranchiseeOwnershipHistoryCard } from '@/components/admin/franchisee-ownership-history-card';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import {
   DropdownMenu,
@@ -1757,6 +1758,34 @@ export default function FranchiseeDirectoryClient() {
                       </p>
                     </div>
                   )}
+
+                  <FranchiseeOwnershipHistoryCard
+                    franchisee={selectedFranchisee}
+                    allUsers={allUsers}
+                    canEdit={isAdminUser}
+                    onUpdated={(updatedHistory, currentOwnerStartDate) => {
+                      setSelectedFranchisee((prev) =>
+                        prev
+                          ? ({
+                              ...prev,
+                              ownershipHistory: updatedHistory,
+                              ...(currentOwnerStartDate ? { currentOwnerStartDate } : {}),
+                            } as Franchisee)
+                          : prev
+                      );
+                      setFranchisees((prev) =>
+                        prev.map((f) =>
+                          f.internalId === selectedFranchisee.internalId
+                            ? ({
+                                ...f,
+                                ownershipHistory: updatedHistory,
+                                ...(currentOwnerStartDate ? { currentOwnerStartDate } : {}),
+                              } as Franchisee)
+                            : f
+                        )
+                      );
+                    }}
+                  />
                 </TabsContent>
 
                 {/* TAB 2: AGREEMENTS */}

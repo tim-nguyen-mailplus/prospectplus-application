@@ -118,10 +118,15 @@ export default function CreateCompanyInvoicePage() {
 
         // Primary: fetch company + monthly invoice via server-side API to avoid client WebChannel stalls
         try {
+          const companyApiParams = new URLSearchParams({
+            companyId: id,
+            billingMonth: activeMonth,
+          });
+          if (userProfile?.uid) {
+            companyApiParams.set('uid', userProfile.uid);
+          }
           const apiRes = await fetch(
-            `/api/invoices/customer-invoicing?companyId=${encodeURIComponent(
-              id
-            )}&billingMonth=${encodeURIComponent(activeMonth)}`,
+            `/api/invoices/customer-invoicing?${companyApiParams.toString()}`,
             { cache: 'no-store' }
           );
           if (apiRes.ok) {

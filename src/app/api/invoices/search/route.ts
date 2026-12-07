@@ -395,14 +395,30 @@ export async function GET(req: NextRequest) {
             ? round2(Math.max(0, explicitRemaining))
             : Math.max(0, round2(totalAmountIncGst - creditedAmount - paidAmount));
 
-      // Search filter
+      // Search filter (matches invoice fields, customer/account, and embedded credit memos)
       if (q) {
-        const haystack = `${invoiceNumber} ${invoiceInternalId} ${docId} ${companyName} ${accountNumber}`.toLowerCase();
+        const cmHaystack = creditMemos
+          .map((cm) =>
+            [
+              cm?.creditMemoNumber,
+              cm?.creditMemoInternalId,
+              cm?.creditMemoId,
+              cm?.memo,
+            ]
+              .filter(Boolean)
+              .join(' ')
+          )
+          .join(' ');
+        const haystack = `${invoiceNumber} ${invoiceInternalId} ${docId} ${companyName} ${accountNumber} ${cmHaystack}`.toLowerCase();
         if (!haystack.includes(q)) continue;
       }
 
       // Status filter
-      if (statusFilter !== 'all' && status.toLowerCase() !== statusFilter) continue;
+      if (statusFilter === 'has_credits') {
+        if (creditedAmount <= 0.01 && creditMemos.length === 0) continue;
+      } else if (statusFilter !== 'all' && status.toLowerCase() !== statusFilter) {
+        continue;
+      }
 
       // Franchisee filter
       if (

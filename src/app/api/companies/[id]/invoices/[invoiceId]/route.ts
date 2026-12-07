@@ -13,6 +13,8 @@ import {
   type InvoiceActivitySource,
 } from '@/lib/invoice-activity-server';
 import { isInvoicePeriodLockedServer } from '@/lib/invoice-period-lock-server';
+import { isUnrestrictedInvoiceViewer } from '@/lib/invoice-visibility';
+import { filterInvoicesForUserServer } from '@/lib/invoice-visibility-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -104,6 +106,7 @@ export async function GET(
     const API_KEY = process.env.PROSPECTPLUS_API_KEY || process.env.NETSUITE_API_KEY;
     const requestorUid = String(searchParams.get('requestorUid') || '').trim();
 
+    let requestorProfile: Record<string, any> | null = null;
     if (!API_KEY || providedKey !== API_KEY) {
       if (!requestorUid) {
         return NextResponse.json(
@@ -117,6 +120,12 @@ export async function GET(
           { success: false, message: 'Unauthorized: User not found.' },
           { status: 403 }
         );
+      }
+      requestorProfile = { uid: userSnap.id, ...(userSnap.data() || {}) };
+    } else if (requestorUid) {
+      const userSnap = await db.collection('users').doc(requestorUid).get().catch(() => null);
+      if (userSnap && userSnap.exists) {
+        requestorProfile = { uid: userSnap.id, ...(userSnap.data() || {}) };
       }
     }
 
@@ -150,6 +159,24 @@ export async function GET(
 
     const invoiceData: Record<string, any> = { id: invoiceDoc.id, ...invoiceDoc.data() };
     const compData = companyDoc.data() || {};
+
+    if (requestorProfile && !isUnrestrictedInvoiceViewer(requestorProfile)) {
+      const visible = await filterInvoicesForUserServer(
+        db,
+        [invoiceData],
+        requestorProfile,
+        compData
+      );
+      if (visible.length === 0) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: 'You do not have permission to view invoices outside your ownership period.',
+          },
+          { status: 403 }
+        );
+      }
+    }
 
     // Fetch invoice activity subcollection (merge from companies & leads if both exist)
     const [compActSnap, leadActSnap] = await Promise.all([
@@ -203,20 +230,117 @@ export async function GET(
 
     let creditMemos: any[] = [];
     try {
-      const cmSnap = await db
-        .collection('creditMemos')
-        .where('companyId', '==', companyDocId)
-        .get();
-      creditMemos = cmSnap.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
-        .filter((cm: any) => {
-          const cmInv = String(cm.invoiceId || cm.invoiceDocumentId || cm.invoiceDocId || '')
-            .trim()
-            .replace(/^#/, '');
-          return cmInv && docIdCandidates.includes(cmInv);
+      const normalizedCandidates = new Set(docIdCandidates.map((c) => c.toLowerCase()));
+      const cmMap = new Map<string, any>();
+
+      const addCreditMemo = (raw: any, fallbackId?: string) => {
+        if (!raw || typeof raw !== 'object') return;
+        const internalId = String(raw.creditMemoInternalId || raw.internalId || '').trim();
+        const cmNum = String(raw.creditMemoNumber || raw.documentNumber || '').trim();
+        const id = String(raw.id || raw.creditMemoId || fallbackId || cmNum || internalId).trim();
+        const dedupeKey = internalId || cmNum || id;
+        if (!dedupeKey) return;
+
+        const existing = cmMap.get(dedupeKey) || {};
+        cmMap.set(dedupeKey, {
+          ...existing,
+          ...raw,
+          id: existing.id || id,
+          creditMemoId: raw.creditMemoId || existing.creditMemoId || id,
+          creditMemoInternalId: internalId || existing.creditMemoInternalId,
+          creditMemoNumber: cmNum || existing.creditMemoNumber || id,
+          creditDate: raw.creditDate || raw.tranDate || existing.creditDate || existing.tranDate || '',
+          tranDate: raw.tranDate || raw.creditDate || existing.tranDate || existing.creditDate || '',
+          memo: raw.memo || raw.reason || existing.memo || existing.reason || '',
+          reason: raw.reason || raw.memo || existing.reason || existing.memo || '',
+          amountIncGst: Number(raw.amountIncGst ?? raw.totalIncGst ?? existing.amountIncGst ?? existing.totalIncGst ?? 0),
+          totalIncGst: Number(raw.totalIncGst ?? raw.amountIncGst ?? existing.totalIncGst ?? existing.amountIncGst ?? 0),
         });
+      };
+
+      // 1. Seed from embedded invoice.creditMemos array
+      if (Array.isArray(invoiceData.creditMemos)) {
+        for (const embedded of invoiceData.creditMemos) {
+          addCreditMemo(embedded);
+        }
+      }
+
+      // 2. Query canonical customer_credit_memos + legacy creditMemos in parallel
+      const [canonicalSnap, legacySnap] = await Promise.all([
+        db
+          .collection('customer_credit_memos')
+          .where('linkedCompanyId', '==', companyDocId)
+          .get()
+          .catch(() => null),
+        db
+          .collection('creditMemos')
+          .where('companyId', '==', companyDocId)
+          .get()
+          .catch(() => null),
+      ]);
+
+      if (canonicalSnap && !canonicalSnap.empty) {
+        for (const d of canonicalSnap.docs) {
+          const data = d.data() || {};
+          const cmInvCandidates = [
+            data.linkedInvoiceId,
+            data.invoiceInternalId,
+            data.invoiceDocumentNumber,
+            data.invoiceDocId,
+          ]
+            .map((v) => String(v || '').trim().replace(/^#/, '').toLowerCase())
+            .filter(Boolean);
+          if (cmInvCandidates.some((c) => normalizedCandidates.has(c))) {
+            addCreditMemo(data, d.id);
+          }
+        }
+      }
+
+      if (legacySnap && !legacySnap.empty) {
+        for (const d of legacySnap.docs) {
+          const data = d.data() || {};
+          const cmInv = String(data.invoiceId || data.invoiceDocumentId || data.invoiceDocId || '')
+            .trim()
+            .replace(/^#/, '')
+            .toLowerCase();
+          if (cmInv && normalizedCandidates.has(cmInv)) {
+            addCreditMemo(data, d.id);
+          }
+        }
+      }
+
+      creditMemos = Array.from(cmMap.values()).sort((a, b) =>
+        String(b.creditDate || b.tranDate || '').localeCompare(String(a.creditDate || a.tranDate || ''))
+      );
     } catch {
       // Non-fatal
+    }
+
+    if (requestorProfile && !isUnrestrictedInvoiceViewer(requestorProfile)) {
+      if (creditMemos.length > 0) {
+        creditMemos = await filterInvoicesForUserServer(
+          db,
+          creditMemos,
+          requestorProfile,
+          compData
+        );
+      }
+      if (Array.isArray(invoiceData.creditMemos)) {
+        invoiceData.creditMemos = await filterInvoicesForUserServer(
+          db,
+          invoiceData.creditMemos,
+          requestorProfile,
+          compData
+        );
+      }
+      if (Array.isArray(invoiceData.payments)) {
+        invoiceData.payments = await filterInvoicesForUserServer(
+          db,
+          invoiceData.payments,
+          requestorProfile,
+          compData
+        );
+      }
     }
 
     return NextResponse.json({

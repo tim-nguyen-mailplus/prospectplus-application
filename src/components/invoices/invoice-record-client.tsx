@@ -1290,22 +1290,26 @@ export function InvoiceRecordClient({
                 </p>
               ) : (
                 <div className="divide-y divide-slate-100">
-                  {creditMemos.map((cm) => (
-                    <div key={cm.id} className="py-2.5 flex items-center justify-between text-xs">
-                      <div>
-                        <div className="font-semibold text-slate-900">
-                          {cm.creditMemoNumber || cm.id}
+                  {creditMemos.map((cm) => {
+                    const cmDate = cm.creditDate || cm.tranDate;
+                    const cmMemo = cm.memo || cm.reason || (cm.creditType ? `${cm.creditType} Credit` : 'Credit Memo');
+                    const cmAmount = Number(cm.amountIncGst ?? cm.totalIncGst ?? 0);
+                    return (
+                      <div key={cm.id || cm.creditMemoNumber} className="py-2.5 flex items-center justify-between text-xs">
+                        <div>
+                          <div className="font-semibold text-slate-900">
+                            {cm.creditMemoNumber || cm.id}
+                          </div>
+                          <div className="text-slate-500">
+                            {cmDate ? safeFormatDate(cmDate, 'dd MMM yyyy') : '—'} • {cmMemo}
+                          </div>
                         </div>
-                        <div className="text-slate-500">
-                          {cm.tranDate ? safeFormatDate(cm.tranDate, 'dd MMM yyyy') : '—'} •{' '}
-                          {cm.reason || 'Credit Memo'}
+                        <div className="font-semibold text-teal-700 tabular-nums">
+                          -${cmAmount.toFixed(2)}
                         </div>
                       </div>
-                      <div className="font-semibold text-teal-700 tabular-nums">
-                        -${Number(cm.totalIncGst || 0).toFixed(2)}
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
