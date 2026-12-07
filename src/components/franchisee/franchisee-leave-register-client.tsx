@@ -747,6 +747,17 @@ export default function FranchiseeLeaveRegisterClient() {
         if (res.ok && Array.isArray(data.operators)) {
           setTerritoryOperators(data.operators);
         }
+        if (res.ok && data.resolvedFranchisee) {
+          setTokenFranchiseeInfo((prev) => ({
+            ...data.resolvedFranchisee,
+            isTokenAuthenticated: Boolean(
+              prev?.isTokenAuthenticated || data.resolvedFranchisee.isTokenAuthenticated
+            ),
+          }));
+          if (!editingEntryId) {
+            setEmergencyContactPhone(String(data.resolvedFranchisee.mobile || ''));
+          }
+        }
       } catch {
         // Non-fatal
       }
@@ -3957,7 +3968,10 @@ export default function FranchiseeLeaveRegisterClient() {
                               )
                             );
                             const ownerName =
-                              formFranchiseeName || activeFranName || 'Franchisee Owner';
+                              tokenFranchiseeInfo?.contactName ||
+                              formFranchiseeName ||
+                              activeFranName ||
+                              'Franchisee Owner';
                             return (
                               <button
                                 key="owner-card"

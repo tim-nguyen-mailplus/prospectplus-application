@@ -461,6 +461,161 @@ async function fetchOperatorsForFranchisee(
   );
 }
 
+async function resolveFranchiseeOwnerDetails(
+  franchiseeId: string,
+  franchiseeName: string,
+  userProfile: UserProfile,
+  isInternal: boolean
+): Promise<{
+  franchiseeId: string;
+  franchiseeName: string;
+  contactName: string;
+  email: string;
+  mobile: string;
+}> {
+  let resolvedId = String(franchiseeId || '').trim();
+  let resolvedName = String(franchiseeName || '').trim();
+
+  if (!resolvedId && !resolvedName) {
+    return {
+      franchiseeId: '',
+      franchiseeName: '',
+      contactName: isInternal ? '' : String(userProfile.displayName || userProfile.name || ''),
+      email: isInternal ? '' : String(userProfile.email || ''),
+      mobile: isInternal
+        ? ''
+        : String((userProfile as any).mobileNumber || (userProfile as any).phoneNumber || ''),
+    };
+  }
+
+  // 1. Look up matching franchisee document
+  let franDocData: Record<string, any> | null = null;
+  const candidateIds = new Set<string>();
+  if (resolvedId) candidateIds.add(resolvedId);
+
+  try {
+    const franSnap = await db.collection('franchisees').get();
+    for (const d of franSnap.docs) {
+      const data = d.data() || {};
+      const docId = d.id;
+      const internalId = data.internalId !== undefined && data.internalId !== null ? String(data.internalId).trim() : '';
+      const name = String(data.name || '').trim();
+      if (
+        (resolvedId && (docId === resolvedId || internalId === resolvedId)) ||
+        (resolvedName && name.toLowerCase() === resolvedName.toLowerCase())
+      ) {
+        franDocData = data;
+        resolvedId = internalId || docId;
+        if (name) resolvedName = name;
+        candidateIds.add(docId);
+        if (internalId) candidateIds.add(internalId);
+        break;
+      }
+    }
+  } catch (err) {
+    console.warn('[API /franchisee-leave] Failed to lookup franchisee doc:', err);
+  }
+
+  // 2. Look up linked user in `users` collection for this franchisee
+  let linkedUser: Record<string, any> | null = null;
+  try {
+    const usersSnap = await db.collection('users').get();
+    const targetNameLower = resolvedName.toLowerCase();
+    for (const uDoc of usersSnap.docs) {
+      const u = uDoc.data() || {};
+      const uIds = [
+        u.franchiseeId,
+        u.franchiseeInternalId,
+        u.activeFranchiseeId,
+        ...(Array.isArray(u.linkedFranchiseeIds) ? u.linkedFranchiseeIds : []),
+        ...(Array.isArray(u.linkedFranchisees)
+          ? u.linkedFranchisees.map((lf: any) => lf?.franchiseeId)
+          : []),
+      ]
+        .filter(Boolean)
+        .map((v: any) => String(v).trim());
+
+      const uNames = [
+        u.franchisee,
+        ...(Array.isArray(u.linkedFranchisees)
+          ? u.linkedFranchisees.map((lf: any) => lf?.franchiseeName)
+          : []),
+      ]
+        .filter(Boolean)
+        .map((v: any) => String(v).trim().toLowerCase());
+
+      const matchesTerritory =
+        uIds.some((id) => candidateIds.has(id)) ||
+        (targetNameLower && uNames.includes(targetNameLower));
+
+      if (!matchesTerritory) continue;
+
+      const roleLower = String(u.activeRole || u.role || '').toLowerCase();
+      const isFranAccount =
+        roleLower === 'franchisee' ||
+        (Array.isArray(u.assignedRoles) &&
+          u.assignedRoles.some((r: any) => String(r).toLowerCase() === 'franchisee'));
+
+      if (isFranAccount) {
+        linkedUser = u;
+        break;
+      }
+      if (!linkedUser) {
+        linkedUser = u;
+      }
+    }
+  } catch (err) {
+    console.warn('[API /franchisee-leave] Failed to lookup linked franchisee user:', err);
+  }
+
+  const franArrayUser =
+    Array.isArray(franDocData?.users) && franDocData.users.length > 0
+      ? franDocData.users[0]
+      : null;
+  const franArrayUserName = franArrayUser
+    ? `${franArrayUser.firstName || ''} ${franArrayUser.lastName || ''}`.trim()
+    : '';
+
+  const userProfileName = isInternal
+    ? ''
+    : String(userProfile.displayName || userProfile.name || '').trim();
+  const userProfileEmail = isInternal ? '' : String(userProfile.email || '').trim();
+  const userProfileMobile = isInternal
+    ? ''
+    : String((userProfile as any).mobileNumber || (userProfile as any).phoneNumber || '').trim();
+
+  const linkedUserName = linkedUser
+    ? String(linkedUser.displayName || linkedUser.name || '').trim()
+    : '';
+  const linkedUserEmail = linkedUser ? String(linkedUser.email || '').trim() : '';
+  const linkedUserMobile = linkedUser
+    ? String(linkedUser.mobileNumber || linkedUser.phoneNumber || '').trim()
+    : '';
+
+  return {
+    franchiseeId: resolvedId,
+    franchiseeName: resolvedName,
+    contactName:
+      userProfileName ||
+      linkedUserName ||
+      String(franDocData?.mainContact || '').trim() ||
+      franArrayUserName ||
+      '',
+    email:
+      userProfileEmail ||
+      linkedUserEmail ||
+      String(franDocData?.email || '').trim() ||
+      String(franArrayUser?.email || '').trim() ||
+      '',
+    mobile:
+      userProfileMobile ||
+      linkedUserMobile ||
+      String(franDocData?.mobile || '').trim() ||
+      String(franArrayUser?.phone || '').trim() ||
+      '',
+  };
+}
+
 function normalizeLeaveDoc(id: string, raw: Record<string, any>): FranchiseeLeaveEntry {
   const startDate = String(raw.startDate || '').trim();
   const endDate = String(raw.endDate || '').trim();
@@ -791,6 +946,12 @@ export async function GET(req: NextRequest) {
       targetOpFranName,
       userProfile
     );
+    const resolvedOwner = await resolveFranchiseeOwnerDetails(
+      targetOpFranId,
+      targetOpFranName,
+      userProfile,
+      isInternal
+    );
 
     return NextResponse.json({
       success: true,
@@ -800,12 +961,12 @@ export async function GET(req: NextRequest) {
       activeCycle,
       operators,
       resolvedFranchisee: {
-        franchiseeId: targetOpFranId,
-        franchiseeName: targetOpFranName,
+        franchiseeId: resolvedOwner.franchiseeId || targetOpFranId,
+        franchiseeName: resolvedOwner.franchiseeName || targetOpFranName,
         state: resolvedFranState,
-        contactName: userProfile.displayName || userProfile.name || '',
-        email: userProfile.email || '',
-        mobile: (userProfile as any).mobileNumber || (userProfile as any).phoneNumber || '',
+        contactName: resolvedOwner.contactName,
+        email: resolvedOwner.email,
+        mobile: resolvedOwner.mobile,
         isTokenAuthenticated: Boolean(isTokenAuth),
       },
       isInternalStaff: isInternal,
