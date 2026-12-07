@@ -57,3 +57,47 @@ export async function activateMailPlusCustomerForLead(
 ): Promise<{ success: boolean; nsId?: string; message?: string }> {
   return callMailPlusCustomerEndpoint('activate', leadId, nsId, triggeredBy);
 }
+
+export async function changeMailPlusCustomerCompanyNameForLead(
+  leadId: string | undefined,
+  companyName: string,
+  nsId?: string,
+  idToken?: string
+): Promise<{ success: boolean; nsId?: string; message?: string }> {
+  try {
+    if (typeof window === 'undefined') {
+      const serverModule = await import('@/services/mailplus-customer-deactivation-server');
+      return await serverModule.changeMailPlusCustomerCompanyNameOnServer({
+        leadId,
+        nsId,
+        companyName,
+      });
+    }
+
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (idToken) {
+      headers.Authorization = `Bearer ${idToken}`;
+    }
+
+    const response = await fetch('/api/companies/change-company-name', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ leadId, nsId, companyName }),
+    });
+
+    const data = await response.json().catch(() => ({}));
+    return {
+      success: Boolean(response.ok && data?.success),
+      nsId: data?.nsId,
+      message: data?.message || data?.error,
+    };
+  } catch (error: any) {
+    console.error('[changeMailPlusCustomerCompanyNameForLead] Error:', error);
+    return {
+      success: false,
+      message: error?.message || 'Failed to call MailPlus change_company_name endpoint.',
+    };
+  }
+}

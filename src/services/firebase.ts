@@ -14,7 +14,7 @@ import { rekeyLeadToNetSuite } from './rekey-lead';
 import { calculateCheckinScore } from '@/lib/checkin-scoring';
 import { generateRandomAlphanumeric } from '@/lib/prospect-plus-id';
 import { deactivateLocalMileAccessForLead } from './localmile-deactivation';
-import { deactivateMailPlusCustomerForLead } from './mailplus-customer-deactivation';
+import { deactivateMailPlusCustomerForLead, changeMailPlusCustomerCompanyNameForLead } from './mailplus-customer-deactivation';
 import { REVERSE_OUTCOME_TO_STATUS_MAP } from '@/lib/status-outcome-mapping';
 import { mergeAdditionalAddresses } from '@/lib/address-utils';
 import {
@@ -3256,6 +3256,35 @@ async function updateLeadDetails(
     await updateDoc(doc(firestore, col, leadId), prepareForFirestore(dataToSave));
     if (!options?.skipActivityLog) {
         await logActivity(leadId, { type: 'Update', notes: activityNote }, col);
+    }
+
+    if (newLeadData.rtaDisplayName !== undefined) {
+        const prevRtaDisplayName = String((oldLead as any)?.rtaDisplayName || '').trim();
+        const nextRtaDisplayName = String(newLeadData.rtaDisplayName || '').trim();
+        if (nextRtaDisplayName && nextRtaDisplayName !== prevRtaDisplayName) {
+            try {
+                const currentUser = getAuth(app).currentUser;
+                const idToken = currentUser ? await currentUser.getIdToken().catch(() => undefined) : undefined;
+                const candidateNsId =
+                    (oldLead as any)?.netsuiteId ||
+                    (oldLead as any)?.internalid ||
+                    (oldLead as any)?.internalId ||
+                    (oldLead as any)?.ns_id ||
+                    (oldLead as any)?.nsId ||
+                    undefined;
+                const rtaRes = await changeMailPlusCustomerCompanyNameForLead(
+                    leadId,
+                    nextRtaDisplayName,
+                    candidateNsId ? String(candidateNsId).trim() : undefined,
+                    idToken
+                );
+                if (!rtaRes.success) {
+                    console.warn('[updateLeadDetails] Failed to sync RTA Display Name to MailPlus:', rtaRes.message);
+                }
+            } catch (rtaErr) {
+                console.warn('[updateLeadDetails] Error syncing RTA Display Name to MailPlus:', rtaErr);
+            }
+        }
     }
 }
 

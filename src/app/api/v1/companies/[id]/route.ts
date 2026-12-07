@@ -11,6 +11,7 @@ import {
   guardAgainstLostCustomerStatusOverwrite,
 } from '@/lib/netsuite-status-guard';
 import { notifyLostCustomerStatusMismatch } from '@/lib/netsuite-status-mismatch-alert';
+import { changeMailPlusCustomerCompanyNameOnServer } from '@/services/mailplus-customer-deactivation-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -170,6 +171,19 @@ async function handleUpdate(
           notes: `Company details updated via External API.${updatePayload.status ? ` Status: ${updatePayload.status}.` : ''}${guardResult.prevented ? ` (Preserved existing status '${guardResult.preservedStatus}' instead of overwriting to LocalMile Pending)` : ''}${cancelGuardResult.prevented ? ` (Preserved existing ProspectPlus cancellation details; ignored external fields: ${cancelGuardResult.strippedFields.join(', ')})` : ''}`,
           author: 'External API'
         });
+
+        if (body.rtaDisplayName !== undefined) {
+          const prevRtaDisplayName = String(lead.rtaDisplayName || '').trim();
+          const nextRtaDisplayName = String(body.rtaDisplayName || '').trim();
+          if (nextRtaDisplayName && nextRtaDisplayName !== prevRtaDisplayName) {
+            await changeMailPlusCustomerCompanyNameOnServer({
+              leadId,
+              companyName: nextRtaDisplayName,
+            }).catch((err) => {
+              console.warn(`[API /api/v1/companies/${leadId}] Failed to sync RTA Display Name to MailPlus:`, err);
+            });
+          }
+        }
       })
     );
 

@@ -4,6 +4,7 @@ import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { validateExternalApiKey } from '@/lib/external-api-auth';
 import { generateRandomAlphanumeric } from '@/lib/prospect-plus-id';
 import { generateSearchKeywords } from '@/lib/search/search-utils';
+import { changeMailPlusCustomerCompanyNameOnServer } from '@/services/mailplus-customer-deactivation-server';
 import type { ServiceSelection } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -305,6 +306,19 @@ export async function POST(req: NextRequest) {
       notes: `Company created via External API.${internalid ? ` NetSuite Internal ID: ${internalid}.` : ''}`,
       author: 'External API'
     });
+
+    if (body.rtaDisplayName !== undefined) {
+      const nextRtaDisplayName = String(body.rtaDisplayName || '').trim();
+      if (nextRtaDisplayName) {
+        await changeMailPlusCustomerCompanyNameOnServer({
+          leadId: finalDocId,
+          nsId: internalid ? String(internalid) : undefined,
+          companyName: nextRtaDisplayName,
+        }).catch((err) => {
+          console.warn(`[API /api/v1/companies POST] Failed to sync RTA Display Name to MailPlus:`, err);
+        });
+      }
+    }
 
     return NextResponse.json({
       success: true,

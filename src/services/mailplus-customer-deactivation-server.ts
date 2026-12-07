@@ -67,6 +67,73 @@ const MAILPLUS_DEACTIVATE_CUSTOMER_URL =
 const MAILPLUS_ACTIVATE_CUSTOMER_URL =
   'https://app.mailplus.com.au/api/v1/general/customers/activate_customer';
 
+const MAILPLUS_CHANGE_COMPANY_NAME_URL =
+  'https://app.mailplus.com.au/api/v1/general/customers/change_company_name';
+
+export interface ChangeMailPlusCustomerCompanyNameOptions {
+  leadId?: string;
+  nsId?: string;
+  companyName: string;
+}
+
+function getGeneralApiKey(): string | undefined {
+  return (
+    process.env.GENERAL_API_KEY ||
+    process.env.RTA_GENERAL_API_KEY ||
+    process.env.MAILPLUS_GENERAL_API_KEY
+  );
+}
+
+async function resolveMailPlusCustomerNsId(
+  leadId?: string,
+  explicitNsId?: string
+): Promise<{
+  compExists: boolean;
+  leadExists: boolean;
+  docData: Record<string, any>;
+  resolvedNsId: string;
+}> {
+  let compExists = false;
+  let leadExists = false;
+  let docData: Record<string, any> = {};
+
+  if (leadId) {
+    const cleanLeadId = String(leadId).trim();
+    if (cleanLeadId) {
+      const [compSnap, leadSnap] = await Promise.all([
+        adminDb.collection('companies').doc(cleanLeadId).get().catch(() => null),
+        adminDb.collection('leads').doc(cleanLeadId).get().catch(() => null),
+      ]);
+
+      if (compSnap && compSnap.exists) {
+        compExists = true;
+        docData = { ...docData, ...(compSnap.data() || {}) };
+      }
+      if (leadSnap && leadSnap.exists) {
+        leadExists = true;
+        docData = { ...(leadSnap.data() || {}), ...docData };
+      }
+    }
+  }
+
+  const candidateNsId =
+    explicitNsId ||
+    docData.netsuiteId ||
+    docData.internalid ||
+    docData.internalId ||
+    docData.ns_id ||
+    docData.nsId ||
+    docData.customerEntityId ||
+    (leadId ? String(leadId).trim() : '');
+
+  return {
+    compExists,
+    leadExists,
+    docData,
+    resolvedNsId: String(candidateNsId || '').trim(),
+  };
+}
+
 const recentStatusUpdates = new Map<string, number>();
 
 function cleanRecentStatusUpdates() {
@@ -86,40 +153,10 @@ async function updateMailPlusCustomerStatusOnServer(
   const actionLabel = mode === 'deactivate' ? 'Deactivation' : 'Activation';
 
   try {
-    let compExists = false;
-    let leadExists = false;
-    let docData: Record<string, any> = {};
-
-    if (leadId) {
-      const cleanLeadId = String(leadId).trim();
-      if (cleanLeadId) {
-        const [compSnap, leadSnap] = await Promise.all([
-          adminDb.collection('companies').doc(cleanLeadId).get().catch(() => null),
-          adminDb.collection('leads').doc(cleanLeadId).get().catch(() => null),
-        ]);
-
-        if (compSnap && compSnap.exists) {
-          compExists = true;
-          docData = { ...docData, ...(compSnap.data() || {}) };
-        }
-        if (leadSnap && leadSnap.exists) {
-          leadExists = true;
-          docData = { ...(leadSnap.data() || {}), ...docData };
-        }
-      }
-    }
-
-    const candidateNsId =
-      explicitNsId ||
-      docData.netsuiteId ||
-      docData.internalid ||
-      docData.internalId ||
-      docData.ns_id ||
-      docData.nsId ||
-      docData.customerEntityId ||
-      (leadId ? String(leadId).trim() : '');
-
-    const resolvedNsId = String(candidateNsId || '').trim();
+    const { compExists, leadExists, resolvedNsId } = await resolveMailPlusCustomerNsId(
+      leadId,
+      explicitNsId
+    );
 
     if (!resolvedNsId) {
       console.warn(
@@ -146,10 +183,7 @@ async function updateMailPlusCustomerStatusOnServer(
     }
     recentStatusUpdates.set(dedupeKey, Date.now());
 
-    const apiKey =
-      process.env.GENERAL_API_KEY ||
-      process.env.RTA_GENERAL_API_KEY ||
-      process.env.MAILPLUS_GENERAL_API_KEY;
+    const apiKey = getGeneralApiKey();
 
     if (!apiKey) {
       console.error(
@@ -270,4 +304,117 @@ export async function activateMailPlusCustomerOnServer(
   options: MailPlusCustomerStatusOptions
 ): Promise<MailPlusCustomerStatusResult> {
   return updateMailPlusCustomerStatusOnServer('activate', options);
+}
+
+/**
+ * Calls the MailPlus Change Company Name API:
+ * POST https://app.mailplus.com.au/api/v1/general/customers/change_company_name
+ * Header: GENERAL-API-KEY: <process.env.GENERAL_API_KEY>
+ * Body: { "ns_id": "<ns_id>", "company_name": "<rtaDisplayName>" }
+ */
+export async function changeMailPlusCustomerCompanyNameOnServer(
+  options: ChangeMailPlusCustomerCompanyNameOptions
+): Promise<MailPlusCustomerStatusResult> {
+  const { leadId, nsId: explicitNsId, companyName } = options;
+  const cleanCompanyName = String(companyName || '').trim();
+
+  if (!cleanCompanyName) {
+    return {
+      success: false,
+      nsId: explicitNsId,
+      message: 'Company name (RTA Display Name) is required.',
+    };
+  }
+
+  try {
+    const { resolvedNsId } = await resolveMailPlusCustomerNsId(leadId, explicitNsId);
+
+    if (!resolvedNsId) {
+      console.warn(
+        `[MailPlus Change Company Name] No NetSuite ID (ns_id) found for leadId="${leadId || ''}". Skipping API call.`
+      );
+      return {
+        success: false,
+        message: 'No NetSuite ID (ns_id) found for customer.',
+      };
+    }
+
+    cleanRecentStatusUpdates();
+    const dedupeKey = `change_company_name:${resolvedNsId}:${cleanCompanyName}`;
+    const lastSent = recentStatusUpdates.get(dedupeKey);
+    if (lastSent && Date.now() - lastSent < 15000) {
+      console.log(
+        `[MailPlus Change Company Name] Deduplicating recent update for ns_id=${resolvedNsId}.`
+      );
+      return {
+        success: true,
+        nsId: resolvedNsId,
+        message: 'RTA Display Name update already dispatched recently.',
+      };
+    }
+    recentStatusUpdates.set(dedupeKey, Date.now());
+
+    const apiKey = getGeneralApiKey();
+    if (!apiKey) {
+      console.error(
+        '[MailPlus Change Company Name] Missing GENERAL_API_KEY environment variable.'
+      );
+      return {
+        success: false,
+        nsId: resolvedNsId,
+        message: 'Missing GENERAL_API_KEY environment variable.',
+      };
+    }
+
+    console.log(
+      `[MailPlus Change Company Name] Calling POST ${MAILPLUS_CHANGE_COMPANY_NAME_URL} for ns_id=${resolvedNsId} (leadId: ${leadId || 'N/A'})...`
+    );
+
+    const response = await fetch(MAILPLUS_CHANGE_COMPANY_NAME_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'GENERAL-API-KEY': apiKey,
+      },
+      body: JSON.stringify({
+        ns_id: resolvedNsId,
+        company_name: cleanCompanyName,
+      }),
+    });
+
+    const responseText = await response.text().catch(() => '');
+
+    if (!response.ok) {
+      console.error(
+        `[MailPlus Change Company Name] API failed for ns_id=${resolvedNsId} (HTTP ${response.status}): ${responseText}`
+      );
+      return {
+        success: false,
+        nsId: resolvedNsId,
+        status: response.status,
+        message: `MailPlus API returned HTTP ${response.status}${responseText ? `: ${responseText}` : ''}`,
+      };
+    }
+
+    console.log(
+      `[MailPlus Change Company Name] Successfully updated RTA Display Name for ns_id=${resolvedNsId} in MailPlus.`
+    );
+
+    return {
+      success: true,
+      nsId: resolvedNsId,
+      status: response.status,
+      message: 'RTA Display Name updated in MailPlus successfully.',
+    };
+  } catch (error: any) {
+    console.error('[MailPlus Change Company Name] Fatal error:', error);
+    return {
+      success: false,
+      nsId: explicitNsId,
+      message:
+        error?.message ||
+        'Unexpected error calling MailPlus change_company_name API.',
+    };
+  }
 }
