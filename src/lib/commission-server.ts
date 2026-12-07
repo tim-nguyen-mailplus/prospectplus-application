@@ -15,6 +15,12 @@ import {
   getEffectiveBillPayableIncGst,
   getEffectiveBillPayableExGst,
 } from '@/components/franchisee-commission/commission-utils';
+import type { UserProfile } from '@/lib/types';
+import {
+  filterInvoicesByOwnershipPeriod,
+  isUnrestrictedInvoiceViewer,
+} from '@/lib/invoice-visibility';
+import { loadFranchiseeOwnershipRecords } from '@/lib/invoice-visibility-server';
 
 export interface AllTimeOutstandingSummary {
   totalRemainingIncGst: number;
@@ -119,68 +125,149 @@ export function sanitizeBillSummary(b: any): FranchiseeBillSummary {
   };
 }
 
+export function resolveViewerCommissionFranchiseeIds(
+  viewerProfile: Partial<UserProfile> | null | undefined
+): { restricted: boolean; allowedIds: string[] } {
+  if (!viewerProfile || isUnrestrictedInvoiceViewer(viewerProfile)) {
+    return { restricted: false, allowedIds: [] };
+  }
+  const ids = new Set<string>();
+  const addId = (val: unknown) => {
+    const clean = val !== undefined && val !== null ? String(val).trim() : '';
+    if (clean) ids.add(clean);
+  };
+
+  addId(viewerProfile.franchiseeId);
+  addId(viewerProfile.franchiseeInternalId);
+  addId((viewerProfile as any).activeFranchiseeId);
+
+  if (Array.isArray(viewerProfile.linkedFranchiseeIds)) {
+    viewerProfile.linkedFranchiseeIds.forEach(addId);
+  }
+  if (Array.isArray(viewerProfile.historicalFranchiseeIds)) {
+    viewerProfile.historicalFranchiseeIds.forEach(addId);
+  }
+  if (Array.isArray(viewerProfile.linkedFranchisees)) {
+    viewerProfile.linkedFranchisees.forEach((item: any) => {
+      if (item && typeof item === 'object') {
+        addId(item.franchiseeId);
+        addId(item.franchiseeInternalId);
+      }
+    });
+  }
+
+  return { restricted: true, allowedIds: Array.from(ids) };
+}
+
+async function queryCollectionByFranchiseeIds(
+  db: Firestore,
+  collectionName: string,
+  franchiseeIds: string[],
+  perChunkLimit?: number
+): Promise<FirebaseFirestore.QueryDocumentSnapshot[]> {
+  if (franchiseeIds.length === 0) return [];
+  const docs: FirebaseFirestore.QueryDocumentSnapshot[] = [];
+  const seen = new Set<string>();
+  const CHUNK_SIZE = 30;
+
+  for (let i = 0; i < franchiseeIds.length; i += CHUNK_SIZE) {
+    const chunk = franchiseeIds.slice(i, i + CHUNK_SIZE);
+    let q: FirebaseFirestore.Query =
+      chunk.length === 1
+        ? db.collection(collectionName).where('franchiseeId', '==', chunk[0])
+        : db.collection(collectionName).where('franchiseeId', 'in', chunk);
+    if (perChunkLimit) {
+      q = q.limit(perChunkLimit);
+    }
+    const snap = await q.get().catch(() => null);
+    if (snap && !snap.empty) {
+      for (const d of snap.docs) {
+        if (!seen.has(d.id)) {
+          seen.add(d.id);
+          docs.push(d);
+        }
+      }
+    }
+  }
+  return docs;
+}
+
 async function fetchCreditAdjustments(
   db: Firestore,
-  franchiseeFilter: string
+  franchiseeFilter: string,
+  allowedIds?: string[]
 ): Promise<CreditAdjustmentItem[]> {
+  const isMulti = Array.isArray(allowedIds) && allowedIds.length > 0;
   const isFiltered = Boolean(franchiseeFilter && franchiseeFilter !== 'all');
-  const cmQuery: FirebaseFirestore.Query = isFiltered
-    ? db.collection('customer_credit_memos').where('franchiseeId', '==', franchiseeFilter).limit(200)
-    : db.collection('customer_credit_memos').limit(200);
-  const bcQuery: FirebaseFirestore.Query = isFiltered
-    ? db.collection('franchisee_bill_credits').where('franchiseeId', '==', franchiseeFilter).limit(200)
-    : db.collection('franchisee_bill_credits').limit(200);
 
-  const [cmSnap, bcSnap] = await Promise.all([
-    cmQuery.get().catch(() => null),
-    bcQuery.get().catch(() => null),
-  ]);
+  let cmDocs: FirebaseFirestore.QueryDocumentSnapshot[] = [];
+  let bcDocs: FirebaseFirestore.QueryDocumentSnapshot[] = [];
+
+  if (isMulti) {
+    const targetIds = isFiltered
+      ? allowedIds!.filter((id) => id === franchiseeFilter)
+      : allowedIds!;
+    [cmDocs, bcDocs] = await Promise.all([
+      queryCollectionByFranchiseeIds(db, 'customer_credit_memos', targetIds, 200),
+      queryCollectionByFranchiseeIds(db, 'franchisee_bill_credits', targetIds, 200),
+    ]);
+  } else {
+    const cmQuery: FirebaseFirestore.Query = isFiltered
+      ? db.collection('customer_credit_memos').where('franchiseeId', '==', franchiseeFilter).limit(200)
+      : db.collection('customer_credit_memos').limit(200);
+    const bcQuery: FirebaseFirestore.Query = isFiltered
+      ? db.collection('franchisee_bill_credits').where('franchiseeId', '==', franchiseeFilter).limit(200)
+      : db.collection('franchisee_bill_credits').limit(200);
+
+    const [cmSnap, bcSnap] = await Promise.all([
+      cmQuery.get().catch(() => null),
+      bcQuery.get().catch(() => null),
+    ]);
+    cmDocs = cmSnap?.docs || [];
+    bcDocs = bcSnap?.docs || [];
+  }
 
   const items: CreditAdjustmentItem[] = [];
-  if (cmSnap) {
-    cmSnap.docs.forEach((doc) => {
-      const d = doc.data() || {};
-      items.push({
-        id: doc.id,
-        recordType: 'Credit Memo',
-        documentNumber: String(d.creditMemoNumber || doc.id),
-        creditDate: String(d.creditDate || ''),
-        creditMonth: String(d.creditMonth || ''),
-        invoiceDocumentNumber: String(d.invoiceDocumentNumber || d.linkedInvoiceId || ''),
-        customerName: String(d.companyName || ''),
-        franchiseeId: String(d.franchiseeId || ''),
-        franchiseeName: String(d.franchiseeName || ''),
-        creditType: d.creditType === 'Full' ? 'Full' : 'Partial',
-        amountExGst: Number(d.amountExGst || 0),
-        gstAmount: Number(d.gstAmount || 0),
-        amountIncGst: Number(d.amountIncGst || 0),
-        linkedJournalEntryId: d.linkedJournalEntryId ? String(d.linkedJournalEntryId) : undefined,
-        lines: Array.isArray(d.lines) ? d.lines : [],
-      });
+  cmDocs.forEach((doc) => {
+    const d = doc.data() || {};
+    items.push({
+      id: doc.id,
+      recordType: 'Credit Memo',
+      documentNumber: String(d.creditMemoNumber || doc.id),
+      creditDate: String(d.creditDate || ''),
+      creditMonth: String(d.creditMonth || ''),
+      invoiceDocumentNumber: String(d.invoiceDocumentNumber || d.linkedInvoiceId || ''),
+      customerName: String(d.companyName || ''),
+      franchiseeId: String(d.franchiseeId || ''),
+      franchiseeName: String(d.franchiseeName || ''),
+      creditType: d.creditType === 'Full' ? 'Full' : 'Partial',
+      amountExGst: Number(d.amountExGst || 0),
+      gstAmount: Number(d.gstAmount || 0),
+      amountIncGst: Number(d.amountIncGst || 0),
+      linkedJournalEntryId: d.linkedJournalEntryId ? String(d.linkedJournalEntryId) : undefined,
+      lines: Array.isArray(d.lines) ? d.lines : [],
     });
-  }
-  if (bcSnap) {
-    bcSnap.docs.forEach((doc) => {
-      const d = doc.data() || {};
-      items.push({
-        id: doc.id,
-        recordType: 'Bill Credit',
-        documentNumber: String(d.billCreditNumber || doc.id),
-        creditDate: String(d.creditDate || ''),
-        creditMonth: String(d.creditMonth || ''),
-        invoiceDocumentNumber: String(d.invoiceDocumentNumber || d.linkedBillId || ''),
-        linkedCreditMemoNumber: d.linkedCreditMemoNumber ? String(d.linkedCreditMemoNumber) : undefined,
-        franchiseeId: String(d.franchiseeId || ''),
-        franchiseeName: String(d.franchiseeName || ''),
-        creditType: d.creditType === 'Full' ? 'Full' : 'Partial',
-        amountExGst: Number(d.amountExGst || 0),
-        gstAmount: Number(d.gstAmount || 0),
-        amountIncGst: Number(d.amountIncGst || 0),
-        linkedJournalEntryId: d.linkedJournalEntryId ? String(d.linkedJournalEntryId) : undefined,
-        lines: Array.isArray(d.lines) ? d.lines : [],
-      });
+  });
+  bcDocs.forEach((doc) => {
+    const d = doc.data() || {};
+    items.push({
+      id: doc.id,
+      recordType: 'Bill Credit',
+      documentNumber: String(d.billCreditNumber || doc.id),
+      creditDate: String(d.creditDate || ''),
+      creditMonth: String(d.creditMonth || ''),
+      invoiceDocumentNumber: String(d.invoiceDocumentNumber || d.linkedBillId || ''),
+      linkedCreditMemoNumber: d.linkedCreditMemoNumber ? String(d.linkedCreditMemoNumber) : undefined,
+      franchiseeId: String(d.franchiseeId || ''),
+      franchiseeName: String(d.franchiseeName || ''),
+      creditType: d.creditType === 'Full' ? 'Full' : 'Partial',
+      amountExGst: Number(d.amountExGst || 0),
+      gstAmount: Number(d.gstAmount || 0),
+      amountIncGst: Number(d.amountIncGst || 0),
+      linkedJournalEntryId: d.linkedJournalEntryId ? String(d.linkedJournalEntryId) : undefined,
+      lines: Array.isArray(d.lines) ? d.lines : [],
     });
-  }
+  });
 
   return items.sort((a, b) => b.creditDate.localeCompare(a.creditDate));
 }
@@ -375,6 +462,7 @@ export async function getCommissionOverview(
     status?: string;
     includeBills?: boolean;
     forceRefresh?: boolean;
+    viewerProfile?: Partial<UserProfile> | null;
   }
 ): Promise<CommissionOverviewResponse> {
   const {
@@ -383,21 +471,41 @@ export async function getCommissionOverview(
     status = 'all',
     includeBills = false,
     forceRefresh = false,
+    viewerProfile = null,
   } = options;
 
   const effectiveFranFilter = (franchiseeId || 'all').trim();
   const effectiveStatusFilter = (status || 'all').trim();
   const MAX_BILLS_LIMIT = 6000;
 
-  // When scoped to a specific franchisee (e.g. Franchisee user or Finance simulating/filtering a franchisee),
-  // compute all metrics, historical series, available months, and all-time outstanding directly from live `franchisee_bills`.
-  if (effectiveFranFilter !== 'all') {
-    const franSnap = await db
-      .collection('franchisee_bills')
-      .where('franchiseeId', '==', effectiveFranFilter)
-      .get();
+  const viewerScope = resolveViewerCommissionFranchiseeIds(viewerProfile);
 
-    const allFranBills: FranchiseeBillSummary[] = [];
+  // When scoped to a specific franchisee OR a Franchisee user (active or historical),
+  // compute all metrics, historical series, available months, and all-time outstanding directly from live `franchisee_bills`.
+  if (viewerScope.restricted || effectiveFranFilter !== 'all') {
+    const targetIds = viewerScope.restricted
+      ? effectiveFranFilter !== 'all'
+        ? viewerScope.allowedIds.filter((id) => id === effectiveFranFilter)
+        : viewerScope.allowedIds
+      : [effectiveFranFilter];
+
+    const [billDocs, franOwnership] = await Promise.all([
+      queryCollectionByFranchiseeIds(db, 'franchisee_bills', targetIds),
+      viewerScope.restricted ? loadFranchiseeOwnershipRecords(db) : Promise.resolve([]),
+    ]);
+
+    const rawBills: FranchiseeBillSummary[] = [];
+    billDocs.forEach((d) => {
+      const raw = d.data();
+      if (isBillVoided(raw)) return;
+      rawBills.push(sanitizeBillSummary({ id: d.id, ...raw }));
+    });
+
+    const allFranBills: FranchiseeBillSummary[] =
+      viewerScope.restricted && viewerProfile
+        ? filterInvoicesByOwnershipPeriod(rawBills, viewerProfile, franOwnership)
+        : rawBills;
+
     const monthSet = new Set<string>();
     const unpaidMonths = new Set<string>();
 
@@ -408,12 +516,7 @@ export async function getCommissionOverview(
     let totalPaidExGst = 0;
     let paidBillsCount = 0;
 
-    franSnap.docs.forEach((d) => {
-      const raw = d.data();
-      if (isBillVoided(raw)) return;
-      const bill = sanitizeBillSummary({ id: d.id, ...raw });
-      allFranBills.push(bill);
-
+    allFranBills.forEach((bill) => {
       const m = String(bill.billingMonth || '').trim();
       if (/^\d{4}-\d{2}$/.test(m)) {
         monthSet.add(m);
@@ -438,13 +541,16 @@ export async function getCommissionOverview(
       }
     });
 
+    const summaryFranKey =
+      effectiveFranFilter !== 'all' ? effectiveFranFilter : targetIds[0] || 'scoped';
+
     const availableMonths = Array.from(monthSet).sort((a, b) => b.localeCompare(a));
     let resolvedMonth = month.trim();
     if (resolvedMonth === 'latest' || resolvedMonth === '') {
       resolvedMonth = availableMonths[0] || 'all';
     }
 
-    const historicalSeries = buildHistoricalMoMSeries(allFranBills as any, effectiveFranFilter);
+    const historicalSeries = buildHistoricalMoMSeries(allFranBills as any, summaryFranKey);
 
     let currentSummary: MonthlyCommissionSummary;
     if (resolvedMonth === 'all') {
@@ -455,7 +561,7 @@ export async function getCommissionOverview(
         computeMonthlyCommissionSummary(
           allFranBills.filter((b) => b.billingMonth === resolvedMonth) as any,
           resolvedMonth,
-          effectiveFranFilter
+          summaryFranKey
         );
     }
 
@@ -493,7 +599,15 @@ export async function getCommissionOverview(
       returnedBills = isCapped ? matching.slice(0, MAX_BILLS_LIMIT) : matching;
     }
 
-    const creditAdjustments = await fetchCreditAdjustments(db, effectiveFranFilter);
+    const rawCreditAdjustments = await fetchCreditAdjustments(
+      db,
+      effectiveFranFilter,
+      viewerScope.restricted ? viewerScope.allowedIds : undefined
+    );
+    const creditAdjustments =
+      viewerScope.restricted && viewerProfile
+        ? filterInvoicesByOwnershipPeriod(rawCreditAdjustments, viewerProfile, franOwnership)
+        : rawCreditAdjustments;
 
     return {
       success: true,

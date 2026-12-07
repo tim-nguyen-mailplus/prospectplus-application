@@ -238,7 +238,9 @@ export function extractFinancialRecordDate(record: Record<string, any>): string 
   return normalizeToYmd(
     record.invoiceDate ||
       record.creditMemoDate ||
+      record.creditDate ||
       record.paymentDate ||
+      record.billDate ||
       record.tranDate ||
       record.date ||
       record.createdAt
@@ -292,7 +294,7 @@ function findMatchingFranchisee(
 /**
  * Filters a list of invoices for a viewer based on franchisee ownershipHistory.
  */
-export function filterInvoicesByOwnershipPeriod<T extends Partial<Invoice> & Record<string, any>>(
+export function filterInvoicesByOwnershipPeriod<T extends Record<string, any>>(
   invoices: T[],
   userProfile: Partial<UserProfile> | null | undefined,
   franchisees: FranchiseeOwnershipRecord[],

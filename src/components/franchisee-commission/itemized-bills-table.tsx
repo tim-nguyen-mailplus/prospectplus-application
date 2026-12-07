@@ -383,8 +383,20 @@ export function ItemizedBillsTable({
                         <div className="font-semibold text-slate-900">
                           {b.customerName || 'Direct Customer'}
                         </div>
-                        <div className="flex items-center gap-2 mt-0.5 text-[10px] font-mono text-slate-500">
+                        <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px] font-mono text-slate-500">
                           <span>Inv #{b.linkedInvoiceDocumentId || b.linkedInvoiceId || 'N/A'}</span>
+                          {(b as any).customerInvoiceStatus && (
+                            <Badge
+                              variant="outline"
+                              className={`text-[9px] font-sans px-1.5 py-0 ${
+                                String((b as any).customerInvoiceStatus).toLowerCase().includes('paid')
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : 'bg-amber-50 text-amber-700 border-amber-200'
+                              }`}
+                            >
+                              Inv: {(b as any).customerInvoiceStatus}
+                            </Badge>
+                          )}
                           <span>&bull;</span>
                           <span className="text-[#095c7b] font-medium">Bill #{billNum}</span>
                         </div>
@@ -470,7 +482,13 @@ export function ItemizedBillsTable({
                       </td>
 
                       <td className="py-3 px-4 text-center font-mono text-slate-500 text-[11px]">
-                        {b.paidAt || b.paymentDate || (isPaid ? 'Settled' : 'Pending')}
+                        {b.paidAt ||
+                          b.paymentDate ||
+                          (isPaid
+                            ? 'Settled'
+                            : b.dueDate
+                              ? `Due: ${b.dueDate}`
+                              : 'Pending')}
                       </td>
                     </tr>
                   );

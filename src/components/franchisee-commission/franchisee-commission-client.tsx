@@ -161,7 +161,9 @@ export default function FranchiseeCommissionClient() {
 
   // Effective franchisee name label
   const effectiveFranchiseeLabel = useMemo(() => {
-    if (effectiveFranchiseeFilter === 'all') return 'All Franchisees (National Network)';
+    if (effectiveFranchiseeFilter === 'all') {
+      return isFranchisee ? 'My Franchise Territories' : 'All Franchisees (National Network)';
+    }
 
     const matchFromLeague = serverLeagueRows.find(
       (r) => r.franchiseeId === effectiveFranchiseeFilter
@@ -238,8 +240,15 @@ export default function FranchiseeCommissionClient() {
           includeBills: shouldFetchBills ? 'true' : 'false',
         });
 
+        const token = user ? await user.getIdToken().catch(() => null) : null;
+        const headers: Record<string, string> = {};
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+        const activeRole = userProfile?.activeRole || userProfile?.role;
+        if (activeRole) headers['X-Active-Role'] = String(activeRole);
+
         const res = await fetch(`/api/franchisee-commission/overview?${params.toString()}`, {
           cache: 'no-store',
+          headers,
         });
         if (!res.ok) {
           throw new Error(`Failed to load commission data (${res.status})`);
