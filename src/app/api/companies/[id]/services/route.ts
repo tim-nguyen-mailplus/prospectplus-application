@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
-import { syncCsOutcomeToAccountsEnquiry } from '@/lib/accounts-enquiry-server';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import type { ServiceSelection } from '@/lib/types';
 import { calculateMonthlyValue } from '@/lib/mrr';
@@ -342,14 +341,6 @@ async function handleUpdateServices(
   } catch (csErr) {
     console.warn('[Services Route] Error auto-completing cs_requests:', csErr);
   }
-
-  await syncCsOutcomeToAccountsEnquiry({
-    leadId: companyDocId,
-    outcome: 'service_change',
-    actor: 'Customer Success / Service Update',
-    newMrr: calculatedMrr,
-    serviceChangeSummary: `Services updated (New MRR: $${calculatedMrr.toFixed(2)})`,
-  });
 
   // Log activity
   try {

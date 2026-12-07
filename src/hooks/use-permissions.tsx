@@ -16,6 +16,7 @@ import {
   canAccessFinancialReporting,
   canAccessDebtManagement,
   canAccessDebtReporting,
+  canAccessAccountsEnquiriesReporting,
   isExcludedAccountingUser,
 } from '@/lib/lead-permissions';
 import { EMPTY_NAVIGATION_CONFIG, NavigationConfig, UserAccessOverride, getParentFeatureId } from '@/lib/navigation-config';
@@ -97,6 +98,7 @@ export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
   ],
   debtManagement: ['admin', 'superadmin', 'super user', 'Finance', 'Debt Management', 'Finance Manager', 'Finanace Manager'],
   debtReporting: ['admin', 'superadmin', 'super user', 'Finance', 'Debt Management', 'Finance Manager', 'Finanace Manager'],
+  accountsEnquiriesReporting: ['admin', 'superadmin', 'super user', 'Finance Manager', 'Finanace Manager', 'Customer Success', 'Marketing Manager', 'Sales Manager'],
   runSchedules: ['admin', 'superadmin', 'Operations', 'operations', 'Operations Manager', 'operations manager', 'Franchisee', 'franchisee', 'Marketing Specialist'],
   askProspectPlus: [
     'admin', 'superadmin', 'super user', 'Sales Manager', 'Account Managers', 'Account Manager',
@@ -620,6 +622,9 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
     }
     if (feature === 'debtReporting') {
       return canAccessDebtReporting(userProfile, isSuper, userProfile.uid);
+    }
+    if (feature === 'accountsEnquiriesReporting') {
+      return canAccessAccountsEnquiriesReporting(userProfile, isSuper);
     }
 
     // Special case for ncyhwLtOG1W7TZ43PkYCcObeCAf2 and marketing

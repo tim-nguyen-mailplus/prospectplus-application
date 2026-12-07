@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { WeeklyEnquiryReportMetrics } from '@/lib/accounts-enquiry-types';
 import {
+  calculateWorkingDaysBetween,
   formatOwnerWithUserName,
   getEnquiryTypeLabel,
   getStatusMetadata,
@@ -16,6 +17,7 @@ import {
   ChevronDown,
   ChevronRight,
   ExternalLink,
+  Info,
   Mail,
   Phone,
 } from 'lucide-react';
@@ -213,18 +215,27 @@ export function ExcelMasterReportTable({
               <span className="sr-only">Expand row</span>
             </th>
             <th className="px-3 py-3 text-left min-w-[230px]">
-              {renderSortHeader('companyName', 'Customer & Account')}
+              {renderSortHeader('companyName', 'Customer')}
             </th>
             <th className="px-3 py-3 text-left min-w-[190px]">
               {renderSortHeader('enquiryType', 'Enquiry & Invoice')}
             </th>
             <th className="px-3 py-3 text-left min-w-[165px]">
-              {renderSortHeader('createdAt', 'Response SLA')}
+              <div className="inline-flex items-center gap-1">
+                {renderSortHeader('createdAt', 'First Reply Time')}
+                <span
+                  title="Time from when the customer reached out to our first reply (working days, excl. weekends). 'Same-day reply' = replied same day; 'Xwd open' = working days open."
+                  className="text-slate-400 hover:text-slate-600 cursor-help"
+                  aria-label="First reply time explanation"
+                >
+                  <Info className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+              </div>
             </th>
             <th className="px-3 py-3 text-right min-w-[180px]">
               {renderSortHeader(
                 'monthlySpend',
-                scope === 'other' ? 'Credits & Chases' : 'Financial Impact',
+                scope === 'other' ? 'Credits & Follow-ups' : 'Monthly Value',
                 'right'
               )}
             </th>
@@ -232,7 +243,7 @@ export function ExcelMasterReportTable({
               {renderSortHeader('status', 'Status & Owner')}
             </th>
             <th className="px-3 py-3 text-left min-w-[210px]">
-              Next Step &amp; Links
+              Latest Note &amp; Links
             </th>
           </tr>
         </thead>
@@ -250,6 +261,23 @@ export function ExcelMasterReportTable({
               row.workingDaysToReply !== null && row.workingDaysToReply >= 4;
             const replyFast =
               row.workingDaysToReply !== null && row.workingDaysToReply <= 1;
+            const contactMs = row.firstCustomerContactAt
+              ? new Date(row.firstCustomerContactAt).getTime()
+              : NaN;
+            const hoursSinceContact = !Number.isNaN(contactMs)
+              ? (Date.now() - contactMs) / (1000 * 60 * 60)
+              : 0;
+            const workingDaysWaiting =
+              row.workingDaysToReply === null && row.firstCustomerContactAt
+                ? calculateWorkingDaysBetween(
+                    row.firstCustomerContactAt,
+                    new Date().toISOString()
+                  )
+                : null;
+            const awaitingReplyUrgent =
+              row.workingDaysToReply === null &&
+              (hoursSinceContact >= 24 ||
+                (workingDaysWaiting !== null && workingDaysWaiting >= 1));
             const isRateReduced =
               row.finalSurchargeRate !== undefined && row.finalSurchargeRate < 32.8;
 
@@ -257,7 +285,13 @@ export function ExcelMasterReportTable({
               <React.Fragment key={row.id}>
                 <tr
                   className={`transition-colors duration-150 ${
-                    isExpanded ? 'bg-slate-50/90' : 'hover:bg-slate-50/70'
+                    awaitingReplyUrgent
+                      ? isExpanded
+                        ? 'bg-rose-50/70'
+                        : 'bg-rose-50/40 hover:bg-rose-50/70'
+                      : isExpanded
+                      ? 'bg-slate-50/90'
+                      : 'hover:bg-slate-50/70'
                   }`}
                 >
                   {/* Expand Toggle */}
@@ -350,40 +384,75 @@ export function ExcelMasterReportTable({
                     </div>
                   </td>
 
-                  {/* Response SLA */}
+                  {/* First Reply Time */}
                   <td className="px-3 py-3 align-top tabular-nums">
-                    <div className="flex items-center gap-1.5 text-[11px] text-slate-700">
-                      <span>{fmtDate(row.firstCustomerContactAt)}</span>
-                      <span className="text-slate-400">→</span>
-                      <span>{fmtDate(row.firstAccountsReplyAt)}</span>
-                    </div>
-                    <div className="mt-1 flex items-center gap-1.5 flex-wrap">
+                    <div className="flex items-center gap-1.5 flex-wrap">
                       {row.workingDaysToReply !== null ? (
                         <span
-                          className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-semibold border ${
+                          title={
+                            row.workingDaysToReply === 0
+                              ? 'First reply sent on the same working day the customer reached out'
+                              : `${row.workingDaysToReply} working ${
+                                  row.workingDaysToReply === 1 ? 'day' : 'days'
+                                } between customer enquiry and our first reply (excl. weekends)`
+                          }
+                          className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold border cursor-help ${
                             replyWarning
-                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              ? 'bg-amber-50 text-amber-900 border-amber-200'
                               : replyFast
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                               : 'bg-slate-50 text-slate-700 border-slate-200'
                           }`}
                         >
-                          {row.workingDaysToReply} working{' '}
-                          {row.workingDaysToReply === 1 ? 'day' : 'days'}
+                          {row.workingDaysToReply === 0
+                            ? 'Replied same day'
+                            : `Replied in ${row.workingDaysToReply} working ${
+                                row.workingDaysToReply === 1 ? 'day' : 'days'
+                              }`}
+                        </span>
+                      ) : awaitingReplyUrgent ? (
+                        <span
+                          title="No reply or CS contact recorded yet (flagged red after 24 hours or 1+ working day)"
+                          className="inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-semibold border bg-rose-50 text-rose-800 border-rose-300 cursor-help"
+                        >
+                          <span className="h-1.5 w-1.5 rounded-full bg-rose-600" aria-hidden="true" />
+                          Needs reply
                         </span>
                       ) : (
-                        <span className="text-[11px] text-slate-400">Awaiting reply</span>
+                        <span
+                          title="No reply or CS contact recorded yet"
+                          className="inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-medium border bg-slate-50 text-slate-600 border-slate-200 cursor-help"
+                        >
+                          Awaiting reply
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-500">
+                      {row.firstAccountsReplyAt ? (
+                        <span>
+                          {fmtDate(row.firstCustomerContactAt)} → {fmtDate(row.firstAccountsReplyAt)}
+                        </span>
+                      ) : (
+                        <span>Asked {fmtDate(row.firstCustomerContactAt)}</span>
                       )}
                       {row.daysOpen !== null && (
-                        <span
-                          className={`text-[11px] ${
-                            row.daysOpen >= 10
-                              ? 'text-rose-700 font-semibold'
-                              : 'text-slate-500'
-                          }`}
-                        >
-                          {row.daysOpen}d open
-                        </span>
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span
+                            title="Working days since enquiry was first logged (excl. weekends)"
+                            className={`cursor-help ${
+                              row.daysOpen >= 10 || awaitingReplyUrgent
+                                ? 'text-rose-700 font-semibold'
+                                : 'text-slate-500'
+                            }`}
+                          >
+                            {row.daysOpen === 0
+                              ? 'Opened today'
+                              : `Open ${row.daysOpen} working ${
+                                  row.daysOpen === 1 ? 'day' : 'days'
+                                }`}
+                          </span>
+                        </>
                       )}
                     </div>
                   </td>
@@ -511,11 +580,11 @@ export function ExcelMasterReportTable({
                       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 bg-white rounded-lg border border-slate-200 p-4 shadow-2xs">
                         <div>
                           <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
-                            Accounts First Contact
+                            First Contact
                           </h4>
                           <AuditField label="Contact method" value={row.channel} />
                           <AuditField
-                            label="1st customer contact"
+                            label="Customer reached out"
                             value={fmtDate(row.firstCustomerContactAt)}
                           />
                           <AuditField
@@ -523,15 +592,19 @@ export function ExcelMasterReportTable({
                             value={row.templateSentLabel || '—'}
                           />
                           <AuditField
-                            label="Accounts replied"
+                            label="First reply sent"
                             value={fmtDate(row.firstAccountsReplyAt)}
                           />
                           <AuditField
-                            label="Working days to reply"
+                            label="Reply time"
                             value={
-                              row.workingDaysToReply !== null
-                                ? `${row.workingDaysToReply} days`
-                                : '—'
+                              row.workingDaysToReply === 0
+                                ? 'Same-day reply (0 working days)'
+                                : row.workingDaysToReply !== null
+                                ? `${row.workingDaysToReply} ${
+                                    row.workingDaysToReply === 1 ? 'day' : 'days'
+                                  }`
+                                : 'Awaiting reply'
                             }
                             highlight={replyWarning ? 'amber' : undefined}
                           />
@@ -569,14 +642,14 @@ export function ExcelMasterReportTable({
 
                         <div>
                           <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
-                            Outcome &amp; Value Conceded
+                            Outcome &amp; Rate Agreed
                           </h4>
                           <AuditField
-                            label="Sarah outcome"
+                            label="CS outcome"
                             value={row.sarahOutcomeLabel || '—'}
                           />
                           <AuditField
-                            label="Final surcharge %"
+                            label="Agreed surcharge %"
                             value={
                               row.isFuelSurcharge && row.finalSurchargeRate !== undefined
                                 ? `${row.finalSurchargeRate.toFixed(2)}%`
@@ -585,15 +658,18 @@ export function ExcelMasterReportTable({
                             highlight={isRateReduced ? 'teal' : undefined}
                           />
                           <AuditField
-                            label="Fuel conceded / mo"
+                            label="Monthly fuel discount"
                             value={
                               row.isFuelSurcharge
-                                ? fmtCurrency(row.fuelSurchargeConcededPerMonth, true)
+                                ? fmtCurrency(
+                                    row.fuelSurchargeConcededPerMonth,
+                                    row.finalSurchargeRate === undefined
+                                  )
                                 : '—'
                             }
                           />
                           <AuditField
-                            label="Service reduction / mo"
+                            label="Monthly service reduction"
                             value={fmtCurrency(row.otherMonthlyReduction, true)}
                           />
                           <AuditField
@@ -605,14 +681,14 @@ export function ExcelMasterReportTable({
 
                         <div>
                           <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
-                            Tracking &amp; Next Step
+                            Follow-up &amp; Payment
                           </h4>
                           <AuditField
-                            label="Latest correspondence"
+                            label="Last contact"
                             value={fmtDate(row.latestCorrespondenceAt)}
                           />
                           <AuditField
-                            label="Franchisee chases"
+                            label="Franchisee follow-ups"
                             value={
                               row.franchiseeChaseCount > 0
                                 ? `${row.franchiseeChaseCount}× (${fmtDate(row.lastFranchiseeChasedAt)})`
@@ -620,17 +696,17 @@ export function ExcelMasterReportTable({
                             }
                           />
                           <AuditField
-                            label="Date invoice paid"
+                            label="Invoice paid on"
                             value={fmtDate(row.dateInvoicePaid)}
                             highlight={row.dateInvoicePaid ? 'emerald' : undefined}
                           />
-                          <AuditField label="PP PIC" value={row.ppPic || '—'} />
+                          <AuditField label="Account owner" value={row.ppPic || '—'} />
                           <div className="pt-2">
                             <span className="block text-[11px] text-slate-500 mb-1">
-                              Next step / comments
+                              Notes
                             </span>
                             <p className="text-xs text-slate-800 bg-slate-50 rounded border border-slate-200/80 p-2 leading-relaxed">
-                              {row.nextStepComments || 'No next step comments recorded.'}
+                              {row.nextStepComments || 'No notes recorded yet.'}
                             </p>
                           </div>
                         </div>

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -11,6 +11,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useExportAccess } from '@/hooks/use-export-access';
 import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import {
+  AccountsEnquiryStatus,
   AccountsEnquiryTypeConfig,
   WeeklyEnquiryReportMetrics,
 } from '@/lib/accounts-enquiry-types';
@@ -19,6 +20,7 @@ import {
   formatOwnerWithUserName,
   getEnquiryTypeLabel,
   getStatusMetadata,
+  isOpenEnquiry,
 } from '@/lib/accounts-enquiry-helper';
 import {
   ExcelMasterReportTable,
@@ -41,7 +43,53 @@ import {
   X,
 } from 'lucide-react';
 
+const ALL_ENQUIRY_STATUSES: AccountsEnquiryStatus[] = [
+  'logged_not_actioned',
+  'logged_explaining',
+  'offer_sent',
+  'sarah_followup',
+  'franchisee_followup',
+  'sarah_cancellation_risk',
+  'resolved_full_rate',
+  'offer_applied',
+  'saved',
+  'saved_service_change',
+  'service_change_completed',
+  'closed_credit_issued',
+  'closed_no_change',
+  'cancelled',
+];
+
 type DatePreset = '7d' | '30d' | 'month' | 'custom';
+
+type QuickLedgerFilter =
+  | 'all'
+  | 'not_actioned'
+  | 'open'
+  | 'closed'
+  | 'saved'
+  | 'conceded'
+  | 'at_risk'
+  | 'outcome_saved_same_rate'
+  | 'outcome_saved_lower_rate'
+  | 'outcome_saved_service_change'
+  | 'outcome_change_of_service'
+  | 'outcome_cancelled';
+
+const QUICK_FILTER_LABELS: Record<QuickLedgerFilter, string> = {
+  all: 'All Enquiries',
+  not_actioned: 'Waiting for 1st Reply',
+  open: 'Still Open',
+  closed: 'Resolved & Closed',
+  saved: 'Accounts Saved',
+  conceded: 'Monthly Concessions',
+  at_risk: 'Revenue at Risk',
+  outcome_saved_same_rate: 'Kept Full Rate',
+  outcome_saved_lower_rate: 'Agreed Lower Rate',
+  outcome_saved_service_change: 'Saved via Service Change',
+  outcome_change_of_service: 'Change of Service',
+  outcome_cancelled: 'Cancelled',
+};
 
 function toDateInputValue(d: Date): string {
   return d.toISOString().slice(0, 10);
@@ -67,11 +115,20 @@ export function WeeklyReportPanel() {
   const [reportScope, setReportScope] = useState<ReportScope>('all');
   const [enquiryTypeFilter, setEnquiryTypeFilter] = useState<string[]>([]);
   const [typeConfigs, setTypeConfigs] = useState<AccountsEnquiryTypeConfig[]>([]);
-  const [colorFilter, setColorFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState<string[]>([]);
   const [handlerFilter, setHandlerFilter] = useState('all');
   const [closerFilter, setCloserFilter] = useState('all');
+  const [quickFilter, setQuickFilter] = useState<QuickLedgerFilter>('all');
   const [sortField, setSortField] = useState<ReportSortField>('createdAt');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const ledgerRef = useRef<HTMLDivElement>(null);
+
+  const applyQuickFilter = (next: QuickLedgerFilter) => {
+    setQuickFilter((prev) => (prev === next && next !== 'all' ? 'all' : next));
+    requestAnimationFrame(() => {
+      ledgerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+  };
 
   const toggleSort = (field: ReportSortField) => {
     if (sortField === field) {
@@ -327,9 +384,52 @@ export function WeeklyReportPanel() {
           r.enquiryTypes && r.enquiryTypes.length > 0 ? r.enquiryTypes : [r.enquiryType];
         if (!enquiryTypeFilter.some((t) => rTypes.includes(t))) return false;
       }
-      if (colorFilter !== 'all' && r.colorCode !== colorFilter) return false;
+      if (statusFilter.length > 0 && !statusFilter.includes(r.status)) return false;
       if (handlerFilter !== 'all' && r.currentHandler !== handlerFilter) return false;
       if (closerFilter !== 'all' && r.closedBy !== closerFilter) return false;
+      if (quickFilter !== 'all') {
+        const isNotActioned =
+          r.status === 'logged_not_actioned' ||
+          (r.status === 'logged_explaining' &&
+            !r.firstAccountsReplyAt &&
+            !r.offerSentAt &&
+            (r.sarahAttemptCount || 0) === 0);
+        const isSavedStatus =
+          r.status === 'resolved_full_rate' ||
+          r.status === 'saved' ||
+          r.status === 'offer_applied' ||
+          r.status === 'saved_service_change' ||
+          r.status === 'service_change_completed';
+        const matchesQuick =
+          quickFilter === 'not_actioned'
+            ? isNotActioned
+            : quickFilter === 'open'
+            ? isOpenEnquiry(r)
+            : quickFilter === 'closed'
+            ? !isOpenEnquiry(r)
+            : quickFilter === 'saved'
+            ? isSavedStatus
+            : quickFilter === 'conceded'
+            ? r.isFuelSurcharge &&
+              (r.fuelSurchargeConcededPerMonth > 0 ||
+                (r.finalSurchargeRate !== undefined && r.finalSurchargeRate < 32.8))
+            : quickFilter === 'at_risk'
+            ? ['sarah_cancellation_risk', 'sarah_followup', 'franchisee_followup'].includes(
+                r.status
+              )
+            : quickFilter === 'outcome_saved_same_rate'
+            ? r.status === 'resolved_full_rate' || r.status === 'saved'
+            : quickFilter === 'outcome_saved_lower_rate'
+            ? r.status === 'offer_applied'
+            : quickFilter === 'outcome_saved_service_change'
+            ? r.status === 'saved_service_change'
+            : quickFilter === 'outcome_change_of_service'
+            ? r.status === 'service_change_completed'
+            : quickFilter === 'outcome_cancelled'
+            ? r.status === 'cancelled'
+            : true;
+        if (!matchesQuick) return false;
+      }
       if (q) {
         const hay = `${r.companyName} ${r.franchisee} ${r.currentHandler} ${r.closedBy || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -365,7 +465,7 @@ export function WeeklyReportPanel() {
           return (new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) * dir;
       }
     });
-  }, [metrics, reportScope, ledgerSearch, enquiryTypeFilter, colorFilter, handlerFilter, closerFilter, sortField, sortDir, typeLabelMap]);
+  }, [metrics, reportScope, ledgerSearch, enquiryTypeFilter, statusFilter, handlerFilter, closerFilter, quickFilter, sortField, sortDir, typeLabelMap]);
 
   const scopeCounts = useMemo(() => {
     const rows = metrics?.enquiryRows || [];
@@ -381,16 +481,18 @@ export function WeeklyReportPanel() {
   const hasActiveFilters =
     ledgerSearch.trim().length > 0 ||
     enquiryTypeFilter.length > 0 ||
-    colorFilter !== 'all' ||
+    statusFilter.length > 0 ||
     handlerFilter !== 'all' ||
-    closerFilter !== 'all';
+    closerFilter !== 'all' ||
+    quickFilter !== 'all';
 
   const clearFilters = () => {
     setLedgerSearch('');
     setEnquiryTypeFilter([]);
-    setColorFilter('all');
+    setStatusFilter([]);
     setHandlerFilter('all');
     setCloserFilter('all');
+    setQuickFilter('all');
   };
 
   if (loading && !metrics) {
@@ -459,6 +561,15 @@ export function WeeklyReportPanel() {
     metrics.outcomeBreakdown.savedLowerRate.count +
     metrics.outcomeBreakdown.savedServiceChange.count;
   const totalCancelled = metrics.outcomeBreakdown.processedCancellation.count;
+  const otherClosedCount = Math.max(
+    0,
+    metrics.funnelCounts.closedCount - totalSavedAll - totalCancelled
+  );
+  const activeOpenCount = Math.max(
+    0,
+    metrics.funnelCounts.openInProgressCount - metrics.funnelCounts.notActionedCount
+  );
+  const savedByCloser = metrics.byCloser.filter((c) => c.savedCount > 0);
   const saveRatePercent =
     totalSavedAll + totalCancelled > 0
       ? Math.round((totalSavedAll / (totalSavedAll + totalCancelled)) * 100)
@@ -558,140 +669,216 @@ export function WeeklyReportPanel() {
         </CardContent>
       </Card>
 
-      {/* Top Pipeline Health KPIs */}
+      {/* Top Pipeline Health KPIs — Reconciled & Clickable to Filter Ledger */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3.5">
-        <Card className="bg-white">
-          <CardHeader className="pb-1.5">
-            <CardTitle className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">
-              Total Received
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold tabular-nums text-slate-900">
-              {metrics.totalReceived}
-            </div>
-            <p className="text-xs text-slate-500 mt-1">
-              {metrics.byChannel.phone} Phone • {metrics.byChannel.email} Email
-            </p>
-            <p className="text-[11px] text-slate-500">
-              {metrics.totalEmailsSent} FS emails • {metrics.totalCallsMade} Finance/Sarah calls
-            </p>
-            {(metrics.debtManagementSourcedCount || 0) > 0 && (
-              <p className="text-[11px] text-[#095c7b] font-medium mt-0.5">
-                {metrics.debtManagementSourcedCount} from Debt Management
-              </p>
-            )}
-            {(metrics.parallelOwnershipCount || 0) > 0 && (
-              <p className="text-[11px] text-indigo-700 font-medium mt-0.5">
-                {metrics.parallelOwnershipCount} shared (CS + Finance)
-              </p>
-            )}
-            {(metrics.totalOneOffCreditsIssued || 0) > 0 && (
-              <p className="text-[11px] text-emerald-700 font-medium mt-0.5 tabular-nums">
-                ${metrics.totalOneOffCreditsIssued?.toFixed(2)} one-off credits
-              </p>
-            )}
-          </CardContent>
-        </Card>
+        <button
+          type="button"
+          onClick={() => applyQuickFilter('all')}
+          aria-pressed={quickFilter === 'all'}
+          className={`text-left rounded-xl bg-white border p-4 shadow-xs transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${
+            quickFilter === 'all'
+              ? 'border-[#095c7b]/45 ring-1 ring-[#095c7b]/20'
+              : 'border-slate-200/90 hover:border-slate-300 hover:shadow-sm'
+          }`}
+        >
+          <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">
+            Enquiries Received
+          </div>
+          <div className="text-2xl font-bold tabular-nums text-slate-900 mt-1.5">
+            {metrics.totalReceived}
+          </div>
+          <p className="text-xs text-slate-600 mt-1 tabular-nums">
+            {metrics.funnelCounts.openInProgressCount} open + {metrics.funnelCounts.closedCount} closed
+          </p>
+          <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+            {metrics.byChannel.phone} Phone • {metrics.byChannel.email} Email
+          </p>
+        </button>
 
-        <Card className="bg-white">
-          <CardHeader className="pb-1.5">
-            <CardTitle className="text-[11px] font-semibold text-slate-600 uppercase tracking-wide flex items-center gap-1">
-              <AlertCircle className="h-3.5 w-3.5 text-slate-500" />
-              Not Actioned
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold tabular-nums text-slate-800">
-              {metrics.funnelCounts.notActionedCount}
-            </div>
-            <p className="text-xs text-slate-500 mt-1">Logged, awaiting 1st action</p>
-          </CardContent>
-        </Card>
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => applyQuickFilter('open')}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              applyQuickFilter('open');
+            }
+          }}
+          aria-pressed={quickFilter === 'open'}
+          className={`text-left rounded-xl bg-white border p-4 shadow-xs transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${
+            quickFilter === 'open'
+              ? 'border-amber-500 ring-2 ring-amber-500/25'
+              : 'border-slate-200/90 hover:border-amber-300 hover:shadow-sm'
+          }`}
+        >
+          <div className="text-[11px] font-semibold text-amber-700 uppercase tracking-wide flex items-center gap-1">
+            <Clock className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
+            Still Open
+          </div>
+          <div className="text-2xl font-bold tabular-nums text-amber-700 mt-1.5">
+            {metrics.funnelCounts.openInProgressCount}
+          </div>
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                applyQuickFilter('not_actioned');
+              }}
+              aria-pressed={quickFilter === 'not_actioned'}
+              className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-medium tabular-nums transition-colors cursor-pointer ${
+                quickFilter === 'not_actioned'
+                  ? 'bg-slate-800 text-white'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              <AlertCircle className="h-3 w-3" aria-hidden="true" />
+              {metrics.funnelCounts.notActionedCount} awaiting 1st reply
+            </button>
+            <span className="text-slate-500 tabular-nums">{activeOpenCount} in progress</span>
+          </div>
+        </div>
 
-        <Card className="bg-white">
-          <CardHeader className="pb-1.5">
-            <CardTitle className="text-[11px] font-semibold text-amber-700 uppercase tracking-wide flex items-center gap-1">
-              <Clock className="h-3.5 w-3.5 text-amber-600" />
-              Open / In Progress
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold tabular-nums text-amber-700">
-              {metrics.funnelCounts.openInProgressCount}
-            </div>
-            <p className="text-xs text-slate-500 mt-1">
-              {metrics.funnelCounts.closedCount} closed in period
-            </p>
-          </CardContent>
-        </Card>
+        <button
+          type="button"
+          onClick={() => applyQuickFilter('closed')}
+          aria-pressed={quickFilter === 'closed'}
+          className={`text-left rounded-xl bg-white border p-4 shadow-xs transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${
+            quickFilter === 'closed'
+              ? 'border-[#095c7b] ring-2 ring-[#095c7b]/25'
+              : 'border-slate-200/90 hover:border-slate-300 hover:shadow-sm'
+          }`}
+        >
+          <div className="text-[11px] font-semibold text-slate-600 uppercase tracking-wide flex items-center gap-1">
+            <UserCheck className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
+            Resolved &amp; Closed
+          </div>
+          <div className="text-2xl font-bold tabular-nums text-slate-900 mt-1.5">
+            {metrics.funnelCounts.closedCount}
+          </div>
+          <p className="text-xs text-slate-600 mt-1 tabular-nums">
+            {totalSavedAll} saved • {totalCancelled} cancelled
+            {otherClosedCount > 0 ? ` • ${otherClosedCount} other` : ''}
+          </p>
+        </button>
 
-        <Card className="bg-white">
-          <CardHeader className="pb-1.5">
-            <CardTitle className="text-[11px] font-semibold text-emerald-700 uppercase tracking-wide flex items-center gap-1">
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-              Save Rate
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold tabular-nums text-emerald-700">
+        <button
+          type="button"
+          onClick={() => applyQuickFilter('saved')}
+          aria-pressed={quickFilter === 'saved'}
+          className={`text-left rounded-xl bg-white border p-4 shadow-xs transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${
+            quickFilter === 'saved'
+              ? 'border-emerald-600 ring-2 ring-emerald-600/25'
+              : 'border-slate-200/90 hover:border-emerald-300 hover:shadow-sm'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[11px] font-semibold text-emerald-700 uppercase tracking-wide flex items-center gap-1">
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+              Accounts Saved
+            </span>
+            <span className="text-[11px] font-bold tabular-nums text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full px-1.5 py-0.5">
               {saveRatePercent}%
-            </div>
-            <p className="text-xs text-slate-500 mt-1">
-              {totalSavedAll} saved vs {totalCancelled} cancelled
-            </p>
-          </CardContent>
-        </Card>
+            </span>
+          </div>
+          <div className="text-2xl font-bold tabular-nums text-emerald-700 mt-1.5">
+            {totalSavedAll}
+          </div>
+          <p className="text-[11px] text-slate-600 mt-1 truncate">
+            {savedByCloser.length > 0
+              ? savedByCloser.map((c) => `${c.closer}: ${c.savedCount}`).join(' • ')
+              : 'No saved enquiries in period'}
+          </p>
+        </button>
 
-        <Card className="bg-white">
-          <CardHeader className="pb-1.5">
-            <CardTitle className="text-[11px] font-semibold text-teal-700 uppercase tracking-wide flex items-center gap-1">
-              <TrendingDown className="h-3.5 w-3.5 text-teal-600" />
-              Conceded
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold tabular-nums text-teal-700">
-              ${metrics.conceded.estimatedMonthlyConcession.toFixed(2)}
-            </div>
-            <p className="text-xs text-slate-500 mt-1">
-              /mo across {metrics.conceded.count} accounts
-            </p>
-          </CardContent>
-        </Card>
+        <button
+          type="button"
+          onClick={() => applyQuickFilter('conceded')}
+          aria-pressed={quickFilter === 'conceded'}
+          className={`text-left rounded-xl bg-white border p-4 shadow-xs transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${
+            quickFilter === 'conceded'
+              ? 'border-teal-600 ring-2 ring-teal-600/25'
+              : 'border-slate-200/90 hover:border-teal-300 hover:shadow-sm'
+          }`}
+        >
+          <div className="text-[11px] font-semibold text-teal-700 uppercase tracking-wide flex items-center gap-1">
+            <TrendingDown className="h-3.5 w-3.5 text-teal-600" aria-hidden="true" />
+            Monthly Discounts
+          </div>
+          <div className="text-2xl font-bold tabular-nums text-teal-700 mt-1.5">
+            ${metrics.conceded.estimatedMonthlyConcession.toFixed(2)}
+          </div>
+          <p className="text-xs text-slate-600 mt-1 tabular-nums">
+            /mo across {metrics.conceded.count}{' '}
+            {metrics.conceded.count === 1 ? 'account' : 'accounts'}
+          </p>
+        </button>
 
-        <Card className="bg-white">
-          <CardHeader className="pb-1.5">
-            <CardTitle className="text-[11px] font-semibold text-rose-700 uppercase tracking-wide flex items-center gap-1">
-              <ShieldAlert className="h-3.5 w-3.5 text-rose-600" />
-              MRR At Risk
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold tabular-nums text-rose-700">
-              ${metrics.atRisk.totalMonthlySpendAtRisk.toFixed(2)}
-            </div>
-            <p className="text-xs text-slate-500 mt-1">
-              /mo ({metrics.atRisk.count} open risk accounts)
-            </p>
-          </CardContent>
-        </Card>
+        <button
+          type="button"
+          onClick={() => applyQuickFilter('at_risk')}
+          aria-pressed={quickFilter === 'at_risk'}
+          className={`text-left rounded-xl bg-white border p-4 shadow-xs transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${
+            quickFilter === 'at_risk'
+              ? 'border-rose-600 ring-2 ring-rose-600/25'
+              : 'border-slate-200/90 hover:border-rose-300 hover:shadow-sm'
+          }`}
+        >
+          <div className="text-[11px] font-semibold text-rose-700 uppercase tracking-wide flex items-center gap-1">
+            <ShieldAlert className="h-3.5 w-3.5 text-rose-600" aria-hidden="true" />
+            Revenue at Risk
+          </div>
+          <div className="text-2xl font-bold tabular-nums text-rose-700 mt-1.5">
+            ${metrics.atRisk.totalMonthlySpendAtRisk.toFixed(2)}
+          </div>
+          <p className="text-xs text-slate-600 mt-1 tabular-nums">
+            /mo ({metrics.atRisk.count} open{' '}
+            {metrics.atRisk.count === 1 ? 'account' : 'accounts'})
+          </p>
+        </button>
       </div>
 
       {/* Colour-Coded Outcome Breakdown & Open Stage Funnel */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <Card className="bg-white lg:col-span-2">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-bold text-slate-900">
-              Colour-Coded Resolution Outcomes
-            </CardTitle>
+          <CardHeader className="pb-3 flex flex-row items-center justify-between gap-2">
+            <div>
+              <CardTitle className="text-sm font-bold text-slate-900">
+                How Enquiries Were Resolved
+              </CardTitle>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Click any card to filter the enquiries table below.
+              </p>
+            </div>
+            {quickFilter.startsWith('outcome_') && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => setQuickFilter('all')}
+                className="h-7 px-2 text-xs text-slate-600 hover:text-slate-900 cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+                Reset
+              </Button>
+            )}
           </CardHeader>
           <CardContent>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-3">
+              <button
+                type="button"
+                onClick={() => applyQuickFilter('outcome_saved_same_rate')}
+                aria-pressed={quickFilter === 'outcome_saved_same_rate'}
+                className={`text-left rounded-lg border p-3 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${
+                  quickFilter === 'outcome_saved_same_rate'
+                    ? 'border-emerald-600 bg-emerald-50 ring-2 ring-emerald-500/25'
+                    : 'border-emerald-200 bg-emerald-50/70 hover:border-emerald-400'
+                }`}
+              >
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-emerald-900">
-                    Saved — Same Rate
+                    Kept Full Rate
                   </span>
                   <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
                 </div>
@@ -701,12 +888,21 @@ export function WeeklyReportPanel() {
                 <div className="text-xs text-emerald-700 tabular-nums">
                   ${metrics.outcomeBreakdown.savedSameRate.mrr.toFixed(2)}/mo retained
                 </div>
-              </div>
+              </button>
 
-              <div className="rounded-lg border border-teal-200 bg-teal-50/70 p-3">
+              <button
+                type="button"
+                onClick={() => applyQuickFilter('outcome_saved_lower_rate')}
+                aria-pressed={quickFilter === 'outcome_saved_lower_rate'}
+                className={`text-left rounded-lg border p-3 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${
+                  quickFilter === 'outcome_saved_lower_rate'
+                    ? 'border-teal-600 bg-teal-50 ring-2 ring-teal-500/25'
+                    : 'border-teal-200 bg-teal-50/70 hover:border-teal-400'
+                }`}
+              >
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-teal-900">
-                    Saved — Lower Rate
+                    Agreed Lower Rate
                   </span>
                   <span className="h-2.5 w-2.5 rounded-full bg-teal-500" />
                 </div>
@@ -716,12 +912,21 @@ export function WeeklyReportPanel() {
                 <div className="text-xs text-teal-700 tabular-nums">
                   ${metrics.outcomeBreakdown.savedLowerRate.mrr.toFixed(2)}/mo spend
                 </div>
-              </div>
+              </button>
 
-              <div className="rounded-lg border border-sky-200 bg-sky-50/70 p-3">
+              <button
+                type="button"
+                onClick={() => applyQuickFilter('outcome_saved_service_change')}
+                aria-pressed={quickFilter === 'outcome_saved_service_change'}
+                className={`text-left rounded-lg border p-3 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${
+                  quickFilter === 'outcome_saved_service_change'
+                    ? 'border-sky-600 bg-sky-50 ring-2 ring-sky-500/25'
+                    : 'border-sky-200 bg-sky-50/70 hover:border-sky-400'
+                }`}
+              >
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-sky-900">
-                    Saved — Service Change
+                    Saved via Service Change
                   </span>
                   <span className="h-2.5 w-2.5 rounded-full bg-sky-500" />
                 </div>
@@ -729,9 +934,18 @@ export function WeeklyReportPanel() {
                   {metrics.outcomeBreakdown.savedServiceChange.count}
                 </div>
                 <div className="text-xs text-sky-700">Frequency or price adjusted</div>
-              </div>
+              </button>
 
-              <div className="rounded-lg border border-indigo-200 bg-indigo-50/70 p-3">
+              <button
+                type="button"
+                onClick={() => applyQuickFilter('outcome_change_of_service')}
+                aria-pressed={quickFilter === 'outcome_change_of_service'}
+                className={`text-left rounded-lg border p-3 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${
+                  quickFilter === 'outcome_change_of_service'
+                    ? 'border-indigo-600 bg-indigo-50 ring-2 ring-indigo-500/25'
+                    : 'border-indigo-200 bg-indigo-50/70 hover:border-indigo-400'
+                }`}
+              >
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-indigo-900">
                     Change of Service
@@ -744,12 +958,21 @@ export function WeeklyReportPanel() {
                 <div className="text-xs text-indigo-700 tabular-nums">
                   ${metrics.outcomeBreakdown.changeOfService.mrr.toFixed(2)}/mo
                 </div>
-              </div>
+              </button>
 
-              <div className="rounded-lg border border-rose-200 bg-rose-50/70 p-3">
+              <button
+                type="button"
+                onClick={() => applyQuickFilter('outcome_cancelled')}
+                aria-pressed={quickFilter === 'outcome_cancelled'}
+                className={`text-left rounded-lg border p-3 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${
+                  quickFilter === 'outcome_cancelled'
+                    ? 'border-rose-600 bg-rose-50 ring-2 ring-rose-500/25'
+                    : 'border-rose-200 bg-rose-50/70 hover:border-rose-400'
+                }`}
+              >
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-rose-900">
-                    Processed Cancellation
+                    Cancelled
                   </span>
                   <span className="h-2.5 w-2.5 rounded-full bg-rose-500" />
                 </div>
@@ -759,7 +982,7 @@ export function WeeklyReportPanel() {
                 <div className="text-xs text-rose-700 tabular-nums">
                   ${metrics.outcomeBreakdown.processedCancellation.mrr.toFixed(2)}/mo lost
                 </div>
-              </div>
+              </button>
             </div>
           </CardContent>
         </Card>
@@ -767,18 +990,18 @@ export function WeeklyReportPanel() {
         <Card className="bg-white border-slate-200/90 shadow-sm">
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-bold text-slate-900">
-              Open Enquiries by Stage
+              Where Open Enquiries Sit
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3 text-xs">
             {(() => {
               const stages = [
-                { label: 'Not Actioned', count: metrics.funnelCounts.byOpenStage.notActioned, dot: 'bg-slate-400', bar: 'bg-slate-400' },
-                { label: 'Accounts Explaining', count: metrics.funnelCounts.byOpenStage.explaining, dot: 'bg-amber-400', bar: 'bg-amber-400' },
-                { label: 'Offer Sent (Awaiting Reply)', count: metrics.funnelCounts.byOpenStage.offerSent, dot: 'bg-amber-500', bar: 'bg-amber-500' },
-                { label: 'CS Follow-up (Sarah • 1–3 Attempts)', count: metrics.funnelCounts.byOpenStage.sarahFollowup, dot: 'bg-orange-500', bar: 'bg-orange-500' },
-                { label: 'Franchisee Follow-up', count: metrics.funnelCounts.byOpenStage.franchiseeFollowup, dot: 'bg-yellow-500', bar: 'bg-yellow-500' },
-                { label: 'CS Escalated (Pending)', count: metrics.funnelCounts.byOpenStage.csPending, dot: 'bg-rose-500', bar: 'bg-rose-500' },
+                { label: 'Waiting for 1st Reply', count: metrics.funnelCounts.byOpenStage.notActioned, dot: 'bg-slate-400', bar: 'bg-slate-400' },
+                { label: 'Accounts Following Up', count: metrics.funnelCounts.byOpenStage.explaining, dot: 'bg-amber-400', bar: 'bg-amber-400' },
+                { label: 'Offer Sent — Waiting on Customer', count: metrics.funnelCounts.byOpenStage.offerSent, dot: 'bg-amber-500', bar: 'bg-amber-500' },
+                { label: 'Sarah Following Up', count: metrics.funnelCounts.byOpenStage.sarahFollowup, dot: 'bg-orange-500', bar: 'bg-orange-500' },
+                { label: 'Waiting on Franchisee', count: metrics.funnelCounts.byOpenStage.franchiseeFollowup, dot: 'bg-yellow-500', bar: 'bg-yellow-500' },
+                { label: 'With Sarah (At Risk)', count: metrics.funnelCounts.byOpenStage.csPending, dot: 'bg-rose-500', bar: 'bg-rose-500' },
               ];
               const maxStage = Math.max(1, ...stages.map((s) => s.count));
               return stages.map((stage) => (
@@ -808,7 +1031,7 @@ export function WeeklyReportPanel() {
         <Card className="bg-white">
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-bold text-slate-900">
-              Breakdown by Invoice Enquiry Type
+              Enquiries by Topic
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -840,7 +1063,7 @@ export function WeeklyReportPanel() {
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
               <Users className="h-4 w-4 text-[#095c7b]" />
-              Currently Handling (Open Enquiries)
+              Who Is Handling Open Enquiries
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -869,7 +1092,7 @@ export function WeeklyReportPanel() {
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
               <UserCheck className="h-4 w-4 text-emerald-600" />
-              Closed By (Completed Enquiries)
+              Who Closed Completed Enquiries
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -903,19 +1126,31 @@ export function WeeklyReportPanel() {
       </div>
 
       {/* Filterable Enquiry Reporting Ledger */}
-      <Card className="bg-white border-slate-200/90 shadow-sm overflow-hidden">
+      <Card ref={ledgerRef} className="bg-white border-slate-200/90 shadow-sm overflow-hidden">
         <CardHeader className="pb-4 border-b border-slate-100 space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-3">
               <div>
-                <CardTitle className="text-base font-bold text-slate-900">
-                  Enquiry Reporting Ledger
-                  <span className="ml-2 text-xs font-semibold text-slate-500 tabular-nums">
-                    ({filteredRows.length})
-                  </span>
-                </CardTitle>
+                <div className="flex flex-wrap items-center gap-2">
+                  <CardTitle className="text-base font-bold text-slate-900">
+                    All Enquiries
+                    <span className="ml-2 text-xs font-semibold text-slate-500 tabular-nums">
+                      ({filteredRows.length})
+                    </span>
+                  </CardTitle>
+                  {quickFilter !== 'all' && (
+                    <button
+                      type="button"
+                      onClick={() => setQuickFilter('all')}
+                      className="inline-flex items-center gap-1 rounded-full bg-[#095c7b] text-white text-[11px] font-medium px-2.5 py-0.5 hover:bg-[#07475f] cursor-pointer"
+                    >
+                      <span>{QUICK_FILTER_LABELS[quickFilter]}</span>
+                      <X className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Click any row chevron to inspect full SLA, escalation, and concession audit details.
+                  Click the arrow on any row to see the full timeline, contact dates, and agreed rates.
                 </p>
               </div>
             </div>
@@ -986,20 +1221,16 @@ export function WeeklyReportPanel() {
                 searchPlaceholder="Search enquiry types..."
                 sortAlphabetically={false}
               />
-              <SearchableSelect
-                value={colorFilter}
-                onValueChange={setColorFilter}
-                options={[
-                  { value: 'all', label: 'All Outcome Colours' },
-                  { value: 'green', label: 'Green — Saved (Same Rate)' },
-                  { value: 'teal', label: 'Teal — Saved (Lower Rate)' },
-                  { value: 'blue', label: 'Blue — Saved (Service Change)' },
-                  { value: 'indigo', label: 'Indigo — Change of Service' },
-                  { value: 'red', label: 'Red — Cancellation / Risk' },
-                  { value: 'amber', label: 'Amber — In Progress' },
-                  { value: 'slate', label: 'Slate — Not Actioned' },
-                ]}
-                placeholder="Outcome Colour"
+              <MultiSelectCombobox
+                selected={statusFilter}
+                onSelectedChange={setStatusFilter}
+                options={ALL_ENQUIRY_STATUSES.map((status) => ({
+                  value: status,
+                  label: getStatusMetadata(status).label,
+                }))}
+                placeholder="All Statuses"
+                searchPlaceholder="Search statuses..."
+                sortAlphabetically={false}
               />
               <SearchableSelect
                 value={handlerFilter}

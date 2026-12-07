@@ -713,9 +713,21 @@ export function calculateWeeklyEnquiryMetrics(
         item.currentFuelSurchargeRate || DEFAULT_CURRENT_FUEL_SURCHARGE_RATE
       );
       const appliedRate = Number(
-        item.offeredFuelSurchargeRate || DEFAULT_OFFERED_FUEL_SURCHARGE_RATE
+        item.finalSurchargeRate !== undefined
+          ? item.finalSurchargeRate
+          : item.offeredFuelSurchargeRate !== undefined
+          ? item.offeredFuelSurchargeRate
+          : DEFAULT_OFFERED_FUEL_SURCHARGE_RATE
       );
-      const concession = estimateMonthlyConcessionDollars(spend, prevRate, appliedRate);
+      const aveExFuelGstForOffer =
+        item.aveInvValueExFuelGst !== undefined
+          ? Number(item.aveInvValueExFuelGst)
+          : deriveAveInvValueExFuelGst(spend, prevRate);
+      const concession = estimateMonthlyConcessionDollars(
+        aveExFuelGstForOffer || spend,
+        prevRate,
+        appliedRate
+      );
       concededTotal += concession;
       outcomeBreakdown.savedLowerRate.count += 1;
       outcomeBreakdown.savedLowerRate.mrr += spend;
@@ -855,6 +867,14 @@ export function calculateWeeklyEnquiryMetrics(
         ? Number(item.finalSurchargeRate)
         : item.status === 'offer_applied'
         ? Number(item.offeredFuelSurchargeRate || DEFAULT_OFFERED_FUEL_SURCHARGE_RATE)
+        : isFuelSurcharge &&
+          (item.status === 'resolved_full_rate' ||
+            item.status === 'saved' ||
+            item.status === 'saved_service_change' ||
+            item.status === 'service_change_completed' ||
+            item.status === 'closed_no_change' ||
+            item.status === 'closed_credit_issued')
+        ? prevRate
         : undefined;
 
     const fuelConceded =
@@ -884,7 +904,7 @@ export function calculateWeeklyEnquiryMetrics(
         .sort((a, b) => new Date(b).getTime() - new Date(a).getTime())[0] || item.createdAt;
 
     const daysOpen = isOpenEnquiry(item)
-      ? calculateCalendarDaysBetween(firstContactAt, new Date().toISOString())
+      ? calculateWorkingDaysBetween(firstContactAt, new Date().toISOString())
       : null;
 
     const customerResponseLabel =
@@ -906,6 +926,8 @@ export function calculateWeeklyEnquiryMetrics(
     const sarahOutcomeLabel =
       item.status === 'saved'
         ? 'Saved'
+        : item.status === 'offer_applied' && (item.csRequestDocId || item.csTrack?.enabled)
+        ? 'Saved (Lower Rate)'
         : item.status === 'saved_service_change'
         ? 'Saved (Service Change)'
         : item.status === 'service_change_completed'

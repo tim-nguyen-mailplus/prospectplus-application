@@ -1504,6 +1504,21 @@ export default function CSRequestsDashboard() {
             processedAt,
           });
 
+          fetch('/api/accounts-enquiries/sync-cs-outcome', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              leadId: selectedRequest.leadId,
+              csRequestDocId: selectedRequest.id,
+              outcome: 'service_change',
+              actor: userDisplayName,
+              previousMrr: effectiveBaselineMRR,
+              newMrr: calculatedNewMRR,
+              serviceChangeSummary: `Scheduled for ${targetEffectiveDate}: MRR $${effectiveBaselineMRR.toFixed(2)} -> $${calculatedNewMRR.toFixed(2)}`,
+              notes: serviceChangeNotes || undefined,
+            }),
+          }).catch(() => {});
+
           // Log activity
           await logActivity(selectedRequest.leadId, {
             type: 'Update',
@@ -1616,6 +1631,21 @@ export default function CSRequestsDashboard() {
             processedBy: userDisplayName,
             processedAt,
           });
+
+          fetch('/api/accounts-enquiries/sync-cs-outcome', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              leadId: selectedRequest.leadId,
+              csRequestDocId: selectedRequest.id,
+              outcome: 'service_change',
+              actor: userDisplayName,
+              previousMrr: effectiveBaselineMRR,
+              newMrr: calculatedNewMRR,
+              serviceChangeSummary: `Effective ${targetEffectiveDate}: MRR $${effectiveBaselineMRR.toFixed(2)} -> $${calculatedNewMRR.toFixed(2)}`,
+              notes: serviceChangeNotes || undefined,
+            }),
+          }).catch(() => {});
 
           // Log activity
           await logActivity(selectedRequest.leadId, {
@@ -1891,6 +1921,21 @@ export default function CSRequestsDashboard() {
           processedAt
         });
 
+        fetch('/api/accounts-enquiries/sync-cs-outcome', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            leadId: selectedRequest.leadId,
+            csRequestDocId: selectedRequest.id,
+            outcome: 'saved',
+            actor: userDisplayName,
+            notes: combinedNotes || undefined,
+            ...(parsedFuelSurchargeRate !== undefined
+              ? { finalSurchargeRate: parsedFuelSurchargeRate }
+              : {}),
+          }),
+        }).catch(() => {});
+
         // Update cancellations collection if exists
         await syncMirroredCancellation(selectedRequest, {
           status: 'Saved',
@@ -1909,6 +1954,21 @@ export default function CSRequestsDashboard() {
           processedBy: userDisplayName,
           processedAt
         });
+
+        fetch('/api/accounts-enquiries/sync-cs-outcome', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            leadId: selectedRequest.leadId,
+            csRequestDocId: selectedRequest.id,
+            outcome: 'saved',
+            actor: userDisplayName,
+            notes: combinedNotes || undefined,
+            ...(parsedFuelSurchargeRate !== undefined
+              ? { finalSurchargeRate: parsedFuelSurchargeRate }
+              : {}),
+          }),
+        }).catch(() => {});
 
         // Update lead/company services & status in both collections if present
         const saveCompRef = doc(firestore, 'companies', selectedRequest.leadId);
@@ -2075,6 +2135,18 @@ export default function CSRequestsDashboard() {
           processedAt
         });
 
+        fetch('/api/accounts-enquiries/sync-cs-outcome', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            leadId: selectedRequest.leadId,
+            csRequestDocId: selectedRequest.id,
+            outcome: 'cancelled',
+            actor: userDisplayName,
+            notes: cancelNotes || undefined,
+          }),
+        }).catch(() => {});
+
         await syncMirroredCancellation(selectedRequest, {
           status: 'Cancelled',
           cancellationType: selectedCancellationType,
@@ -2092,6 +2164,18 @@ export default function CSRequestsDashboard() {
           processedBy: userDisplayName,
           processedAt
         });
+
+        fetch('/api/accounts-enquiries/sync-cs-outcome', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            leadId: selectedRequest.leadId,
+            csRequestDocId: selectedRequest.id,
+            outcome: 'cancelled',
+            actor: userDisplayName,
+            notes: cancelNotes || undefined,
+          }),
+        }).catch(() => {});
 
         // Update lead/company doc in both collections if present
         const cancelCompRef = doc(firestore, 'companies', selectedRequest.leadId);

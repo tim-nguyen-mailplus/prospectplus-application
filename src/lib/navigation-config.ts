@@ -307,6 +307,7 @@ export const APP_FEATURES: FeatureDefinition[] = [
   { id: 'multisiteReporting', label: 'MultiSite Reporting', category: 'Analytics & Reports', route: '/multisite-reporting' },
   { id: 'amReporting', label: 'AM Reporting', category: 'Analytics & Reports', route: '/account-manager/reports' },
   { id: 'revenueAnalysis', label: 'Revenue Analysis', category: 'Analytics & Reports', route: '/revenue-analysis' },
+  { id: 'accountsEnquiriesReporting', label: 'Accounts Enquiries Report', category: 'Analytics & Reports', route: '/admin/accounts-enquiries/reporting' },
   { id: 'fieldActivityReport', label: 'Field Activity Report', category: 'Analytics & Reports', route: '/field-activity-report' },
   { id: 'deploymentHistory', label: 'Deployment History', category: 'Analytics & Reports', route: '/admin/deployments' },
 
@@ -473,7 +474,7 @@ export const DEFAULT_MENU_CATALOG: DefaultMenuCatalogItem[] = [
 
   // Additional Built-in Routes
   { id: '/admin/accounts-enquiries', defaultLabel: 'Accounts Enquiries', defaultHref: '/admin/accounts-enquiries', defaultGroup: 'debt-management', iconName: 'Mail', featureId: 'accountsEnquiries' },
-  { id: '/admin/accounts-enquiries/reporting', defaultLabel: 'Accounts Enquiries Report', defaultHref: '/admin/accounts-enquiries/reporting', defaultGroup: 'customer-success-group', iconName: 'BarChart3' },
+  { id: '/admin/accounts-enquiries/reporting', defaultLabel: 'Accounts Enquiries Report', defaultHref: '/admin/accounts-enquiries/reporting', defaultGroup: 'analytics-reports', iconName: 'BarChart3', featureId: 'accountsEnquiriesReporting' },
   { id: '/admin/franchisee-invoicing', defaultLabel: 'Franchisee Invoicing', defaultHref: '/admin/franchisee-invoicing', defaultGroup: 'analytics-reports', iconName: 'DollarSign' },
   { id: '/franchisee-leads', defaultLabel: 'All Leads (Franchisee)', defaultHref: '/franchisee-leads', defaultGroup: 'sales-crm', iconName: 'Briefcase' },
 
@@ -508,7 +509,7 @@ const ROUTE_FEATURE_PREFIXES: Array<{ prefix: string; featureId: string; exact?:
   { prefix: '/financial-reporting', featureId: 'financialReporting' },
   { prefix: '/admin/debt-management/overview', featureId: 'debtManagementOverview' },
   { prefix: '/admin/debt-management', featureId: 'debtManagement' },
-  { prefix: '/admin/accounts-enquiries/reporting', featureId: 'customerSuccessReporting' },
+  { prefix: '/admin/accounts-enquiries/reporting', featureId: 'accountsEnquiriesReporting' },
   { prefix: '/admin/accounts-enquiries', featureId: 'accountsEnquiries' },
   { prefix: '/admin/debt-reporting', featureId: 'debtReporting' },
   { prefix: '/ask', featureId: 'askProspectPlus' },

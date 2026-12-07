@@ -32,6 +32,7 @@ import {
 } from './accounts-enquiry-types';
 import {
   calculateWeeklyEnquiryMetrics,
+  calculateWorkingDaysBetween,
   compileEnquiryEmailContent,
   DEFAULT_CURRENT_FUEL_SURCHARGE_RATE,
   DEFAULT_ENQUIRY_TYPE_CONFIGS,
@@ -60,6 +61,27 @@ import {
 } from './accounts-enquiry-email';
 
 const COLLECTION = 'accounts_enquiries';
+const UNPROCESSED_CS_REQUEST_STATUSES = new Set([
+  'Pending',
+  'In Progress',
+  'Save Stage',
+]);
+
+function isCsRequestStillPending(status: unknown): boolean {
+  if (typeof status !== 'string' || !status.trim()) return true;
+  return UNPROCESSED_CS_REQUEST_STATUSES.has(status.trim());
+}
+
+async function isLinkedCsRequestPending(csRequestDocId?: string): Promise<boolean> {
+  if (!csRequestDocId) return false;
+  try {
+    const snap = await adminDb.collection('cs_requests').doc(csRequestDocId).get();
+    if (!snap.exists) return false;
+    return isCsRequestStillPending(snap.data()?.status);
+  } catch {
+    return false;
+  }
+}
 const TYPES_COLLECTION = 'accounts_enquiry_types';
 const ACCOUNTS_STAFF_EMAIL = 'accounts@mailplus.com.au';
 const IT_TEAM_EMAIL = 'mailplusit@mailplus.com.au';
@@ -253,6 +275,116 @@ function parseMonthlySpend(data: Record<string, any> | undefined): number {
   return 0;
 }
 
+function isServiceInvoiceDoc(inv: Record<string, any>): boolean {
+  const rawType = String(inv.invoiceType || inv.type || inv.invoice_type || '')
+    .trim()
+    .toLowerCase();
+  if (!rawType) return true;
+  if (
+    rawType.includes('mp product') ||
+    rawType.includes('mp shop') ||
+    rawType.includes('product') ||
+    rawType.includes('consumable') ||
+    rawType.includes('shop')
+  ) {
+    return false;
+  }
+  return (
+    rawType.includes('service') ||
+    rawType === 'monthly' ||
+    rawType === 'recurring'
+  );
+}
+
+function parseInvoiceDateMs(inv: Record<string, any>): number {
+  const raw = inv.tranDate ?? inv.invoiceDate ?? inv.date ?? inv.createdAt;
+  if (!raw) return NaN;
+  if (typeof raw === 'string') return Date.parse(raw);
+  if (typeof raw?.toDate === 'function') return raw.toDate().getTime();
+  return NaN;
+}
+
+/**
+ * Calculates average monthly spend from the last 3 months of customer invoices.
+ * For Fuel Surcharge enquiries, only Service invoices are included.
+ */
+function computeThreeMonthMonthlySpendFromInvoiceDocs(
+  invoiceDocs: Array<Record<string, any>>,
+  options: { isFuelSurcharge: boolean; referenceDateIso?: string }
+): number {
+  if (!invoiceDocs || invoiceDocs.length === 0) return 0;
+
+  const refDate = options.referenceDateIso ? new Date(options.referenceDateIso) : new Date();
+  const refMs = Number.isNaN(refDate.getTime()) ? Date.now() : refDate.getTime();
+  const cutoff = new Date(refMs);
+  cutoff.setMonth(cutoff.getMonth() - 3);
+  const cutoffMs = cutoff.getTime();
+
+  let total = 0;
+  const billingMonths = new Set<string>();
+
+  for (const inv of invoiceDocs) {
+    const statusStr = String(inv.status || inv.invoiceStatus || '').toLowerCase();
+    if (
+      statusStr.includes('void') ||
+      statusStr.includes('cancel') ||
+      statusStr.includes('deleted')
+    ) {
+      continue;
+    }
+    if (options.isFuelSurcharge && !isServiceInvoiceDoc(inv)) {
+      continue;
+    }
+
+    const amount = Number(inv.total ?? inv.invoiceTotal ?? inv.amount ?? 0);
+    if (Number.isNaN(amount) || amount <= 0) continue;
+
+    const invMs = parseInvoiceDateMs(inv);
+    if (Number.isNaN(invMs) || invMs < cutoffMs || invMs > refMs) continue;
+
+    const d = new Date(invMs);
+    const monthKey = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+    billingMonths.add(monthKey);
+    total += amount;
+  }
+
+  if (total <= 0 || billingMonths.size === 0) return 0;
+  return Number((total / billingMonths.size).toFixed(2));
+}
+
+async function fetchThreeMonthMonthlySpend(input: {
+  targetCollection?: string;
+  leadId?: string;
+  isFuelSurcharge: boolean;
+  referenceDateIso?: string;
+}): Promise<number> {
+  if (!input.leadId) return 0;
+  const cols = input.targetCollection
+    ? [input.targetCollection]
+    : ['companies', 'leads'];
+
+  for (const col of cols) {
+    try {
+      const snap = await adminDb
+        .collection(col)
+        .doc(input.leadId)
+        .collection('invoices')
+        .get();
+      if (!snap.empty) {
+        const docs = snap.docs.map((d) => d.data() || {});
+        const avg = computeThreeMonthMonthlySpendFromInvoiceDocs(docs, {
+          isFuelSurcharge: input.isFuelSurcharge,
+          referenceDateIso: input.referenceDateIso,
+        });
+        if (avg > 0) return avg;
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return 0;
+}
+
 function parseFuelSurchargeRate(data: Record<string, any> | undefined): number {
   if (!data) return DEFAULT_CURRENT_FUEL_SURCHARGE_RATE;
   const raw =
@@ -408,10 +540,130 @@ export async function listAccountsEnquiries(): Promise<AccountsEnquiry[]> {
     .limit(500)
     .get();
 
-  return snap.docs.map((doc) => ({
+  const enquiries: AccountsEnquiry[] = snap.docs.map((doc) => ({
     id: doc.id,
     ...(doc.data() as Omit<AccountsEnquiry, 'id'>),
   }));
+
+  return reconcilePendingCsEnquiries(enquiries);
+}
+
+/**
+ * Ensures any Accounts Enquiry closed while its linked CS Request is still Pending
+ * is reopened back to CS Escalated (Pending) so queue and reporting stay accurate.
+ */
+async function reconcilePendingCsEnquiries(
+  enquiries: AccountsEnquiry[]
+): Promise<AccountsEnquiry[]> {
+  const candidates = enquiries.filter(
+    (e) =>
+      Boolean(e.csRequestDocId) &&
+      FINAL_CLOSED_STATUSES.includes(e.status) &&
+      e.status !== 'closed_no_change' &&
+      e.status !== 'closed_credit_issued'
+  );
+  if (candidates.length === 0) return enquiries;
+
+  try {
+    const uniqueIds = Array.from(
+      new Set(candidates.map((e) => e.csRequestDocId as string))
+    );
+    const pendingCsIds = new Set<string>();
+
+    for (let i = 0; i < uniqueIds.length; i += 100) {
+      const chunk = uniqueIds.slice(i, i + 100);
+      const refs = chunk.map((id) => adminDb.collection('cs_requests').doc(id));
+      const snaps = await adminDb.getAll(...refs);
+      snaps.forEach((s) => {
+        if (s.exists && isCsRequestStillPending(s.data()?.status)) {
+          pendingCsIds.add(s.id);
+        }
+      });
+    }
+
+    if (pendingCsIds.size === 0) return enquiries;
+
+    const nowIso = new Date().toISOString();
+    const toReopen = candidates.filter((e) => pendingCsIds.has(e.csRequestDocId as string));
+
+    await Promise.all(
+      toReopen.map(async (enquiry) => {
+        const meta = getStatusMetadata(
+          'sarah_cancellation_risk',
+          enquiry.sarahFollowUpAttempts?.length || 0
+        );
+        const nextCsTrack: CsTrackState | undefined = enquiry.csTrack
+          ? {
+              ...enquiry.csTrack,
+              enabled: true,
+              status: 'in_progress',
+              outcome: undefined,
+              resolvedAt: undefined,
+              resolvedBy: undefined,
+            }
+          : undefined;
+        const finOpen = Boolean(
+          enquiry.financeFranchiseeTrack?.enabled &&
+            enquiry.financeFranchiseeTrack.status !== 'resolved'
+        );
+        const reopenedEntry = createTimelineEntry(
+          'Reopened: linked CS Request is still Pending',
+          'System Reconciliation',
+          `Reverted premature ${enquiry.status} status because CS Request ${enquiry.csRequestDocId} has not been processed yet.`
+        );
+        const nextTimeline = [...(enquiry.timeline || []), reopenedEntry];
+        const nextHandler = enquiry.assignedCsUserName || 'Sarah Hart';
+
+        try {
+          await adminDb
+            .collection(COLLECTION)
+            .doc(enquiry.id)
+            .update({
+              status: 'sarah_cancellation_risk',
+              owner: meta.owner,
+              colorCode: meta.colorCode,
+              currentHandler: nextHandler,
+              isParallelOwnership: finOpen,
+              ...(nextCsTrack
+                ? {
+                    csTrack: {
+                      enabled: nextCsTrack.enabled,
+                      status: nextCsTrack.status,
+                      ...(nextCsTrack.assignedToName ? { assignedToName: nextCsTrack.assignedToName } : {}),
+                      ...(nextCsTrack.assignedToEmail ? { assignedToEmail: nextCsTrack.assignedToEmail } : {}),
+                      ...(nextCsTrack.reasons ? { reasons: nextCsTrack.reasons } : {}),
+                      ...(nextCsTrack.notes ? { notes: nextCsTrack.notes } : {}),
+                    },
+                  }
+                : {}),
+              closedAt: FieldValue.delete(),
+              closedBy: FieldValue.delete(),
+              resolvedAt: FieldValue.delete(),
+              updatedAt: nowIso,
+              timeline: nextTimeline,
+            });
+        } catch (err) {
+          console.warn(`[AccountsEnquiry] Failed to reopen premature closed enquiry ${enquiry.id}:`, err);
+        }
+
+        enquiry.status = 'sarah_cancellation_risk';
+        enquiry.owner = meta.owner;
+        enquiry.colorCode = meta.colorCode;
+        enquiry.currentHandler = nextHandler;
+        enquiry.isParallelOwnership = finOpen;
+        if (nextCsTrack) enquiry.csTrack = nextCsTrack;
+        delete enquiry.closedAt;
+        delete enquiry.closedBy;
+        delete enquiry.resolvedAt;
+        enquiry.updatedAt = nowIso;
+        enquiry.timeline = nextTimeline;
+      })
+    );
+  } catch (err) {
+    console.warn('[AccountsEnquiry] Error reconciling pending CS enquiries:', err);
+  }
+
+  return enquiries;
 }
 
 export async function getAccountsEnquiryById(id: string): Promise<AccountsEnquiry | null> {
@@ -1048,8 +1300,27 @@ export async function createAccountsEnquiry(
     primaryContact?.phone ||
     '';
 
+  const selectedTypes =
+    Array.isArray(input.enquiryTypes) && input.enquiryTypes.length > 0
+      ? Array.from(new Set(input.enquiryTypes.filter(Boolean)))
+      : [input.enquiryType];
+  const primaryEnquiryType = selectedTypes[0] || input.enquiryType;
+  const isFuelSurchargeEnquiry =
+    primaryEnquiryType === 'fuel_surcharge' || selectedTypes.includes('fuel_surcharge');
+
+  const invoiceThreeMonthSpend =
+    resolved.leadId
+      ? await fetchThreeMonthMonthlySpend({
+          targetCollection: resolved.targetCollection,
+          leadId: resolved.leadId,
+          isFuelSurcharge: isFuelSurchargeEnquiry,
+        })
+      : 0;
+
   const monthlySpend =
-    input.monthlySpend !== undefined && input.monthlySpend > 0
+    invoiceThreeMonthSpend > 0
+      ? invoiceThreeMonthSpend
+      : input.monthlySpend !== undefined && input.monthlySpend > 0
       ? Number(input.monthlySpend)
       : parseMonthlySpend(customerData);
 
@@ -1060,12 +1331,6 @@ export async function createAccountsEnquiry(
 
   const offeredFuelSurchargeRate =
     input.offeredFuelSurchargeRate ?? DEFAULT_OFFERED_FUEL_SURCHARGE_RATE;
-
-  const selectedTypes =
-    Array.isArray(input.enquiryTypes) && input.enquiryTypes.length > 0
-      ? Array.from(new Set(input.enquiryTypes.filter(Boolean)))
-      : [input.enquiryType];
-  const primaryEnquiryType = selectedTypes[0] || input.enquiryType;
 
   let typeConfigs: AccountsEnquiryTypeConfig[] = [];
   try {
@@ -2462,6 +2727,7 @@ export async function updateAccountsEnquiryStatus(
     creditMemoId?: string;
     creditIssuedAmount?: number;
     invoiceNumber?: string;
+    finalSurchargeRate?: number;
   }
 ): Promise<AccountsEnquiry> {
   const enquiry = await getAccountsEnquiryById(enquiryId);
@@ -2477,6 +2743,15 @@ export async function updateAccountsEnquiryStatus(
   const nowIso = new Date().toISOString();
   const meta = getStatusMetadata(input.status, enquiry.sarahFollowUpAttempts.length);
   const isFinal = FINAL_CLOSED_STATUSES.includes(input.status);
+
+  if (isFinal && enquiry.csRequestDocId) {
+    const csStillPending = await isLinkedCsRequestPending(enquiry.csRequestDocId);
+    if (csStillPending) {
+      throw new Error(
+        'Cannot close this enquiry while its linked CS Request is still Pending. Sarah / Customer Success must process the CS Request first.'
+      );
+    }
+  }
 
   const emailLogsToAdd: AccountsEnquiryEmailLog[] = [];
   const timelineEntries: AccountsEnquiryTimelineEntry[] = [
@@ -2514,8 +2789,20 @@ export async function updateAccountsEnquiryStatus(
     colorCode: meta.colorCode,
     currentHandler: input.actor,
     ...(!enquiry.firstAccountsReplyAt ? { firstAccountsReplyAt: nowIso } : {}),
-    ...(input.status === 'resolved_full_rate' && enquiry.finalSurchargeRate === undefined
-      ? { finalSurchargeRate: enquiry.currentFuelSurchargeRate }
+    ...((input.status === 'resolved_full_rate' ||
+      input.status === 'saved' ||
+      input.status === 'closed_no_change' ||
+      input.status === 'closed_credit_issued') &&
+    input.finalSurchargeRate === undefined &&
+    enquiry.finalSurchargeRate === undefined &&
+    (enquiry.enquiryType === 'fuel_surcharge' ||
+      enquiry.enquiryTypes?.includes('fuel_surcharge'))
+      ? {
+          finalSurchargeRate:
+            enquiry.currentFuelSurchargeRate ?? DEFAULT_CURRENT_FUEL_SURCHARGE_RATE,
+        }
+      : input.finalSurchargeRate !== undefined
+      ? { finalSurchargeRate: Number(input.finalSurchargeRate) }
       : {}),
     ...(input.status === 'closed_no_change' || input.status === 'closed_credit_issued'
       ? { isParallelOwnership: false }
@@ -2818,6 +3105,7 @@ export async function syncCsOutcomeToAccountsEnquiry(input: {
   previousMrr?: number;
   newMrr?: number;
   serviceChangeSummary?: string;
+  finalSurchargeRate?: number;
 }) {
   try {
     const matchedDocs = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
@@ -2855,7 +3143,25 @@ export async function syncCsOutcomeToAccountsEnquiry(input: {
       };
       if (!isOpenEnquiry(enquiry)) continue;
 
+      if (enquiry.csRequestDocId && (await isLinkedCsRequestPending(enquiry.csRequestDocId))) {
+        continue;
+      }
+
       let nextStatus: AccountsEnquiryStatus = 'saved';
+      const isFuelEnquiry =
+        enquiry.enquiryType === 'fuel_surcharge' ||
+        enquiry.enquiryTypes?.includes('fuel_surcharge');
+      const baselineRate =
+        enquiry.currentFuelSurchargeRate ?? DEFAULT_CURRENT_FUEL_SURCHARGE_RATE;
+      const resolvedFinalRate =
+        input.finalSurchargeRate !== undefined
+          ? Number(input.finalSurchargeRate)
+          : isFuelEnquiry &&
+            input.outcome !== 'cancelled' &&
+            enquiry.finalSurchargeRate === undefined
+          ? baselineRate
+          : undefined;
+
       if (input.outcome === 'cancelled') {
         nextStatus = 'cancelled';
       } else if (input.outcome === 'service_change') {
@@ -2866,6 +3172,12 @@ export async function syncCsOutcomeToAccountsEnquiry(input: {
         nextStatus = wasCancellationRisk
           ? 'saved_service_change'
           : 'service_change_completed';
+      } else if (
+        isFuelEnquiry &&
+        resolvedFinalRate !== undefined &&
+        resolvedFinalRate < baselineRate
+      ) {
+        nextStatus = 'offer_applied';
       } else {
         nextStatus = 'saved';
       }
@@ -2877,11 +3189,68 @@ export async function syncCsOutcomeToAccountsEnquiry(input: {
           ? `MRR $${input.previousMrr.toFixed(2)} -> $${input.newMrr.toFixed(2)}`
           : undefined);
 
+      const nextCsTrack: CsTrackState | undefined = enquiry.csTrack?.enabled
+        ? {
+            ...enquiry.csTrack,
+            status: 'resolved',
+            outcome: nextStatus,
+            notes: input.notes || enquiry.csTrack.notes,
+            resolvedAt: nowIso,
+            resolvedBy: input.actor,
+          }
+        : undefined;
+
+      const finOpen = Boolean(
+        enquiry.financeFranchiseeTrack?.enabled &&
+          enquiry.financeFranchiseeTrack.status !== 'resolved'
+      );
+
+      if (finOpen) {
+        await docSnap.ref.update({
+          status: 'franchisee_followup',
+          owner: 'Accounts',
+          colorCode: 'amber',
+          currentHandler: enquiry.loggedBy || 'Accounts Team',
+          isParallelOwnership: false,
+          ...(nextCsTrack ? { csTrack: nextCsTrack } : {}),
+          ...(resolvedFinalRate !== undefined
+            ? { finalSurchargeRate: resolvedFinalRate }
+            : {}),
+          updatedAt: nowIso,
+          ...(input.outcome === 'service_change'
+            ? {
+                serviceChangeDetails: {
+                  ...(input.previousMrr !== undefined ? { previousMrr: input.previousMrr } : {}),
+                  ...(input.newMrr !== undefined ? { newMrr: input.newMrr } : {}),
+                  ...(summaryText ? { summary: summaryText } : {}),
+                },
+                ...(input.previousMrr !== undefined && input.newMrr !== undefined
+                  ? { otherMonthlyReduction: Math.max(0, Number((input.previousMrr - input.newMrr).toFixed(2))) }
+                  : {}),
+              }
+            : {}),
+          timeline: [
+            ...(enquiry.timeline || []),
+            createTimelineEntry(
+              `Customer Success outcome synced (${meta.label}) — Finance Franchisee Chase still open`,
+              input.actor,
+              input.notes || summaryText
+            ),
+          ],
+        });
+        continue;
+      }
+
       await docSnap.ref.update({
         status: nextStatus,
         owner: meta.owner,
         colorCode: meta.colorCode,
         currentHandler: input.actor,
+        isParallelOwnership: false,
+        ...(nextCsTrack ? { csTrack: nextCsTrack } : {}),
+        ...(resolvedFinalRate !== undefined
+          ? { finalSurchargeRate: resolvedFinalRate }
+          : {}),
         closedBy: input.actor,
         closedAt: nowIso,
         resolvedAt: nowIso,
@@ -2940,30 +3309,32 @@ export async function getWeeklyEnquiriesReport(
       .catch(() => null),
   ]);
 
-  // Auto-sync Date Invoice Paid for enquiries with a linked leadId + invoiceNumber
-  const invoiceSyncCandidates = enquiries.filter(
-    (e) =>
-      !e.dateInvoicePaid &&
-      e.leadId &&
-      e.invoiceNumber &&
-      new Date(e.createdAt).getTime() >= startMs &&
-      new Date(e.createdAt).getTime() <= endMs
-  );
-  if (invoiceSyncCandidates.length > 0) {
+  // Fetch customer invoices once per unique lead in the report window to:
+  // 1) compute 3-month average monthly spend (Service invoices only for Fuel Surcharge)
+  // 2) auto-sync Date Invoice Paid when missing
+  const periodEnquiries = enquiries.filter((e) => {
+    const ms = new Date(e.createdAt).getTime();
+    return !Number.isNaN(ms) && ms >= startMs && ms <= endMs && Boolean(e.leadId);
+  });
+  if (periodEnquiries.length > 0) {
     const uniqueLeadCols = Array.from(
       new Set(
-        invoiceSyncCandidates.map((e) => `${e.targetCollection || 'companies'}:${e.leadId}`)
+        periodEnquiries.map((e) => `${e.targetCollection || 'companies'}:${e.leadId}`)
       )
-    ).slice(0, 40);
-    const invMapByLead = new Map<string, Map<string, string>>();
+    ).slice(0, 60);
+    const invDocsByLead = new Map<string, Array<Record<string, any>>>();
+    const invPaidByLead = new Map<string, Map<string, string>>();
+
     await Promise.all(
       uniqueLeadCols.map(async (key) => {
         const [col, lId] = key.split(':');
         try {
           const snap = await adminDb.collection(col).doc(lId).collection('invoices').get();
+          const docs: Array<Record<string, any>> = [];
           const byNum = new Map<string, string>();
           snap.docs.forEach((d) => {
             const data = d.data() || {};
+            docs.push(data);
             const statusStr = String(data.status || data.invoiceStatus || '').toLowerCase();
             if (statusStr.includes('paid')) {
               const paidDate =
@@ -2983,20 +3354,94 @@ export async function getWeeklyEnquiriesReport(
               }
             }
           });
-          invMapByLead.set(key, byNum);
+          invDocsByLead.set(key, docs);
+          invPaidByLead.set(key, byNum);
         } catch {
           // ignore
         }
       })
     );
 
-    for (const item of invoiceSyncCandidates) {
+    for (const item of periodEnquiries) {
       const key = `${item.targetCollection || 'companies'}:${item.leadId}`;
-      const invKey = String(item.invoiceNumber || '').replace(/^#/, '').trim().toUpperCase();
-      const matchedPaidIso = invMapByLead.get(key)?.get(invKey);
-      if (matchedPaidIso) {
-        item.dateInvoicePaid = matchedPaidIso;
+      const docs = invDocsByLead.get(key);
+      if (docs && docs.length > 0) {
+        const isFuel =
+          item.enquiryType === 'fuel_surcharge' ||
+          item.enquiryTypes?.includes('fuel_surcharge');
+        const threeMonthAvg = computeThreeMonthMonthlySpendFromInvoiceDocs(docs, {
+          isFuelSurcharge: Boolean(isFuel),
+          referenceDateIso: item.createdAt,
+        });
+        if (threeMonthAvg > 0) {
+          item.monthlySpend = threeMonthAvg;
+          const prevRate = Number(
+            item.currentFuelSurchargeRate || DEFAULT_CURRENT_FUEL_SURCHARGE_RATE
+          );
+          item.aveInvValueExFuelGst = deriveAveInvValueExFuelGst(threeMonthAvg, prevRate);
+        }
       }
+
+      if (!item.dateInvoicePaid && item.invoiceNumber) {
+        const invKey = String(item.invoiceNumber || '').replace(/^#/, '').trim().toUpperCase();
+        const matchedPaidIso = invPaidByLead.get(key)?.get(invKey);
+        if (matchedPaidIso) {
+          item.dateInvoicePaid = matchedPaidIso;
+        }
+      }
+    }
+  }
+
+  // Enrich fuel surcharge rate, service-change reduction, and CS contact info from linked cs_requests
+  const csDataById = new Map<string, Record<string, any>>();
+  const csLinkedEnquiries = enquiries.filter((e) => Boolean(e.csRequestDocId));
+  if (csLinkedEnquiries.length > 0) {
+    try {
+      const uniqueCsIds = Array.from(
+        new Set(csLinkedEnquiries.map((e) => e.csRequestDocId as string))
+      ).slice(0, 100);
+      const csRefs = uniqueCsIds.map((id) => adminDb.collection('cs_requests').doc(id));
+      const csSnaps = await adminDb.getAll(...csRefs);
+      csSnaps.forEach((s) => {
+        if (s.exists) csDataById.set(s.id, s.data() || {});
+      });
+
+      for (const item of csLinkedEnquiries) {
+        const csData = csDataById.get(item.csRequestDocId as string);
+        if (!csData) continue;
+        if (
+          item.finalSurchargeRate === undefined &&
+          csData.newFuelSurchargeRate !== undefined &&
+          !Number.isNaN(Number(csData.newFuelSurchargeRate))
+        ) {
+          item.finalSurchargeRate = Number(csData.newFuelSurchargeRate);
+        }
+        const origMrr =
+          csData.originalMRR !== undefined ? Number(csData.originalMRR) : undefined;
+        const newMrr = csData.newMRR !== undefined ? Number(csData.newMRR) : undefined;
+        if (
+          origMrr !== undefined &&
+          newMrr !== undefined &&
+          !Number.isNaN(origMrr) &&
+          !Number.isNaN(newMrr)
+        ) {
+          if (!item.serviceChangeDetails) {
+            item.serviceChangeDetails = {
+              previousMrr: origMrr,
+              newMrr,
+              summary: `MRR $${origMrr.toFixed(2)} -> $${newMrr.toFixed(2)}`,
+            };
+          }
+          if (item.otherMonthlyReduction === undefined) {
+            item.otherMonthlyReduction = Math.max(
+              0,
+              Number((origMrr - newMrr).toFixed(2))
+            );
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('[AccountsEnquiry] Failed to enrich report from cs_requests:', err);
     }
   }
 
@@ -3131,17 +3576,18 @@ export async function getWeeklyEnquiriesReport(
         }
       }
       row.emailsSentCount = row.emailsSent.length;
-      totalEmailsSent += row.emailsSentCount;
 
-      // 2. Collect calls made by Finance role or Sarah within the active window
+      // 2. Collect calls & CS/Finance contact from follow-ups, Company/Lead activity, and cs_requests
       const calls: AccountsEnquiryCallLog[] = [];
       const seenCallIds = new Set<string>();
+      const csContactTimestamps: string[] = [];
 
-      // From Sarah's follow-up attempts (phone)
+      // From Sarah's follow-up attempts (phone & email)
       for (const att of rawEnq.sarahFollowUpAttempts || []) {
-        if (att.method !== 'phone') continue;
         const attMs = new Date(att.attemptedAt).getTime();
         if (Number.isNaN(attMs) || attMs < activeStartMs || attMs > activeEndMs) continue;
+        csContactTimestamps.push(att.attemptedAt);
+        if (att.method !== 'phone') continue;
         const callerKey = String(att.loggedBy || '').toLowerCase().trim();
         const matchedUser =
           financeOrSarahIdentities.get(callerKey) ||
@@ -3162,7 +3608,7 @@ export async function getWeeklyEnquiriesReport(
         }
       }
 
-      // From lead/company activity Call logs
+      // From lead/company activity Call & Email/Contact logs
       if (rawEnq?.leadId) {
         const [leadActSnap, compActSnap] = await Promise.all([
           adminDb
@@ -3186,15 +3632,9 @@ export async function getWeeklyEnquiriesReport(
 
         for (const actDoc of actDocs) {
           const act = actDoc.data() || {};
-          const isCall =
-            act.type === 'Call' ||
-            Boolean(act.aircallCallId) ||
-            Boolean(act.dialpadCallId);
-          if (!isCall) continue;
-
-          const callDateStr = String(act.date || act.createdAt || '');
-          const callMs = new Date(callDateStr).getTime();
-          if (Number.isNaN(callMs) || callMs < activeStartMs || callMs > activeEndMs) continue;
+          const actDateStr = String(act.date || act.createdAt || '');
+          const actMs = new Date(actDateStr).getTime();
+          if (Number.isNaN(actMs) || actMs < activeStartMs || actMs > activeEndMs) continue;
 
           const authorKey = String(act.author || act.userEmail || act.userId || '')
             .toLowerCase()
@@ -3204,23 +3644,110 @@ export async function getWeeklyEnquiriesReport(
             (authorKey.includes('sarah') ? { name: 'Sarah Hart', roleLabel: 'Sarah (CS)' } : null);
           if (!matchedUser) continue;
 
-          if (!seenCallIds.has(actDoc.id)) {
-            seenCallIds.add(actDoc.id);
-            calls.push({
-              id: actDoc.id,
-              callerName: matchedUser.name,
-              callerRole: matchedUser.roleLabel,
-              calledAt: callDateStr,
-              notes: act.notes ? String(act.notes).slice(0, 80) : undefined,
-              source: 'activity',
-            });
+          const isCall =
+            act.type === 'Call' ||
+            Boolean(act.aircallCallId) ||
+            Boolean(act.dialpadCallId);
+          const isEmail = act.type === 'Email' || Boolean(act.emailId);
+
+          if (isCall) {
+            csContactTimestamps.push(actDateStr);
+            if (!seenCallIds.has(actDoc.id)) {
+              seenCallIds.add(actDoc.id);
+              calls.push({
+                id: actDoc.id,
+                callerName: matchedUser.name,
+                callerRole: matchedUser.roleLabel,
+                calledAt: actDateStr,
+                notes: act.notes ? String(act.notes).slice(0, 80) : undefined,
+                source: 'activity',
+              });
+            }
+          } else if (isEmail) {
+            csContactTimestamps.push(actDateStr);
+            const subject = String(act.subject || 'Company History Email');
+            const key = `${subject}|${actDateStr.slice(0, 16)}`;
+            if (!seenEmailKeys.has(key)) {
+              seenEmailKeys.add(key);
+              row.emailsSent.push({
+                id: actDoc.id,
+                template: 'custom',
+                templateLabel: subject,
+                to: String(act.to || rawEnq.contactEmail || ''),
+                subject,
+                sentAt: actDateStr,
+                sentBy: matchedUser.name,
+              });
+            }
+          } else if (
+            matchedUser.roleLabel === 'Sarah (CS)' &&
+            act.notes &&
+            /\b(call|called|email|emailed|spoke|contacted|follow.?up)\b/i.test(String(act.notes))
+          ) {
+            csContactTimestamps.push(actDateStr);
           }
         }
       }
 
+      // From linked cs_requests document (callsCount, lastContactDate, processedAt)
+      const csData = rawEnq.csRequestDocId ? csDataById.get(rawEnq.csRequestDocId) : undefined;
+      if (csData) {
+        for (const rawTs of [csData.lastContactDate, csData.processedAt]) {
+          if (typeof rawTs === 'string' && rawTs) {
+            const ms = new Date(rawTs).getTime();
+            if (!Number.isNaN(ms) && ms >= activeStartMs && ms <= activeEndMs) {
+              csContactTimestamps.push(rawTs);
+            }
+          }
+        }
+      }
+
+      row.emailsSentCount = row.emailsSent.length;
+      totalEmailsSent += row.emailsSentCount;
+
       row.callsMade = calls;
-      row.callsMadeCount = calls.length;
-      totalCallsMade += calls.length;
+      const csReqCallsCount = Number(csData?.callsCount || 0);
+      row.callsMadeCount = Math.max(calls.length, csReqCallsCount);
+      totalCallsMade += row.callsMadeCount;
+
+      const sarahCallsCount = calls.filter((c) => c.callerRole === 'Sarah (CS)').length;
+      const sarahEmailsCount = row.emailsSent.filter((em) =>
+        String(em.sentBy || '').toLowerCase().includes('sarah')
+      ).length;
+      row.sarahAttemptCount = Math.max(
+        row.sarahAttemptCount,
+        sarahCallsCount + sarahEmailsCount,
+        csReqCallsCount
+      );
+
+      // Update Response SLA (firstAccountsReplyAt & workingDaysToReply) & latestCorrespondenceAt
+      const allReplyCandidates = [
+        row.firstAccountsReplyAt,
+        ...row.emailsSent.map((em) => em.sentAt),
+        ...calls.map((c) => c.calledAt),
+        ...csContactTimestamps,
+      ]
+        .filter((d): d is string => Boolean(d))
+        .filter((d) => !Number.isNaN(new Date(d).getTime()))
+        .sort((a, b) => new Date(a).getTime() - new Date(b).getTime());
+
+      if (!row.firstAccountsReplyAt && allReplyCandidates.length > 0) {
+        row.firstAccountsReplyAt = allReplyCandidates[0];
+        row.workingDaysToReply = calculateWorkingDaysBetween(
+          row.firstCustomerContactAt,
+          row.firstAccountsReplyAt
+        );
+      }
+
+      if (allReplyCandidates.length > 0) {
+        const newestContact = allReplyCandidates[allReplyCandidates.length - 1];
+        if (
+          !row.latestCorrespondenceAt ||
+          new Date(newestContact).getTime() > new Date(row.latestCorrespondenceAt).getTime()
+        ) {
+          row.latestCorrespondenceAt = newestContact;
+        }
+      }
     })
   );
 
@@ -3738,6 +4265,11 @@ export async function updateEnquiryTrack(
     };
     actionLabel = `Finance Franchisee Chase track resolved (${financeTrack.outcome})`;
   } else if (input.action === 'resolve_cs') {
+    if (enquiry.csRequestDocId && (await isLinkedCsRequestPending(enquiry.csRequestDocId))) {
+      throw new Error(
+        'Cannot resolve the CS track while its linked CS Request is still Pending. Sarah / Customer Success must process the CS Request first.'
+      );
+    }
     csTrack = {
       enabled: true,
       status: 'resolved',
