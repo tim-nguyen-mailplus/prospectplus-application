@@ -81,7 +81,9 @@ import {
   CheckCircle2,
   MailCheck,
   Zap,
-  Ban
+  Ban,
+  History,
+  X
 } from 'lucide-react';
 import {
   AlertDialog,
@@ -99,8 +101,12 @@ import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
 import { firestore } from '@/lib/firebase';
 import { collection, getDocs, query, where, limit, doc, updateDoc, getDoc } from 'firebase/firestore';
-import type { Lead, ServiceSelection, Franchisee, CustomerInvoiceTemplate, CapturedExtra } from '@/lib/types';
+import type { Lead, ServiceSelection, Franchisee, CustomerInvoiceTemplate, CapturedExtra, Invoice } from '@/lib/types';
 import { groupCapturedExtrasForInvoice, normalizeServiceDocToCatalogItem } from '@/lib/captured-extras';
+import {
+  findPreviousServiceMemoSuggestions,
+  type PreviousServiceMemoSuggestion,
+} from '@/lib/previous-invoice-memos';
 import {
   getCustomerInvoiceTemplate,
   saveCustomerInvoiceTemplate,
@@ -655,6 +661,9 @@ export function CreateInvoiceWorkbench({
     setDeletedInvoiceOverride(false);
     setIsEditingExistingInvoice(false);
     appliedExistingInvoiceIdRef.current = null;
+    setDismissedMemoSuggestionKeys({});
+    setSelectedMemoLineIds({});
+    setAppliedPrevMemoOfferSaveTemplate(false);
     return () => {
       if (autoAdvanceTimerRef.current) {
         clearTimeout(autoAdvanceTimerRef.current);
@@ -667,17 +676,27 @@ export function CreateInvoiceWorkbench({
   useEffect(() => {
     if (!open || !company?.id || !activeBillingYearMonth) {
       setFetchedMonthInvoice(null);
+      setPreviousInvoices([]);
+      setLoadingPreviousInvoices(false);
       return;
     }
 
     let isMounted = true;
+    setLoadingPreviousInvoices(true);
     getInvoiceForCompanyByMonth(company.id, activeBillingYearMonth)
-      .then(({ monthInvoice }) => {
+      .then(({ monthInvoice, previousInvoices: prevInvs }) => {
         if (!isMounted) return;
         setFetchedMonthInvoice(monthInvoice || null);
+        setPreviousInvoices(Array.isArray(prevInvs) ? prevInvs : []);
       })
       .catch(() => {
-        if (isMounted) setFetchedMonthInvoice(null);
+        if (isMounted) {
+          setFetchedMonthInvoice(null);
+          setPreviousInvoices([]);
+        }
+      })
+      .finally(() => {
+        if (isMounted) setLoadingPreviousInvoices(false);
       });
 
     return () => {
@@ -1090,6 +1109,13 @@ export function CreateInvoiceWorkbench({
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState<boolean>(false);
   const [isTemplateApplied, setIsTemplateApplied] = useState<boolean>(false);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState<boolean>(false);
+
+  // Previous-month service line memo suggestions state
+  const [previousInvoices, setPreviousInvoices] = useState<Invoice[]>([]);
+  const [loadingPreviousInvoices, setLoadingPreviousInvoices] = useState<boolean>(false);
+  const [dismissedMemoSuggestionKeys, setDismissedMemoSuggestionKeys] = useState<Record<string, boolean>>({});
+  const [selectedMemoLineIds, setSelectedMemoLineIds] = useState<Record<string, boolean>>({});
+  const [appliedPrevMemoOfferSaveTemplate, setAppliedPrevMemoOfferSaveTemplate] = useState<boolean>(false);
 
   // Submission state & error diagnostics
   const [submitting, setSubmitting] = useState<boolean>(false);
@@ -3454,7 +3480,10 @@ export function CreateInvoiceWorkbench({
   }, [isSecureCashParent, combinedGrandTotalIncGst, invoiceGrandTotal, invoiceGstTotal]);
 
   // Save / Update Customer Invoice Template
-  const handleSaveTemplate = async () => {
+  const saveCustomerTemplateWithLines = async (
+    targetLines: InvoiceLineDraft[],
+    successToast?: { title: string; description: string }
+  ) => {
     if (!company?.id) {
       toast({
         title: 'Cannot save template',
@@ -3464,7 +3493,7 @@ export function CreateInvoiceWorkbench({
       return;
     }
 
-    if (lines.length === 0) {
+    if (targetLines.length === 0) {
       toast({
         title: 'Cannot save template',
         description: 'Please add at least one line item.',
@@ -3487,7 +3516,7 @@ export function CreateInvoiceWorkbench({
         adminFeeRate,
         includeFuelSurcharge,
         fuelSurchargePercent,
-        lines: lines.map(l => {
+        lines: targetLines.map(l => {
           const isOneOff = l.itemType === 'service' && rateDecisionByLineId[l.id] === 'one_off';
           const rateDiff = l.itemType === 'service' ? getLineRateDiffFromCompany(l) : null;
           const templateRate = (isOneOff && rateDiff?.existsOnCompany && rateDiff.companyRate !== null)
@@ -3526,11 +3555,14 @@ export function CreateInvoiceWorkbench({
       setTemplate(saved);
       setIsTemplateApplied(true);
       setHasUnsavedChanges(false);
+      setAppliedPrevMemoOfferSaveTemplate(false);
       onTemplateChanged?.(true);
 
       toast({
-        title: 'Invoice Template Saved',
-        description: `Template saved for ${company.companyName || 'this customer'}. It will automatically load on future invoices.`,
+        title: successToast?.title || 'Invoice Template Saved',
+        description:
+          successToast?.description ||
+          `Template saved for ${company.companyName || 'this customer'}. It will automatically load on future invoices.`,
         className: 'bg-teal-700 text-white font-medium'
       });
     } catch (err: any) {
@@ -3543,6 +3575,97 @@ export function CreateInvoiceWorkbench({
     } finally {
       setSavingTemplate(false);
     }
+  };
+
+  const handleSaveTemplate = () => saveCustomerTemplateWithLines(lines);
+
+  const previousMemoSuggestions = useMemo<PreviousServiceMemoSuggestion[]>(() => {
+    if (
+      !open ||
+      loadingTemplate ||
+      loadingPreviousInvoices ||
+      hasExistingInvoice ||
+      isEditingExistingInvoice ||
+      isPeriodCompletedLocked ||
+      previousInvoices.length === 0 ||
+      lines.length === 0
+    ) {
+      return [];
+    }
+    const activeCatalog = catalogItemsRef.current.length > 0 ? catalogItemsRef.current : catalogItems;
+    const allSuggestions = findPreviousServiceMemoSuggestions(previousInvoices, lines, {
+      catalog: activeCatalog,
+      skipLinesWithExistingMemo: isTemplateApplied,
+    });
+    return allSuggestions.filter(
+      (s) => !dismissedMemoSuggestionKeys[`${s.lineId}::${s.memo}`]
+    );
+  }, [
+    open,
+    loadingTemplate,
+    loadingPreviousInvoices,
+    hasExistingInvoice,
+    isEditingExistingInvoice,
+    isPeriodCompletedLocked,
+    previousInvoices,
+    lines,
+    catalogItems,
+    isTemplateApplied,
+    dismissedMemoSuggestionKeys,
+  ]);
+
+  const selectedPreviousMemoSuggestions = useMemo(() => {
+    return previousMemoSuggestions.filter((s) => selectedMemoLineIds[s.lineId] !== false);
+  }, [previousMemoSuggestions, selectedMemoLineIds]);
+
+  const handleApplyPreviousMemos = async (andSaveAsTemplate: boolean) => {
+    if (selectedPreviousMemoSuggestions.length === 0) return;
+
+    const memoByLineId = new Map<string, string>();
+    const expandedPatch: Record<string, boolean> = {};
+    const dismissedPatch: Record<string, boolean> = {};
+    for (const s of selectedPreviousMemoSuggestions) {
+      memoByLineId.set(s.lineId, s.memo);
+      expandedPatch[s.lineId] = true;
+      dismissedPatch[`${s.lineId}::${s.memo}`] = true;
+    }
+
+    const nextLines = lines.map((line) => {
+      const nextMemo = memoByLineId.get(line.id);
+      if (nextMemo === undefined) return line;
+      return {
+        ...line,
+        itemDetails: nextMemo,
+      };
+    });
+
+    setLines(nextLines);
+    setExpandedMemoRowIds((prev) => ({ ...prev, ...expandedPatch }));
+    setDismissedMemoSuggestionKeys((prev) => ({ ...prev, ...dismissedPatch }));
+    setHasUnsavedChanges(true);
+
+    if (andSaveAsTemplate) {
+      await saveCustomerTemplateWithLines(nextLines, {
+        title: 'Memos Added & Template Saved',
+        description: `Applied ${selectedPreviousMemoSuggestions.length} service memo${selectedPreviousMemoSuggestions.length === 1 ? '' : 's'} to this invoice and saved as the customer template for future invoices.`,
+      });
+    } else {
+      setAppliedPrevMemoOfferSaveTemplate(true);
+      toast({
+        title: 'Service Memo Added',
+        description: `Added ${selectedPreviousMemoSuggestions.length} memo${selectedPreviousMemoSuggestions.length === 1 ? '' : 's'} from previous invoices. You can save this as a template for future invoices.`,
+        className: 'bg-[#095c7b] text-white font-medium',
+      });
+    }
+  };
+
+  const handleDismissPreviousMemos = () => {
+    if (previousMemoSuggestions.length === 0) return;
+    const patch: Record<string, boolean> = {};
+    for (const s of previousMemoSuggestions) {
+      patch[`${s.lineId}::${s.memo}`] = true;
+    }
+    setDismissedMemoSuggestionKeys((prev) => ({ ...prev, ...patch }));
   };
 
   // Confirm delete of template
@@ -6788,6 +6911,155 @@ export function CreateInvoiceWorkbench({
               </div>
             );
           })()}
+
+          {/* Previous-Month Service Memo Prompt */}
+          {previousMemoSuggestions.length > 0 && (
+            <div className="bg-amber-50/90 border border-amber-200 rounded-xl p-3.5 shadow-sm space-y-2.5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <div className="p-1.5 bg-amber-100 text-amber-700 rounded-lg shrink-0 mt-0.5">
+                    <History className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-bold text-amber-950">
+                        Previous Month Service Memo{previousMemoSuggestions.length > 1 ? 's' : ''} Found
+                      </span>
+                      <Badge variant="outline" className="text-[10px] bg-white text-amber-800 border-amber-300 font-semibold py-0 h-4">
+                        {previousMemoSuggestions.length} service{previousMemoSuggestions.length > 1 ? 's' : ''}
+                      </Badge>
+                    </div>
+                    <p className="text-[11px] text-amber-900/90 mt-0.5">
+                      In previous invoices, the following service line item{previousMemoSuggestions.length > 1 ? 's' : ''} included a memo. Would you like to add {previousMemoSuggestions.length > 1 ? 'them' : 'it'} to this invoice?
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleDismissPreviousMemos}
+                  className="text-amber-600 hover:text-amber-900 p-1 rounded-md hover:bg-amber-100/70 transition-colors shrink-0"
+                  title="Dismiss memo suggestion"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <div className="space-y-1.5 pl-8">
+                {previousMemoSuggestions.map((s) => {
+                  const isChecked = selectedMemoLineIds[s.lineId] !== false;
+                  return (
+                    <label
+                      key={s.lineId}
+                      className="flex items-start gap-2.5 bg-white/90 border border-amber-200/80 rounded-lg px-2.5 py-2 cursor-pointer hover:border-amber-300 transition-colors"
+                    >
+                      <Checkbox
+                        checked={isChecked}
+                        onCheckedChange={(checked) =>
+                          setSelectedMemoLineIds((prev) => ({
+                            ...prev,
+                            [s.lineId]: Boolean(checked),
+                          }))
+                        }
+                        className="mt-0.5 border-amber-400 data-[state=checked]:bg-amber-600 data-[state=checked]:border-amber-600"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11px] font-semibold text-slate-900">
+                            {s.itemName}
+                          </span>
+                          <span className="text-[10px] text-slate-500">
+                            from {s.sourceMonthLabel}
+                            {s.sourceInvoiceNumber ? ` (#${s.sourceInvoiceNumber})` : ''}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-700 mt-0.5 bg-slate-50 border border-slate-200/80 rounded px-2 py-1">
+                          &ldquo;{s.memo}&rdquo;
+                        </div>
+                        {s.currentMemo && (
+                          <div className="text-[10px] text-amber-800 mt-1">
+                            Current memo on draft: &ldquo;{s.currentMemo}&rdquo; (will be replaced)
+                          </div>
+                        )}
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pl-8 pt-0.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={handleDismissPreviousMemos}
+                  className="h-7 text-xs text-amber-900 hover:bg-amber-100/80"
+                >
+                  Skip
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={selectedPreviousMemoSuggestions.length === 0 || savingTemplate || submitting}
+                  onClick={() => handleApplyPreviousMemos(false)}
+                  className="h-7 text-xs bg-white border-amber-300 text-amber-900 hover:bg-amber-100/60 font-semibold gap-1.5"
+                >
+                  <FileText className="w-3.5 h-3.5 text-amber-700" />
+                  Add to Invoice
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={selectedPreviousMemoSuggestions.length === 0 || savingTemplate || submitting}
+                  onClick={() => handleApplyPreviousMemos(true)}
+                  className="h-7 text-xs bg-teal-700 hover:bg-teal-800 text-white font-semibold gap-1.5"
+                >
+                  {savingTemplate ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Bookmark className="w-3.5 h-3.5" />
+                  )}
+                  Add &amp; Save as Template
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {/* Post-apply follow-up prompt to save as template for future invoice creation */}
+          {appliedPrevMemoOfferSaveTemplate && !hasExistingInvoice && !isEditingExistingInvoice && (
+            <div className="bg-teal-50/90 border border-teal-200 rounded-xl px-3.5 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs text-teal-950">
+                <Bookmark className="w-4 h-4 text-teal-700 shrink-0" />
+                <span>
+                  Service memo added to this invoice. Save as a customer template for future invoice creation?
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={savingTemplate || submitting || lines.length === 0}
+                  onClick={handleSaveTemplate}
+                  className="h-7 text-xs bg-teal-700 hover:bg-teal-800 text-white font-semibold gap-1.5"
+                >
+                  {savingTemplate ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Save className="w-3.5 h-3.5" />
+                  )}
+                  {template && isTemplateApplied ? 'Update Template' : 'Save as Template'}
+                </Button>
+                <button
+                  type="button"
+                  onClick={() => setAppliedPrevMemoOfferSaveTemplate(false)}
+                  className="text-teal-700 hover:text-teal-950 p-1 rounded-md hover:bg-teal-100/70 transition-colors"
+                  title="Dismiss"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Card 3: Line Items Editor (High-Density Table View) */}
           <div

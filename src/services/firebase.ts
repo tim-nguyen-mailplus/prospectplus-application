@@ -5942,12 +5942,12 @@ function resolveMpProductsInvoicesForMonthFromGrouped(
     return result;
 }
 
-async function getInvoiceForCompanyByMonth(companyId: string, yearMonth: string): Promise<{ monthInvoice: Invoice | null; lastInvoice: Invoice | null }> {
-    if (!companyId) return { monthInvoice: null, lastInvoice: null };
+async function getInvoiceForCompanyByMonth(companyId: string, yearMonth: string): Promise<{ monthInvoice: Invoice | null; lastInvoice: Invoice | null; previousInvoices: Invoice[] }> {
+    if (!companyId) return { monthInvoice: null, lastInvoice: null, previousInvoices: [] };
     try {
         const invoicesRef = collection(firestore, 'companies', companyId, 'invoices');
         const snap = await getDocs(invoicesRef);
-        if (snap.empty) return { monthInvoice: null, lastInvoice: null };
+        if (snap.empty) return { monthInvoice: null, lastInvoice: null, previousInvoices: [] };
 
         const docsList: Invoice[] = snap.docs
             .map(docSnap => mapDocToInvoice(docSnap))
@@ -5959,10 +5959,18 @@ async function getInvoiceForCompanyByMonth(companyId: string, yearMonth: string)
                 return String(b.id || '').localeCompare(String(a.id || ''));
             });
 
-        return resolveMonthAndPriorInvoice(docsList, yearMonth);
+        const { monthInvoice, lastInvoice } = resolveMonthAndPriorInvoice(docsList, yearMonth);
+        const previousInvoices = docsList.filter((inv) => {
+            if (inv === monthInvoice) return false;
+            const yms = extractInvoiceYearMonth(inv);
+            if (yms.includes(yearMonth)) return false;
+            return yms.length === 0 || yms.some((ym) => ym < yearMonth);
+        });
+
+        return { monthInvoice, lastInvoice, previousInvoices };
     } catch (error) {
         console.error(`Failed to fetch invoices for company ${companyId} (${yearMonth}):`, error);
-        return { monthInvoice: null, lastInvoice: null };
+        return { monthInvoice: null, lastInvoice: null, previousInvoices: [] };
     }
 }
 

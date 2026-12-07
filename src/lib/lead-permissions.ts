@@ -1163,6 +1163,40 @@ export function canAccessInvoicingCompletion(
   );
 }
 
+export const PARENT_ACCOUNT_CREATOR_ROLES = [
+  'admin',
+  'superadmin',
+  'super admin',
+  'super_admin',
+  'super user',
+  'finance',
+  'finance manager',
+  'finance_manager',
+  'finanace manager',
+  'debt management',
+  'debt_management',
+  'debt-management',
+];
+
+/**
+ * Checks whether a user is authorized to create Parent Shell Companies
+ * (no services required, synced to NetSuite, placed directly into Signed status).
+ * Restricted to Finance, Finance Manager, Debt Management, Admins, and Superadmins.
+ */
+export function canCreateParentAccount(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false,
+  fallbackUid?: string | null
+): boolean {
+  return hasRoleBasedAccountingAccess(
+    PARENT_ACCOUNT_CREATOR_ROLES,
+    NON_ACCOUNTING_SWITCHED_ROLES,
+    userProfile,
+    isSuperAdmin,
+    fallbackUid
+  );
+}
+
 /**
  * Strictly checks whether a user is authorized to access the Accounting & Franchisee Billing pages
  * (/admin/financial-dashboard, /admin/accounting, /admin/services).

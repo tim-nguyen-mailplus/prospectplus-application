@@ -699,6 +699,16 @@ export async function GET(req: NextRequest) {
           '',
         requiresPortalInvoiceSubmission: Boolean(compData.requiresPortalInvoiceSubmission),
         invoicePortalUrl: compData.invoicePortalUrl || '',
+        rtaDisplayName: compData.rtaDisplayName || '',
+        updateInvoiceDate: Boolean(compData.updateInvoiceDate),
+        invoiceMethod: compData.invoiceMethod || '',
+        invoiceConsolidationMethod: compData.invoiceConsolidationMethod || '',
+        invoiceByEmail: Boolean(compData.invoiceByEmail),
+        excludeFromBatchPrinting: Boolean(compData.excludeFromBatchPrinting),
+        excludeFromDebtorCampaign: Boolean(compData.excludeFromDebtorCampaign),
+        consolidatedInvoices: Boolean(compData.consolidatedInvoices),
+        nationalAccounts: Boolean(compData.nationalAccounts),
+        useHosName: Boolean(compData.useHosName),
       };
 
       const paymentStats = buildCustomerPaymentStats(compData, invoiceDocs, sixMonthsAgoStr);

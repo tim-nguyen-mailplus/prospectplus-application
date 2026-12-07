@@ -46,6 +46,8 @@ import type { LeadStatus } from '@/lib/types';
 import {
   Phone,
   Mail,
+  Building2,
+  CheckSquare,
   Calendar,
   Clock,
   DollarSign,
@@ -2630,6 +2632,106 @@ export function DebtActionWorkbench({
                       ) : (
                         'No — Standard Email'
                       )}
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
+                    <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                      <Building2 className="w-3.5 h-3.5 text-slate-400" />
+                      RTA - Display Name
+                    </div>
+                    <div className="font-semibold text-slate-900">
+                      {invoicingRules?.rtaDisplayName || '-'}
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
+                    <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                      <Mail className="w-3.5 h-3.5 text-slate-400" />
+                      Invoice Method
+                    </div>
+                    <div className="font-semibold text-slate-900">
+                      {invoicingRules?.invoiceMethod || '-'}
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
+                    <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                      <FileText className="w-3.5 h-3.5 text-slate-400" />
+                      Invoice Consolidation Method
+                    </div>
+                    <div className="font-semibold text-slate-900">
+                      {invoicingRules?.invoiceConsolidationMethod || '-'}
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
+                    <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                      <CheckSquare className="w-3.5 h-3.5 text-slate-400" />
+                      Update Invoice Date
+                    </div>
+                    <div className="font-semibold text-slate-900">
+                      {invoicingRules?.updateInvoiceDate ? 'Yes' : 'No'}
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
+                    <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                      <Mail className="w-3.5 h-3.5 text-slate-400" />
+                      Invoice By Email
+                    </div>
+                    <div className="font-semibold text-slate-900">
+                      {invoicingRules?.invoiceByEmail ? 'Yes' : 'No'}
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
+                    <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                      <CheckSquare className="w-3.5 h-3.5 text-slate-400" />
+                      Exclude From Batch Printing
+                    </div>
+                    <div className="font-semibold text-slate-900">
+                      {invoicingRules?.excludeFromBatchPrinting ? 'Yes' : 'No'}
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
+                    <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                      <CheckSquare className="w-3.5 h-3.5 text-slate-400" />
+                      Exclude From Debtor Campaign
+                    </div>
+                    <div className="font-semibold text-slate-900">
+                      {invoicingRules?.excludeFromDebtorCampaign ? 'Yes' : 'No'}
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
+                    <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                      <CheckSquare className="w-3.5 h-3.5 text-slate-400" />
+                      Consolidated Invoices
+                    </div>
+                    <div className="font-semibold text-slate-900">
+                      {invoicingRules?.consolidatedInvoices ? 'Yes' : 'No'}
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
+                    <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                      <CheckSquare className="w-3.5 h-3.5 text-slate-400" />
+                      National Accounts
+                    </div>
+                    <div className="font-semibold text-slate-900">
+                      {invoicingRules?.nationalAccounts ? 'Yes' : 'No'}
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
+                    <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                      <CheckSquare className="w-3.5 h-3.5 text-slate-400" />
+                      Use HO&apos;s Name
+                    </div>
+                    <div className="font-semibold text-slate-900">
+                      {invoicingRules?.useHosName ? 'Yes' : 'No'}
                     </div>
                   </div>
                 </div>

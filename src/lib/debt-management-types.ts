@@ -580,6 +580,16 @@ export interface CompanyInvoicingRules {
   customerPO: string;
   requiresPortalInvoiceSubmission: boolean;
   invoicePortalUrl: string;
+  rtaDisplayName?: string;
+  updateInvoiceDate?: boolean;
+  invoiceMethod?: string;
+  invoiceConsolidationMethod?: string;
+  invoiceByEmail?: boolean;
+  excludeFromBatchPrinting?: boolean;
+  excludeFromDebtorCampaign?: boolean;
+  consolidatedInvoices?: boolean;
+  nationalAccounts?: boolean;
+  useHosName?: boolean;
 }
 
 export interface PaidInvoiceHistoryItem {

@@ -41,7 +41,8 @@ import {
   CsvRowValidation,
 } from '@/services/mass-link-service'
 import type { Lead } from '@/lib/types'
-import { isMarketingSpecialistRole } from '@/lib/lead-permissions'
+import { isMarketingSpecialistRole, canCreateParentAccount } from '@/lib/lead-permissions'
+import { CreateParentCompanyDialog } from '@/components/create-parent-company-dialog'
 import {
   Network,
   Search,
@@ -65,6 +66,7 @@ import {
 export function MassLinkCustomersClient() {
   const { user, userProfile, isSuperAdmin, loading: authLoading } = useAuth()
   const isAllowed = Boolean(isSuperAdmin || isMarketingSpecialistRole(userProfile))
+  const canCreateParent = canCreateParentAccount(userProfile, isSuperAdmin, user?.uid)
   const { toast } = useToast()
 
   const [leads, setLeads] = useState<Lead[]>([])
@@ -110,6 +112,7 @@ export function MassLinkCustomersClient() {
 
   // Modal / Processing State
   const [showConfirmModal, setShowConfirmModal] = useState<boolean>(false)
+  const [showCreateParentModal, setShowCreateParentModal] = useState<boolean>(false)
   const [actionType, setActionType] = useState<'link' | 'unlink'>('link')
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false)
 
@@ -451,14 +454,27 @@ export function MassLinkCustomersClient() {
         <TabsContent value="interactive" className="space-y-6 pt-4">
           {/* Step 1: Select Parent Customer Account */}
           <Card className="border-2 border-primary/20 shadow-sm">
-            <CardHeader className="pb-3">
-              <CardTitle className="flex items-center gap-2 text-lg">
-                <Building className="h-5 w-5 text-primary" />
-                1. Select Target Parent Customer Account
-              </CardTitle>
-              <CardDescription>
-                Search and select the primary Parent Customer Account that candidate accounts will be linked to.
-              </CardDescription>
+            <CardHeader className="pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <CardTitle className="flex items-center gap-2 text-lg">
+                  <Building className="h-5 w-5 text-primary" />
+                  1. Select Target Parent Customer Account
+                </CardTitle>
+                <CardDescription>
+                  Search and select the primary Parent Customer Account that candidate accounts will be linked to.
+                </CardDescription>
+              </div>
+              {canCreateParent && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => setShowCreateParentModal(true)}
+                  className="bg-[#1A3D33] hover:bg-[#143028] text-white shrink-0"
+                >
+                  <Building className="mr-2 h-4 w-4" />
+                  Create Parent Company
+                </Button>
+              )}
             </CardHeader>
             <CardContent>
               {!selectedParent ? (
@@ -1065,6 +1081,27 @@ export function MassLinkCustomersClient() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <CreateParentCompanyDialog
+        open={showCreateParentModal}
+        onOpenChange={setShowCreateParentModal}
+        onCreated={(result) => {
+          const newParentLead = {
+            ...(result.company || {}),
+            id: result.companyId,
+            companyName: result.company?.companyName,
+            isParent: true,
+            customerStatus: 'Signed',
+            status: 'Won',
+          } as unknown as Lead;
+          setLeads((prev) => {
+            const exists = prev.some((l) => l.id === newParentLead.id);
+            return exists ? prev : [newParentLead, ...prev];
+          });
+          setSelectedParent(newParentLead);
+          setShowParentDropdown(false);
+        }}
+      />
     </div>
   )
 }

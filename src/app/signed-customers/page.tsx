@@ -33,6 +33,8 @@ import { OrganiseOnboardingDialog } from '@/components/customer-success/organise
 import { InvoiceDetailsDialog } from '@/components/invoice-details-dialog'
 import { EnterMultiSiteLeadDialog } from '@/components/enter-multisite-lead-dialog'
 import { DiscoverMultiSitesDialog } from '@/components/discover-multisites-dialog'
+import { CreateParentCompanyDialog } from '@/components/create-parent-company-dialog'
+import { canCreateParentAccount } from '@/lib/lead-permissions'
 import { getCompaniesFromFirebase, getLeadsFromFirebase, createNewLead, checkForDuplicateLead, updateLeadDetails, getLastInvoicesForCompanies, getAllFranchisees } from '@/services/firebase'
 import { buildFranchiseeLookup, buildFranchiseeFilterOptions } from '@/lib/franchisee-resolver'
 import type { Franchisee } from '@/lib/types'
@@ -104,6 +106,8 @@ export default function SignedCustomersPage() {
   const { user, userProfile, isSuperAdmin, loading: authLoading } = useAuth();
   const isFranchisee = userProfile?.activeRole === 'Franchisee' || userProfile?.activeRole?.toLowerCase() === 'franchisee' || userProfile?.role?.toLowerCase() === 'franchisee';
   const isAdmin = userProfile?.activeRole === 'admin' || userProfile?.role === 'admin' || isSuperAdmin;
+  const canCreateParent = canCreateParentAccount(userProfile, isSuperAdmin, user?.uid);
+  const [isCreateParentDialogOpen, setIsCreateParentDialogOpen] = useState(false);
   const { canView, loadingPermissions } = usePermissions();
   const { toast } = useToast();
   const [selectedGroup, setSelectedGroup] = useState<MapLead[] | null>(null);
@@ -1409,6 +1413,16 @@ export default function SignedCustomersPage() {
                 <Badge variant="secondary">{sortedCompanies.length} customer(s)</Badge>
             </div>
             <div className="flex items-center gap-2">
+                 {canCreateParent && (
+                    <Button
+                      size="sm"
+                      onClick={() => setIsCreateParentDialogOpen(true)}
+                      className="bg-[#1A3D33] hover:bg-[#143028] text-white"
+                    >
+                      <PlusCircle className="mr-2 h-4 w-4" />
+                      Create Parent Company
+                    </Button>
+                 )}
                  {tableSelectedCompanyIds.length > 0 && (
                     <Button size="sm" onClick={() => handleBulkFindSimilar(tableSelectedCompanyIds)} disabled={isSearchingNearby}>
                         {isSearchingNearby ? <Loader /> : <><Sparkles className="mr-2 h-4 w-4" /><span>AI Find Similar for Selected ({tableSelectedCompanyIds.length})</span></>}
@@ -1845,6 +1859,13 @@ export default function SignedCustomersPage() {
           onLocationsUpdated={fetchData}
         />
         <ExportRequestDialog {...exportAccess.dialogProps} />
+        <CreateParentCompanyDialog
+          open={isCreateParentDialogOpen}
+          onOpenChange={setIsCreateParentDialogOpen}
+          onCreated={() => {
+            fetchData();
+          }}
+        />
     </>
   )
 }
