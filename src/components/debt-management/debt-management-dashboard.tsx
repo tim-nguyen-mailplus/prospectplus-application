@@ -92,6 +92,7 @@ import { evaluateContactVerification } from '@/lib/debt-management/contact-verif
 import { LogEnquiryDialog } from '@/components/accounts-enquiries/log-enquiry-dialog';
 import { canManageDebtAllocations } from '@/lib/lead-permissions';
 import { useToast } from '@/hooks/use-toast';
+import { FullScreenLoader } from '@/components/ui/loader';
 
 type WorkflowTab = 'all' | 'action_today' | 'my_accounts' | 'unassigned' | 'critical_60' | 'contact_review';
 type SortField = 'balance' | 'days_overdue' | 'name' | 'invoices_count' | 'invoice_id' | 'oldest_due_date' | 'debtor_days' | 'last_contacted';
@@ -106,6 +107,7 @@ export default function DebtManagementDashboard() {
   const [summary, setSummary] = useState<DebtAgingSummary | null>(null);
   const [teamMembers, setTeamMembers] = useState<DebtAssignedUser[]>([]);
   const [loading, setLoading] = useState(true);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const router = useRouter();
   const [refreshing, setRefreshing] = useState(false);
 
@@ -255,6 +257,7 @@ export default function DebtManagementDashboard() {
     } finally {
       setLoading(false);
       setRefreshing(false);
+      setHasLoadedOnce(true);
     }
   };
 
@@ -1001,6 +1004,10 @@ export default function DebtManagementDashboard() {
         );
     }
   };
+
+  if (loading && !hasLoadedOnce) {
+    return <FullScreenLoader message="Loading Debt Management & Call Down Workbench..." />;
+  }
 
   if (viewMode === 'workbench' && activeAccount) {
     return (
