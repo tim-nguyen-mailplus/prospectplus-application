@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState, useCallback, useMemo } from "react"
+import { usePathname } from "next/navigation"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useForm } from "react-hook-form"
 import { z } from "zod"
@@ -34,9 +35,10 @@ import { sendAddressUpdateToNetSuite } from "@/services/netsuite"
 import type { Lead, Address } from "@/lib/types"
 import { useGoogleMapsScript } from '@/hooks/use-google-maps'
 import { firestore } from "@/lib/firebase"
-import { updateLeadDetails } from "@/services/firebase"
+import { updateLeadDetails, addAdditionalAddress, updateAdditionalAddress, deleteAdditionalAddress } from "@/services/firebase"
 import { collection, getDocs } from "firebase/firestore"
-import { Search, Building2, Loader2, MapPin } from "lucide-react"
+import { Search, Building2, Loader2, MapPin, Plus, Trash2, Copy, Inbox } from "lucide-react"
+import { GoogleAddressInput } from "./google-address-input"
 
 const boxTypes = ["PO Box", "GPO Box"];
 
@@ -67,25 +69,62 @@ function calculateDistanceInKm(lat1: number, lon1: number, lat2: number, lon2: n
 }
 
 const formSchema = z.object({
-  boxType: z.string().min(1, "Box type is required"),
-  boxNumber: z.string().min(1, "Box number is required"),
+  boxType: z.string().default("PO Box"),
+  boxNumber: z.string().default(""),
   partnerLocationId: z.string().optional(),
   address: z.object({
-    street: z.string().min(1, "Post Office location is required"),
-    city: z.string().min(1, "Suburb is required"),
-    state: z.string().min(1, "State is required"),
-    zip: z.string().min(1, "Postcode is required"),
+    attention: z.string().optional(),
+    street: z.string().default(""),
+    city: z.string().default(""),
+    state: z.string().default(""),
+    zip: z.string().default(""),
     country: z.string().default("Australia"),
     lat: z.number().nullish(),
     lng: z.number().nullish(),
   })
 })
 
+interface ExtraPoBoxEntry {
+  localId: string
+  existingDocId?: string
+  attention?: string
+  boxType: string
+  boxNumber: string
+  partnerLocationId?: string
+  partnerLocationName?: string
+  suburbSearch: string
+  address: {
+    street: string
+    city: string
+    state: string
+    zip: string
+    country: string
+    lat?: number
+    lng?: number
+  }
+}
+
+interface AmStreetEntry {
+  localId: string
+  existingDocId?: string
+  attention?: string
+  address1?: string
+  street: string
+  city: string
+  state: string
+  zip: string
+  country: string
+  lat?: number
+  lng?: number
+}
+
 interface EditPostalAddressDialogProps {
   lead: Lead
   isOpen: boolean
   onOpenChange: (open: boolean) => void
   onLeadUpdated: (updatedLead: Partial<Lead>, oldLead: Lead) => void
+  isCompany?: boolean
+  onAddressesUpdated?: () => void
 }
 
 const parseAddressComponents = (components: google.maps.GeocoderAddressComponent[]): Address => {
@@ -157,7 +196,11 @@ export function EditPostalAddressDialog({
   isOpen,
   onOpenChange,
   onLeadUpdated,
+  isCompany,
+  onAddressesUpdated,
 }: EditPostalAddressDialogProps) {
+  const pathname = usePathname()
+  const effectiveIsCompany = isCompany ?? (pathname?.startsWith('/companies/') || false)
   const { toast } = useToast()
   const { userProfile, isSuperAdmin } = useAuth()
   const [predictions, setPredictions] = useState<google.maps.places.AutocompletePrediction[]>([]);
@@ -165,6 +208,10 @@ export function EditPostalAddressDialog({
   const [partnerLocations, setPartnerLocations] = useState<any[]>([]);
   const [loadingLocations, setLoadingLocations] = useState(false);
   const [suburbSearch, setSuburbSearch] = useState('');
+  const [extraPoBoxes, setExtraPoBoxes] = useState<ExtraPoBoxEntry[]>([]);
+  const [initialExtraPoBoxIds, setInitialExtraPoBoxIds] = useState<string[]>([]);
+  const [amStreetAddresses, setAmStreetAddresses] = useState<AmStreetEntry[]>([]);
+  const [initialAmStreetIds, setInitialAmStreetIds] = useState<string[]>([]);
 
   const autocompleteService = useRef<google.maps.places.AutocompleteService | null>(null);
   const placesService = useRef<google.maps.places.PlacesService | null>(null);
@@ -192,6 +239,7 @@ export function EditPostalAddressDialog({
       boxNumber: parsed.boxNumber,
       partnerLocationId: parsed.partnerLocationId,
       address: {
+        attention: lead.postalAddress?.attention ?? "",
         street: parsed.street,
         city: lead.postalAddress?.city ?? "",
         state: lead.postalAddress?.state ?? "",
@@ -278,6 +326,7 @@ export function EditPostalAddressDialog({
         boxNumber: parsedValues.boxNumber,
         partnerLocationId: parsedValues.partnerLocationId,
         address: {
+          attention: lead.postalAddress?.attention ?? "",
           street: parsedValues.street,
           city: lead.postalAddress?.city ?? "",
           state: lead.postalAddress?.state ?? "",
@@ -288,6 +337,58 @@ export function EditPostalAddressDialog({
         }
       })
       setSuburbSearch('');
+
+      const existingAddrs = Array.isArray(lead.additionalAddresses) ? lead.additionalAddresses : [];
+      const existingExtraPos = existingAddrs.filter((a) => {
+        const t = (a.tag || '').trim().toLowerCase();
+        return t === 'po box' || t === 'additional po box';
+      });
+      setInitialExtraPoBoxIds(existingExtraPos.map((a) => a.id).filter(Boolean) as string[]);
+      setExtraPoBoxes(
+        existingExtraPos.map((a, idx) => {
+          const parsedExtra = parseExistingPostal(a);
+          return {
+            localId: a.id || `extra-po-${idx}-${Date.now()}`,
+            existingDocId: a.id,
+            attention: a.attention || '',
+            boxType: parsedExtra.boxType || 'PO Box',
+            boxNumber: parsedExtra.boxNumber || '',
+            partnerLocationId: a.partnerLocationId || '',
+            partnerLocationName: a.partnerLocationName || '',
+            suburbSearch: '',
+            address: {
+              street: parsedExtra.street || a.street || '',
+              city: a.city || '',
+              state: a.state || '',
+              zip: a.zip || '',
+              country: a.country || 'Australia',
+              lat: a.lat ?? undefined,
+              lng: a.lng ?? undefined,
+            },
+          };
+        })
+      );
+
+      const existingAmStreets = existingAddrs.filter((a) => {
+        const t = (a.tag || '').trim().toLowerCase();
+        return t === 'am street';
+      });
+      setInitialAmStreetIds(existingAmStreets.map((a) => a.id).filter(Boolean) as string[]);
+      setAmStreetAddresses(
+        existingAmStreets.map((a, idx) => ({
+          localId: a.id || `am-street-${idx}-${Date.now()}`,
+          existingDocId: a.id,
+          attention: a.attention || '',
+          address1: a.address1 || '',
+          street: a.street || '',
+          city: a.city || '',
+          state: a.state || '',
+          zip: a.zip || '',
+          country: a.country || 'Australia',
+          lat: a.lat ?? undefined,
+          lng: a.lng ?? undefined,
+        }))
+      );
     }
   }, [isOpen, lead, form])
 
@@ -417,39 +518,161 @@ export function EditPostalAddressDialog({
       });
       return;
     }
+
+    const hasPrimaryPoInput = Boolean(
+      values.boxNumber?.trim() ||
+      values.address?.street?.trim() ||
+      values.address?.city?.trim() ||
+      values.address?.zip?.trim()
+    );
+
+    if (hasPrimaryPoInput) {
+      if (!values.boxNumber?.trim()) {
+        form.setError("boxNumber", { type: "manual", message: "Box number is required" });
+        return;
+      }
+      if (!values.address?.street?.trim()) {
+        form.setError("address.street", { type: "manual", message: "Post Office location is required" });
+        return;
+      }
+      if (!values.address?.city?.trim()) {
+        form.setError("address.city", { type: "manual", message: "Suburb is required" });
+        return;
+      }
+      if (!values.address?.state?.trim()) {
+        form.setError("address.state", { type: "manual", message: "State is required" });
+        return;
+      }
+      if (!values.address?.zip?.trim()) {
+        form.setError("address.zip", { type: "manual", message: "Postcode is required" });
+        return;
+      }
+    } else if (extraPoBoxes.length === 0 && amStreetAddresses.length === 0) {
+      form.setError("boxNumber", { type: "manual", message: "Enter at least one PO Box or AM Street address" });
+      return;
+    }
+
+    for (let i = 0; i < extraPoBoxes.length; i++) {
+      const entry = extraPoBoxes[i];
+      if (!entry.boxNumber?.trim() || !entry.address.street?.trim() || !entry.address.city?.trim() || !entry.address.state?.trim() || !entry.address.zip?.trim()) {
+        toast({
+          variant: "destructive",
+          title: `Incomplete PO Box #${i + 2}`,
+          description: "Please enter a Box Number and Post Office address (street, suburb, state, postcode) for each additional PO Box.",
+        });
+        return;
+      }
+    }
+
+    for (let i = 0; i < amStreetAddresses.length; i++) {
+      const entry = amStreetAddresses[i];
+      if (!entry.street?.trim() || !entry.city?.trim() || !entry.state?.trim() || !entry.zip?.trim()) {
+        toast({
+          variant: "destructive",
+          title: `Incomplete AM Street Address #${i + 1}`,
+          description: "Please select or enter a complete street address for each AM Street entry.",
+        });
+        return;
+      }
+    }
+
     try {
-      const selectedPartnerLoc = partnerLocations.find(l => l.id === values.partnerLocationId || l.internalId === values.partnerLocationId);
-      const partnerLocName = selectedPartnerLoc ? (selectedPartnerLoc.name || selectedPartnerLoc.locationName || '') : '';
+      let updatedPostalAddress: any = undefined;
+      const updateData: Record<string, any> = {};
 
-      const updatedPostalAddress = {
-        address1: `${values.boxType} ${values.boxNumber}`,
-        street: values.address.street,
-        city: values.address.city,
-        state: values.address.state,
-        zip: values.address.zip,
-        country: values.address.country,
-        lat: values.address.lat ?? undefined,
-        lng: values.address.lng ?? undefined,
-        partnerLocationId: values.partnerLocationId || undefined,
-        partnerLocationName: partnerLocName || undefined,
-      };
+      if (hasPrimaryPoInput) {
+        const selectedPartnerLoc = partnerLocations.find(l => l.id === values.partnerLocationId || l.internalId === values.partnerLocationId);
+        const partnerLocName = selectedPartnerLoc ? (selectedPartnerLoc.name || selectedPartnerLoc.locationName || '') : '';
 
-      const updateData: Record<string, any> = {
-        postalAddress: updatedPostalAddress,
-      };
-      if (values.partnerLocationId) {
-        updateData.partnerLocationId = values.partnerLocationId;
-        if (selectedPartnerLoc) {
-          updateData.partnerLocation = selectedPartnerLoc;
+        updatedPostalAddress = {
+          attention: values.address.attention?.trim() || undefined,
+          address1: `${values.boxType} ${values.boxNumber.trim()}`,
+          street: values.address.street.trim(),
+          city: values.address.city.trim(),
+          state: values.address.state.trim(),
+          zip: values.address.zip.trim(),
+          country: values.address.country || "Australia",
+          lat: values.address.lat ?? undefined,
+          lng: values.address.lng ?? undefined,
+          partnerLocationId: values.partnerLocationId || undefined,
+          partnerLocationName: partnerLocName || undefined,
+        };
+
+        updateData.postalAddress = updatedPostalAddress;
+        if (values.partnerLocationId) {
+          updateData.partnerLocationId = values.partnerLocationId;
+          if (selectedPartnerLoc) {
+            updateData.partnerLocation = selectedPartnerLoc;
+          }
+        }
+        if (partnerLocName) {
+          updateData.partnerLocationName = partnerLocName;
+        }
+        await updateLeadDetails(lead.id, lead, updateData);
+      }
+
+      // Sync Additional PO Box entries (tag: 'PO Box')
+      const keptExtraPoIds = new Set(extraPoBoxes.map(e => e.existingDocId).filter(Boolean) as string[]);
+      for (const oldId of initialExtraPoBoxIds) {
+        if (!keptExtraPoIds.has(oldId)) {
+          await deleteAdditionalAddress(lead.id, oldId, effectiveIsCompany);
         }
       }
-      if (partnerLocName) {
-        updateData.partnerLocationName = partnerLocName;
+      for (const entry of extraPoBoxes) {
+        const matchedPartner = partnerLocations.find(l => l.id === entry.partnerLocationId || l.internalId === entry.partnerLocationId);
+        const pName = matchedPartner ? (matchedPartner.name || matchedPartner.locationName || '') : (entry.partnerLocationName || '');
+        const payload = {
+          tag: 'PO Box',
+          attention: entry.attention?.trim() || undefined,
+          address1: `${entry.boxType || 'PO Box'} ${entry.boxNumber.trim()}`,
+          street: entry.address.street.trim(),
+          city: entry.address.city.trim(),
+          state: entry.address.state.trim(),
+          zip: entry.address.zip.trim(),
+          country: entry.address.country || 'Australia',
+          lat: entry.address.lat ?? undefined,
+          lng: entry.address.lng ?? undefined,
+          partnerLocationId: entry.partnerLocationId || undefined,
+          partnerLocationName: pName || undefined,
+        };
+        if (entry.existingDocId) {
+          await updateAdditionalAddress(lead.id, entry.existingDocId, payload, effectiveIsCompany);
+        } else {
+          await addAdditionalAddress(lead.id, payload, effectiveIsCompany);
+        }
       }
 
-      await updateLeadDetails(lead.id, lead, updateData);
+      // Sync AM Street entries (tag: 'AM Street')
+      const keptAmStreetIds = new Set(amStreetAddresses.map(e => e.existingDocId).filter(Boolean) as string[]);
+      for (const oldId of initialAmStreetIds) {
+        if (!keptAmStreetIds.has(oldId)) {
+          await deleteAdditionalAddress(lead.id, oldId, effectiveIsCompany);
+        }
+      }
+      for (const entry of amStreetAddresses) {
+        const payload = {
+          tag: 'AM Street',
+          attention: entry.attention?.trim() || undefined,
+          address1: entry.address1?.trim() || undefined,
+          street: entry.street.trim(),
+          city: entry.city.trim(),
+          state: entry.state.trim(),
+          zip: entry.zip.trim(),
+          country: entry.country || 'Australia',
+          lat: entry.lat ?? undefined,
+          lng: entry.lng ?? undefined,
+        };
+        if (entry.existingDocId) {
+          await updateAdditionalAddress(lead.id, entry.existingDocId, payload, effectiveIsCompany);
+        } else {
+          await addAdditionalAddress(lead.id, payload, effectiveIsCompany);
+        }
+      }
 
       onLeadUpdated(updateData, lead);
+      if (onAddressesUpdated) {
+        await onAddressesUpdated();
+      }
 
       const mergedSiteAddress = {
           ...lead.address,
@@ -460,14 +683,12 @@ export function EditPostalAddressDialog({
       await sendAddressUpdateToNetSuite({
         leadId: lead.id,
         address: mergedSiteAddress,
-        postalAddress: updatedPostalAddress,
-        tag: "postal",
-        partnerLocationId: values.partnerLocationId || undefined,
+        ...(updatedPostalAddress ? { postalAddress: updatedPostalAddress, tag: "postal", partnerLocationId: values.partnerLocationId || undefined } : {}),
       })
 
       toast({
-        title: "Postal Address Updated",
-        description: "The PO Box and postal details have been saved successfully and sent to NetSuite.",
+        title: "Addresses Updated",
+        description: "PO Box and AM Street address details have been saved and synced to NetSuite.",
       })
       onOpenChange(false)
     } catch (error) {
@@ -482,13 +703,27 @@ export function EditPostalAddressDialog({
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md bg-card border overflow-visible">
+      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto bg-card border">
         <DialogHeader>
-          <DialogTitle>Edit Postal / PO Box Address</DialogTitle>
+          <DialogTitle>Edit Postal / PO Box &amp; AM Street Addresses</DialogTitle>
         </DialogHeader>
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
             <div ref={dummyDivRef} className="hidden" />
+
+            <FormField
+              control={form.control}
+              name="address.attention"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Attention (Optional)</FormLabel>
+                  <FormControl>
+                    <Input placeholder="e.g. Accounts Payable / John Smith" {...field} value={field.value ?? ""} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
 
             <div className="grid grid-cols-2 gap-4">
               <FormField
@@ -727,6 +962,411 @@ export function EditPostalAddressDialog({
                   </FormItem>
                 )}
               />
+            </div>
+
+            {/* Additional PO Boxes (same or different Post Office addresses) */}
+            <div className="pt-4 border-t space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+                    <Inbox className="h-4 w-4 text-[#095c7b]" />
+                    Additional PO Boxes ({extraPoBoxes.length})
+                  </h4>
+                  <p className="text-xs text-muted-foreground">
+                    Add extra PO Box numbers at the same or different Post Office locations.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 text-xs font-semibold shrink-0"
+                  onClick={() => {
+                    setExtraPoBoxes((prev) => [
+                      ...prev,
+                      {
+                        localId: `extra-po-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                        boxType: 'PO Box',
+                        boxNumber: '',
+                        partnerLocationId: '',
+                        partnerLocationName: '',
+                        suburbSearch: '',
+                        address: {
+                          street: '',
+                          city: '',
+                          state: customerState || '',
+                          zip: '',
+                          country: 'Australia',
+                        },
+                      },
+                    ]);
+                  }}
+                >
+                  <Plus className="h-3.5 w-3.5 mr-1" />
+                  Add PO Box
+                </Button>
+              </div>
+
+              {extraPoBoxes.map((entry, idx) => {
+                const entryFilteredLocs = (() => {
+                  const q = (entry.suburbSearch || entry.address.city || '').trim().toLowerCase();
+                  if (!q) return partnerLocations;
+                  return partnerLocations.filter((loc) => {
+                    const sub = (loc.suburb || loc.city || '').toLowerCase();
+                    const pc = (loc.postCode || loc.postcode || loc.zip || '').toLowerCase();
+                    const nm = (loc.name || loc.locationName || '').toLowerCase();
+                    const st = (loc.address1 || loc.street || '').toLowerCase();
+                    return sub.includes(q) || pc.includes(q) || nm.includes(q) || st.includes(q);
+                  });
+                })();
+
+                return (
+                  <div key={entry.localId} className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-700">
+                        PO Box #{idx + 2}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {form.getValues("address.street") && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 text-[11px] text-[#095c7b] hover:bg-[#095c7b]/10"
+                            onClick={() => {
+                              const primaryAddr = form.getValues("address");
+                              const primaryLocId = form.getValues("partnerLocationId") || '';
+                              const matched = partnerLocations.find(l => l.id === primaryLocId || l.internalId === primaryLocId);
+                              setExtraPoBoxes((prev) =>
+                                prev.map((item) =>
+                                  item.localId === entry.localId
+                                    ? {
+                                        ...item,
+                                        partnerLocationId: primaryLocId,
+                                        partnerLocationName: matched ? (matched.name || matched.locationName || '') : '',
+                                        address: {
+                                          street: primaryAddr.street || '',
+                                          city: primaryAddr.city || '',
+                                          state: primaryAddr.state || '',
+                                          zip: primaryAddr.zip || '',
+                                          country: primaryAddr.country || 'Australia',
+                                          lat: primaryAddr.lat ?? undefined,
+                                          lng: primaryAddr.lng ?? undefined,
+                                        },
+                                      }
+                                    : item
+                                )
+                              );
+                            }}
+                          >
+                            <Copy className="h-3 w-3 mr-1" />
+                            Same PO as #1
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="h-7 w-7 text-destructive hover:bg-destructive/10"
+                          onClick={() => setExtraPoBoxes((prev) => prev.filter((item) => item.localId !== entry.localId))}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-1">
+                        <label className="text-xs font-medium">Box Type*</label>
+                        <Select
+                          value={entry.boxType}
+                          onValueChange={(val) =>
+                            setExtraPoBoxes((prev) =>
+                              prev.map((item) => (item.localId === entry.localId ? { ...item, boxType: val } : item))
+                            )
+                          }
+                        >
+                          <SelectTrigger className="bg-white h-9 text-xs">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {boxTypes.map((type) => (
+                              <SelectItem key={type} value={type}>{type}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-xs font-medium">Box Number*</label>
+                        <Input
+                          className="bg-white h-9 text-xs"
+                          placeholder="e.g. 5678"
+                          value={entry.boxNumber}
+                          onChange={(e) =>
+                            setExtraPoBoxes((prev) =>
+                              prev.map((item) => (item.localId === entry.localId ? { ...item, boxNumber: e.target.value } : item))
+                            )
+                          }
+                        />
+                      </div>
+                    </div>
+
+                    <Input
+                      className="bg-white h-8 text-xs"
+                      placeholder="Attention (Optional, e.g. Accounts Payable)"
+                      value={entry.attention || ''}
+                      onChange={(e) =>
+                        setExtraPoBoxes((prev) =>
+                          prev.map((item) => (item.localId === entry.localId ? { ...item, attention: e.target.value } : item))
+                        )
+                      }
+                    />
+
+                    <div className="space-y-2 rounded-md border bg-white/80 p-2.5">
+                      <div className="text-[11px] font-semibold text-slate-600 flex items-center gap-1.5">
+                        <Building2 className="h-3.5 w-3.5 text-primary" />
+                        Select Partner AusPost Location (Optional)
+                      </div>
+                      <Input
+                        type="text"
+                        placeholder="Search suburb or Post Office name..."
+                        value={entry.suburbSearch}
+                        onChange={(e) =>
+                          setExtraPoBoxes((prev) =>
+                            prev.map((item) => (item.localId === entry.localId ? { ...item, suburbSearch: e.target.value } : item))
+                          )
+                        }
+                        className="h-8 text-xs bg-white"
+                      />
+                      <Select
+                        value={entry.partnerLocationId || ''}
+                        onValueChange={(val) => {
+                          const match = partnerLocations.find(l => l.id === val || l.internalId === val);
+                          if (!match) return;
+                          const lat = parseFloat(match.lat || match.latitude);
+                          const lng = parseFloat(match.lng || match.longitude);
+                          setExtraPoBoxes((prev) =>
+                            prev.map((item) =>
+                              item.localId === entry.localId
+                                ? {
+                                    ...item,
+                                    partnerLocationId: val,
+                                    partnerLocationName: match.name || match.locationName || '',
+                                    address: {
+                                      street: match.address1 || match.street || match.address || match.name || '',
+                                      city: match.suburb || match.city || '',
+                                      state: match.state || customerState || '',
+                                      zip: match.postCode || match.postcode || match.zip || '',
+                                      country: 'Australia',
+                                      lat: !isNaN(lat) ? lat : undefined,
+                                      lng: !isNaN(lng) ? lng : undefined,
+                                    },
+                                  }
+                                : item
+                            )
+                          );
+                        }}
+                      >
+                        <SelectTrigger className="bg-white h-8 text-xs">
+                          <SelectValue placeholder="Choose AusPost location..." />
+                        </SelectTrigger>
+                        <SelectContent className="max-h-56">
+                          {entryFilteredLocs.map((loc) => {
+                            const locId = loc.id || loc.internalId;
+                            const name = loc.name || loc.locationName || 'AusPost Location';
+                            const suburb = loc.suburb || loc.city || '';
+                            const postcode = loc.postCode || loc.postcode || loc.zip || '';
+                            return (
+                              <SelectItem key={locId} value={locId} className="text-xs">
+                                {name} {suburb ? `(${suburb} ${postcode})` : ''}
+                              </SelectItem>
+                            );
+                          })}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <GoogleAddressInput
+                      label="Or Search Post Office Address*"
+                      placeholder="Type Post Office street address..."
+                      required={false}
+                      initialAddress={entry.address.street ? entry.address : undefined}
+                      onAddressSelect={(parsed) => {
+                        setExtraPoBoxes((prev) =>
+                          prev.map((item) =>
+                            item.localId === entry.localId
+                              ? {
+                                  ...item,
+                                  address: {
+                                    street: parsed.street || parsed.address1 || '',
+                                    city: parsed.city || '',
+                                    state: parsed.state || '',
+                                    zip: parsed.zip || '',
+                                    country: parsed.country || 'Australia',
+                                    lat: parsed.lat,
+                                    lng: parsed.lng,
+                                  },
+                                }
+                              : item
+                          )
+                        );
+                      }}
+                    />
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <Input
+                        className="bg-white h-8 text-xs"
+                        placeholder="Suburb*"
+                        value={entry.address.city}
+                        onChange={(e) =>
+                          setExtraPoBoxes((prev) =>
+                            prev.map((item) =>
+                              item.localId === entry.localId
+                                ? { ...item, address: { ...item.address, city: e.target.value } }
+                                : item
+                            )
+                          )
+                        }
+                      />
+                      <Input
+                        className="bg-white h-8 text-xs"
+                        placeholder="State*"
+                        value={entry.address.state}
+                        onChange={(e) =>
+                          setExtraPoBoxes((prev) =>
+                            prev.map((item) =>
+                              item.localId === entry.localId
+                                ? { ...item, address: { ...item.address, state: e.target.value } }
+                                : item
+                            )
+                          )
+                        }
+                      />
+                      <Input
+                        className="bg-white h-8 text-xs"
+                        placeholder="Postcode*"
+                        value={entry.address.zip}
+                        onChange={(e) =>
+                          setExtraPoBoxes((prev) =>
+                            prev.map((item) =>
+                              item.localId === entry.localId
+                                ? { ...item, address: { ...item.address, zip: e.target.value } }
+                                : item
+                            )
+                          )
+                        }
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Multiple AM Street Addresses */}
+            <div className="pt-4 border-t space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+                    <MapPin className="h-4 w-4 text-[#095c7b]" />
+                    AM Street Addresses ({amStreetAddresses.length})
+                  </h4>
+                  <p className="text-xs text-muted-foreground">
+                    Add one or more AM Street collection/delivery addresses.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 text-xs font-semibold shrink-0"
+                  onClick={() => {
+                    setAmStreetAddresses((prev) => [
+                      ...prev,
+                      {
+                        localId: `am-street-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                        address1: '',
+                        street: '',
+                        city: '',
+                        state: '',
+                        zip: '',
+                        country: 'Australia',
+                      },
+                    ]);
+                  }}
+                >
+                  <Plus className="h-3.5 w-3.5 mr-1" />
+                  Add AM Street
+                </Button>
+              </div>
+
+              {amStreetAddresses.map((entry, idx) => (
+                <div key={entry.localId} className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-700">
+                      AM Street Address #{idx + 1}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 text-destructive hover:bg-destructive/10"
+                      onClick={() => setAmStreetAddresses((prev) => prev.filter((item) => item.localId !== entry.localId))}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+
+                  <GoogleAddressInput
+                    label="Street Address*"
+                    placeholder="Type AM Street address..."
+                    required={false}
+                    initialAddress={entry.street ? entry : undefined}
+                    onAddressSelect={(parsed) => {
+                      setAmStreetAddresses((prev) =>
+                        prev.map((item) =>
+                          item.localId === entry.localId
+                            ? {
+                                ...item,
+                                street: parsed.street || parsed.address1 || '',
+                                city: parsed.city || '',
+                                state: parsed.state || '',
+                                zip: parsed.zip || '',
+                                country: parsed.country || 'Australia',
+                                lat: parsed.lat,
+                                lng: parsed.lng,
+                              }
+                            : item
+                        )
+                      );
+                    }}
+                  />
+
+                  <Input
+                    className="bg-white h-8 text-xs"
+                    placeholder="Suite / Unit / Level (Optional)"
+                    value={entry.address1 || ''}
+                    onChange={(e) =>
+                      setAmStreetAddresses((prev) =>
+                        prev.map((item) =>
+                          item.localId === entry.localId ? { ...item, address1: e.target.value } : item
+                        )
+                      )
+                    }
+                  />
+                  <Input
+                    className="bg-white h-8 text-xs"
+                    placeholder="Attention (Optional, e.g. John Smith)"
+                    value={entry.attention || ''}
+                    onChange={(e) =>
+                      setAmStreetAddresses((prev) =>
+                        prev.map((item) =>
+                          item.localId === entry.localId ? { ...item, attention: e.target.value } : item
+                        )
+                      )
+                    }
+                  />
+                </div>
+              ))}
             </div>
 
             <div className="flex justify-end gap-2 pt-4 border-t">

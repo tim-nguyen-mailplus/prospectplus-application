@@ -37,14 +37,14 @@ import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SelectGroup, SelectLabel } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
-import { X, Trash2, Inbox, Info, Edit, ChevronDown, ChevronRight, Bell, FileText, ExternalLink, ArrowLeft, Percent, Ban, Award } from 'lucide-react';
+import { X, Trash2, Inbox, Info, Edit, ChevronDown, ChevronRight, Bell, FileText, ExternalLink, ArrowLeft, Percent, Ban, Award, MapPin } from 'lucide-react';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Input } from '@/components/ui/input';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { useToast } from '@/hooks/use-toast';
 import { Loader } from './ui/loader';
-import { updateLeadServices, updateLeadStatus, updateContactSendEmail, updateContactInLead, logActivity, getServices, createScfRecord, getFranchiseeByName, updateLeadCommReg, updateLeadDetails, getScfRecords, updateScfRecord, updateScfStatus, getLeadOrCompanyCollection } from '@/services/firebase';
+import { updateLeadServices, updateLeadStatus, updateContactSendEmail, updateContactInLead, logActivity, getServices, createScfRecord, getFranchiseeByName, updateLeadCommReg, updateLeadDetails, getScfRecords, updateScfRecord, updateScfStatus, getLeadOrCompanyCollection, getLeadFromFirebase } from '@/services/firebase';
 import { initiateServicesTrial, submitServiceQuote } from '@/services/netsuite-services-proxy';
 import { initiateSignup } from '@/services/netsuite-signup-proxy';
 import { useAuth } from '@/hooks/use-auth';
@@ -4354,6 +4354,7 @@ export function ServiceSelectionDialog({
                             label="H2H Service Address"
                             placeholder="Type address for H2H service..."
                             required={true}
+                            showAttention={true}
                             onAddressSelect={(parsed) => setH2hAddress(parsed)}
                           />
                         </div>
@@ -4757,34 +4758,72 @@ export function ServiceSelectionDialog({
                         </div>
                       )}
 
-                      {!isLpoProcessLead && selectionType !== 'products' && hasAmpoService && localLead && (
-                        <div className={cn("border-2 rounded-lg p-4 transition-all duration-300", (localLead.postalAddress?.street || localLead.postalAddress?.address1) ? "border-primary/20 bg-card" : "border-amber-300 bg-amber-50/10 dark:bg-amber-950/10")}>
+                      {!isLpoProcessLead && selectionType !== 'products' && hasAmpoService && localLead && (() => {
+                        const extraPoBoxes = (localLead.additionalAddresses || []).filter((addr) => {
+                          const t = (addr.tag || '').trim().toLowerCase();
+                          return t === 'po box' || t === 'additional po box';
+                        });
+                        const amStreetAddrs = (localLead.additionalAddresses || []).filter((addr) =>
+                          (addr.tag || '').trim().toLowerCase() === 'am street'
+                        );
+                        const hasPrimaryPostal = Boolean(localLead.postalAddress?.street || localLead.postalAddress?.address1);
+                        const hasAnyPostalOrAmst = hasPrimaryPostal || extraPoBoxes.length > 0 || amStreetAddrs.length > 0;
+
+                        return (
+                        <div className={cn("border-2 rounded-lg p-4 transition-all duration-300", hasAnyPostalOrAmst ? "border-primary/20 bg-card" : "border-amber-300 bg-amber-50/10 dark:bg-amber-950/10")}>
                           <div className="flex items-center gap-2 mb-2">
                             <Inbox className="w-5 h-5 text-primary" />
-                            <h3 className="font-bold">Postal / PO Box Address</h3>
+                            <h3 className="font-bold">Postal / PO Box &amp; AM Street Addresses</h3>
                           </div>
                           <p className="text-xs text-muted-foreground mb-4">Used for AMPO / AM Street service to auto-fill the Standing Order Form.</p>
 
-                          {(localLead.postalAddress?.street || localLead.postalAddress?.address1) ? (
-                            <div className="space-y-2 mb-4">
-                              <div className="flex items-start gap-2.5">
-                                <Inbox className="w-4.5 h-4.5 text-muted-foreground mt-1 shrink-0" />
-                                <div>
-                                  {localLead.postalAddress.address1 && (
-                                    <p className="text-sm font-bold text-foreground">{localLead.postalAddress.address1}</p>
-                                  )}
-                                  {localLead.postalAddress.street && (
-                                    <p className="text-sm font-semibold text-foreground">{localLead.postalAddress.street}</p>
-                                  )}
-                                  <p className="text-sm text-muted-foreground">{localLead.postalAddress.city}, {localLead.postalAddress.state} {localLead.postalAddress.zip}</p>
-                                  <p className="text-xs text-muted-foreground mt-0.5">{localLead.postalAddress.country}</p>
+                          {hasAnyPostalOrAmst ? (
+                            <div className="space-y-3 mb-4">
+                              {hasPrimaryPostal && localLead.postalAddress && (
+                                <div className="flex items-start gap-2.5">
+                                  <Inbox className="w-4.5 h-4.5 text-muted-foreground mt-1 shrink-0" />
+                                  <div>
+                                    {localLead.postalAddress.attention && (
+                                      <p className="text-xs font-semibold text-[#095c7b]">Attention: {localLead.postalAddress.attention}</p>
+                                    )}
+                                    {localLead.postalAddress.address1 && (
+                                      <p className="text-sm font-bold text-foreground">{localLead.postalAddress.address1}</p>
+                                    )}
+                                    {localLead.postalAddress.street && (
+                                      <p className="text-sm font-semibold text-foreground">{localLead.postalAddress.street}</p>
+                                    )}
+                                    <p className="text-sm text-muted-foreground">{localLead.postalAddress.city}, {localLead.postalAddress.state} {localLead.postalAddress.zip}</p>
+                                    <p className="text-xs text-muted-foreground mt-0.5">{localLead.postalAddress.country}</p>
+                                  </div>
                                 </div>
-                              </div>
+                              )}
+                              {extraPoBoxes.map((po, idx) => (
+                                <div key={po.id || idx} className="flex items-start gap-2.5 pt-2 border-t border-slate-200/70">
+                                  <Inbox className="w-4.5 h-4.5 text-muted-foreground mt-1 shrink-0" />
+                                  <div>
+                                    {po.attention && <p className="text-xs font-semibold text-[#095c7b]">Attention: {po.attention}</p>}
+                                    {po.address1 && <p className="text-sm font-bold text-foreground">{po.address1}</p>}
+                                    {po.street && <p className="text-sm font-semibold text-foreground">{po.street}</p>}
+                                    <p className="text-sm text-muted-foreground">{po.city}, {po.state} {po.zip}</p>
+                                  </div>
+                                </div>
+                              ))}
+                              {amStreetAddrs.map((am, idx) => (
+                                <div key={am.id || idx} className="flex items-start gap-2.5 pt-2 border-t border-slate-200/70">
+                                  <MapPin className="w-4.5 h-4.5 text-primary mt-1 shrink-0" />
+                                  <div>
+                                    <p className="text-[11px] font-bold uppercase text-primary">AM Street #{idx + 1}</p>
+                                    {am.attention && <p className="text-xs font-semibold text-[#095c7b]">Attention: {am.attention}</p>}
+                                    <p className="text-sm font-semibold text-foreground">{[am.address1, am.street].filter(Boolean).join(', ')}</p>
+                                    <p className="text-sm text-muted-foreground">{am.city}, {am.state} {am.zip}</p>
+                                  </div>
+                                </div>
+                              ))}
                             </div>
                           ) : (
                             <div className="flex items-center gap-2 text-amber-600 bg-amber-50 dark:bg-amber-950/20 p-3 rounded-lg text-xs font-semibold mb-4">
                               <Info className="w-4 h-4 shrink-0" />
-                              <span>Please add a PO Box address to complete Standing Order requirements.</span>
+                              <span>Please add a PO Box or AM Street address to complete Standing Order requirements.</span>
                             </div>
                           )}
 
@@ -4795,10 +4834,11 @@ export function ServiceSelectionDialog({
                             onClick={() => setIsPostalAddressDialogOpen(true)}
                           >
                             <Edit className="mr-2 h-4 w-4" />
-                            {(localLead.postalAddress?.street || localLead.postalAddress?.address1) ? 'Edit Postal Address' : 'Add Postal Address'}
+                            {hasAnyPostalOrAmst ? 'Edit Postal / AM Street Addresses' : 'Add Postal / AM Street Address'}
                           </Button>
                         </div>
-                      )}
+                        );
+                      })()}
 
                       {mode === 'Resell' && (
                         <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-4 shadow-xs mt-4">
@@ -5082,6 +5122,10 @@ export function ServiceSelectionDialog({
               isOpen={isPostalAddressDialogOpen}
               onOpenChange={setIsPostalAddressDialogOpen}
               onLeadUpdated={(updates) => setLocalLead(prev => prev ? ({ ...prev, ...updates }) : prev)}
+              onAddressesUpdated={async () => {
+                const refreshed = await getLeadFromFirebase(localLead.id, true);
+                if (refreshed) setLocalLead(refreshed);
+              }}
             />
           )}
           {lead && (

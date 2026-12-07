@@ -88,7 +88,13 @@ export async function POST(req: NextRequest) {
       return st !== 'recredited' && st !== 'cancelled';
     }).length;
 
-    const computedTrialsRemaining = Math.max(0, 5 - activeTrialJobsCount);
+    const isTrialStoppedOrCancelled = Boolean(
+      leadData.localMileTrialStopped ||
+      leadData.localMileTrialCancelled ||
+      leadData.status === 'LocalMile Trial Stopped' ||
+      leadData.customerStatus === 'LocalMile Trial Stopped'
+    );
+    const computedTrialsRemaining = isTrialStoppedOrCancelled ? 0 : Math.max(0, 5 - activeTrialJobsCount);
     const isFirstJob = !leadData.hasCreatedJob && totalJobCount > 0;
     const isAlreadySignedOrWon = 
       leadData.status === 'Won' ||
@@ -114,7 +120,7 @@ export async function POST(req: NextRequest) {
 
     if (isFirstJob) {
       leadUpdates.firstJobCreatedAt = new Date().toISOString();
-      if (!isAlreadySignedOrWon) {
+      if (!isAlreadySignedOrWon && !isTrialStoppedOrCancelled) {
         leadUpdates.status = 'Trialing LocalMile';
         leadUpdates.customerStatus = 'Trialing LocalMile';
 

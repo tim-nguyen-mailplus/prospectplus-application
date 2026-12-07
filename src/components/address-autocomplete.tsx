@@ -127,6 +127,20 @@ export function AddressAutocomplete({ onAddressSelect }: AddressAutocompleteProp
 
             <FormField
                 control={control}
+                name="address.attention"
+                render={({ field }) => (
+                    <FormItem>
+                        <FormLabel>Attention (Optional)</FormLabel>
+                        <FormControl>
+                            <Input placeholder="e.g. Accounts Payable / John Smith" {...field} value={field.value ?? ''} />
+                        </FormControl>
+                        <FormMessage />
+                    </FormItem>
+                )}
+            />
+
+            <FormField
+                control={control}
                 name="address.address1"
                 render={({ field }) => (
                     <FormItem>

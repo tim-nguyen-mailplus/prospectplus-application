@@ -426,11 +426,19 @@ export async function POST(req: NextRequest) {
           }
 
           if (qSnap.empty && bill.invoiceInternalId) {
+            const internalIdStr = String(bill.invoiceInternalId).trim();
             qSnap = await db
               .collectionGroup('invoices')
-              .where('invoiceInternalId', '==', String(bill.invoiceInternalId).trim())
+              .where('invoiceInternalID', '==', internalIdStr)
               .limit(1)
               .get();
+            if (qSnap.empty) {
+              qSnap = await db
+                .collectionGroup('invoices')
+                .where('invoiceInternalId', '==', internalIdStr)
+                .limit(1)
+                .get();
+            }
           }
 
           if (!qSnap.empty) {

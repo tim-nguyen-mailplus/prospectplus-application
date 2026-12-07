@@ -6,6 +6,7 @@ import { validateABN } from '@/lib/utils';
 import { isMailPlusHeadOfficePhone } from '@/lib/phone-utils';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
 import { syncPmpoToLocalMileServer } from '@/services/localmile-sync-server';
+import { CLEAR_CANCELLATION_FIELDS } from '@/lib/scheduled-cancellation-helper';
 
 async function getAdminLeadOrCompanyRef(leadId: string) {
   let ref = adminDb.collection('companies').doc(leadId);
@@ -216,6 +217,21 @@ export async function acceptScfAction(leadId: string, scfId: string) {
           // Re-signed lost/inactive customer or company in quotes status: immediately restore to Signed
           statusUpdates.status = 'Signed';
           statusUpdates.customerStatus = 'Signed';
+        }
+        // Clear any prior/scheduled cancellation fields when an existing company accepts a new/resell SCF
+        const hasAnyCancellationState = Boolean(
+          isLostCustomer ||
+          leadData?.scheduledCancellation ||
+          leadData?.cancellationRequested ||
+          leadData?.cancellationDate ||
+          leadData?.cancellationdate ||
+          leadData?.cancellationProcessedAt ||
+          leadData?.serviceCancelledOnDate ||
+          leadData?.cancellationTheme ||
+          leadData?.cancellationReason
+        );
+        if (hasAnyCancellationState) {
+          Object.assign(statusUpdates, CLEAR_CANCELLATION_FIELDS);
         }
         // If already Signed/Won/Customer, preserve status and do not overwrite with Quote Accepted
       } else if (!isAlreadySigned) {
@@ -892,27 +908,27 @@ export async function uploadAndAcceptManualScfAction(params: UploadAndAcceptManu
       leadUpdates.customerStatus = 'Won';
       leadUpdates.status = 'Won';
       leadUpdates.netsuiteLeadStatus = 'CUSTOMER - Signed';
-      leadUpdates.cancellationRequested = false;
-      leadUpdates.scheduledCancellation = null;
-      leadUpdates.cancellationDate = null;
-      leadUpdates.cancellationdate = null;
-      leadUpdates.cancellationReason = null;
-      leadUpdates.cancellationReasonId = null;
-      leadUpdates.cancellationTheme = null;
-      leadUpdates.cancellationThemeId = null;
-      leadUpdates.cancellationCategory = null;
-      leadUpdates.cancellationWhyId = null;
-      leadUpdates.cancellationType = null;
-      leadUpdates.cancellationProcessedAt = null;
-      leadUpdates.cancellationProcessedBy = null;
-      leadUpdates.serviceCancelledOnDate = null;
-      leadUpdates.serviceCancelledBy = null;
-      leadUpdates.cancellationReminderSent = false;
+      Object.assign(leadUpdates, CLEAR_CANCELLATION_FIELDS);
       leadUpdates.bucket = 'customer_success';
     } else if (isCompanyDoc) {
       if (isLostCustomer || currentStatus === 'Quote Accepted' || currentStatus === 'Quote Sent' || !isAlreadySigned) {
         leadUpdates.status = 'Signed';
         leadUpdates.customerStatus = 'Signed';
+      }
+      // Clear any prior/scheduled cancellation fields when an existing company accepts a new/resell SCF
+      const hasAnyCancellationState = Boolean(
+        isLostCustomer ||
+        leadData?.scheduledCancellation ||
+        leadData?.cancellationRequested ||
+        leadData?.cancellationDate ||
+        leadData?.cancellationdate ||
+        leadData?.cancellationProcessedAt ||
+        leadData?.serviceCancelledOnDate ||
+        leadData?.cancellationTheme ||
+        leadData?.cancellationReason
+      );
+      if (hasAnyCancellationState) {
+        Object.assign(leadUpdates, CLEAR_CANCELLATION_FIELDS);
       }
       // If already Signed/Customer/Won, leave active status intact
     } else if (!isAlreadySigned) {

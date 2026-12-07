@@ -22,12 +22,13 @@ import type { TaggedAddress } from "@/lib/types"
 import { AddressAutocomplete } from "./address-autocomplete"
 import { useEffect, useState } from "react"
 
-const standardTags = ["Billing", "Shipping", "Warehouse", "Office", "Mailing"];
+const standardTags = ["H2H Address", "PO Box", "AM Street", "Billing", "Shipping", "Warehouse", "Office", "Mailing"];
 
 const formSchema = z.object({
   tag: z.string().min(1, "Tag is required"),
   customTag: z.string().optional(),
   address: z.object({
+    attention: z.string().nullish(),
     address1: z.string().nullish(),
     street: z.string().min(1, "Street is required"),
     city: z.string().min(1, "Suburb is required"),
@@ -66,6 +67,7 @@ export function ManageAdditionalAddressesDialog({
       tag: "",
       customTag: "",
       address: {
+        attention: "",
         address1: "",
         street: "",
         city: "",
@@ -86,6 +88,7 @@ export function ManageAdditionalAddressesDialog({
           tag: isStandard ? addressToEdit.tag : "Custom",
           customTag: isStandard ? "" : addressToEdit.tag,
           address: {
+            attention: addressToEdit.attention ?? "",
             address1: addressToEdit.address1 ?? "",
             street: addressToEdit.street ?? "",
             city: addressToEdit.city ?? "",
@@ -102,6 +105,7 @@ export function ManageAdditionalAddressesDialog({
           tag: "",
           customTag: "",
           address: {
+            attention: "",
             address1: "",
             street: "",
             city: "",
@@ -135,6 +139,7 @@ export function ManageAdditionalAddressesDialog({
 
       const addressData: Omit<TaggedAddress, 'id'> = {
         tag: finalTag,
+        attention: values.address.attention?.trim() || undefined,
         address1: values.address.address1 || undefined,
         street: values.address.street,
         city: values.address.city,

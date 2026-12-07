@@ -60,8 +60,13 @@ export function BulkImportOperators({ onSuccess }: { onSuccess?: () => void }) {
           }
 
           const operators = results.data.map((row: any) => {
-            const mainName = (row['Franchisee Territory'] || row['Franchise Territory'] || row['Territory'] || row['Main Franchisee'] || '').trim();
-            const mainId = nameToIdMap.get(mainName.toLowerCase()) || mainName; // fallback to name if ID not found
+            const mainNameRaw = (row['Franchisee Territory'] || row['Franchise Territory'] || row['Territory'] || row['Main Franchisee'] || '').trim();
+            const mainTokens = mainNameRaw
+              .split(',')
+              .map((s: string) => s.trim())
+              .filter(Boolean)
+              .map((name: string) => nameToIdMap.get(name.toLowerCase()) || name);
+            const mainId = mainTokens[0] || '';
 
             const multipleNamesStr = (row['Multiple Franchise Territory'] || row['Linked Franchisees'] || '').trim();
             const linkedIds = multipleNamesStr
@@ -73,7 +78,7 @@ export function BulkImportOperators({ onSuccess }: { onSuccess?: () => void }) {
             return {
               internalId: row['Internal ID'] || `OP_${Date.now()}_${Math.floor(Math.random()*1000)}`,
               mainFranchiseeId: mainId,
-              linkedFranchiseeIds: Array.from(new Set([mainId, ...linkedIds])).filter(Boolean),
+              linkedFranchiseeIds: Array.from(new Set([...mainTokens, ...linkedIds])).filter(Boolean),
               title: row['Mr./Ms...'] || row['Title'] || '',
               givenNames: row['Given Names'] || '',
               surname: row['Surname'] || '',

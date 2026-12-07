@@ -43,6 +43,7 @@ import { useToast } from '@/hooks/use-toast';
 import { isFranchiseeIdString, resolveFranchiseeDisplayName, buildFranchiseeFilterOptions } from '@/lib/franchisee-resolver';
 import { useStagedFilters } from '@/hooks/use-staged-filters';
 import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
+import { validateABN } from '@/lib/utils';
 import {
   Dialog,
   DialogContent,
@@ -743,6 +744,7 @@ export default function LpoLeadsListPage() {
           setLng(place.geometry.location.lng());
 
           const components = place.address_components || [];
+          let subpremise = '';
           let streetNum = '';
           let route = '';
           let sub = '';
@@ -750,6 +752,7 @@ export default function LpoLeadsListPage() {
           let pc = '';
 
           for (const c of components) {
+            if (c.types.includes('subpremise')) subpremise = c.long_name;
             if (c.types.includes('street_number')) streetNum = c.long_name;
             if (c.types.includes('route')) route = c.long_name;
             if (c.types.includes('locality')) sub = c.long_name;
@@ -758,6 +761,7 @@ export default function LpoLeadsListPage() {
           }
 
           setAddress1(`${streetNum} ${route}`.trim());
+          if (subpremise) setAddress2(subpremise);
           if (sub) setCity(sub);
           if (st) setState(st);
           if (pc) setPostcode(pc);
@@ -773,7 +777,8 @@ export default function LpoLeadsListPage() {
       const partner = partnerLocations.find(l => l.id === partnerId);
       if (partner) {
         setAddress1(partner.address1 || '');
-        setAddress2(partner.address2 || partner.unit || partner.level || partner.unitOrLevel || '');
+        setAddress2(partner.address2 || partner.unit || partner.level || partner.suite || partner.unitOrLevel || '');
+        if (partner.abn) setAbn(partner.abn);
         setCity(partner.suburb || partner.city || '');
         setState(partner.state || '');
         setPostcode(partner.postCode || partner.postcode || '');
@@ -792,6 +797,7 @@ export default function LpoLeadsListPage() {
   const [lpoOwnerName, setLpoOwnerName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
+  const [abn, setAbn] = useState('');
   const [address1, setAddress1] = useState('');
   const [address2, setAddress2] = useState('');
   const [city, setCity] = useState('');
@@ -806,6 +812,15 @@ export default function LpoLeadsListPage() {
         variant: 'destructive',
         title: 'Error',
         description: 'Please fill in all required fields.',
+      });
+      return;
+    }
+
+    if (abn.trim() && !validateABN(abn)) {
+      toast({
+        variant: 'destructive',
+        title: 'Invalid ABN',
+        description: 'Please enter a valid 11-digit Australian Business Number (ABN) or leave it blank.',
       });
       return;
     }
@@ -830,6 +845,7 @@ export default function LpoLeadsListPage() {
         lpoOwnerName,
         email,
         phone,
+        abn: abn.trim(),
         address1,
         address2,
         city,
@@ -862,6 +878,7 @@ export default function LpoLeadsListPage() {
       setLpoOwnerName('');
       setEmail('');
       setPhone('');
+      setAbn('');
       setAddress1('');
       setAddress2('');
       setCity('');
@@ -1571,6 +1588,22 @@ export default function LpoLeadsListPage() {
                 </div>
               </div>
 
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700">ABN (Australian Business Number) (Optional)</Label>
+                <Input
+                  placeholder="e.g. 51 824 753 556"
+                  value={abn}
+                  onChange={(e) => setAbn(e.target.value)}
+                />
+                {abn.trim() && (
+                  validateABN(abn) ? (
+                    <p className="text-xs text-emerald-600 font-medium">Valid 11-digit ABN.</p>
+                  ) : (
+                    <p className="text-xs text-rose-600 font-medium">Invalid ABN format (must be a valid 11-digit Australian Business Number).</p>
+                  )
+                )}
+              </div>
+
               {/* Partner Location selector */}
               <div className="space-y-1.5">
                 <Label className="text-xs font-semibold text-slate-700">Link Partner Location (Optional)</Label>
@@ -1652,6 +1685,16 @@ export default function LpoLeadsListPage() {
                     </Command>
                   </PopoverContent>
                 </Popover>
+              </div>
+
+              {/* Suite / Level / Unit */}
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700">Suite / Level / Unit (Optional)</Label>
+                <Input
+                  placeholder="e.g. Suite 4, Level 2, Unit 1B, Shop 3"
+                  value={address2}
+                  onChange={(e) => setAddress2(e.target.value)}
+                />
               </div>
 
               {/* Address Auto-complete */}

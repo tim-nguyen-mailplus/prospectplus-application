@@ -403,9 +403,7 @@ export async function sendContactToNetSuite(
         const returnedContactId = parsed?.contactId != null ? String(parsed.contactId).trim() : (contact.id || '');
         const returnedCustomerId = parsed?.customerId != null ? String(parsed.customerId).trim() : undefined;
 
-        const shouldPersistToFirestore = isCreate
-            ? Boolean(parsed?.contactCreated && returnedContactId)
-            : Boolean(parsed?.contactUpdated === true && returnedContactId);
+        const shouldPersistToFirestore = Boolean(returnedContactId);
 
         if (shouldPersistToFirestore) {
             try {

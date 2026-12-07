@@ -3,6 +3,8 @@ import {
   canAccessAskProspectPlus,
   canAccessDebtReporting,
   canEditLockedHeadOfficeInvoice,
+  canEditOrDeleteSignedCustomerContacts,
+  getContactPortalAccess,
 } from '@/lib/lead-permissions';
 import { buildSearchDiagnostic } from '@/lib/ask/query-spec';
 
@@ -104,6 +106,39 @@ function runTests() {
   assert.equal(canEditLockedHeadOfficeInvoice({ uid: 'u-fran', activeRole: 'Franchisee' as any }, false, true), false, 'Franchisee cannot edit locked HO invoice');
   assert.equal(canEditLockedHeadOfficeInvoice({ uid: 'u-sa', activeRole: 'Franchisee' as any }, true, true), false, 'SuperAdmin switched to Franchisee cannot edit locked HO invoice');
   assert.equal(canEditLockedHeadOfficeInvoice({ uid: 'u-sa', activeRole: 'superadmin' as any }, true, false), true, 'SuperAdmin can edit any locked invoice');
+  passed++;
+
+  // 8. canEditOrDeleteSignedCustomerContacts strictly allows Admins and SuperAdmins only
+  assert.equal(canEditOrDeleteSignedCustomerContacts(null), false);
+  assert.equal(canEditOrDeleteSignedCustomerContacts({ uid: 'u-am', activeRole: 'Account Manager' as any }), false);
+  assert.equal(canEditOrDeleteSignedCustomerContacts({ uid: 'u-cs', activeRole: 'Customer Success' as any }), false);
+  assert.equal(canEditOrDeleteSignedCustomerContacts({ uid: 'u-sm', activeRole: 'Sales Manager' as any }), false);
+  assert.equal(canEditOrDeleteSignedCustomerContacts({ uid: 'u-mks', activeRole: 'Marketing Specialist' as any }), false);
+  assert.equal(canEditOrDeleteSignedCustomerContacts({ uid: 'u-dialer', activeRole: 'user' as any }), false);
+  assert.equal(canEditOrDeleteSignedCustomerContacts({ uid: 'u-fran', activeRole: 'Franchisee' as any }), false);
+  assert.equal(canEditOrDeleteSignedCustomerContacts({ uid: 'u-sa-fran', activeRole: 'Franchisee' as any }, true), false);
+  assert.equal(canEditOrDeleteSignedCustomerContacts({ uid: 'u-admin', activeRole: 'admin' as any }), true);
+  assert.equal(canEditOrDeleteSignedCustomerContacts({ uid: 'u-sa', activeRole: 'superadmin' as any }, true), true);
+  passed++;
+
+  // 9. getContactPortalAccess detects LocalMile and ShipMate access accurately
+  assert.deepEqual(getContactPortalAccess(null).hasAnyAccess, false);
+  assert.deepEqual(
+    getContactPortalAccess({ accessToLocalMile: 'no', accessToShipMate: 'no', shipmateStatus: 'No Access' }),
+    { hasLocalMile: false, hasShipMate: false, hasAnyAccess: false, platforms: [], platformLabel: '' }
+  );
+  assert.deepEqual(
+    getContactPortalAccess({ accessToLocalMile: 'yes' }),
+    { hasLocalMile: true, hasShipMate: false, hasAnyAccess: true, platforms: ['LocalMile'], platformLabel: 'LocalMile' }
+  );
+  assert.deepEqual(
+    getContactPortalAccess({ shipmateStatus: 'Activated' }),
+    { hasLocalMile: false, hasShipMate: true, hasAnyAccess: true, platforms: ['ShipMate'], platformLabel: 'ShipMate' }
+  );
+  assert.deepEqual(
+    getContactPortalAccess({ accessToLocalMile: 'yes', accessToShipMate: 'yes' }),
+    { hasLocalMile: true, hasShipMate: true, hasAnyAccess: true, platforms: ['LocalMile', 'ShipMate'], platformLabel: 'LocalMile & ShipMate' }
+  );
   passed++;
 
   console.log(`All ${passed} test suites in lead-permissions.test.ts PASSED!`);

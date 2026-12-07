@@ -1,4 +1,4 @@
-import { Lead, UserProfile } from '@/lib/types';
+import { Contact, Lead, UserProfile } from '@/lib/types';
 import {
   ALLOWED_CUSTOMER_INVOICING_EMAILS,
   ALLOWED_CUSTOMER_INVOICING_FRANCHISEES,
@@ -212,6 +212,99 @@ export function canEditSignedCustomerAddress(
 
   const roleLower = (userProfile.activeRole || userProfile.role || '').toLowerCase().trim();
   return roleLower === 'admin' || roleLower === 'superadmin' || roleLower === 'marketing specialist';
+}
+
+/**
+ * Checks whether a user can edit or delete contacts on a signed customer.
+ * Strictly restricted to Admins and Superadmins.
+ */
+export function canEditOrDeleteSignedCustomerContacts(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false
+): boolean {
+  if (!userProfile) return false;
+
+  const activeRoleLower = String(
+    userProfile.activeRole || userProfile.defaultRole || userProfile.role || ''
+  )
+    .toLowerCase()
+    .trim();
+
+  if (activeRoleLower === 'franchisee' || activeRoleLower.includes('franchisee')) {
+    return false;
+  }
+  if (!activeRoleLower && isFranchiseeRole(userProfile)) {
+    return false;
+  }
+
+  if (
+    isSuperAdmin ||
+    Boolean((userProfile as any)?.superAdmin) ||
+    Boolean((userProfile as any)?.isSuperAdmin) ||
+    Boolean(userProfile.uid && SUPER_ADMIN_UIDS.includes(userProfile.uid)) ||
+    activeRoleLower === 'superadmin' ||
+    activeRoleLower === 'admin'
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Checks whether a user can edit or update Company Name and ABN on a signed customer.
+ * Strictly restricted to Admins and SuperAdmins.
+ */
+export function canEditSignedCustomerIdentity(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false
+): boolean {
+  return canEditOrDeleteSignedCustomerContacts(userProfile, isSuperAdmin);
+}
+
+/**
+ * Determines whether a contact has active LocalMile or ShipMate portal access.
+ */
+export function getContactPortalAccess(contact?: Partial<Contact> | null): {
+  hasLocalMile: boolean;
+  hasShipMate: boolean;
+  hasAnyAccess: boolean;
+  platforms: string[];
+  platformLabel: string;
+} {
+  if (!contact) {
+    return {
+      hasLocalMile: false,
+      hasShipMate: false,
+      hasAnyAccess: false,
+      platforms: [],
+      platformLabel: '',
+    };
+  }
+
+  const hasLocalMile =
+    contact.accessToLocalMile === 'yes' ||
+    Boolean(contact.localMilePlusAuthLink) ||
+    Boolean(contact.securityCode);
+
+  const hasShipMate =
+    contact.accessToShipMate === 'yes' ||
+    contact.shipmateStatus === 'Activated' ||
+    contact.shipmateStatus === 'Password Sent' ||
+    (contact.shipmateStatus !== 'No Access' &&
+      (Boolean(contact.accountActivated) || Boolean(contact.createPasswordEmailSent)));
+
+  const platforms: string[] = [];
+  if (hasLocalMile) platforms.push('LocalMile');
+  if (hasShipMate) platforms.push('ShipMate');
+
+  return {
+    hasLocalMile,
+    hasShipMate,
+    hasAnyAccess: hasLocalMile || hasShipMate,
+    platforms,
+    platformLabel: platforms.join(' & '),
+  };
 }
 
 export function isFranchiseeRole(userProfile: Partial<UserProfile> | null | undefined): boolean {

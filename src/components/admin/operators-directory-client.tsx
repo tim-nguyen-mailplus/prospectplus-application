@@ -38,6 +38,7 @@ import { useToast } from '@/hooks/use-toast';
 import { BulkImportOperators } from '@/components/admin/bulk-import-operators';
 import { cn } from '@/lib/utils';
 import { matchesPhoneSearch } from '@/lib/phone-utils';
+import { resolveOperatorFranchisees, ResolvedOperatorFranchisees } from '@/lib/operator-franchisee-utils';
 
 export const OPERATOR_STATUS_OPTIONS = [
   { value: 'Active', label: 'Active', badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200', dotClass: 'bg-emerald-500' },
@@ -141,18 +142,28 @@ export default function OperatorsDirectoryClient() {
 
   const getFranchiseeName = (id: string) => {
     if (!id) return 'N/A';
-    return franchisees.find(f => String(f.internalId) === String(id))?.name || id;
+    return (
+      franchisees.find(
+        (f) => String(f.internalId) === String(id) || String(f.id) === String(id)
+      )?.name || id
+    );
   };
+
+  // Pre-resolve franchisee IDs and display names for each operator (handles comma-separated values & names)
+  const resolvedFranchiseesByOp = useMemo(() => {
+    const map = new Map<string, ResolvedOperatorFranchisees>();
+    operators.forEach((op) => {
+      map.set(op.internalId, resolveOperatorFranchisees(op, franchisees));
+    });
+    return map;
+  }, [operators, franchisees]);
 
   // Build Franchisee multi-select options with operator counts
   const franchiseeOptions: MultiSelectOption[] = useMemo(() => {
     const countMap = new Map<string, number>();
     operators.forEach((op) => {
-      const ids = new Set<string>();
-      if (op.mainFranchiseeId) ids.add(String(op.mainFranchiseeId));
-      (op.linkedFranchiseeIds || []).forEach((id) => {
-        if (id) ids.add(String(id));
-      });
+      const resolved = resolvedFranchiseesByOp.get(op.internalId);
+      const ids = new Set<string>(resolved?.allFranchiseeIds || []);
       ids.forEach((id) => {
         countMap.set(id, (countMap.get(id) || 0) + 1);
       });
@@ -181,7 +192,7 @@ export default function OperatorsDirectoryClient() {
     });
 
     return Array.from(optionMap.values()).sort((a, b) => a.label.localeCompare(b.label));
-  }, [franchisees, operators]);
+  }, [franchisees, operators, resolvedFranchiseesByOp]);
 
   // Build Status multi-select options combining standard statuses and any custom statuses in data
   const statusOptions: MultiSelectOption[] = useMemo(() => {
@@ -219,26 +230,24 @@ export default function OperatorsDirectoryClient() {
     const phoneQRaw = appliedFilters.phoneFilter.trim().toLowerCase();
 
     return operators.filter((op) => {
+      const resolved = resolvedFranchiseesByOp.get(op.internalId);
+
       // 1. General search (name, email, phone, franchisee name)
       if (q) {
         const name = `${op.givenNames || ''} ${op.surname || ''}`.toLowerCase();
-        const franName = getFranchiseeName(op.mainFranchiseeId).toLowerCase();
+        const franNames = (resolved?.displayNames || []).join(' ').toLowerCase();
         const matchesGeneral =
           name.includes(q) ||
           (op.contactEmail || '').toLowerCase().includes(q) ||
           (op.contactPhone || '').toLowerCase().includes(q) ||
           matchesPhoneSearch(op.contactPhone, appliedFilters.searchQuery) ||
-          franName.includes(q);
+          franNames.includes(q);
         if (!matchesGeneral) return false;
       }
 
       // 2. Franchisee filter (multi-select)
       if (appliedFilters.selectedFranchisees.length > 0) {
-        const opFranIds = new Set<string>();
-        if (op.mainFranchiseeId) opFranIds.add(String(op.mainFranchiseeId));
-        (op.linkedFranchiseeIds || []).forEach((id) => {
-          if (id) opFranIds.add(String(id));
-        });
+        const opFranIds = new Set<string>(resolved?.allFranchiseeIds || []);
         const matchesFranchisee = appliedFilters.selectedFranchisees.some((selId) => opFranIds.has(String(selId)));
         if (!matchesFranchisee) return false;
       }
@@ -336,18 +345,23 @@ export default function OperatorsDirectoryClient() {
       "Status", "Employment", "Main Franchisee", "Linked Franchisees"
     ];
     
-    const rows = filteredOperators.map(op => [
-      op.internalId,
-      op.title,
-      op.givenNames,
-      op.surname,
-      op.contactPhone,
-      op.contactEmail,
-      op.operatorStatus,
-      op.employment,
-      getFranchiseeName(op.mainFranchiseeId),
-      (op.linkedFranchiseeIds || []).map(getFranchiseeName).join(', ')
-    ]);
+    const rows = filteredOperators.map(op => {
+      const resolved = resolvedFranchiseesByOp.get(op.internalId);
+      const mainNames = (resolved?.mainFranchiseeIds || []).map(getFranchiseeName).join(', ');
+      const allNames = (resolved?.displayNames || []).join(', ');
+      return [
+        op.internalId,
+        op.title,
+        op.givenNames,
+        op.surname,
+        op.contactPhone,
+        op.contactEmail,
+        op.operatorStatus,
+        op.employment,
+        mainNames || getFranchiseeName(op.mainFranchiseeId),
+        allNames || (op.linkedFranchiseeIds || []).map(getFranchiseeName).join(', ')
+      ];
+    });
 
     const csvContent = [
       header.join(","),
@@ -528,7 +542,10 @@ export default function OperatorsDirectoryClient() {
                 return (
                   <TableRow key={op.internalId} className="hover:bg-muted/50 transition-colors">
                     <TableCell className="font-medium">{`${op.givenNames || ''} ${op.surname || ''}`.trim() || 'N/A'}</TableCell>
-                    <TableCell>{getFranchiseeName(op.mainFranchiseeId)}</TableCell>
+                    <TableCell>
+                      {resolvedFranchiseesByOp.get(op.internalId)?.displayNames.join(', ') ||
+                        getFranchiseeName(op.mainFranchiseeId)}
+                    </TableCell>
                     <TableCell>
                       {op.contactPhone ? (
                         !isUserRole ? (

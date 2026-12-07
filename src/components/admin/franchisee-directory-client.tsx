@@ -6,6 +6,7 @@ import { useExportAccess } from '@/hooks/use-export-access';
 import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { Franchisee, Operator, UserProfile } from '@/lib/types';
 import { getAllFranchisees, getAllUsers, getOperatorsForFranchisee, updateFranchiseeCampaigns, logFranchiseeActivity, getFranchiseeCallActivities } from '@/services/firebase';
+import { getOperatorFranchiseeTokens } from '@/lib/operator-franchisee-utils';
 import { initiateOutboundCall, buildInitiatedCallActivity } from '@/lib/telephony';
 import { matchesPhoneSearch } from '@/lib/phone-utils';
 import { doc, getDoc } from 'firebase/firestore';
@@ -640,7 +641,10 @@ export default function FranchiseeDirectoryClient() {
       if (selectedFranchisee) {
         setLoadingOperators(true);
         try {
-          const ops = await getOperatorsForFranchisee(selectedFranchisee.internalId);
+          const ops = await getOperatorsForFranchisee(selectedFranchisee.internalId, {
+            franchiseeName: selectedFranchisee.name,
+            aliasIds: [selectedFranchisee.id],
+          });
           setOperators(ops);
         } catch (e) {
           console.error("Failed to fetch operators:", e);
@@ -2194,11 +2198,20 @@ export default function FranchiseeDirectoryClient() {
                               </TableCell>
                               <TableCell className="text-xs">{op.employment || 'Unknown'}</TableCell>
                               <TableCell>
-                                {op.mainFranchiseeId === selectedFranchisee.internalId ? (
-                                  <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200 text-[10px]">Main</Badge>
-                                ) : (
-                                  <Badge variant="secondary" className="text-[10px]">Linked</Badge>
-                                )}
+                                {(() => {
+                                  const { mainTokens } = getOperatorFranchiseeTokens(op);
+                                  const primaryToken = mainTokens[0] || '';
+                                  const isMain =
+                                    primaryToken === String(selectedFranchisee.internalId) ||
+                                    primaryToken === String(selectedFranchisee.id) ||
+                                    (selectedFranchisee.name &&
+                                      primaryToken.toLowerCase() === selectedFranchisee.name.trim().toLowerCase());
+                                  return isMain ? (
+                                    <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200 text-[10px]">Main</Badge>
+                                  ) : (
+                                    <Badge variant="secondary" className="text-[10px]">Linked</Badge>
+                                  );
+                                })()}
                               </TableCell>
                             </TableRow>
                           ))}

@@ -924,6 +924,7 @@ function SelectServicesContent() {
                                                    label="H2H Service Address"
                                                    placeholder="Type address for H2H service..."
                                                    required={true}
+                                                   showAttention={true}
                                                    onAddressSelect={(parsed) => setH2hAddress(parsed)}
                                                  />
                                                </div>

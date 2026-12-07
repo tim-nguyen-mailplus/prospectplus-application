@@ -89,9 +89,11 @@ export async function getLocalMileCompanyStatus(
 
     const companyData = companyDoc.data() || {};
     const rawStatus = (companyData.status || '').toLowerCase().trim();
-    const isCompanyCancelled = rawStatus === 'cancelled' || companyData.cancelled === true;
-    const isCompanyActive = rawStatus === 'active' || (!isCompanyCancelled && !rawStatus);
-    const resolvedStatus = isCompanyCancelled ? 'cancelled' : isCompanyActive ? 'active' : (rawStatus || 'no_status');
+    const isCompanyCancelled =
+      rawStatus === 'cancelled' ||
+      rawStatus === 'inactive' ||
+      rawStatus === 'deactivated' ||
+      companyData.cancelled === true;
 
     // 2. Fetch associated users from localmile-plus
     const usersMap = new Map<string, LocalMileUserSummary>();
@@ -134,7 +136,15 @@ export async function getLocalMileCompanyStatus(
     );
 
     const hasActiveUser = activeUsers.length > 0;
-    // Can reactivate whenever company is cancelled or inactive in LocalMile Plus
+    const isCompanyActive =
+      !isCompanyCancelled &&
+      (rawStatus === 'active' || rawStatus === 'signed' || !rawStatus || hasActiveUser);
+    const resolvedStatus = isCompanyCancelled
+      ? 'cancelled'
+      : isCompanyActive
+        ? 'active'
+        : rawStatus || 'no_status';
+    // Can reactivate only when company is cancelled or inactive (without active users) in LocalMile Plus
     const canReactivate = isCompanyCancelled || (!isCompanyActive && companyDoc.exists);
 
     return {

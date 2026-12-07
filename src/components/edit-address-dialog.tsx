@@ -58,6 +58,7 @@ function matchFranchiseesForAddress(
 
 const formSchema = z.object({
   address: z.object({
+    attention: z.string().nullish(),
     address1: z.string().nullish(),
     street: z.string().min(1, "Street is required"),
     city: z.string().nullish(),
@@ -77,6 +78,7 @@ function getInitialAddress(lead: Lead) {
   const clean = (val: any) => (val === "undefined" || !val ? "" : String(val));
 
   return {
+    attention: clean(addrObj.attention),
     address1: clean(addrObj.address1 || (lead as any).unit || (lead as any).level || (lead as any).suite),
     street: clean(addrObj.street || (typeof lead.address === 'string' ? lead.address : '') || (lead as any).street),
     city: clean(addrObj.city || (lead as any).suburb || (lead as any).city),
@@ -266,6 +268,7 @@ export function EditAddressDialog({
 
     try {
       const addressUpdate: Address = {
+        attention: values.address.attention?.trim() || undefined,
         street: values.address.street || '',
         city: values.address.city || '',
         state: values.address.state || '',

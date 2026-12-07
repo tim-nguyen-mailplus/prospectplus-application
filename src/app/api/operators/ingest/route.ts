@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { OperatorSchema } from '@/lib/franchisee-schema';
+import { normalizeOperatorFranchiseePayload } from '@/lib/operator-server-utils';
+import type { FranchiseeRef } from '@/lib/operator-franchisee-utils';
 import { z } from 'zod';
 
 export async function POST(request: Request) {
@@ -38,6 +40,16 @@ export async function POST(request: Request) {
     }
 
     const db = adminApp.firestore();
+    const franSnap = await db.collection('franchisees').get();
+    const franchisees: FranchiseeRef[] = franSnap.docs.map((d) => {
+      const data = d.data() || {};
+      return {
+        id: d.id,
+        internalId: data.internalId ?? d.id,
+        name: data.name || '',
+      };
+    });
+
     let batch = db.batch();
     const operatorsRef = db.collection('operators');
 
@@ -48,7 +60,10 @@ export async function POST(request: Request) {
     // Parse and prepare batch operations
     for (let i = 0; i < body.length; i++) {
       try {
-        const parsedData = OperatorSchema.parse(body[i]);
+        const parsedData = normalizeOperatorFranchiseePayload(
+          OperatorSchema.parse(body[i]),
+          franchisees
+        );
         
         // Ensure ID matches internalId 
         const docRef = operatorsRef.doc(parsedData.internalId);

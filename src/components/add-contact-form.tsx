@@ -17,6 +17,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { useToast } from "@/hooks/use-toast"
 import { sendContactToNetSuite } from "@/services/netsuite"
 import { upsertLeadContactInFirestore } from "@/services/firebase"
+import { provisionLocalMileAccess, provisionShipMateAccess } from "@/lib/contact-portal-access"
 import type { Contact } from "@/lib/types"
 import { useAuth } from "@/hooks/use-auth"
 import { isFranchiseeRole } from "@/lib/lead-permissions"
@@ -121,41 +122,82 @@ export function AddContactForm({ leadId, onContactAdded, collectionName = 'leads
         };
       }
 
+      let savedContactId: string;
+      let syncedWithNetSuite = true;
+
       if (!response.success) {
         if (collectionName === 'leads') {
           console.warn(`[AddContactForm] NetSuite contact creation failed for lead ${leadId}, saving to Firestore:`, response.message);
-          const savedContactId = await upsertLeadContactInFirestore(leadId, contactData, {
+          savedContactId = await upsertLeadContactInFirestore(leadId, contactData, {
             syncedWithNetSuite: false,
             lastNetSuiteError: response.message,
             activityNotes: `New contact added (pending NetSuite sync): ${fullName}${values.isPrimary ? ' (Primary Contact)' : ''}`,
             author: user?.displayName || 'Unknown',
           });
-
-          toast({
-            title: "Success",
-            description: "Contact saved locally (pending NetSuite sync).",
-          })
-          onContactAdded({
-            ...contactData,
-            id: savedContactId,
-            syncedWithNetSuite: false,
-          });
-          form.reset()
-          return;
+          syncedWithNetSuite = false;
+        } else {
+          throw new Error(response.message || "Failed to create contact in NetSuite.");
         }
-        throw new Error(response.message || "Failed to create contact in NetSuite.");
+      } else {
+        savedContactId = response.contactId || 'netsuite-temp-' + Date.now();
+      }
+
+      let finalContact: Contact = {
+        ...contactData,
+        id: savedContactId,
+        syncedWithNetSuite,
+      };
+      const portalWarnings: string[] = [];
+
+      if (values.accessToShipMate && values.email && !savedContactId.startsWith('netsuite-temp-')) {
+        const smRes = await provisionShipMateAccess({
+          parentId: leadId,
+          parentType: collectionName,
+          contactId: savedContactId,
+          firstName,
+          lastName,
+          email: values.email,
+          phone: values.phone || '',
+          userName: user?.displayName || '',
+          userEmail: user?.email || '',
+        });
+        if (smRes.success && smRes.updates) {
+          finalContact = { ...finalContact, ...smRes.updates };
+        } else if (!smRes.success) {
+          portalWarnings.push(`ShipMate: ${smRes.error || 'provisioning failed'}`);
+        }
+      }
+
+      if (values.accessToLocalMile && values.email && !savedContactId.startsWith('netsuite-temp-')) {
+        const lmRes = await provisionLocalMileAccess({
+          leadId,
+          collectionName,
+          contactId: savedContactId,
+          firstName,
+          lastName,
+          email: values.email,
+          phone: values.phone || '',
+          userName: user?.displayName || '',
+          userEmail: user?.email || '',
+        });
+        if (lmRes.success && lmRes.updates) {
+          finalContact = { ...finalContact, ...lmRes.updates };
+        } else if (!lmRes.success) {
+          portalWarnings.push(`LocalMile: ${lmRes.error || 'provisioning failed'}`);
+        }
       }
 
       toast({
-        title: "Success",
-        description: "Contact created via NetSuite successfully.",
-      })
-      onContactAdded({
-        ...contactData,
-        id: response.contactId || 'netsuite-temp-' + Date.now(),
-        syncedWithNetSuite: true,
+        title: syncedWithNetSuite ? "Success" : "Saved Locally",
+        description: [
+          syncedWithNetSuite
+            ? "Contact created via NetSuite successfully."
+            : "Contact saved locally (pending NetSuite sync).",
+          portalWarnings.length > 0 ? `Portal provisioning warning (${portalWarnings.join('; ')})` : '',
+        ].filter(Boolean).join(' '),
       });
-      form.reset()
+      onContactAdded(finalContact);
+      form.reset();
 
     } catch (error: any) {
       console.error("Failed to add contact:", error)

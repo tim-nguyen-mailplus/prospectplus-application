@@ -33,10 +33,34 @@ const NON_CANCELLED_REQUEST_STATUSES = new Set([
   'Saved',
   'Withdrawn',
   'Rejected',
+  'Resold',
+  'Superseded',
   'Pending',
   'In Progress',
   'Save Stage',
 ]);
+
+function parseTimestampMs(input: unknown): number {
+  if (!input) return 0;
+  if (input instanceof Date) {
+    const t = input.getTime();
+    return Number.isNaN(t) ? 0 : t;
+  }
+  if (typeof input === 'object' && input !== null) {
+    if (typeof (input as any).toDate === 'function') {
+      const d = (input as any).toDate();
+      return d instanceof Date && !Number.isNaN(d.getTime()) ? d.getTime() : 0;
+    }
+    if (typeof (input as any)._seconds === 'number') {
+      return (input as any)._seconds * 1000;
+    }
+    if (typeof (input as any).seconds === 'number') {
+      return (input as any).seconds * 1000;
+    }
+  }
+  const parsed = new Date(String(input)).getTime();
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
 
 /**
  * Returns true if an active (non-Lost) customer/lead has a processed,
@@ -58,13 +82,30 @@ export function isScheduledCancellationActive(
     return true;
   }
 
+  const scfAcceptedMs = parseTimestampMs(record.scfAcceptedAt);
+
   const proc = processedCancellationRecord;
   const procStatus = proc && typeof proc === 'object' ? String(proc.status || '').trim() : '';
-  if (procStatus === 'Saved' || procStatus === 'Withdrawn' || procStatus === 'Rejected') {
+  if (
+    procStatus === 'Saved' ||
+    procStatus === 'Withdrawn' ||
+    procStatus === 'Rejected' ||
+    procStatus === 'Resold' ||
+    procStatus === 'Superseded'
+  ) {
     return false;
   }
 
   if (proc && typeof proc === 'object' && !NON_CANCELLED_REQUEST_STATUSES.has(procStatus)) {
+    const procProcessedMs = parseTimestampMs(
+      proc.processedAt || proc.cancelledAt || proc.updatedAt || proc.createdAt
+    );
+    // If the customer accepted a new SCF/Resell after the cancellation was processed,
+    // the historical cancellation record is superseded.
+    if (scfAcceptedMs > 0 && procProcessedMs > 0 && scfAcceptedMs > procProcessedMs) {
+      return false;
+    }
+
     const isProcessed =
       procStatus === 'Cancelled' ||
       procStatus === 'Completed' ||
@@ -81,6 +122,10 @@ export function isScheduledCancellationActive(
   }
 
   if (record.cancellationProcessedAt && (record.cancellationDate || record.cancellationdate)) {
+    const recordProcessedMs = parseTimestampMs(record.cancellationProcessedAt);
+    if (scfAcceptedMs > 0 && recordProcessedMs > 0 && scfAcceptedMs > recordProcessedMs) {
+      return false;
+    }
     return true;
   }
 

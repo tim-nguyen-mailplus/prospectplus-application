@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { usePathname } from 'next/navigation';
 import {
   Dialog,
   DialogContent,
@@ -37,6 +38,8 @@ interface ManageServicesDialogProps {
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] as const;
 
 export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: ManageServicesDialogProps) {
+  const pathname = usePathname();
+  const isCompany = pathname?.startsWith('/companies/') || false;
   const { toast } = useToast();
   const { userProfile } = useAuth();
   const [loading, setLoading] = useState(false);
@@ -331,7 +334,7 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
           zip: selectedBank.postCode || selectedBank.postcode,
           lat: selectedBank.lat || selectedBank.latitude,
           lng: selectedBank.lng || selectedBank.longitude,
-        });
+        }, isCompany);
         await updateLeadDetails(lead.id, lead, {
           bankLocationId: bankLocId,
           bankLocationName: bankLocName,
@@ -350,7 +353,7 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
         await saveOrUpdateTaggedAddress(lead.id, {
           tag: 'H2H Address',
           ...h2hAddress,
-        });
+        }, isCompany);
       }
 
       fetch('/api/notifications/email', {
@@ -688,6 +691,7 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
                     label="H2H Service Address"
                     placeholder="Type address for H2H service..."
                     required={true}
+                    showAttention={true}
                     onAddressSelect={(parsed) => setH2hAddress(parsed)}
                   />
                 </div>

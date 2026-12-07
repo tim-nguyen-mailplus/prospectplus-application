@@ -593,6 +593,9 @@ async function getLeadFromFirebase(leadId: string, includeSubCollections = true)
             jobCount: data.jobCount,
             lastLocalMileJobCreatedAt: data.lastLocalMileJobCreatedAt,
             localMileTrialsRemaining: data.localMileTrialsRemaining,
+            localMileTrialStopped: data.localMileTrialStopped,
+            localMileTrialCancelled: data.localMileTrialCancelled,
+            trialCancelledAt: data.trialCancelledAt,
             localMileTermsAccepted: data.localMileTermsAccepted,
             localMileTermsAcceptedAt: data.localMileTermsAcceptedAt,
             localMileTnCAcceptedAt: data.localMileTnCAcceptedAt,
@@ -622,6 +625,24 @@ async function getLeadFromFirebase(leadId: string, includeSubCollections = true)
             lpoPlusProvisionedAt: data.lpoPlusProvisionedAt,
             lpoPlusPasswordResetAt: data.lpoPlusPasswordResetAt,
             defaultPassword: data.defaultPassword,
+            isParentLead: data.isParentLead,
+            isChildLead: data.isChildLead,
+            isLpoLead: data.isLpoLead,
+            lpoLeadId: data.lpoLeadId,
+            linkedLpoLeadId: data.linkedLpoLeadId,
+            lpoLeadName: data.lpoLeadName,
+            lpoName: data.lpoName,
+            ausPostParentLpoId: data.ausPostParentLpoId,
+            parent_lpo_id: data.parent_lpo_id,
+            createdParentLeadId: data.createdParentLeadId,
+            createdChildLeadIds: data.createdChildLeadIds,
+            source: data.source,
+            leadSource: data.leadSource,
+            linkedFranchiseeIds: data.linkedFranchiseeIds,
+            linkedFranchisees: data.linkedFranchisees,
+            notUsingLpoPlus: data.notUsingLpoPlus,
+            not_using_lpo_plus: data.not_using_lpo_plus,
+            franchiseeInternalId: data.franchiseeInternalId,
             pricingNotes: data.pricingNotes || data.pricing_notes || '',
             specialCustomerType: data.specialCustomerType,
             specialBillingRole: data.specialBillingRole,
@@ -642,6 +663,16 @@ async function getLeadFromFirebase(leadId: string, includeSubCollections = true)
             fixedFuelSurcharge: typeof data.fixedFuelSurcharge === 'boolean' ? data.fixedFuelSurcharge : undefined,
             requiresPortalInvoiceSubmission: Boolean(data.requiresPortalInvoiceSubmission),
             invoicePortalUrl: data.invoicePortalUrl || '',
+            rtaDisplayName: data.rtaDisplayName || '',
+            updateInvoiceDate: Boolean(data.updateInvoiceDate),
+            invoiceMethod: data.invoiceMethod || '',
+            invoiceConsolidationMethod: data.invoiceConsolidationMethod || '',
+            invoiceByEmail: Boolean(data.invoiceByEmail),
+            excludeFromBatchPrinting: Boolean(data.excludeFromBatchPrinting),
+            excludeFromDebtorCampaign: Boolean(data.excludeFromDebtorCampaign),
+            consolidatedInvoices: Boolean(data.consolidatedInvoices),
+            nationalAccounts: Boolean(data.nationalAccounts),
+            useHosName: Boolean(data.useHosName),
         };
 
         if (includeSubCollections) {
@@ -851,6 +882,9 @@ async function getCompanyFromFirebase(companyId: string, includeSubCollections =
             jobCount: data.jobCount,
             lastLocalMileJobCreatedAt: data.lastLocalMileJobCreatedAt,
             localMileTrialsRemaining: data.localMileTrialsRemaining,
+            localMileTrialStopped: data.localMileTrialStopped,
+            localMileTrialCancelled: data.localMileTrialCancelled,
+            trialCancelledAt: data.trialCancelledAt,
             localMileTermsAccepted: data.localMileTermsAccepted,
             localMileTermsAcceptedAt: data.localMileTermsAcceptedAt,
             localMileTnCAcceptedAt: data.localMileTnCAcceptedAt,
@@ -879,6 +913,24 @@ async function getCompanyFromFirebase(companyId: string, includeSubCollections =
             lpoPlusProvisionedAt: data.lpoPlusProvisionedAt,
             lpoPlusPasswordResetAt: data.lpoPlusPasswordResetAt,
             defaultPassword: data.defaultPassword,
+            isParentLead: data.isParentLead,
+            isChildLead: data.isChildLead,
+            isLpoLead: data.isLpoLead,
+            lpoLeadId: data.lpoLeadId,
+            linkedLpoLeadId: data.linkedLpoLeadId,
+            lpoLeadName: data.lpoLeadName,
+            lpoName: data.lpoName,
+            ausPostParentLpoId: data.ausPostParentLpoId,
+            parent_lpo_id: data.parent_lpo_id,
+            createdParentLeadId: data.createdParentLeadId,
+            createdChildLeadIds: data.createdChildLeadIds,
+            source: data.source,
+            leadSource: data.leadSource,
+            linkedFranchiseeIds: data.linkedFranchiseeIds,
+            linkedFranchisees: data.linkedFranchisees,
+            notUsingLpoPlus: data.notUsingLpoPlus,
+            not_using_lpo_plus: data.not_using_lpo_plus,
+            franchiseeInternalId: data.franchiseeInternalId,
             pricingNotes: data.pricingNotes || data.pricing_notes || '',
             specialCustomerType: data.specialCustomerType,
             specialBillingRole: data.specialBillingRole,
@@ -899,6 +951,16 @@ async function getCompanyFromFirebase(companyId: string, includeSubCollections =
             fixedFuelSurcharge: typeof data.fixedFuelSurcharge === 'boolean' ? data.fixedFuelSurcharge : undefined,
             requiresPortalInvoiceSubmission: Boolean(data.requiresPortalInvoiceSubmission),
             invoicePortalUrl: data.invoicePortalUrl || '',
+            rtaDisplayName: data.rtaDisplayName || '',
+            updateInvoiceDate: Boolean(data.updateInvoiceDate),
+            invoiceMethod: data.invoiceMethod || '',
+            invoiceConsolidationMethod: data.invoiceConsolidationMethod || '',
+            invoiceByEmail: Boolean(data.invoiceByEmail),
+            excludeFromBatchPrinting: Boolean(data.excludeFromBatchPrinting),
+            excludeFromDebtorCampaign: Boolean(data.excludeFromDebtorCampaign),
+            consolidatedInvoices: Boolean(data.consolidatedInvoices),
+            nationalAccounts: Boolean(data.nationalAccounts),
+            useHosName: Boolean(data.useHosName),
         };
 
         if (includeSubCollections) {
@@ -1144,6 +1206,16 @@ async function getLeadsFromFirebase(options?: { leadId?: string, leadIds?: strin
                     fixedFuelSurcharge: typeof data.fixedFuelSurcharge === 'boolean' ? data.fixedFuelSurcharge : undefined,
                     requiresPortalInvoiceSubmission: Boolean(data.requiresPortalInvoiceSubmission),
                     invoicePortalUrl: data.invoicePortalUrl || '',
+                    rtaDisplayName: data.rtaDisplayName || '',
+                    updateInvoiceDate: Boolean(data.updateInvoiceDate),
+                    invoiceMethod: data.invoiceMethod || '',
+                    invoiceConsolidationMethod: data.invoiceConsolidationMethod || '',
+                    invoiceByEmail: Boolean(data.invoiceByEmail),
+                    excludeFromBatchPrinting: Boolean(data.excludeFromBatchPrinting),
+                    excludeFromDebtorCampaign: Boolean(data.excludeFromDebtorCampaign),
+                    consolidatedInvoices: Boolean(data.consolidatedInvoices),
+                    nationalAccounts: Boolean(data.nationalAccounts),
+                    useHosName: Boolean(data.useHosName),
                 } as Lead;
             });
 
@@ -1352,6 +1424,16 @@ function subscribeLeadsFromFirebase(
                     fixedFuelSurcharge: typeof data.fixedFuelSurcharge === 'boolean' ? data.fixedFuelSurcharge : undefined,
                     requiresPortalInvoiceSubmission: Boolean(data.requiresPortalInvoiceSubmission),
                     invoicePortalUrl: data.invoicePortalUrl || '',
+                    rtaDisplayName: data.rtaDisplayName || '',
+                    updateInvoiceDate: Boolean(data.updateInvoiceDate),
+                    invoiceMethod: data.invoiceMethod || '',
+                    invoiceConsolidationMethod: data.invoiceConsolidationMethod || '',
+                    invoiceByEmail: Boolean(data.invoiceByEmail),
+                    excludeFromBatchPrinting: Boolean(data.excludeFromBatchPrinting),
+                    excludeFromDebtorCampaign: Boolean(data.excludeFromDebtorCampaign),
+                    consolidatedInvoices: Boolean(data.consolidatedInvoices),
+                    nationalAccounts: Boolean(data.nationalAccounts),
+                    useHosName: Boolean(data.useHosName),
                 } as Lead;
             });
         callback(leads);
@@ -1491,6 +1573,16 @@ async function getCompaniesFromFirebase(options?: { franchisee?: string, skipCoo
                 fixedFuelSurcharge: typeof rawData.fixedFuelSurcharge === 'boolean' ? rawData.fixedFuelSurcharge : undefined,
                 requiresPortalInvoiceSubmission: Boolean(rawData.requiresPortalInvoiceSubmission),
                 invoicePortalUrl: rawData.invoicePortalUrl || '',
+                rtaDisplayName: rawData.rtaDisplayName || '',
+                updateInvoiceDate: Boolean(rawData.updateInvoiceDate),
+                invoiceMethod: rawData.invoiceMethod || '',
+                invoiceConsolidationMethod: rawData.invoiceConsolidationMethod || '',
+                invoiceByEmail: Boolean(rawData.invoiceByEmail),
+                excludeFromBatchPrinting: Boolean(rawData.excludeFromBatchPrinting),
+                excludeFromDebtorCampaign: Boolean(rawData.excludeFromDebtorCampaign),
+                consolidatedInvoices: Boolean(rawData.consolidatedInvoices),
+                nationalAccounts: Boolean(rawData.nationalAccounts),
+                useHosName: Boolean(rawData.useHosName),
                 hasInvoiceTemplate: rawData.hasInvoiceTemplate,
                 cancellationRequested: resolveCancellationRequestedFlag(rawData),
                 serviceChangeRequested: resolveServiceChangeRequestedFlag(rawData),
@@ -3111,6 +3203,16 @@ async function updateLeadDetails(
         { key: 'customerPO', label: 'Customer PO#' },
         { key: 'requiresPortalInvoiceSubmission', label: 'Portal Invoice Submission Required', isBoolean: true },
         { key: 'invoicePortalUrl', label: 'Invoice Portal URL' },
+        { key: 'rtaDisplayName', label: 'RTA Display Name' },
+        { key: 'updateInvoiceDate', label: 'Update Invoice Date', isBoolean: true },
+        { key: 'invoiceMethod', label: 'Invoice Method' },
+        { key: 'invoiceConsolidationMethod', label: 'Invoice Consolidation Method' },
+        { key: 'invoiceByEmail', label: 'Invoice By Email', isBoolean: true },
+        { key: 'excludeFromBatchPrinting', label: 'Exclude From Batch Printing', isBoolean: true },
+        { key: 'excludeFromDebtorCampaign', label: 'Exclude From Debtor Campaign', isBoolean: true },
+        { key: 'consolidatedInvoices', label: 'Consolidated Invoices', isBoolean: true },
+        { key: 'nationalAccounts', label: 'National Accounts', isBoolean: true },
+        { key: 'useHosName', label: "Use HO's Name", isBoolean: true },
     ];
 
     const trackedKeys = new Set<string>(fieldsToTrack.map(f => String(f.key)));
@@ -4681,28 +4783,7 @@ async function getAllFranchisees(forceRefresh = false): Promise<import('@/lib/ty
     return cachedFranchiseesPromise;
 }
 
-function extractOperatorFranchiseeTokens(raw: unknown): string[] {
-    if (raw === null || raw === undefined) return [];
-    if (Array.isArray(raw)) {
-        return raw.flatMap(extractOperatorFranchiseeTokens);
-    }
-    if (typeof raw === 'object') {
-        const obj = raw as Record<string, unknown>;
-        return [
-            ...extractOperatorFranchiseeTokens(obj.internalId),
-            ...extractOperatorFranchiseeTokens(obj.franchiseeId),
-            ...extractOperatorFranchiseeTokens(obj.id),
-            ...extractOperatorFranchiseeTokens(obj.franchiseeName),
-            ...extractOperatorFranchiseeTokens(obj.name),
-        ];
-    }
-    const str = String(raw).trim();
-    if (!str) return [];
-    if (str.includes(',')) {
-        return str.split(',').map(s => s.trim()).filter(Boolean);
-    }
-    return [str];
-}
+import { operatorMatchesFranchisee } from '@/lib/operator-franchisee-utils';
 
 async function getOperatorsForFranchisee(
     franchiseeId: string | number,
@@ -4718,29 +4799,38 @@ async function getOperatorsForFranchisee(
         addId(franchiseeId);
         options?.aliasIds?.forEach(addId);
 
-        const targetName = (options?.franchiseeName || '').trim().toLowerCase();
-        if (targetIds.size === 0 && !targetName) return [];
+        const targetNames = new Set<string>();
+        if (options?.franchiseeName?.trim()) {
+            targetNames.add(options.franchiseeName.trim().toLowerCase());
+        }
+
+        // Resolve canonical franchisee aliases & name from cached franchisees if name wasn't provided
+        if (targetIds.size > 0 && targetNames.size === 0) {
+            try {
+                const allFranchisees = await getAllFranchisees();
+                const matched = allFranchisees.find(
+                    f => targetIds.has(String(f.internalId)) || targetIds.has(String(f.id))
+                );
+                if (matched) {
+                    addId(matched.internalId);
+                    addId(matched.id);
+                    if (matched.name?.trim()) {
+                        targetNames.add(matched.name.trim().toLowerCase());
+                    }
+                }
+            } catch {
+                // Non-fatal: proceed with provided IDs
+            }
+        }
+
+        if (targetIds.size === 0 && targetNames.size === 0) return [];
 
         const snap = await getDocs(collection(firestore, 'operators'));
         const operatorsMap = new Map<string, import('@/lib/types').Operator>();
 
         snap.docs.forEach(docSnap => {
             const data = sanitizeData(docSnap.data()) || {};
-            const tokens = [
-                ...extractOperatorFranchiseeTokens(data.mainFranchiseeId),
-                ...extractOperatorFranchiseeTokens(data.franchiseeId),
-                ...extractOperatorFranchiseeTokens(data.linkedFranchiseeIds),
-                ...extractOperatorFranchiseeTokens(data.linkedFranchisees),
-                ...extractOperatorFranchiseeTokens(data.multipleFranchiseeIds),
-            ];
-
-            const isMatch = tokens.some(token => {
-                if (targetIds.has(token)) return true;
-                if (targetName && token.toLowerCase() === targetName) return true;
-                return false;
-            });
-
-            if (isMatch) {
+            if (operatorMatchesFranchisee(data, targetIds, targetNames)) {
                 operatorsMap.set(docSnap.id, {
                     internalId: docSnap.id,
                     ...data,

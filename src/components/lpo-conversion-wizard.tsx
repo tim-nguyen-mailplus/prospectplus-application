@@ -480,7 +480,8 @@ export function LpoConversionWizard({ lead, onSuccess }: LpoConversionWizardProp
       };
 
       const leadAddress = {
-        street: [address1, address2].filter(Boolean).join(', ') || '',
+        address1: address2.trim() || undefined,
+        street: address1.trim() || '',
         city: city || '',
         state: state || '',
         zip: postcode || '',
@@ -501,6 +502,8 @@ export function LpoConversionWizard({ lead, onSuccess }: LpoConversionWizardProp
         customerServiceEmail: email || '',
         contacts: [primaryContact],
         address: leadAddress,
+        address1: address2.trim() || '',
+        street: address1.trim() || '',
         city: city || '',
         state: state || '',
         zip: postcode || '',
@@ -828,12 +831,12 @@ export function LpoConversionWizard({ lead, onSuccess }: LpoConversionWizardProp
                   )}
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="address1" className="font-semibold text-slate-700">Address line 1</Label>
+                  <Label htmlFor="address1" className="font-semibold text-slate-700">Street Address</Label>
                   <Input id="address1" value={address1} onChange={(e) => setAddress1(e.target.value)} className="focus-visible:ring-[#095c7b]" />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="address2" className="font-semibold text-slate-700">Address line 2</Label>
-                  <Input id="address2" value={address2} onChange={(e) => setAddress2(e.target.value)} className="focus-visible:ring-[#095c7b]" />
+                  <Label htmlFor="address2" className="font-semibold text-slate-700">Suite / Level / Unit (Optional)</Label>
+                  <Input id="address2" placeholder="e.g. Suite 4, Level 2, Unit 1B" value={address2} onChange={(e) => setAddress2(e.target.value)} className="focus-visible:ring-[#095c7b]" />
                 </div>
                 <div className="grid grid-cols-3 gap-2 md:col-span-2">
                   <div className="space-y-2">

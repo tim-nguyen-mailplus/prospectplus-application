@@ -15,6 +15,7 @@ import { deactivateLocalMileAccessForLead } from '@/services/localmile-deactivat
 import { deactivateMailPlusCustomerForLead } from '@/services/mailplus-customer-deactivation';
 import { Lead, CSRequest, ServiceSelection, RETENTION_STRATEGIES, RetentionStrategy } from '@/lib/types';
 import { batchResolveFranchisees } from '@/lib/customer-franchisee-resolver';
+import { filterValidCSRequests } from '@/lib/customer-success/filter-valid-cs-requests';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -769,19 +770,22 @@ export default function CSRequestsDashboard() {
         }
       }
 
+      // Filter out requests for deleted or non-existent leads/companies
+      const validRequests = await filterValidCSRequests(firestore, merged);
+
       // Sort: Pending first, then by requestedDate desc
-      merged.sort((a, b) => {
+      validRequests.sort((a, b) => {
         if (a.status === 'Pending' && b.status !== 'Pending') return -1;
         if (a.status !== 'Pending' && b.status === 'Pending') return 1;
         return new Date(b.requestedDate || 0).getTime() - new Date(a.requestedDate || 0).getTime();
       });
 
       // Reliably resolve linked franchisee for any unassigned requests
-      await batchResolveFranchisees(firestore, merged);
+      await batchResolveFranchisees(firestore, validRequests);
 
-      setRequests(merged);
-      fetchUnpaidInvoicesForRequests(merged);
-      fetchInvoiceMrrForRequests(merged);
+      setRequests(validRequests);
+      fetchUnpaidInvoicesForRequests(validRequests);
+      fetchInvoiceMrrForRequests(validRequests);
     } catch (e) {
       console.error('[CS Requests Dashboard] Error fetching requests:', e);
       toast({

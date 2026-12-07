@@ -111,7 +111,7 @@ import { rekeyLeadToNetSuite } from '@/services/rekey-lead'
 import { OrganiseOnboardingDialog } from '@/components/customer-success/organise-onboarding-dialog'
 import { ActiveServiceChangeDialog } from '@/components/customer-success/active-service-change-dialog'
 import { encryptLeadId } from '@/lib/localmile-security'
-import { isLeadActionableForUser, canReassignLead, canChangeBucket, isSaleDealsVisible, isAccountManagerUser, canFranchiseeAccessLead, canChangeFranchisee, isSignedCustomer, isLostCustomerOrLead, isSignedOrWonCompany, isFranchiseeRole, isAccountOrSalesManager, isDialerRole, isOutboundLead, canManageCompanyInvoicingRules, canAccessDebtManagement, canAccessAccountingAndFinance, canEditSignedCustomerAddress, canManageRtaCustomerStatus, isMarketingSpecialistRole } from '@/lib/lead-permissions'
+import { isLeadActionableForUser, canReassignLead, canChangeBucket, isSaleDealsVisible, isAccountManagerUser, canFranchiseeAccessLead, canChangeFranchisee, isSignedCustomer, isLostCustomerOrLead, isSignedOrWonCompany, isFranchiseeRole, isAccountOrSalesManager, isDialerRole, isOutboundLead, canManageCompanyInvoicingRules, canAccessDebtManagement, canAccessAccountingAndFinance, canEditSignedCustomerAddress, canEditOrDeleteSignedCustomerContacts, canEditSignedCustomerIdentity, getContactPortalAccess, canManageRtaCustomerStatus, isMarketingSpecialistRole } from '@/lib/lead-permissions'
 import { isEligibleCustomerForBillingMonth, resolveCompanyCancellationYmd } from '@/lib/service-period-proration'
 import { AccessDenied } from '@/components/access-denied'
 import { checkHasAmpo, checkHasAmStreet, checkHasSofAddress, checkHasStreetAddress, isLpoEntity } from '@/lib/standing-order'
@@ -196,7 +196,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SelectGroup, SelectLabel } from '@/components/ui/select'
 import { CreateInvoiceDialog } from '@/components/create-invoice-dialog'
 import { InvoiceDetailsDialog } from '@/components/invoice-details-dialog'
-import { canCreateInvoiceFromCompanyProfile, deduplicateCompanyServices } from '@/lib/invoice-services-catalog'
+import { canCreateInvoiceFromCompanyProfile, deduplicateCompanyServices, areSameServiceItem } from '@/lib/invoice-services-catalog'
 import { ManualScfUploadDialog } from '@/components/manual-scf-upload-dialog'
 import { MissingScfDialog } from '@/components/missing-scf-dialog'
 import {
@@ -247,6 +247,7 @@ import { EditPostalAddressDialog } from './edit-postal-address-dialog'
 import { EditAddressDialog } from './edit-address-dialog'
 import { EmailAleynaDialog, type AleynaRequestType, type LeadEditSection } from './email-aleyna-dialog'
 import { RequestCompanyProfileChangeDialog, type ProfileChangeSection } from './request-company-profile-change-dialog'
+import { RequestCompanyIdentityChangeDialog, type IdentityChangeFocus } from './request-company-identity-change-dialog'
 import { SofDialog } from './standing-order-form'
 import { ManualSofUploadDialog } from './manual-sof-upload-dialog'
 import { ManageAdditionalAddressesDialog } from './manage-additional-addresses-dialog'
@@ -385,10 +386,16 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const isFranchiseeCompanyProfileLocked = isFranchiseeUser && (isCompanyProfile || isSignedCustomer(initialLead));
   const [isRequestProfileChangeOpen, setIsRequestProfileChangeOpen] = useState(false);
   const [requestProfileChangeSection, setRequestProfileChangeSection] = useState<ProfileChangeSection | undefined>(undefined);
+  const [isRequestIdentityChangeOpen, setIsRequestIdentityChangeOpen] = useState(false);
+  const [requestIdentityChangeFocus, setRequestIdentityChangeFocus] = useState<IdentityChangeFocus>('both');
   const [aleynaEditSections, setAleynaEditSections] = useState<LeadEditSection[] | undefined>(undefined);
   const openRequestProfileChange = (section?: ProfileChangeSection) => {
     setRequestProfileChangeSection(section);
     setIsRequestProfileChangeOpen(true);
+  };
+  const openRequestIdentityChange = (focus: IdentityChangeFocus = 'both') => {
+    setRequestIdentityChangeFocus(focus);
+    setIsRequestIdentityChangeOpen(true);
   };
   const openEmailAleyna = (type: AleynaRequestType, sections?: LeadEditSection[]) => {
     setAleynaRequestType(type);
@@ -938,12 +945,24 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       setLead(prev => ({
         ...prev,
         cancellationRequested: false,
+        cancellationReason: undefined,
+        cancellationReasonId: undefined,
+        cancellationTheme: undefined,
+        cancellationThemeId: undefined,
+        cancellationWhy: undefined,
+        cancellationWhyId: undefined,
+        cancellationCategory: undefined,
+        cancellationNotes: undefined,
+        cancellationDate: undefined,
+        cancellationdate: undefined,
+        cancellationType: undefined,
+        scheduledCancellation: undefined,
         customerStatus: prev.customerStatus === 'Cancellation Requested' ? 'Signed' : prev.customerStatus,
       }));
       setActiveTab('profile');
       toast({
         title: 'Cancellation Request Withdrawn',
-        description: 'The pending cancellation request has been withdrawn and the customer remains Signed.',
+        description: 'The cancellation request has been withdrawn, all cancellation details deleted, and the withdrawal recorded in activity history.',
       });
     } catch (err: any) {
       toast({
@@ -1425,12 +1444,14 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     }
     if (!confirm("Are you sure you want to delete this address?")) return;
     try {
-      await deleteAdditionalAddress(lead.id, addrId, false);
+      await deleteAdditionalAddress(lead.id, addrId, isCompanyProfile);
       toast({
         title: "Address Deleted",
         description: "The address has been successfully deleted.",
       });
-      const updatedLead = await getLeadFromFirebase(lead.id, true);
+      const updatedLead = isCompanyProfile
+        ? await getCompanyFromFirebase(lead.id, true)
+        : await getLeadFromFirebase(lead.id, true);
       if (updatedLead) setLead(updatedLead);
     } catch (error) {
       console.error("Failed to delete address:", error);
@@ -1443,7 +1464,9 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   };
 
   const handleAddressSaved = async () => {
-    const updatedLead = await getLeadFromFirebase(lead.id, true);
+    const updatedLead = isCompanyProfile
+      ? await getCompanyFromFirebase(lead.id, true)
+      : await getLeadFromFirebase(lead.id, true);
     if (updatedLead) setLead(updatedLead);
   };
 
@@ -1821,6 +1844,16 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [customerPoDraft, setCustomerPoDraft] = useState('');
   const [requiresPortalInvoiceDraft, setRequiresPortalInvoiceDraft] = useState(false);
   const [invoicePortalUrlDraft, setInvoicePortalUrlDraft] = useState('');
+  const [rtaDisplayNameDraft, setRtaDisplayNameDraft] = useState('');
+  const [updateInvoiceDateDraft, setUpdateInvoiceDateDraft] = useState(false);
+  const [invoiceMethodDraft, setInvoiceMethodDraft] = useState('');
+  const [invoiceConsolidationMethodDraft, setInvoiceConsolidationMethodDraft] = useState('');
+  const [invoiceByEmailDraft, setInvoiceByEmailDraft] = useState(false);
+  const [excludeFromBatchPrintingDraft, setExcludeFromBatchPrintingDraft] = useState(false);
+  const [excludeFromDebtorCampaignDraft, setExcludeFromDebtorCampaignDraft] = useState(false);
+  const [consolidatedInvoicesDraft, setConsolidatedInvoicesDraft] = useState(false);
+  const [nationalAccountsDraft, setNationalAccountsDraft] = useState(false);
+  const [useHosNameDraft, setUseHosNameDraft] = useState(false);
   const [savingInvoicingRules, setSavingInvoicingRules] = useState(false);
 
   const handleOpenEditInvoicingRules = () => {
@@ -1854,6 +1887,16 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     );
     setRequiresPortalInvoiceDraft(Boolean(lead.requiresPortalInvoiceSubmission));
     setInvoicePortalUrlDraft(lead.invoicePortalUrl || '');
+    setRtaDisplayNameDraft(lead.rtaDisplayName || '');
+    setUpdateInvoiceDateDraft(Boolean(lead.updateInvoiceDate));
+    setInvoiceMethodDraft(lead.invoiceMethod || '');
+    setInvoiceConsolidationMethodDraft(lead.invoiceConsolidationMethod || '');
+    setInvoiceByEmailDraft(Boolean(lead.invoiceByEmail));
+    setExcludeFromBatchPrintingDraft(Boolean(lead.excludeFromBatchPrinting));
+    setExcludeFromDebtorCampaignDraft(Boolean(lead.excludeFromDebtorCampaign));
+    setConsolidatedInvoicesDraft(Boolean(lead.consolidatedInvoices));
+    setNationalAccountsDraft(Boolean(lead.nationalAccounts));
+    setUseHosNameDraft(Boolean(lead.useHosName));
     setIsEditInvoicingRulesOpen(true);
   };
 
@@ -1900,6 +1943,16 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         poNumber: trimmedPo,
         requiresPortalInvoiceSubmission: requiresPortalInvoiceDraft,
         invoicePortalUrl: trimmedPortalUrl,
+        rtaDisplayName: rtaDisplayNameDraft.trim(),
+        updateInvoiceDate: updateInvoiceDateDraft,
+        invoiceMethod: invoiceMethodDraft.trim(),
+        invoiceConsolidationMethod: invoiceConsolidationMethodDraft.trim(),
+        invoiceByEmail: invoiceByEmailDraft,
+        excludeFromBatchPrinting: excludeFromBatchPrintingDraft,
+        excludeFromDebtorCampaign: excludeFromDebtorCampaignDraft,
+        consolidatedInvoices: consolidatedInvoicesDraft,
+        nationalAccounts: nationalAccountsDraft,
+        useHosName: useHosNameDraft,
       };
 
       await updateLeadDetails(lead.id, lead, updates);
@@ -1922,6 +1975,16 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
               poNumber: trimmedPo,
               requiresPortalInvoiceSubmission: requiresPortalInvoiceDraft,
               invoicePortalUrl: trimmedPortalUrl,
+              rtaDisplayName: rtaDisplayNameDraft.trim(),
+              updateInvoiceDate: updateInvoiceDateDraft,
+              invoiceMethod: invoiceMethodDraft.trim(),
+              invoiceConsolidationMethod: invoiceConsolidationMethodDraft.trim(),
+              invoiceByEmail: invoiceByEmailDraft,
+              excludeFromBatchPrinting: excludeFromBatchPrintingDraft,
+              excludeFromDebtorCampaign: excludeFromDebtorCampaignDraft,
+              consolidatedInvoices: consolidatedInvoicesDraft,
+              nationalAccounts: nationalAccountsDraft,
+              useHosName: useHosNameDraft,
             });
           }
         } catch { }
@@ -1941,6 +2004,16 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         poNumber: trimmedPo,
         requiresPortalInvoiceSubmission: requiresPortalInvoiceDraft,
         invoicePortalUrl: trimmedPortalUrl,
+        rtaDisplayName: rtaDisplayNameDraft.trim(),
+        updateInvoiceDate: updateInvoiceDateDraft,
+        invoiceMethod: invoiceMethodDraft.trim(),
+        invoiceConsolidationMethod: invoiceConsolidationMethodDraft.trim(),
+        invoiceByEmail: invoiceByEmailDraft,
+        excludeFromBatchPrinting: excludeFromBatchPrintingDraft,
+        excludeFromDebtorCampaign: excludeFromDebtorCampaignDraft,
+        consolidatedInvoices: consolidatedInvoicesDraft,
+        nationalAccounts: nationalAccountsDraft,
+        useHosName: useHosNameDraft,
       }));
 
       // Record fuel surcharge history entry if rate/mode changed
@@ -2119,7 +2192,16 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [isAddingContact, setIsAddingContact] = useState(false);
   const [contactToEdit, setContactToEdit] = useState<Contact | null>(null);
   const [contactToDelete, setContactToDelete] = useState<Contact | null>(null);
+  const [acknowledgePortalDelete, setAcknowledgePortalDelete] = useState(false);
   const [isDeletingContact, setIsDeletingContact] = useState(false);
+  const [checkingContactPortalAction, setCheckingContactPortalAction] = useState<{ contactId: string; action: 'edit' | 'delete' } | null>(null);
+  const [pendingPortalAction, setPendingPortalAction] = useState<{
+    contact: Contact;
+    action: 'edit' | 'delete';
+    portal: ReturnType<typeof getContactPortalAccess>;
+  } | null>(null);
+  const [editContactPortalResult, setEditContactPortalResult] = useState<ReturnType<typeof getContactPortalAccess> | null>(null);
+  const [deleteContactPortalResult, setDeleteContactPortalResult] = useState<ReturnType<typeof getContactPortalAccess> | null>(null);
   const [verifyingEmails, setVerifyingEmails] = useState<Record<string, boolean>>({});
   const [isVerifyingAllEmails, setIsVerifyingAllEmails] = useState(false);
   const [checkingShipmateId, setCheckingShipmateId] = useState<string | null>(null);
@@ -2721,14 +2803,19 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [editingServiceDescValue, setEditingServiceDescValue] = useState<string>('');
   const [savingServiceDesc, setSavingServiceDesc] = useState<boolean>(false);
 
-  const handleSaveServiceDescription = async (index: number) => {
-    if (!lead?.id || !Array.isArray(lead.services) || !lead.services[index]) return;
+  const handleSaveServiceDescription = async (index: number, targetSvc?: any) => {
+    if (!lead?.id || !Array.isArray(lead.services)) return;
+    const matchedIdx = targetSvc
+      ? lead.services.findIndex((s: any) => areSameServiceItem(s, targetSvc, serviceCatalog))
+      : index;
+    const resolvedIdx = matchedIdx !== -1 ? matchedIdx : index;
+    if (!lead.services[resolvedIdx]) return;
     setSavingServiceDesc(true);
     try {
       const updated = [...lead.services];
       const trimmed = editingServiceDescValue.trim();
-      updated[index] = {
-        ...updated[index],
+      updated[resolvedIdx] = {
+        ...updated[resolvedIdx],
         description: trimmed,
         details: trimmed,
       };
@@ -2736,7 +2823,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       setLead(prev => ({ ...prev, services: updated }));
       toast({
         title: 'Service details updated',
-        description: `Saved details for ${updated[index].name}.`,
+        description: `Saved details for ${updated[resolvedIdx].name}.`,
       });
       setEditingServiceDescIdx(null);
     } catch (err: any) {
@@ -4011,8 +4098,109 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
 
 
 
+  const checkContactPortalAccess = async (contact: Contact): Promise<ReturnType<typeof getContactPortalAccess>> => {
+    const localAccess = getContactPortalAccess(contact);
+    const cleanEmail = (contact.email || '').trim();
+    if (!cleanEmail) return localAccess;
+
+    try {
+      const res = await fetch('/api/contacts/check-portal-access', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: cleanEmail }),
+      });
+      if (!res.ok) return localAccess;
+      const data = await res.json();
+      const hasLocalMile = Boolean(data?.inLocalMile) || localAccess.hasLocalMile;
+      const hasShipMate = Boolean(data?.inShipMate) || localAccess.hasShipMate;
+      const platforms: string[] = [];
+      if (hasLocalMile) platforms.push('LocalMile');
+      if (hasShipMate) platforms.push('ShipMate');
+      return {
+        hasLocalMile,
+        hasShipMate,
+        hasAnyAccess: hasLocalMile || hasShipMate,
+        platforms,
+        platformLabel: platforms.join(' & '),
+      };
+    } catch {
+      return localAccess;
+    }
+  };
+
+  const handleRequestEditContact = async (contact: Contact) => {
+    if ((isCompanyProfile || isSignedCustomer(lead)) && !canEditOrDeleteSignedCustomerContacts(userProfile, isSuperAdmin)) {
+      toast({
+        variant: 'destructive',
+        title: 'Permission Denied',
+        description: 'Only Admins and Superadmins can edit contacts for signed customers.',
+      });
+      return;
+    }
+    setCheckingContactPortalAction({ contactId: contact.id, action: 'edit' });
+    try {
+      const portal = await checkContactPortalAccess(contact);
+      if (portal.hasAnyAccess) {
+        setPendingPortalAction({ contact, action: 'edit', portal });
+      } else {
+        setEditContactPortalResult(portal);
+        setContactToEdit(contact);
+      }
+    } finally {
+      setCheckingContactPortalAction(null);
+    }
+  };
+
+  const handleRequestDeleteContact = async (contact: Contact) => {
+    if ((isCompanyProfile || isSignedCustomer(lead)) && !canEditOrDeleteSignedCustomerContacts(userProfile, isSuperAdmin)) {
+      toast({
+        variant: 'destructive',
+        title: 'Permission Denied',
+        description: 'Only Admins and Superadmins can delete contacts for signed customers.',
+      });
+      return;
+    }
+    setCheckingContactPortalAction({ contactId: contact.id, action: 'delete' });
+    try {
+      const portal = await checkContactPortalAccess(contact);
+      if (portal.hasAnyAccess && !canEditOrDeleteSignedCustomerContacts(userProfile, isSuperAdmin)) {
+        setPendingPortalAction({ contact, action: 'delete', portal });
+        return;
+      }
+      setDeleteContactPortalResult(portal);
+      setAcknowledgePortalDelete(false);
+      setContactToDelete(contact);
+    } finally {
+      setCheckingContactPortalAction(null);
+    }
+  };
+
   const handleDeleteContact = async () => {
     if (!contactToDelete || !contactToDelete.id) return;
+    const isAdminUser = canEditOrDeleteSignedCustomerContacts(userProfile, isSuperAdmin);
+    if ((isCompanyProfile || isSignedCustomer(lead)) && !isAdminUser) {
+      toast({
+        variant: 'destructive',
+        title: 'Permission Denied',
+        description: 'Only Admins and Superadmins can delete contacts for signed customers.',
+      });
+      setContactToDelete(null);
+      setAcknowledgePortalDelete(false);
+      setDeleteContactPortalResult(null);
+      return;
+    }
+    const effectivePortal = deleteContactPortalResult ?? getContactPortalAccess(contactToDelete);
+    if (effectivePortal.hasAnyAccess && !isAdminUser) {
+      toast({
+        variant: 'destructive',
+        title: 'Permission Denied',
+        description: `Only Admins and Superadmins can delete contacts with ${effectivePortal.platformLabel} access.`,
+      });
+      setContactToDelete(null);
+      setAcknowledgePortalDelete(false);
+      setDeleteContactPortalResult(null);
+      return;
+    }
     setIsDeletingContact(true);
     try {
       const col = isCompanyProfile ? 'companies' : 'leads';
@@ -4034,6 +4222,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     } finally {
       setIsDeletingContact(false);
       setContactToDelete(null);
+      setAcknowledgePortalDelete(false);
+      setDeleteContactPortalResult(null);
     }
   };
 
@@ -5322,6 +5512,15 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   };
 
   const handleSaveAbn = async () => {
+    if ((isCompanyProfile || isSignedCustomer(lead)) && !canEditSignedCustomerIdentity(userProfile, isSuperAdmin)) {
+      toast({
+        variant: 'destructive',
+        title: 'Permission Restricted',
+        description: 'Only Admins and SuperAdmins can edit ABN on signed customers. Please submit a change request to MailPlus IT.',
+      });
+      setIsEditingAbn(false);
+      return;
+    }
     const cleanedAbn = abnValue.replace(/\s+/g, '').replace(/-/g, '');
     if (cleanedAbn !== '' && !validateABN(cleanedAbn)) {
       toast({
@@ -7337,7 +7536,72 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <AlertDialog open={!!contactToDelete} onOpenChange={(open) => !open && setContactToDelete(null)}>
+      <AlertDialog
+        open={!!pendingPortalAction}
+        onOpenChange={(open) => {
+          if (!open) setPendingPortalAction(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2 text-amber-800">
+              <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0" />
+              {pendingPortalAction?.action === 'delete'
+                ? `Cannot Delete Contact — ${pendingPortalAction.portal.platformLabel} Access Detected`
+                : `${pendingPortalAction?.portal.platformLabel} Account Detected`}
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-slate-700 space-y-2">
+              {pendingPortalAction?.action === 'delete' ? (
+                <span>
+                  <strong>{pendingPortalAction.contact.name || pendingPortalAction.contact.email}</strong> (
+                  <strong>{pendingPortalAction.contact.email}</strong>) is currently registered in{' '}
+                  <strong>{pendingPortalAction.portal.platformLabel}</strong>. Only <strong>Admins</strong> and{' '}
+                  <strong>Superadmins</strong> are permitted to delete contacts that have LocalMile or ShipMate access.
+                </span>
+              ) : (
+                <span>
+                  <strong>{pendingPortalAction?.contact.name || pendingPortalAction?.contact.email}</strong> (
+                  <strong>{pendingPortalAction?.contact.email}</strong>) is currently registered in{' '}
+                  <strong>{pendingPortalAction?.portal.platformLabel}</strong>. Editing this contact (especially their
+                  email address) may affect their {pendingPortalAction?.portal.platformLabel} portal access and
+                  notifications.
+                </span>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            {pendingPortalAction?.action === 'delete' ? (
+              <AlertDialogCancel onClick={() => setPendingPortalAction(null)}>Close</AlertDialogCancel>
+            ) : (
+              <>
+                <AlertDialogCancel onClick={() => setPendingPortalAction(null)}>Cancel</AlertDialogCancel>
+                <AlertDialogAction
+                  className="bg-amber-600 text-white hover:bg-amber-700"
+                  onClick={() => {
+                    if (pendingPortalAction) {
+                      setEditContactPortalResult(pendingPortalAction.portal);
+                      setContactToEdit(pendingPortalAction.contact);
+                    }
+                    setPendingPortalAction(null);
+                  }}
+                >
+                  Proceed to Edit
+                </AlertDialogAction>
+              </>
+            )}
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog
+        open={!!contactToDelete}
+        onOpenChange={(open) => {
+          if (!open) {
+            setContactToDelete(null);
+            setAcknowledgePortalDelete(false);
+            setDeleteContactPortalResult(null);
+          }
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete Contact</AlertDialogTitle>
@@ -7345,6 +7609,38 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
               Are you sure you want to delete {contactToDelete?.name}? This action cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {(() => {
+            const portalAccess = deleteContactPortalResult ?? getContactPortalAccess(contactToDelete);
+            if (!portalAccess.hasAnyAccess) return null;
+            return (
+              <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <p className="font-semibold text-amber-900">
+                      {portalAccess.platformLabel} Access Warning
+                    </p>
+                    <p className="text-xs text-amber-800 leading-relaxed">
+                      <strong>{contactToDelete?.name || contactToDelete?.email}</strong> currently has active{" "}
+                      <strong>{portalAccess.platformLabel}</strong> access ({contactToDelete?.email}). Deleting this
+                      contact from Prospect+ will not automatically revoke or remove their{" "}
+                      {portalAccess.platformLabel} portal login.
+                    </p>
+                  </div>
+                </div>
+                <label className="flex items-start gap-2 cursor-pointer pt-1 text-xs font-medium text-amber-900">
+                  <Checkbox
+                    checked={acknowledgePortalDelete}
+                    onCheckedChange={(checked) => setAcknowledgePortalDelete(checked === true)}
+                    className="mt-0.5 border-amber-400 data-[state=checked]:bg-amber-600 data-[state=checked]:border-amber-600"
+                  />
+                  <span>
+                    I understand this contact has {portalAccess.platformLabel} access and want to proceed with deletion.
+                  </span>
+                </label>
+              </div>
+            );
+          })()}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={isDeletingContact}>Cancel</AlertDialogCancel>
             <AlertDialogAction
@@ -7352,7 +7648,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                 e.preventDefault();
                 handleDeleteContact();
               }}
-              disabled={isDeletingContact}
+              disabled={isDeletingContact || ((deleteContactPortalResult ?? getContactPortalAccess(contactToDelete)).hasAnyAccess && !acknowledgePortalDelete)}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               {isDeletingContact ? <Loader className="mr-2 h-4 w-4" /> : null}
@@ -8262,25 +8558,56 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                       </span>
                     </div>
                     {isFranchiseeUser ? (
-                      <Button
-                        id="step-request-profile-change-btn"
-                        variant="outline"
-                        size="sm"
-                        className="h-8 text-xs font-semibold bg-white border-[#095c7b]/40 text-[#095c7b] hover:bg-[#095c7b]/5 shadow-2xs"
-                        onClick={() =>
-                          isFranchiseeCompanyProfileLocked
-                            ? openRequestProfileChange('Company Details')
-                            : openEmailAleyna('edit_lead', ['Lead Details'])
-                        }
-                      >
-                        <Mail className="h-3.5 w-3.5 mr-1.5 text-[#095c7b]" />
-                        {isFranchiseeCompanyProfileLocked ? 'Request Profile Change' : 'Request Lead Edit'}
-                      </Button>
-                    ) : canBtn('btnLeadEditProfile') && (
-                      <Button id="step-edit-profile-btn" variant="outline" size="sm" className="h-8 text-xs font-semibold bg-white shadow-2xs" onClick={() => setIsEditLeadDialogOpen(true)}>
-                        <Edit className="h-3.5 w-3.5 mr-1.5 text-[#095c7b]" />
-                        Edit Details
-                      </Button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          id="step-request-profile-change-btn"
+                          variant="outline"
+                          size="sm"
+                          className="h-8 text-xs font-semibold bg-white border-[#095c7b]/40 text-[#095c7b] hover:bg-[#095c7b]/5 shadow-2xs"
+                          onClick={() =>
+                            isFranchiseeCompanyProfileLocked
+                              ? openRequestProfileChange('Company Details')
+                              : openEmailAleyna('edit_lead', ['Lead Details'])
+                          }
+                        >
+                          <Mail className="h-3.5 w-3.5 mr-1.5 text-[#095c7b]" />
+                          {isFranchiseeCompanyProfileLocked ? 'Request Profile Change' : 'Request Lead Edit'}
+                        </Button>
+                        {(isCompanyProfile || isSignedCustomer(lead)) && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-8 text-xs font-semibold bg-white border-[#095c7b]/40 text-[#095c7b] hover:bg-[#095c7b]/5 shadow-2xs"
+                            onClick={() => openRequestIdentityChange('both')}
+                          >
+                            <Mail className="h-3.5 w-3.5 mr-1.5 text-[#095c7b]" />
+                            Request Name / ABN Change
+                          </Button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {(isCompanyProfile || isSignedCustomer(lead)) && !canEditSignedCustomerIdentity(userProfile, isSuperAdmin) && (
+                          <Button
+                            id="step-request-identity-change-btn"
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-8 text-xs font-semibold bg-white border-[#095c7b]/40 text-[#095c7b] hover:bg-[#095c7b]/5 shadow-2xs"
+                            onClick={() => openRequestIdentityChange('both')}
+                          >
+                            <Mail className="h-3.5 w-3.5 mr-1.5 text-[#095c7b]" />
+                            Request Name / ABN Change
+                          </Button>
+                        )}
+                        {canBtn('btnLeadEditProfile') && (
+                          <Button id="step-edit-profile-btn" variant="outline" size="sm" className="h-8 text-xs font-semibold bg-white shadow-2xs" onClick={() => setIsEditLeadDialogOpen(true)}>
+                            <Edit className="h-3.5 w-3.5 mr-1.5 text-[#095c7b]" />
+                            Edit Details
+                          </Button>
+                        )}
+                      </div>
                     )}
                   </CardHeader>
                   <CardContent className="p-5 space-y-5">
@@ -8327,17 +8654,36 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                           </div>
                         </div>
                       ) : (
-                        <DetailItem
-                          icon={Hash}
-                          label="ABN"
-                          value={lead.abn}
-                          copyable
-                          actionIcon={isFranchiseeUser ? undefined : Pencil}
-                          onActionClick={isFranchiseeUser ? undefined : () => {
-                            setAbnValue(lead.abn || '');
-                            setIsEditingAbn(true);
-                          }}
-                        />
+                        (() => {
+                          const isSignedIdentityLocked =
+                            (isCompanyProfile || isSignedCustomer(lead)) &&
+                            !canEditSignedCustomerIdentity(userProfile, isSuperAdmin);
+                          return (
+                            <DetailItem
+                              icon={Hash}
+                              label="ABN"
+                              value={lead.abn}
+                              copyable
+                              actionIcon={
+                                isSignedIdentityLocked
+                                  ? Mail
+                                  : isFranchiseeUser
+                                    ? undefined
+                                    : Pencil
+                              }
+                              onActionClick={
+                                isSignedIdentityLocked
+                                  ? () => openRequestIdentityChange('abn')
+                                  : isFranchiseeUser
+                                    ? undefined
+                                    : () => {
+                                        setAbnValue(lead.abn || '');
+                                        setIsEditingAbn(true);
+                                      }
+                              }
+                            />
+                          );
+                        })()
                       )}
                       <DetailItem
                         icon={Tag}
@@ -8984,6 +9330,11 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                               <CopyButton textToCopy={fullAddressStr} className="h-6 w-6 text-slate-500 hover:text-slate-900 hover:bg-white rounded-md" iconClassName="h-3.5 w-3.5" />
                             </div>
                           </div>
+                          {typeof lead.address === 'object' && lead.address?.attention && (
+                            <p className="text-xs font-semibold text-[#095c7b]">
+                              Attention: {lead.address.attention}
+                            </p>
+                          )}
                           <p className="text-sm font-medium text-slate-800 dark:text-slate-100 leading-relaxed break-words">
                             {fullAddressStr || 'No site address configured'}
                           </p>
@@ -9019,77 +9370,246 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                       </div>
 
                       {/* Postal / PO Box Address Box */}
-                      <div className={cn(
-                        "rounded-xl border p-3.5 flex flex-col justify-between gap-3",
-                        (lead.postalAddress?.street || lead.postalAddress?.address1)
-                          ? "border-slate-200/80 bg-slate-50/60 dark:bg-slate-900/40"
-                          : "border-amber-200/90 bg-amber-50/40"
-                      )}>
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-                              <Inbox className="w-3.5 h-3.5 text-[#095c7b]" />
-                              Postal / PO Box Address
-                            </span>
-                            <span className="text-[10px] text-slate-400">AMPO / SOF</span>
-                          </div>
-                          {(lead.postalAddress?.street || lead.postalAddress?.address1) ? (
-                            <div className="space-y-0.5">
-                              {lead.postalAddress.address1 && (
-                                <p className="text-sm font-bold text-slate-900">{lead.postalAddress.address1}</p>
-                              )}
-                              {(partnerLocationName || lead.postalAddress.partnerLocationName) && (
-                                <div className="flex items-center gap-1 text-xs font-semibold text-primary my-0.5 bg-primary/10 px-2 py-0.5 rounded border border-primary/20 w-fit">
-                                  <Building className="w-3 h-3 text-primary shrink-0" />
-                                  <span>{partnerLocationName || lead.postalAddress.partnerLocationName}</span>
+                      {(() => {
+                        const extraPoBoxes = (lead.additionalAddresses || []).filter((addr) => {
+                          const t = (addr.tag || '').trim().toLowerCase();
+                          return t === 'po box' || t === 'additional po box';
+                        });
+                        const hasPrimaryPostal = Boolean(lead.postalAddress?.street || lead.postalAddress?.address1);
+                        const hasAnyPostal = hasPrimaryPostal || extraPoBoxes.length > 0;
+
+                        return (
+                          <div className={cn(
+                            "rounded-xl border p-3.5 flex flex-col justify-between gap-3",
+                            hasAnyPostal
+                              ? "border-slate-200/80 bg-slate-50/60 dark:bg-slate-900/40"
+                              : "border-amber-200/90 bg-amber-50/40"
+                          )}>
+                            <div className="space-y-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                                  <Inbox className="w-3.5 h-3.5 text-[#095c7b]" />
+                                  Postal / PO Box Address{extraPoBoxes.length > 0 ? `es (${(hasPrimaryPostal ? 1 : 0) + extraPoBoxes.length})` : ''}
+                                </span>
+                                <span className="text-[10px] text-slate-400">AMPO / SOF</span>
+                              </div>
+                              {hasAnyPostal ? (
+                                <div className="space-y-2.5">
+                                  {hasPrimaryPostal && lead.postalAddress && (
+                                    <div className="space-y-0.5">
+                                      {lead.postalAddress.attention && (
+                                        <p className="text-xs font-semibold text-[#095c7b]">
+                                          Attention: {lead.postalAddress.attention}
+                                        </p>
+                                      )}
+                                      {lead.postalAddress.address1 && (
+                                        <p className="text-sm font-bold text-slate-900">{lead.postalAddress.address1}</p>
+                                      )}
+                                      {(partnerLocationName || lead.postalAddress.partnerLocationName) && (
+                                        <div className="flex items-center gap-1 text-xs font-semibold text-primary my-0.5 bg-primary/10 px-2 py-0.5 rounded border border-primary/20 w-fit">
+                                          <Building className="w-3 h-3 text-primary shrink-0" />
+                                          <span>{partnerLocationName || lead.postalAddress.partnerLocationName}</span>
+                                        </div>
+                                      )}
+                                      {lead.postalAddress.street && (
+                                        <p className="text-sm font-medium text-slate-800">{lead.postalAddress.street}</p>
+                                      )}
+                                      <p className="text-xs text-slate-600">{lead.postalAddress.city}, {lead.postalAddress.state} {lead.postalAddress.zip}</p>
+                                    </div>
+                                  )}
+                                  {extraPoBoxes.map((po, idx) => (
+                                    <div key={po.id || idx} className="pt-2 border-t border-slate-200/70 space-y-0.5">
+                                      {po.attention && (
+                                        <p className="text-xs font-semibold text-[#095c7b]">
+                                          Attention: {po.attention}
+                                        </p>
+                                      )}
+                                      {po.address1 && (
+                                        <p className="text-sm font-bold text-slate-900">{po.address1}</p>
+                                      )}
+                                      {po.partnerLocationName && (
+                                        <div className="flex items-center gap-1 text-xs font-semibold text-primary my-0.5 bg-primary/10 px-2 py-0.5 rounded border border-primary/20 w-fit">
+                                          <Building className="w-3 h-3 text-primary shrink-0" />
+                                          <span>{po.partnerLocationName}</span>
+                                        </div>
+                                      )}
+                                      {po.street && (
+                                        <p className="text-sm font-medium text-slate-800">{po.street}</p>
+                                      )}
+                                      <p className="text-xs text-slate-600">{po.city}, {po.state} {po.zip}</p>
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                <div className="flex items-center gap-2 text-amber-800 text-xs font-medium py-1">
+                                  <Info className="w-4 h-4 shrink-0 text-amber-600" />
+                                  <span>Add a PO Box address to complete Standing Order (AMPO) requirements.</span>
                                 </div>
                               )}
-                              {lead.postalAddress.street && (
-                                <p className="text-sm font-medium text-slate-800">{lead.postalAddress.street}</p>
-                              )}
-                              <p className="text-xs text-slate-600">{lead.postalAddress.city}, {lead.postalAddress.state} {lead.postalAddress.zip}</p>
                             </div>
-                          ) : (
-                            <div className="flex items-center gap-2 text-amber-800 text-xs font-medium py-1">
-                              <Info className="w-4 h-4 shrink-0 text-amber-600" />
-                              <span>Add a PO Box address to complete Standing Order (AMPO) requirements.</span>
-                            </div>
-                          )}
-                        </div>
 
-                        <div className="pt-2.5 border-t border-slate-200/60 flex items-center justify-between">
-                          <span className="text-[11px] text-muted-foreground font-medium">Billing Role:</span>
-                          {(lead.postalAddress?.street || lead.postalAddress?.address1) ? (
-                            lead.billingAddressType === 'postal' ? (
-                              <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
-                                <Check className="h-3 w-3" /> Billing Address
-                              </span>
-                            ) : (!isFranchiseeUser && (!isSignedCustomer(lead) || canEditSignedCustomerAddress(userProfile, isSuperAdmin))) ? (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                className="h-6 text-[11px] px-2 bg-white hover:bg-slate-50"
-                                onClick={async () => {
-                                  try {
-                                    await updateLeadDetails(lead.id, lead, { billingAddressType: 'postal' });
-                                    setLead(prev => ({ ...prev, billingAddressType: 'postal' }));
-                                    toast({ title: 'Billing Address Updated', description: 'Postal Address set as Billing Address.' });
-                                  } catch (e) {
-                                    toast({ variant: 'destructive', title: 'Error', description: 'Failed to update billing address.' });
-                                  }
-                                }}
-                              >
-                                Mark as Billing
-                              </Button>
-                            ) : (
-                              <span className="text-[11px] text-muted-foreground">Not Billing</span>
-                            )
-                          ) : (
-                            <span className="text-[11px] text-slate-400 italic">No postal address</span>
+                            <div className="pt-2.5 border-t border-slate-200/60 flex items-center justify-between">
+                              <span className="text-[11px] text-muted-foreground font-medium">Billing Role:</span>
+                              {hasPrimaryPostal ? (
+                                lead.billingAddressType === 'postal' ? (
+                                  <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
+                                    <Check className="h-3 w-3" /> Billing Address
+                                  </span>
+                                ) : (!isFranchiseeUser && (!isSignedCustomer(lead) || canEditSignedCustomerAddress(userProfile, isSuperAdmin))) ? (
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-6 text-[11px] px-2 bg-white hover:bg-slate-50"
+                                    onClick={async () => {
+                                      try {
+                                        await updateLeadDetails(lead.id, lead, { billingAddressType: 'postal' });
+                                        setLead(prev => ({ ...prev, billingAddressType: 'postal' }));
+                                        toast({ title: 'Billing Address Updated', description: 'Postal Address set as Billing Address.' });
+                                      } catch (e) {
+                                        toast({ variant: 'destructive', title: 'Error', description: 'Failed to update billing address.' });
+                                      }
+                                    }}
+                                  >
+                                    Mark as Billing
+                                  </Button>
+                                ) : (
+                                  <span className="text-[11px] text-muted-foreground">Not Billing</span>
+                                )
+                              ) : (
+                                <span className="text-[11px] text-slate-400 italic">No postal address</span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })()}
+                    </div>
+
+                    {/* Attached H2H & AM Street Addresses */}
+                    {(() => {
+                      const h2hAddresses = (lead.additionalAddresses || []).filter((addr) =>
+                        (addr.tag || '').toLowerCase().includes('h2h')
+                      );
+                      const amStreetAddresses = (lead.additionalAddresses || []).filter((addr) =>
+                        (addr.tag || '').trim().toLowerCase() === 'am street'
+                      );
+                      if (h2hAddresses.length === 0 && amStreetAddresses.length === 0) return null;
+
+                      const canModify = !isFranchiseeUser && (!isSignedCustomer(lead) || canEditSignedCustomerAddress(userProfile, isSuperAdmin));
+
+                      return (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          {h2hAddresses.length > 0 && (
+                            <div className="rounded-xl border border-emerald-200/90 bg-emerald-50/40 p-3.5 flex flex-col justify-between gap-2.5">
+                              <div className="space-y-2">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-xs font-bold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
+                                    <MapPin className="w-3.5 h-3.5 text-emerald-700" />
+                                    H2H Service Address{h2hAddresses.length > 1 ? `es (${h2hAddresses.length})` : ''}
+                                  </span>
+                                  <span className="inline-flex items-center rounded-md bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+                                    H2H
+                                  </span>
+                                </div>
+                                <div className="space-y-2">
+                                  {h2hAddresses.map((addr, idx) => {
+                                    const addrStr = formatAddressString(addr);
+                                    return (
+                                      <div key={addr.id || idx} className={cn("flex items-start justify-between gap-2", idx > 0 && "pt-2 border-t border-emerald-200/60")}>
+                                        <div className="min-w-0 flex-1 space-y-1">
+                                          {addr.attention && (
+                                            <p className="text-xs font-semibold text-emerald-800">
+                                              Attention: {addr.attention}
+                                            </p>
+                                          )}
+                                          <p className="text-sm font-medium text-slate-800 leading-relaxed break-words">{addrStr}</p>
+                                          {lead.billingAddressType === addr.id && (
+                                            <span className="inline-flex items-center gap-1 rounded-md bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                                              <Check className="h-3 w-3" /> Billing Address
+                                            </span>
+                                          )}
+                                        </div>
+                                        <div className="flex items-center gap-0.5 shrink-0">
+                                          <Button variant="ghost" size="icon" className="h-6 w-6 text-slate-500 hover:text-slate-900 hover:bg-white rounded-md" onClick={() => setSelectedAddress(addrStr)} title="Verify Address">
+                                            <Search className="h-3.5 w-3.5" />
+                                          </Button>
+                                          <CopyButton textToCopy={addrStr} className="h-6 w-6 text-slate-500 hover:text-slate-900 hover:bg-white rounded-md" iconClassName="h-3.5 w-3.5" />
+                                          {canModify && (
+                                            <>
+                                              <Button variant="ghost" size="icon" className="h-6 w-6 text-slate-500 hover:text-slate-900 hover:bg-white rounded-md" onClick={() => handleEditAdditionalAddress(addr)} title="Edit H2H Address">
+                                                <Edit className="h-3.5 w-3.5" />
+                                              </Button>
+                                              {addr.id && (
+                                                <Button variant="ghost" size="icon" className="h-6 w-6 text-destructive hover:bg-destructive/10 rounded-md" onClick={() => handleDeleteAdditionalAddress(addr.id!)} title="Delete H2H Address">
+                                                  <Trash2 className="h-3.5 w-3.5" />
+                                                </Button>
+                                              )}
+                                            </>
+                                          )}
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            </div>
+                          )}
+
+                          {amStreetAddresses.length > 0 && (
+                            <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 dark:bg-slate-900/40 p-3.5 flex flex-col justify-between gap-2.5">
+                              <div className="space-y-2">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
+                                    <MapPin className="w-3.5 h-3.5 text-[#095c7b]" />
+                                    AM Street Address{amStreetAddresses.length > 1 ? `es (${amStreetAddresses.length})` : ''}
+                                  </span>
+                                  <span className="text-[10px] text-slate-400">AMST / SOF</span>
+                                </div>
+                                <div className="space-y-2">
+                                  {amStreetAddresses.map((addr, idx) => {
+                                    const addrStr = formatAddressString(addr);
+                                    return (
+                                      <div key={addr.id || idx} className={cn("flex items-start justify-between gap-2", idx > 0 && "pt-2 border-t border-slate-200/60")}>
+                                        <div className="min-w-0 flex-1 space-y-1">
+                                          {addr.attention && (
+                                            <p className="text-xs font-semibold text-[#095c7b]">
+                                              Attention: {addr.attention}
+                                            </p>
+                                          )}
+                                          <p className="text-sm font-medium text-slate-800 leading-relaxed break-words">{addrStr}</p>
+                                          {lead.billingAddressType === addr.id && (
+                                            <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
+                                              <Check className="h-3 w-3" /> Billing Address
+                                            </span>
+                                          )}
+                                        </div>
+                                        <div className="flex items-center gap-0.5 shrink-0">
+                                          <Button variant="ghost" size="icon" className="h-6 w-6 text-slate-500 hover:text-slate-900 hover:bg-white rounded-md" onClick={() => setSelectedAddress(addrStr)} title="Verify Address">
+                                            <Search className="h-3.5 w-3.5" />
+                                          </Button>
+                                          <CopyButton textToCopy={addrStr} className="h-6 w-6 text-slate-500 hover:text-slate-900 hover:bg-white rounded-md" iconClassName="h-3.5 w-3.5" />
+                                          {canModify && (
+                                            <>
+                                              <Button variant="ghost" size="icon" className="h-6 w-6 text-slate-500 hover:text-slate-900 hover:bg-white rounded-md" onClick={() => handleEditAdditionalAddress(addr)} title="Edit AM Street Address">
+                                                <Edit className="h-3.5 w-3.5" />
+                                              </Button>
+                                              {addr.id && (
+                                                <Button variant="ghost" size="icon" className="h-6 w-6 text-destructive hover:bg-destructive/10 rounded-md" onClick={() => handleDeleteAdditionalAddress(addr.id!)} title="Delete AM Street Address">
+                                                  <Trash2 className="h-3.5 w-3.5" />
+                                                </Button>
+                                              )}
+                                            </>
+                                          )}
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            </div>
                           )}
                         </div>
-                      </div>
-                    </div>
+                      );
+                    })()}
 
                     {/* Always show LocalMile out-of-sync warning immediately if out of sync */}
                     {(() => {
@@ -9235,6 +9755,9 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                           </span>
                                         )}
                                       </div>
+                                      {addr.attention && (
+                                        <p className="text-xs font-medium text-[#095c7b]">Attention: {addr.attention}</p>
+                                      )}
                                       <p className="text-xs text-muted-foreground break-words">{addrStr}</p>
                                     </div>
                                     <div className="flex items-center gap-1 shrink-0">
@@ -10126,25 +10649,35 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                       <p className="text-xs text-slate-500 truncate mt-0.5">{contact.title || 'Contact'}</p>
                                     </div>
                                   </div>
-                                  {!isFranchiseeUser && (
+                                  {!isFranchiseeUser && (!(isCompanyProfile || isSignedCustomer(lead)) || canEditOrDeleteSignedCustomerContacts(userProfile, isSuperAdmin)) && (
                                     <div className="flex items-center gap-1 shrink-0 opacity-100 sm:opacity-70 sm:group-hover:opacity-100 transition-opacity">
                                       <Button
                                         variant="ghost"
                                         size="icon"
                                         className="h-7 w-7 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-100"
-                                        onClick={() => setContactToEdit(contact)}
+                                        disabled={checkingContactPortalAction?.contactId === contact.id}
+                                        onClick={() => handleRequestEditContact(contact)}
                                         title="Edit Contact"
                                       >
-                                        <Edit className="h-3.5 w-3.5" />
+                                        {checkingContactPortalAction?.contactId === contact.id && checkingContactPortalAction?.action === 'edit' ? (
+                                          <Loader className="h-3.5 w-3.5 animate-spin" />
+                                        ) : (
+                                          <Edit className="h-3.5 w-3.5" />
+                                        )}
                                       </Button>
                                       <Button
                                         variant="ghost"
                                         size="icon"
                                         className="h-7 w-7 rounded-md text-slate-400 hover:text-destructive hover:bg-destructive/10"
-                                        onClick={() => setContactToDelete(contact)}
+                                        disabled={checkingContactPortalAction?.contactId === contact.id}
+                                        onClick={() => handleRequestDeleteContact(contact)}
                                         title="Delete Contact"
                                       >
-                                        <Trash2 className="h-3.5 w-3.5" />
+                                        {checkingContactPortalAction?.contactId === contact.id && checkingContactPortalAction?.action === 'delete' ? (
+                                          <Loader className="h-3.5 w-3.5 animate-spin" />
+                                        ) : (
+                                          <Trash2 className="h-3.5 w-3.5" />
+                                        )}
                                       </Button>
                                     </div>
                                   )}
@@ -11117,7 +11650,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                                       type="button"
                                                       size="sm"
                                                       disabled={savingServiceDesc}
-                                                      onClick={() => handleSaveServiceDescription(idx)}
+                                                      onClick={() => handleSaveServiceDescription(idx, svc)}
                                                       className="h-7 text-xs bg-[#095c7b] hover:bg-[#074760] text-white font-semibold"
                                                     >
                                                       {savingServiceDesc ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : null}
@@ -12447,6 +12980,87 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                               : 'No (Standard Email)'
                           }
                           copyable={Boolean(lead.invoicePortalUrl)}
+                          actionIcon={canManageInvoicingRules ? Edit : undefined}
+                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                        />
+                        <DetailItem
+                          icon={Building2}
+                          label="RTA - Display Name"
+                          value={lead.rtaDisplayName || '-'}
+                          copyable={Boolean(lead.rtaDisplayName)}
+                          actionIcon={canManageInvoicingRules ? Edit : undefined}
+                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                        />
+                        <DetailItem
+                          icon={Mail}
+                          label="Invoice Method"
+                          value={lead.invoiceMethod || '-'}
+                          actionIcon={canManageInvoicingRules ? Edit : undefined}
+                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                        />
+                        <DetailItem
+                          icon={FileText}
+                          label="Invoice Consolidation Method"
+                          value={lead.invoiceConsolidationMethod || '-'}
+                          actionIcon={canManageInvoicingRules ? Edit : undefined}
+                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                        />
+                        <DetailItem
+                          icon={CheckSquare}
+                          label="Update Invoice Date"
+                          value={lead.updateInvoiceDate ? 'Yes' : 'No'}
+                          actionIcon={canManageInvoicingRules ? Edit : undefined}
+                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                        />
+                        <DetailItem
+                          icon={Mail}
+                          label="Invoice By Email"
+                          value={lead.invoiceByEmail ? 'Yes' : 'No'}
+                          actionIcon={canManageInvoicingRules ? Edit : undefined}
+                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                        />
+                        <DetailItem
+                          icon={CheckSquare}
+                          label="Exclude From Batch Printing"
+                          value={lead.excludeFromBatchPrinting ? 'Yes' : 'No'}
+                          actionIcon={canManageInvoicingRules ? Edit : undefined}
+                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                        />
+                        <DetailItem
+                          icon={CheckSquare}
+                          label="Exclude From Debtor Campaign"
+                          value={lead.excludeFromDebtorCampaign ? 'Yes' : 'No'}
+                          actionIcon={canManageInvoicingRules ? Edit : undefined}
+                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                        />
+                        <DetailItem
+                          icon={CheckSquare}
+                          label="Consolidated Invoices"
+                          value={lead.consolidatedInvoices ? 'Yes' : 'No'}
+                          actionIcon={canManageInvoicingRules ? Edit : undefined}
+                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                        />
+                        <DetailItem
+                          icon={CheckSquare}
+                          label="National Accounts"
+                          value={lead.nationalAccounts ? 'Yes' : 'No'}
+                          actionIcon={canManageInvoicingRules ? Edit : undefined}
+                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                        />
+                        <DetailItem
+                          icon={CheckSquare}
+                          label="Use HO's Name"
+                          value={lead.useHosName ? 'Yes' : 'No'}
                           actionIcon={canManageInvoicingRules ? Edit : undefined}
                           onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
                           actionClassName="text-primary hover:text-primary/80 h-6 w-6"
@@ -14618,7 +15232,20 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         onOpenChange={setIsRequestProfileChangeOpen}
         initialSection={requestProfileChangeSection}
       />
-      <EditPostalAddressDialog lead={lead} isOpen={isPostalAddressDialogOpen} onOpenChange={setIsPostalAddressDialogOpen} onLeadUpdated={(updates) => setLead(prev => ({ ...prev, ...updates }))} />
+      <RequestCompanyIdentityChangeDialog
+        company={lead}
+        isOpen={isRequestIdentityChangeOpen}
+        onOpenChange={setIsRequestIdentityChangeOpen}
+        initialFocus={requestIdentityChangeFocus}
+      />
+      <EditPostalAddressDialog
+        lead={lead}
+        isOpen={isPostalAddressDialogOpen}
+        onOpenChange={setIsPostalAddressDialogOpen}
+        onLeadUpdated={(updates) => setLead(prev => ({ ...prev, ...updates }))}
+        isCompany={isCompanyProfile}
+        onAddressesUpdated={handleAddressSaved}
+      />
       <SofDialog
         lead={lead}
         isOpen={isSofDialogOpen}
@@ -14632,7 +15259,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       <ManualSofUploadDialog lead={lead} isOpen={isManualSofUploadOpen} onOpenChange={setIsManualSofUploadOpen} onLeadUpdated={(updates) => setLead(prev => ({ ...prev, ...updates }))} />
       <ManageAdditionalAddressesDialog
         leadId={lead.id}
-        isCompany={false}
+        isCompany={isCompanyProfile}
         addressToEdit={additionalAddressToEdit}
         isOpen={isAdditionalAddressDialogOpen}
         onOpenChange={setIsAdditionalAddressDialogOpen}
@@ -14871,7 +15498,15 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
           />
         </DialogContent>
       </Dialog>
-      <Dialog open={!!contactToEdit} onOpenChange={(open) => !open && setContactToEdit(null)}>
+      <Dialog
+        open={!!contactToEdit}
+        onOpenChange={(open) => {
+          if (!open) {
+            setContactToEdit(null);
+            setEditContactPortalResult(null);
+          }
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Edit Contact</DialogTitle>
@@ -14880,6 +15515,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
             <EditContactForm
               leadId={lead.id}
               contact={contactToEdit}
+              isSignedCustomer={isCompanyProfile || isSignedCustomer(lead)}
+              portalAccessOverride={editContactPortalResult}
               onContactUpdated={(updated) => {
                 setLead(prev => {
                   const updatedContacts = prev.contacts ? prev.contacts.map(c => {
@@ -14891,7 +15528,10 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                 });
                 refreshLead(true);
               }}
-              onClose={() => setContactToEdit(null)}
+              onClose={() => {
+                setContactToEdit(null);
+                setEditContactPortalResult(null);
+              }}
               collectionName={isCompanyProfile ? 'companies' : 'leads'}
             />
           )}
@@ -14902,11 +15542,19 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
           <DialogHeader>
             <DialogTitle>Edit {isCompanyProfile ? 'Company' : 'Lead'} Details</DialogTitle>
           </DialogHeader>
-          <EditLeadForm lead={lead} onLeadUpdated={handleLeadUpdated} />
+          <EditLeadForm
+            lead={lead}
+            onLeadUpdated={handleLeadUpdated}
+            isSignedCustomer={isCompanyProfile || isSignedCustomer(lead)}
+            onRequestIdentityChange={() => {
+              setIsEditLeadDialogOpen(false);
+              openRequestIdentityChange('both');
+            }}
+          />
         </DialogContent>
       </Dialog>
       <Dialog open={isEditInvoicingRulesOpen} onOpenChange={setIsEditInvoicingRulesOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base font-bold text-slate-800">
               <Receipt className="w-4 h-4 text-[#095c7b]" />
@@ -15090,6 +15738,68 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                   </p>
                 </div>
               )}
+            </div>
+
+            <div className="pt-2 border-t border-slate-100 space-y-3">
+              <div>
+                <Label className="text-xs font-semibold text-slate-700">RTA - Display Name</Label>
+                <Input
+                  value={rtaDisplayNameDraft}
+                  onChange={e => setRtaDisplayNameDraft(e.target.value)}
+                  placeholder="e.g. Trax Distribution"
+                  className="h-8 text-xs mt-1 bg-white border-slate-300"
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <Label className="text-xs font-semibold text-slate-700">Invoice Method</Label>
+                  <Input
+                    value={invoiceMethodDraft}
+                    onChange={e => setInvoiceMethodDraft(e.target.value)}
+                    placeholder="e.g. Email"
+                    className="h-8 text-xs mt-1 bg-white border-slate-300"
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs font-semibold text-slate-700">Invoice Consolidation Method</Label>
+                  <Input
+                    value={invoiceConsolidationMethodDraft}
+                    onChange={e => setInvoiceConsolidationMethodDraft(e.target.value)}
+                    placeholder="Enter consolidation method"
+                    className="h-8 text-xs mt-1 bg-white border-slate-300"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                  <Checkbox checked={updateInvoiceDateDraft} onCheckedChange={c => setUpdateInvoiceDateDraft(!!c)} />
+                  <span>Update Invoice Date</span>
+                </label>
+                <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                  <Checkbox checked={invoiceByEmailDraft} onCheckedChange={c => setInvoiceByEmailDraft(!!c)} />
+                  <span>Invoice By Email</span>
+                </label>
+                <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                  <Checkbox checked={excludeFromBatchPrintingDraft} onCheckedChange={c => setExcludeFromBatchPrintingDraft(!!c)} />
+                  <span>Exclude From Batch Printing</span>
+                </label>
+                <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                  <Checkbox checked={excludeFromDebtorCampaignDraft} onCheckedChange={c => setExcludeFromDebtorCampaignDraft(!!c)} />
+                  <span>Exclude From Debtor Campaign</span>
+                </label>
+                <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                  <Checkbox checked={consolidatedInvoicesDraft} onCheckedChange={c => setConsolidatedInvoicesDraft(!!c)} />
+                  <span>Consolidated Invoices</span>
+                </label>
+                <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                  <Checkbox checked={nationalAccountsDraft} onCheckedChange={c => setNationalAccountsDraft(!!c)} />
+                  <span>National Accounts</span>
+                </label>
+                <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                  <Checkbox checked={useHosNameDraft} onCheckedChange={c => setUseHosNameDraft(!!c)} />
+                  <span>Use HO&apos;s Name</span>
+                </label>
+              </div>
             </div>
           </div>
 
@@ -16423,26 +17133,89 @@ function MergeDuplicatesDialog({
     return allCandidates.filter(c => c.id !== selectedTargetId && !selectedSourceIds.includes(c.id));
   }, [allCandidates, selectedTargetId, selectedSourceIds]);
 
+  const nonMasterCount = Math.max(0, allCandidates.length - 1);
+  const selectedNonMasterCount = selectedSourceIds.filter(id => id !== selectedTargetId).length;
+  const allDuplicatesSelected = nonMasterCount > 0 && selectedNonMasterCount === nonMasterCount;
+
+  const handleToggleAllDuplicates = () => {
+    if (allDuplicatesSelected) {
+      setSelectedSourceIds([]);
+    } else {
+      setSelectedSourceIds(allCandidates.filter(c => c.id !== selectedTargetId).map(c => c.id));
+    }
+  };
+
+  const getBucketDisplay = (rawBucket?: string | null) => {
+    const normalized = (rawBucket || 'outbound').trim().toLowerCase();
+    switch (normalized) {
+      case 'inbound':
+        return {
+          label: 'Inbound',
+          className: 'bg-sky-100 text-sky-900 border-sky-300',
+        };
+      case 'outbound':
+        return {
+          label: 'Outbound',
+          className: 'bg-slate-200/90 text-slate-900 border-slate-300',
+        };
+      case 'account_manager':
+      case 'account manager':
+        return {
+          label: 'Account Manager',
+          className: 'bg-violet-100 text-violet-900 border-violet-300',
+        };
+      case 'lpo_network':
+      case 'lpo network':
+      case 'lpo_plus':
+        return {
+          label: 'LPO Network',
+          className: 'bg-teal-100 text-teal-900 border-teal-300',
+        };
+      case 'multisite':
+      case 'multi_site':
+      case 'multi-site':
+        return {
+          label: 'Multi-Site',
+          className: 'bg-indigo-100 text-indigo-900 border-indigo-300',
+        };
+      case 'customer_service':
+      case 'cs':
+        return {
+          label: 'Customer Service',
+          className: 'bg-emerald-100 text-emerald-900 border-emerald-300',
+        };
+      default: {
+        const formatted = normalized
+          .replace(/[_-]+/g, ' ')
+          .replace(/\b\w/g, (ch) => ch.toUpperCase());
+        return {
+          label: formatted || 'Outbound',
+          className: 'bg-slate-200/90 text-slate-900 border-slate-300',
+        };
+      }
+    }
+  };
+
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-4xl bg-card border max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
+      <DialogContent className="w-[95vw] max-w-5xl bg-white border border-slate-200 p-0 gap-0 max-h-[90vh] flex flex-col overflow-hidden">
+        <DialogHeader className="px-6 pt-5 pb-4 border-b border-slate-200 bg-white shrink-0">
           <DialogTitle className="text-xl font-bold flex items-center gap-2 text-[#095c7b]">
-            <Building className="h-5 w-5" /> Compare &amp; Merge Duplicate Leads
+            <GitMerge className="h-5 w-5 shrink-0" /> Compare &amp; Merge Duplicate Leads
           </DialogTitle>
-          <DialogDescription>
+          <DialogDescription className="text-xs sm:text-sm text-slate-600 leading-relaxed">
             Review candidate lead records below. Choose which lead to retain as Master and select which duplicate leads to merge into it. Subcollection records (contacts, activities, notes, tasks, transcripts, emails, LocalMile jobs) and associated LocalMile Plus database accounts will be merged into the Master record — the Master lead&apos;s main collection fields will remain unchanged.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="py-4 space-y-4">
-          <div className="space-y-2 p-3 bg-slate-50 border rounded-xl">
+        <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4 bg-slate-50/70">
+          <div className="space-y-2 p-3 bg-white border border-slate-200 rounded-xl shadow-xs">
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-              <div className="flex-1 flex items-center gap-2 bg-white px-3 py-1.5 border rounded-lg">
-                <Search className="h-4 w-4 text-slate-400 shrink-0" />
+              <div className="flex-1 flex items-center gap-2 bg-slate-50 px-3 py-1.5 border border-slate-200 rounded-lg focus-within:border-[#095c7b] focus-within:bg-white transition-colors">
+                <Search className="h-4 w-4 text-slate-500 shrink-0" />
                 <input
                   type="text"
-                  className="w-full text-xs outline-none bg-transparent"
+                  className="w-full text-xs text-slate-900 placeholder:text-slate-500 outline-none bg-transparent"
                   placeholder="Search & add candidate lead by ID, URL, Prospect+ ID, or company name..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
@@ -16460,15 +17233,15 @@ function MergeDuplicatesDialog({
               </Button>
             </div>
             {searchResults.length > 0 && (
-              <div className="bg-white border rounded-lg divide-y max-h-48 overflow-y-auto">
+              <div className="bg-white border border-slate-200 rounded-lg divide-y max-h-48 overflow-y-auto">
                 {searchResults.map((res) => (
                   <div
                     key={res.id}
                     className="flex items-center justify-between gap-2 px-3 py-2 text-xs hover:bg-slate-50"
                   >
                     <div className="min-w-0">
-                      <p className="font-semibold text-slate-800 truncate">{res.title}</p>
-                      <p className="text-[11px] text-slate-500 truncate">
+                      <p className="font-semibold text-slate-900 break-words">{res.title}</p>
+                      <p className="text-[11px] text-slate-600 truncate">
                         ID: {res.id}{res.description ? ` • ${res.description}` : ''}
                       </p>
                     </div>
@@ -16478,7 +17251,7 @@ function MergeDuplicatesDialog({
                       variant="outline"
                       disabled={addingLeadId === res.id}
                       onClick={() => handleSelectSearchResult(res.id)}
-                      className="h-7 px-2.5 text-[11px] shrink-0 border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/10"
+                      className="h-7 px-2.5 text-[11px] shrink-0 border-[#095c7b]/40 text-[#095c7b] hover:bg-[#095c7b]/10"
                     >
                       {addingLeadId === res.id ? <Loader className="h-3 w-3 animate-spin" /> : <Plus className="mr-1 h-3 w-3" />}
                       Add
@@ -16489,75 +17262,145 @@ function MergeDuplicatesDialog({
             )}
           </div>
 
-          <div className="flex items-center justify-between">
-            <Label className="font-bold text-sm text-slate-800">Select Master Record &amp; Choose Leads to Merge</Label>
-            <span className="text-xs text-slate-500">
-              {selectedSourceIds.length} of {allCandidates.length - 1} duplicate(s) selected
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Label className="font-bold text-sm text-slate-900">Select Master Record &amp; Choose Leads to Merge</Label>
+            <div className="flex items-center gap-3">
+              <span className="text-xs font-medium text-slate-700 tabular-nums">
+                {selectedNonMasterCount} of {nonMasterCount} duplicate(s) selected
+              </span>
+              {nonMasterCount > 1 && (
+                <button
+                  type="button"
+                  onClick={handleToggleAllDuplicates}
+                  className="text-xs font-semibold text-[#095c7b] hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] rounded px-1"
+                >
+                  {allDuplicatesSelected ? 'Deselect all' : 'Select all'}
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Side-by-side Comparative Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
             {allCandidates.map((cand) => {
               const isMaster = selectedTargetId === cand.id;
               const isSourceSelected = !isMaster && selectedSourceIds.includes(cand.id);
               const isCurrent = cand.id === currentLead.id;
               const addr = cand.address || (cand as any);
+              const statusLabel = cand.status || safeGetStatus((cand as any).customerStatus) || 'Unknown';
+              const bucketInfo = getBucketDisplay(cand.bucket);
+              const phoneValue = cand.customerPhone || cand.contacts?.find((c: any) => c.isPrimary)?.phone || cand.contacts?.[0]?.phone || (cand as any).phone || (cand as any).contactPhone || 'No Phone';
+              const emailValue = cand.customerServiceEmail || cand.contacts?.find((c: any) => c.isPrimary)?.email || cand.contacts?.[0]?.email || (cand as any).email || (cand as any).contactEmail || 'No Email';
 
               return (
                 <div
                   key={cand.id}
-                  className={`rounded-xl border p-4 transition-all flex flex-col justify-between space-y-3 ${isMaster
-                    ? 'border-[#095c7b] bg-[#095c7b]/5 ring-2 ring-[#095c7b]/30 shadow-sm'
+                  className={`rounded-xl border p-4 transition-colors flex flex-col justify-between gap-3 bg-white ${isMaster
+                    ? 'border-2 border-[#095c7b] shadow-sm'
                     : isSourceSelected
-                      ? 'border-amber-300 bg-amber-50/40 shadow-xs'
-                      : 'border-slate-200 bg-slate-50/60 opacity-80'
+                      ? 'border-amber-400 bg-amber-50/30 shadow-xs'
+                      : 'border-slate-200 bg-white'
                     }`}
                 >
-                  <div className="space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2">
+                  <div className="space-y-2.5">
+                    {/* Top Control & Context Strip */}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
                         {isMaster ? (
                           <input
                             type="radio"
                             name="selected-master-lead"
                             checked={true}
                             readOnly
-                            className="h-4 w-4 text-[#095c7b] focus:ring-[#095c7b]"
+                            aria-label={`Master record: ${cand.companyName}`}
+                            className="h-4 w-4 shrink-0 text-[#095c7b] accent-[#095c7b] focus:ring-[#095c7b]"
                           />
                         ) : (
                           <Checkbox
                             id={`cand-check-${cand.id}`}
                             checked={isSourceSelected}
                             onCheckedChange={() => toggleCandidateForMerge(cand.id)}
+                            aria-label={`Select ${cand.companyName} to merge`}
                           />
                         )}
-                        <span className="font-bold text-sm text-slate-800 line-clamp-1">{cand.companyName}</span>
+                        <span
+                          className={`text-[11px] font-semibold uppercase tracking-wide ${isMaster
+                            ? 'text-[#095c7b]'
+                            : isSourceSelected
+                              ? 'text-amber-900'
+                              : 'text-slate-600'
+                            }`}
+                        >
+                          {isMaster ? 'Master' : isSourceSelected ? 'To Merge' : 'Excluded'}
+                        </span>
                       </div>
                       {isCurrent && (
-                        <Badge variant="secondary" className="text-[10px] shrink-0">Current View</Badge>
+                        <span className="inline-flex items-center rounded-full bg-[#095c7b] px-2.5 py-0.5 text-[10px] font-semibold text-white shrink-0">
+                          Current View
+                        </span>
                       )}
                     </div>
 
-                    <div className="flex flex-wrap gap-1 pt-1">
-                      <Badge variant="outline" className="text-[10px] capitalize">{cand.status || safeGetStatus((cand as any).customerStatus)}</Badge>
-                      <Badge variant="secondary" className="text-[10px] uppercase bg-slate-100">{cand.bucket || 'outbound'}</Badge>
+                    {/* Full Company Name — never truncated */}
+                    <h3 className="text-sm font-bold leading-snug text-slate-900 break-words">
+                      {cand.companyName || 'Unnamed Lead'}
+                    </h3>
+
+                    {/* Status & High-Contrast Bucket Pills */}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="inline-flex items-center rounded-md border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-800 capitalize">
+                        {statusLabel}
+                      </span>
+                      <span
+                        title={`Bucket: ${bucketInfo.label}`}
+                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${bucketInfo.className}`}
+                      >
+                        <Layers className="h-3 w-3 shrink-0 opacity-80" />
+                        {bucketInfo.label}
+                      </span>
                     </div>
 
-                    <div className="text-xs text-slate-600 space-y-1 pt-2 border-t text-[11px]">
-                      <p className="flex items-center gap-1.5"><Building className="h-3.5 w-3.5 text-slate-400 shrink-0" /> <span className="truncate">{cand.abn ? `ABN: ${cand.abn}` : 'No ABN'}</span></p>
-                      <p className="flex items-start gap-1.5"><MapPin className="h-3.5 w-3.5 text-slate-400 shrink-0 mt-0.5" /> <span className="line-clamp-2">{addr?.street || 'No Street'}, {addr?.city || 'No City'} {addr?.state || ''} {addr?.zip || ''}</span></p>
-                      <p className="flex items-center gap-1.5"><Phone className="h-3.5 w-3.5 text-slate-400 shrink-0" /> <span className="truncate">{cand.customerPhone || cand.contacts?.find((c: any) => c.isPrimary)?.phone || cand.contacts?.[0]?.phone || (cand as any).phone || (cand as any).contactPhone || 'No Phone'}</span></p>
-                      <p className="flex items-center gap-1.5"><Mail className="h-3.5 w-3.5 text-slate-400 shrink-0" /> <span className="truncate">{cand.customerServiceEmail || cand.contacts?.find((c: any) => c.isPrimary)?.email || cand.contacts?.[0]?.email || (cand as any).email || (cand as any).contactEmail || 'No Email'}</span></p>
-                      <p className="flex items-center gap-1.5"><CalendarIcon className="h-3.5 w-3.5 text-slate-400 shrink-0" /> <span>Created: {cand.dateLeadEntered ? new Date(cand.dateLeadEntered).toLocaleDateString() : 'Unknown'}</span></p>
+                    {/* Lead Metadata */}
+                    <div className="text-[11px] text-slate-700 space-y-1.5 pt-2.5 border-t border-slate-200/80">
+                      <p className="flex items-center gap-1.5">
+                        <Building className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+                        <span className="tabular-nums truncate" title={cand.abn ? `ABN: ${cand.abn}` : 'No ABN'}>
+                          {cand.abn ? `ABN: ${cand.abn}` : 'No ABN'}
+                        </span>
+                      </p>
+                      <p className="flex items-start gap-1.5">
+                        <MapPin className="h-3.5 w-3.5 text-slate-500 shrink-0 mt-0.5" />
+                        <span className="leading-relaxed break-words">
+                          {addr?.street || 'No Street'}, {addr?.city || 'No City'} {addr?.state || ''} {addr?.zip || ''}
+                        </span>
+                      </p>
+                      <p className="flex items-center gap-1.5">
+                        <Phone className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+                        <span className="tabular-nums truncate" title={phoneValue}>{phoneValue}</span>
+                      </p>
+                      <p className="flex items-center gap-1.5">
+                        <Mail className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+                        <span className="truncate" title={emailValue}>{emailValue}</span>
+                      </p>
+                      <p className="flex items-center gap-1.5">
+                        <CalendarIcon className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+                        <span className="tabular-nums">
+                          Created: {cand.dateLeadEntered ? new Date(cand.dateLeadEntered).toLocaleDateString() : 'Unknown'}
+                        </span>
+                      </p>
                     </div>
                   </div>
 
-                  <div className="pt-2 flex flex-col gap-1.5">
+                  {/* Card Action Footer */}
+                  <div className="pt-2 border-t border-slate-100 flex flex-col gap-1.5">
                     {isMaster ? (
                       <div className="space-y-1">
-                        <Badge className="w-full justify-center bg-[#095c7b] text-white py-1">Retain as Master</Badge>
-                        <span className="text-[10px] text-slate-500 font-medium block text-center">Main fields remain unchanged</span>
+                        <div className="w-full rounded-md bg-[#095c7b] text-white py-1.5 px-3 text-xs font-semibold text-center">
+                          Retain as Master
+                        </div>
+                        <span className="text-[11px] text-slate-600 font-medium block text-center">
+                          Main fields remain unchanged
+                        </span>
                       </div>
                     ) : (
                       <div className="space-y-1.5">
@@ -16567,8 +17410,8 @@ function MergeDuplicatesDialog({
                           size="sm"
                           onClick={(e) => toggleCandidateForMerge(cand.id, e)}
                           className={`w-full text-xs font-semibold ${isSourceSelected
-                            ? 'border-amber-400 bg-amber-100/70 text-amber-900 hover:bg-amber-200/70'
-                            : 'border-slate-300 text-slate-600 hover:bg-slate-100'
+                            ? 'border-amber-400 bg-amber-100 text-amber-950 hover:bg-amber-200/80'
+                            : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
                             }`}
                         >
                           {isSourceSelected ? '✓ Selected to Merge' : '+ Include in Merge'}
@@ -16578,7 +17421,7 @@ function MergeDuplicatesDialog({
                           variant="ghost"
                           size="sm"
                           onClick={(e) => handleSelectMaster(cand.id, e)}
-                          className="w-full text-[11px] h-7 text-slate-500 hover:text-[#095c7b] hover:bg-[#095c7b]/10"
+                          className="w-full text-xs h-7 text-slate-700 hover:text-[#095c7b] hover:bg-[#095c7b]/10"
                         >
                           Set as Master instead
                         </Button>
@@ -16591,11 +17434,11 @@ function MergeDuplicatesDialog({
           </div>
 
           {selectedLead && (
-            <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 space-y-1.5">
-              <p className="font-bold flex items-center gap-1 text-sm text-amber-950">
-                <AlertCircle className="h-4 w-4 text-amber-700" /> Merge Action Summary
+            <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-950 space-y-1.5">
+              <p className="font-bold flex items-center gap-1.5 text-sm text-amber-950">
+                <AlertCircle className="h-4 w-4 text-amber-700 shrink-0" /> Merge Action Summary
               </p>
-              <p>• Master Lead: <strong>{selectedLead.companyName}</strong> (ID: <code className="text-[10px] bg-amber-100 px-1 rounded">{selectedLead.id}</code>). <strong>Main lead fields will remain unchanged.</strong></p>
+              <p>• Master Lead: <strong>{selectedLead.companyName}</strong> (ID: <code className="text-[11px] bg-amber-100 px-1.5 py-0.5 rounded">{selectedLead.id}</code>). <strong>Main lead fields will remain unchanged.</strong></p>
 
               {selectedSourcesList.length > 0 ? (
                 <p>• <strong>{selectedSourcesList.length} Duplicate Lead(s) to Merge:</strong> {selectedSourcesList.map(s => s.companyName).join(', ')}. Subcollection records and any associated LocalMile Plus database accounts will be transferred into the Master lead, and these source lead records will be deleted.</p>
@@ -16604,16 +17447,16 @@ function MergeDuplicatesDialog({
               )}
 
               {excludedSourcesList.length > 0 && (
-                <p className="text-slate-600">• <strong>{excludedSourcesList.length} Candidate Lead(s) Excluded:</strong> {excludedSourcesList.map(s => s.companyName).join(', ')}. These records will remain unchanged as separate leads.</p>
+                <p className="text-slate-700">• <strong>{excludedSourcesList.length} Candidate Lead(s) Excluded:</strong> {excludedSourcesList.map(s => s.companyName).join(', ')}. These records will remain unchanged as separate leads.</p>
               )}
             </div>
           )}
         </div>
 
-        <DialogFooter className="flex flex-col sm:flex-row justify-between items-center gap-2 border-t pt-3">
+        <DialogFooter className="px-6 py-3.5 border-t border-slate-200 bg-white shrink-0 flex flex-col sm:flex-row sm:justify-between items-center gap-2">
           <Button
             variant="outline"
-            className="text-slate-600 font-semibold"
+            className="text-slate-700 border-slate-300 font-semibold w-full sm:w-auto"
             onClick={handleDismiss}
             disabled={isMerging || isDismissing}
           >
@@ -16626,11 +17469,11 @@ function MergeDuplicatesDialog({
             </Button>
             <Button
               onClick={handleMerge}
-              disabled={isMerging || isDismissing || selectedSourceIds.filter(id => id !== selectedTargetId).length === 0}
+              disabled={isMerging || isDismissing || selectedNonMasterCount === 0}
               className="bg-amber-600 hover:bg-amber-700 text-white font-semibold"
             >
               {isMerging ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              Confirm Merge ({selectedSourceIds.filter(id => id !== selectedTargetId).length})
+              Confirm Merge ({selectedNonMasterCount})
             </Button>
           </div>
         </DialogFooter>

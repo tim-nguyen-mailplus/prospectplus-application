@@ -231,19 +231,22 @@ export function getNearbyBanks(lead: any, partnerLocations: any[]): BankLocation
 }
 
 /**
- * Saves or updates a tagged address (e.g. 'EB/CB Bank' or 'H2H Address') for a lead in subcollection `leads/{leadId}/addresses`
+ * Saves or updates a tagged address (e.g. 'EB/CB Bank' or 'H2H Address') for a lead or company in subcollection `{colName}/{leadId}/addresses`
  */
 export async function saveOrUpdateTaggedAddress(
   leadId: string,
-  addressData: Partial<Address> & { tag: 'EB/CB Bank' | 'H2H Address'; [key: string]: any }
+  addressData: Partial<Address> & { tag: 'EB/CB Bank' | 'H2H Address'; [key: string]: any },
+  isCompany: boolean = false
 ): Promise<string> {
   if (!leadId) return '';
-  const addressesRef = collection(firestore, 'leads', leadId, 'addresses');
+  const colName = isCompany ? 'companies' : 'leads';
+  const addressesRef = collection(firestore, colName, leadId, 'addresses');
   const q = query(addressesRef, where('tag', '==', addressData.tag));
   const existingSnap = await getDocs(q);
 
   const payload = {
     tag: addressData.tag,
+    attention: addressData.attention || '',
     address1: addressData.address1 || '',
     street: addressData.street || addressData.address1 || '',
     city: addressData.city || addressData.suburb || '',
@@ -258,7 +261,7 @@ export async function saveOrUpdateTaggedAddress(
   };
 
   if (!existingSnap.empty) {
-    const existingDocRef = doc(firestore, 'leads', leadId, 'addresses', existingSnap.docs[0].id);
+    const existingDocRef = doc(firestore, colName, leadId, 'addresses', existingSnap.docs[0].id);
     await updateDoc(existingDocRef, payload);
     return existingSnap.docs[0].id;
   } else {

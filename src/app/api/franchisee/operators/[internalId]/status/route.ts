@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import { Operator } from '@/lib/types';
+import { operatorMatchesFranchisee } from '@/lib/operator-franchisee-utils';
+import { resolveFranchiseeAliasesAdmin } from '@/lib/operator-server-utils';
 import { sendOperatorInactivatedEmail } from '@/lib/operator-notification-email';
 import { resolveImpersonatedUid } from '@/lib/api-auth';
 
@@ -158,21 +160,27 @@ export async function PATCH(
 
     const existingData = opDocSnap.data() as Operator;
     const opFranchiseeId = String(existingData.mainFranchiseeId || '');
-    const opLinkedIds = Array.isArray(existingData.linkedFranchiseeIds)
-      ? existingData.linkedFranchiseeIds.map(String)
-      : [];
 
     // Verify caller is authorized for this operator's franchisee
-    const userAllowedIds = new Set<string>();
-    if (user.franchiseeId) userAllowedIds.add(String(user.franchiseeId));
-    (user.linkedFranchisees || []).forEach((f) => {
-      if (f.franchiseeId) userAllowedIds.add(String(f.franchiseeId));
-    });
+    let isAuthorizedTerritory = user.isAdmin;
+    if (!isAuthorizedTerritory) {
+      const userAllowedIds = new Set<string>();
+      const userAllowedNames = new Set<string>();
+      if (user.franchiseeId) userAllowedIds.add(String(user.franchiseeId));
+      if (user.franchiseeName) userAllowedNames.add(String(user.franchiseeName).trim().toLowerCase());
+      (user.linkedFranchisees || []).forEach((f) => {
+        if (f.franchiseeId) userAllowedIds.add(String(f.franchiseeId));
+        if (f.franchiseeName) userAllowedNames.add(String(f.franchiseeName).trim().toLowerCase());
+      });
 
-    const isAuthorizedTerritory =
-      user.isAdmin ||
-      userAllowedIds.has(opFranchiseeId) ||
-      opLinkedIds.some((id) => userAllowedIds.has(id));
+      const { targetIds, targetNamesLower } = await resolveFranchiseeAliasesAdmin(
+        db,
+        userAllowedIds,
+        user.franchiseeName
+      );
+      userAllowedNames.forEach((n) => targetNamesLower.add(n));
+      isAuthorizedTerritory = operatorMatchesFranchisee(existingData, targetIds, targetNamesLower);
+    }
 
     if (!isAuthorizedTerritory) {
       return NextResponse.json(

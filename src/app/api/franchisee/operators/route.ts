@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import { Operator } from '@/lib/types';
+import { fetchOperatorsForFranchiseesAdmin } from '@/lib/operator-server-utils';
 import { sendOperatorAddedEmail } from '@/lib/operator-notification-email';
 import { resolveImpersonatedUid } from '@/lib/api-auth';
 
@@ -152,7 +153,7 @@ export async function GET(req: Request) {
       );
     }
 
-    // Query operators for the territory
+    // Query operators for the territory (handles multi-franchisee, comma-separated, and name-based links)
     const candidateIds = new Set<string>();
     if (targetFranId) {
       candidateIds.add(targetFranId);
@@ -161,37 +162,12 @@ export async function GET(req: Request) {
       allowedIds.forEach((id) => candidateIds.add(id));
     }
 
-    const operatorsMap = new Map<string, Operator>();
-
-    for (const cid of candidateIds) {
-      if (!cid) continue;
-      const [mainSnap, linkedSnap] = await Promise.all([
-        db.collection('operators').where('mainFranchiseeId', '==', cid).get(),
-        db.collection('operators').where('linkedFranchiseeIds', 'array-contains', cid).get(),
-      ]);
-
-      mainSnap.docs.forEach((docSnap) => {
-        operatorsMap.set(docSnap.id, {
-          internalId: docSnap.id,
-          ...(docSnap.data() as any),
-        } as Operator);
-      });
-
-      linkedSnap.docs.forEach((docSnap) => {
-        operatorsMap.set(docSnap.id, {
-          internalId: docSnap.id,
-          ...(docSnap.data() as any),
-        } as Operator);
-      });
-    }
-
-    const operatorsList = Array.from(operatorsMap.values()).sort((a, b) => {
-      const nameA = `${a.givenNames || ''} ${a.surname || ''}`.trim();
-      const nameB = `${b.givenNames || ''} ${b.surname || ''}`.trim();
-      return nameA.localeCompare(nameB);
-    });
-
     const franchiseeName = await resolveFranchiseeName(targetFranId, user.franchiseeName);
+    const operatorsList = await fetchOperatorsForFranchiseesAdmin(
+      db,
+      candidateIds,
+      targetFranId ? franchiseeName : undefined
+    );
 
     return NextResponse.json({
       success: true,

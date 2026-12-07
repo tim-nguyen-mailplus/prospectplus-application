@@ -22,13 +22,14 @@ import {
 } from "@/components/ui/select"
 import { useToast } from "@/hooks/use-toast"
 import { useAuth } from "@/hooks/use-auth"
+import { canEditSignedCustomerIdentity } from "@/lib/lead-permissions"
 import { updateLeadDetails, logActivity } from "@/services/firebase"
 import { sendCompanyCustomerUpdateToNetSuite } from "@/services/netsuite"
 import type { Lead, Address } from "@/lib/types"
 import { industryCategories } from "@/lib/constants"
 import { ScrollArea } from "./ui/scroll-area"
 import { validateABN } from "@/lib/utils"
-import { Headphones, Receipt, Phone, Mail } from "lucide-react"
+import { Headphones, Receipt, Phone, Mail, Lock } from "lucide-react"
 
 const formSchema = z.object({
   companyName: z.string().min(1, "Company name is required"),
@@ -58,11 +59,20 @@ const formSchema = z.object({
 interface EditLeadFormProps {
   lead: Lead
   onLeadUpdated: (lead: Partial<Lead>, oldLead: Lead) => void
+  isSignedCustomer?: boolean
+  onRequestIdentityChange?: () => void
 }
 
-export function EditLeadForm({ lead, onLeadUpdated }: EditLeadFormProps) {
+export function EditLeadForm({
+  lead,
+  onLeadUpdated,
+  isSignedCustomer = false,
+  onRequestIdentityChange,
+}: EditLeadFormProps) {
   const { toast } = useToast()
-  const { user, userProfile } = useAuth()
+  const { user, userProfile, isSuperAdmin } = useAuth()
+  const isIdentityLocked =
+    Boolean(isSignedCustomer) && !canEditSignedCustomerIdentity(userProfile, isSuperAdmin)
 
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
@@ -81,34 +91,42 @@ export function EditLeadForm({ lead, onLeadUpdated }: EditLeadFormProps) {
 
   async function onSubmit(values: z.infer<typeof formSchema>) {
     try {
+      const effectiveValues = isIdentityLocked
+        ? {
+            ...values,
+            companyName: lead.companyName,
+            abn: lead.abn ?? '',
+          }
+        : values;
+
       // Record activity log detailing changed fields before calling APIs
       const changes: string[] = [];
-      if (values.companyName && values.companyName !== lead.companyName) {
-        changes.push(`Company Name ("${lead.companyName || 'None'}" → "${values.companyName}")`);
+      if (effectiveValues.companyName && effectiveValues.companyName !== lead.companyName) {
+        changes.push(`Company Name ("${lead.companyName || 'None'}" → "${effectiveValues.companyName}")`);
       }
-      if ((values.customerEmail ?? '') !== (lead.customerEmail ?? '')) {
-        changes.push(`Accounts Email ("${lead.customerEmail || 'None'}" → "${values.customerEmail || 'None'}")`);
+      if ((effectiveValues.customerEmail ?? '') !== (lead.customerEmail ?? '')) {
+        changes.push(`Accounts Email ("${lead.customerEmail || 'None'}" → "${effectiveValues.customerEmail || 'None'}")`);
       }
-      if (values.customerServiceEmail !== (lead.customerServiceEmail ?? '')) {
-        changes.push(`Service Email ("${lead.customerServiceEmail || 'None'}" → "${values.customerServiceEmail || 'None'}")`);
+      if (effectiveValues.customerServiceEmail !== (lead.customerServiceEmail ?? '')) {
+        changes.push(`Service Email ("${lead.customerServiceEmail || 'None'}" → "${effectiveValues.customerServiceEmail || 'None'}")`);
       }
-      if (values.customerPhone !== (lead.customerPhone ?? '')) {
-        changes.push(`Phone ("${lead.customerPhone || 'None'}" → "${values.customerPhone || 'None'}")`);
+      if (effectiveValues.customerPhone !== (lead.customerPhone ?? '')) {
+        changes.push(`Phone ("${lead.customerPhone || 'None'}" → "${effectiveValues.customerPhone || 'None'}")`);
       }
-      if ((values.accountsPhone ?? '') !== (lead.accountsPhone ?? '')) {
-        changes.push(`Accounts Phone ("${lead.accountsPhone || 'None'}" → "${values.accountsPhone || 'None'}")`);
+      if ((effectiveValues.accountsPhone ?? '') !== (lead.accountsPhone ?? '')) {
+        changes.push(`Accounts Phone ("${lead.accountsPhone || 'None'}" → "${effectiveValues.accountsPhone || 'None'}")`);
       }
-      if (values.websiteUrl !== (lead.websiteUrl ?? '')) {
-        changes.push(`Website ("${lead.websiteUrl || 'None'}" → "${values.websiteUrl || 'None'}")`);
+      if (effectiveValues.websiteUrl !== (lead.websiteUrl ?? '')) {
+        changes.push(`Website ("${lead.websiteUrl || 'None'}" → "${effectiveValues.websiteUrl || 'None'}")`);
       }
-      if (values.industryCategory !== (lead.industryCategory ?? '')) {
-        changes.push(`Industry ("${lead.industryCategory || 'None'}" → "${values.industryCategory || 'None'}")`);
+      if (effectiveValues.industryCategory !== (lead.industryCategory ?? '')) {
+        changes.push(`Industry ("${lead.industryCategory || 'None'}" → "${effectiveValues.industryCategory || 'None'}")`);
       }
-      if (values.leadType !== (lead.leadType ?? '')) {
-        changes.push(`Lead Type ("${lead.leadType || 'None'}" → "${values.leadType || 'None'}")`);
+      if (effectiveValues.leadType !== (lead.leadType ?? '')) {
+        changes.push(`Lead Type ("${lead.leadType || 'None'}" → "${effectiveValues.leadType || 'None'}")`);
       }
-      if (values.abn !== (lead.abn ?? '')) {
-        changes.push(`ABN ("${lead.abn || 'None'}" → "${values.abn || 'None'}")`);
+      if (effectiveValues.abn !== (lead.abn ?? '')) {
+        changes.push(`ABN ("${lead.abn || 'None'}" → "${effectiveValues.abn || 'None'}")`);
       }
 
       if (changes.length > 0) {
@@ -122,23 +140,23 @@ export function EditLeadForm({ lead, onLeadUpdated }: EditLeadFormProps) {
         }
       }
 
-      await updateLeadDetails(lead.id, lead, values);
-      onLeadUpdated(values, lead);
+      await updateLeadDetails(lead.id, lead, effectiveValues);
+      onLeadUpdated(effectiveValues, lead);
 
       // Call NetSuite Customer Update (Script 1900 - operation: updateCustomer)
       const nsCustomerResult = await sendCompanyCustomerUpdateToNetSuite({
         internalId: lead.id,
-        companyName: values.companyName || lead.companyName || '',
-        email: values.customerServiceEmail ?? lead.customerServiceEmail ?? '',
-        serviceEmail: values.customerServiceEmail ?? lead.customerServiceEmail ?? '',
-        accountsEmail: values.customerEmail ?? lead.customerEmail ?? '',
-        phone: values.customerPhone ?? lead.customerPhone ?? '',
-        accountsPhone: values.accountsPhone ?? lead.accountsPhone ?? '',
-        website: values.websiteUrl ?? lead.websiteUrl ?? '',
-        industry: values.industryCategory ?? lead.industryCategory ?? '',
+        companyName: effectiveValues.companyName || lead.companyName || '',
+        email: effectiveValues.customerServiceEmail ?? lead.customerServiceEmail ?? '',
+        serviceEmail: effectiveValues.customerServiceEmail ?? lead.customerServiceEmail ?? '',
+        accountsEmail: effectiveValues.customerEmail ?? lead.customerEmail ?? '',
+        phone: effectiveValues.customerPhone ?? lead.customerPhone ?? '',
+        accountsPhone: effectiveValues.accountsPhone ?? lead.accountsPhone ?? '',
+        website: effectiveValues.websiteUrl ?? lead.websiteUrl ?? '',
+        industry: effectiveValues.industryCategory ?? lead.industryCategory ?? '',
         franchiseeId: lead.franchisee_id ?? lead.franchisee ?? '',
         prospectPlusId: lead.id,
-        abn: values.abn ?? lead.abn ?? '',
+        abn: effectiveValues.abn ?? lead.abn ?? '',
         userEmail: user?.email || userProfile?.email || undefined,
       });
 
@@ -170,14 +188,44 @@ export function EditLeadForm({ lead, onLeadUpdated }: EditLeadFormProps) {
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
         <ScrollArea className="max-h-[60vh] pr-4">
           <div className="space-y-4">
+            {isIdentityLocked && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50/90 p-3 text-xs text-amber-900 space-y-2">
+                <div className="flex items-start gap-2">
+                  <Lock className="h-3.5 w-3.5 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>
+                    Company Name and ABN on signed customers can only be edited by{' '}
+                    <strong>Admins</strong> and <strong>SuperAdmins</strong>.
+                  </span>
+                </div>
+                {onRequestIdentityChange && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={onRequestIdentityChange}
+                    className="h-7 text-xs bg-white border-amber-300 text-[#095c7b] hover:bg-amber-100/60"
+                  >
+                    <Mail className="h-3 w-3 mr-1.5" aria-hidden="true" />
+                    Request Name / ABN Change to IT
+                  </Button>
+                )}
+              </div>
+            )}
             <FormField
               control={form.control}
               name="companyName"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Company Name</FormLabel>
+                  <FormLabel className="flex items-center gap-1.5">
+                    Company Name
+                    {isIdentityLocked && (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-medium text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded">
+                        <Lock className="h-2.5 w-2.5" aria-hidden="true" /> Admins only
+                      </span>
+                    )}
+                  </FormLabel>
                   <FormControl>
-                    <Input placeholder="Acme Inc." {...field} />
+                    <Input placeholder="Acme Inc." disabled={isIdentityLocked} {...field} />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -290,9 +338,16 @@ export function EditLeadForm({ lead, onLeadUpdated }: EditLeadFormProps) {
               name="abn"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>ABN</FormLabel>
+                  <FormLabel className="flex items-center gap-1.5">
+                    ABN
+                    {isIdentityLocked && (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-medium text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded">
+                        <Lock className="h-2.5 w-2.5" aria-hidden="true" /> Admins only
+                      </span>
+                    )}
+                  </FormLabel>
                   <FormControl>
-                    <Input placeholder="11 digits" {...field} />
+                    <Input placeholder="11 digits" disabled={isIdentityLocked} {...field} />
                   </FormControl>
                   <FormMessage />
                 </FormItem>

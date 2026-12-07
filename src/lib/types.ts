@@ -252,10 +252,12 @@ export interface Contact {
   createPasswordEmailSent?: boolean;
   shipmateStatus?: 'Activated' | 'Password Sent' | 'No Access';
   shipmateCheckedAt?: string;
+  shipmateGrantedAt?: string;
   linkedinUrl?: string;
 }
 
 export interface Address {
+  attention?: string;
   address1?: string; // For Suite/Level/Unit
   street: string
   city: string
@@ -928,6 +930,13 @@ export interface Lead {
   isLpoLead?: boolean;
   lpoLeadId?: string;
   linkedLpoLeadId?: string;
+  ausPostParentLpoId?: string;
+  parent_lpo_id?: string;
+  linkedFranchiseeIds?: string[];
+  linkedFranchisees?: any[];
+  notUsingLpoPlus?: boolean;
+  not_using_lpo_plus?: boolean;
+  franchiseeInternalId?: string;
   lpoLeadName?: string;
   lpoName?: string;
   createdParentLeadId?: string;
@@ -946,6 +955,16 @@ export interface Lead {
   fixedFuelSurcharge?: boolean;
   requiresPortalInvoiceSubmission?: boolean;
   invoicePortalUrl?: string;
+  rtaDisplayName?: string;
+  updateInvoiceDate?: boolean;
+  invoiceMethod?: string;
+  invoiceConsolidationMethod?: string;
+  invoiceByEmail?: boolean;
+  excludeFromBatchPrinting?: boolean;
+  excludeFromDebtorCampaign?: boolean;
+  consolidatedInvoices?: boolean;
+  nationalAccounts?: boolean;
+  useHosName?: boolean;
   ampoRate?: number;
   pmpoRate?: number;
   packageRate?: number;

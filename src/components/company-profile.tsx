@@ -62,6 +62,7 @@ import {
   X,
   Power,
   PowerOff,
+  CheckSquare,
 } from 'lucide-react'
 import { RtaShipMateStatusDialog } from '@/components/rta-shipmate-status-dialog'
 import { canManageRtaCustomerStatus, isFranchiseeRole } from '@/lib/lead-permissions'
@@ -100,13 +101,15 @@ import { LogNoteDialog } from './log-note-dialog'
 import { LossReasonPicker } from './loss-reason-picker'
 import { collection, getDocs, orderBy, query, doc, getDoc, setDoc, where, onSnapshot, updateDoc, addDoc, serverTimestamp } from 'firebase/firestore'
 import { firestore } from '@/lib/firebase'
-import { canEditSignedCustomerAddress, canFranchiseeAccessLead, canChangeFranchisee, isSignedOrWonCompany, canEditCompanyInvoicingAndFuelRules } from '@/lib/lead-permissions'
+import { canEditSignedCustomerAddress, canEditSignedCustomerIdentity, canFranchiseeAccessLead, canChangeFranchisee, isSignedOrWonCompany, canEditCompanyInvoicingAndFuelRules } from '@/lib/lead-permissions'
 import { sendCompanyCustomerUpdateToNetSuite } from '@/services/netsuite'
 import { AccessDenied } from '@/components/access-denied'
 import { RequestAddressChangeDialog } from '@/components/request-address-change-dialog'
+import { RequestCompanyIdentityChangeDialog, type IdentityChangeFocus } from '@/components/request-company-identity-change-dialog'
 import { NotifyUpsellDialog } from '@/components/notify-upsell-dialog'
 import { Badge } from './ui/badge'
 import { Switch } from '@/components/ui/switch'
+import { Checkbox } from '@/components/ui/checkbox'
 import { DiscoveryRadarChart } from './discovery-radar-chart'
 import { logActivity, updateLeadDetails, getAllUsers, getCompanyFromFirebase, deleteAdditionalAddress, getOperatorsForFranchisee, getAllFranchisees, isLostLeadStatus } from '@/services/firebase'
 import { initiateOutboundCall, resolveUserTelephonyProvider, buildInitiatedCallActivity } from '@/lib/telephony'
@@ -183,6 +186,16 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
   const [customerPoDraft, setCustomerPoDraft] = useState('');
   const [requiresPortalInvoiceDraft, setRequiresPortalInvoiceDraft] = useState(false);
   const [invoicePortalUrlDraft, setInvoicePortalUrlDraft] = useState('');
+  const [rtaDisplayNameDraft, setRtaDisplayNameDraft] = useState('');
+  const [updateInvoiceDateDraft, setUpdateInvoiceDateDraft] = useState(false);
+  const [invoiceMethodDraft, setInvoiceMethodDraft] = useState('');
+  const [invoiceConsolidationMethodDraft, setInvoiceConsolidationMethodDraft] = useState('');
+  const [invoiceByEmailDraft, setInvoiceByEmailDraft] = useState(false);
+  const [excludeFromBatchPrintingDraft, setExcludeFromBatchPrintingDraft] = useState(false);
+  const [excludeFromDebtorCampaignDraft, setExcludeFromDebtorCampaignDraft] = useState(false);
+  const [consolidatedInvoicesDraft, setConsolidatedInvoicesDraft] = useState(false);
+  const [nationalAccountsDraft, setNationalAccountsDraft] = useState(false);
+  const [useHosNameDraft, setUseHosNameDraft] = useState(false);
   const [savingInvoicingRules, setSavingInvoicingRules] = useState(false);
 
   const [isFuelHistoryOpen, setIsFuelHistoryOpen] = useState(false);
@@ -209,6 +222,13 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
     } finally {
       setFuelHistoryLoading(false);
     }
+  };
+
+  const [isRequestIdentityChangeOpen, setIsRequestIdentityChangeOpen] = useState(false);
+  const [requestIdentityChangeFocus, setRequestIdentityChangeFocus] = useState<IdentityChangeFocus>('both');
+  const openRequestIdentityChange = (focus: IdentityChangeFocus = 'both') => {
+    setRequestIdentityChangeFocus(focus);
+    setIsRequestIdentityChangeOpen(true);
   };
 
   const handleOpenEditInvoicingRules = () => {
@@ -248,6 +268,16 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
     );
     setRequiresPortalInvoiceDraft(Boolean(company.requiresPortalInvoiceSubmission));
     setInvoicePortalUrlDraft(company.invoicePortalUrl || '');
+    setRtaDisplayNameDraft(company.rtaDisplayName || '');
+    setUpdateInvoiceDateDraft(Boolean(company.updateInvoiceDate));
+    setInvoiceMethodDraft(company.invoiceMethod || '');
+    setInvoiceConsolidationMethodDraft(company.invoiceConsolidationMethod || '');
+    setInvoiceByEmailDraft(Boolean(company.invoiceByEmail));
+    setExcludeFromBatchPrintingDraft(Boolean(company.excludeFromBatchPrinting));
+    setExcludeFromDebtorCampaignDraft(Boolean(company.excludeFromDebtorCampaign));
+    setConsolidatedInvoicesDraft(Boolean(company.consolidatedInvoices));
+    setNationalAccountsDraft(Boolean(company.nationalAccounts));
+    setUseHosNameDraft(Boolean(company.useHosName));
     setIsEditInvoicingRulesOpen(true);
   };
 
@@ -302,6 +332,16 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
         poNumber: trimmedPo,
         requiresPortalInvoiceSubmission: requiresPortalInvoiceDraft,
         invoicePortalUrl: trimmedPortalUrl,
+        rtaDisplayName: rtaDisplayNameDraft.trim(),
+        updateInvoiceDate: updateInvoiceDateDraft,
+        invoiceMethod: invoiceMethodDraft.trim(),
+        invoiceConsolidationMethod: invoiceConsolidationMethodDraft.trim(),
+        invoiceByEmail: invoiceByEmailDraft,
+        excludeFromBatchPrinting: excludeFromBatchPrintingDraft,
+        excludeFromDebtorCampaign: excludeFromDebtorCampaignDraft,
+        consolidatedInvoices: consolidatedInvoicesDraft,
+        nationalAccounts: nationalAccountsDraft,
+        useHosName: useHosNameDraft,
       };
 
       await updateLeadDetails(company.id, company, updates);
@@ -350,6 +390,16 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
         poNumber: trimmedPo,
         requiresPortalInvoiceSubmission: requiresPortalInvoiceDraft,
         invoicePortalUrl: trimmedPortalUrl,
+        rtaDisplayName: rtaDisplayNameDraft.trim(),
+        updateInvoiceDate: updateInvoiceDateDraft,
+        invoiceMethod: invoiceMethodDraft.trim(),
+        invoiceConsolidationMethod: invoiceConsolidationMethodDraft.trim(),
+        invoiceByEmail: invoiceByEmailDraft,
+        excludeFromBatchPrinting: excludeFromBatchPrintingDraft,
+        excludeFromDebtorCampaign: excludeFromDebtorCampaignDraft,
+        consolidatedInvoices: consolidatedInvoicesDraft,
+        nationalAccounts: nationalAccountsDraft,
+        useHosName: useHosNameDraft,
       }));
 
       // Sync all company params + updated Invoicing & Fee Rules to NetSuite (Script 1900)
@@ -756,11 +806,23 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
       setCompany(prev => ({
         ...prev,
         cancellationRequested: false,
+        cancellationReason: undefined,
+        cancellationReasonId: undefined,
+        cancellationTheme: undefined,
+        cancellationThemeId: undefined,
+        cancellationWhy: undefined,
+        cancellationWhyId: undefined,
+        cancellationCategory: undefined,
+        cancellationNotes: undefined,
+        cancellationDate: undefined,
+        cancellationdate: undefined,
+        cancellationType: undefined,
+        scheduledCancellation: undefined,
         customerStatus: prev.customerStatus === 'Cancellation Requested' ? 'Signed' : prev.customerStatus,
       }));
       toast({
         title: 'Cancellation Request Withdrawn',
-        description: 'The pending cancellation request has been withdrawn and the customer remains Signed.',
+        description: 'The cancellation request has been withdrawn, all cancellation details deleted, and the withdrawal recorded in activity history.',
       });
     } catch (err: any) {
       toast({
@@ -3166,8 +3228,20 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
             })()}
 
             <Card>
-              <CardHeader className="pb-4 border-b">
+              <CardHeader className="pb-4 border-b flex flex-row items-center justify-between gap-2">
                 <CardTitle className="flex items-center gap-2"><Building className="w-5 h-5 text-muted-foreground" />Company Details</CardTitle>
+                {!canEditSignedCustomerIdentity(userProfile, isSuperAdmin) && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 text-xs font-semibold bg-white border-[#095c7b]/40 text-[#095c7b] hover:bg-[#095c7b]/5"
+                    onClick={() => openRequestIdentityChange('both')}
+                  >
+                    <Mail className="h-3.5 w-3.5 mr-1.5 text-[#095c7b]" />
+                    Request Name / ABN Change
+                  </Button>
+                )}
               </CardHeader>
               <CardContent className="pt-6">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-8">
@@ -3226,7 +3300,15 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                         actionClassName="text-primary hover:text-primary/80 hover:bg-primary/5 h-6 w-6"
                       />
                     )}
-                    <DetailItem icon={Hash} label="ABN" value={company.abn || '- None -'} copyable />
+                    <DetailItem
+                      icon={Hash}
+                      label="ABN"
+                      value={company.abn || '- None -'}
+                      copyable
+                      actionIcon={!canEditSignedCustomerIdentity(userProfile, isSuperAdmin) ? Mail : undefined}
+                      onActionClick={!canEditSignedCustomerIdentity(userProfile, isSuperAdmin) ? () => openRequestIdentityChange('abn') : undefined}
+                      actionClassName="text-[#095c7b] hover:text-[#074a63] hover:bg-[#095c7b]/5 h-6 w-6"
+                    />
                     <DetailItem icon={Tag} label="Industry" value={company.industryCategory} />
                   </div>
                   <div className="space-y-8">
@@ -4097,6 +4179,77 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                       actionIcon={canManageInvoicingRules ? Edit : undefined}
                       onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
                     />
+                    <DetailItem
+                      icon={Building}
+                      label="RTA - Display Name"
+                      value={company.rtaDisplayName || '-'}
+                      copyable={Boolean(company.rtaDisplayName)}
+                      actionIcon={canManageInvoicingRules ? Edit : undefined}
+                      onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                    />
+                    <DetailItem
+                      icon={Mail}
+                      label="Invoice Method"
+                      value={company.invoiceMethod || '-'}
+                      actionIcon={canManageInvoicingRules ? Edit : undefined}
+                      onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                    />
+                    <DetailItem
+                      icon={FileText}
+                      label="Invoice Consolidation Method"
+                      value={company.invoiceConsolidationMethod || '-'}
+                      actionIcon={canManageInvoicingRules ? Edit : undefined}
+                      onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                    />
+                    <DetailItem
+                      icon={CheckSquare}
+                      label="Update Invoice Date"
+                      value={company.updateInvoiceDate ? 'Yes' : 'No'}
+                      actionIcon={canManageInvoicingRules ? Edit : undefined}
+                      onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                    />
+                    <DetailItem
+                      icon={Mail}
+                      label="Invoice By Email"
+                      value={company.invoiceByEmail ? 'Yes' : 'No'}
+                      actionIcon={canManageInvoicingRules ? Edit : undefined}
+                      onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                    />
+                    <DetailItem
+                      icon={CheckSquare}
+                      label="Exclude From Batch Printing"
+                      value={company.excludeFromBatchPrinting ? 'Yes' : 'No'}
+                      actionIcon={canManageInvoicingRules ? Edit : undefined}
+                      onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                    />
+                    <DetailItem
+                      icon={CheckSquare}
+                      label="Exclude From Debtor Campaign"
+                      value={company.excludeFromDebtorCampaign ? 'Yes' : 'No'}
+                      actionIcon={canManageInvoicingRules ? Edit : undefined}
+                      onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                    />
+                    <DetailItem
+                      icon={CheckSquare}
+                      label="Consolidated Invoices"
+                      value={company.consolidatedInvoices ? 'Yes' : 'No'}
+                      actionIcon={canManageInvoicingRules ? Edit : undefined}
+                      onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                    />
+                    <DetailItem
+                      icon={CheckSquare}
+                      label="National Accounts"
+                      value={company.nationalAccounts ? 'Yes' : 'No'}
+                      actionIcon={canManageInvoicingRules ? Edit : undefined}
+                      onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                    />
+                    <DetailItem
+                      icon={CheckSquare}
+                      label="Use HO's Name"
+                      value={company.useHosName ? 'Yes' : 'No'}
+                      actionIcon={canManageInvoicingRules ? Edit : undefined}
+                      onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                    />
                   </div>
                 </div>
               </CardContent>
@@ -4104,7 +4257,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
 
             {/* Edit Invoicing Rules Dialog (Admin, Super Admin & Finance Roles Only) */}
             <Dialog open={isEditInvoicingRulesOpen && canManageInvoicingRules} onOpenChange={setIsEditInvoicingRulesOpen}>
-              <DialogContent className="max-w-md">
+              <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
                 <DialogHeader>
                   <DialogTitle className="flex items-center gap-2 text-base font-bold text-slate-800">
                     <Receipt className="w-4 h-4 text-[#095c7b]" />
@@ -4275,6 +4428,68 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                         </p>
                       </div>
                     )}
+                  </div>
+
+                  <div className="pt-2 border-t border-slate-100 space-y-3">
+                    <div>
+                      <Label className="text-xs font-semibold text-slate-700">RTA - Display Name</Label>
+                      <Input
+                        value={rtaDisplayNameDraft}
+                        onChange={e => setRtaDisplayNameDraft(e.target.value)}
+                        placeholder="e.g. Trax Distribution"
+                        className="h-8 text-xs mt-1 bg-white border-slate-300"
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <Label className="text-xs font-semibold text-slate-700">Invoice Method</Label>
+                        <Input
+                          value={invoiceMethodDraft}
+                          onChange={e => setInvoiceMethodDraft(e.target.value)}
+                          placeholder="e.g. Email"
+                          className="h-8 text-xs mt-1 bg-white border-slate-300"
+                        />
+                      </div>
+                      <div>
+                        <Label className="text-xs font-semibold text-slate-700">Invoice Consolidation Method</Label>
+                        <Input
+                          value={invoiceConsolidationMethodDraft}
+                          onChange={e => setInvoiceConsolidationMethodDraft(e.target.value)}
+                          placeholder="Enter consolidation method"
+                          className="h-8 text-xs mt-1 bg-white border-slate-300"
+                        />
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                      <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                        <Checkbox checked={updateInvoiceDateDraft} onCheckedChange={c => setUpdateInvoiceDateDraft(!!c)} />
+                        <span>Update Invoice Date</span>
+                      </label>
+                      <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                        <Checkbox checked={invoiceByEmailDraft} onCheckedChange={c => setInvoiceByEmailDraft(!!c)} />
+                        <span>Invoice By Email</span>
+                      </label>
+                      <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                        <Checkbox checked={excludeFromBatchPrintingDraft} onCheckedChange={c => setExcludeFromBatchPrintingDraft(!!c)} />
+                        <span>Exclude From Batch Printing</span>
+                      </label>
+                      <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                        <Checkbox checked={excludeFromDebtorCampaignDraft} onCheckedChange={c => setExcludeFromDebtorCampaignDraft(!!c)} />
+                        <span>Exclude From Debtor Campaign</span>
+                      </label>
+                      <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                        <Checkbox checked={consolidatedInvoicesDraft} onCheckedChange={c => setConsolidatedInvoicesDraft(!!c)} />
+                        <span>Consolidated Invoices</span>
+                      </label>
+                      <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                        <Checkbox checked={nationalAccountsDraft} onCheckedChange={c => setNationalAccountsDraft(!!c)} />
+                        <span>National Accounts</span>
+                      </label>
+                      <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                        <Checkbox checked={useHosNameDraft} onCheckedChange={c => setUseHosNameDraft(!!c)} />
+                        <span>Use HO&apos;s Name</span>
+                      </label>
+                    </div>
                   </div>
                 </div>
 
@@ -5387,6 +5602,12 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
             mailplusCustomerDeactivated: nowDeactivated,
           } as any));
         }}
+      />
+      <RequestCompanyIdentityChangeDialog
+        company={company}
+        isOpen={isRequestIdentityChangeOpen}
+        onOpenChange={setIsRequestIdentityChangeOpen}
+        initialFocus={requestIdentityChangeFocus}
       />
     </>
   )

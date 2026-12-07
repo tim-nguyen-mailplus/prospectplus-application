@@ -28,6 +28,8 @@ interface ProofAttachmentsInputProps {
   disabled?: boolean;
   compact?: boolean;
   onUploadingChange?: (uploading: boolean) => void;
+  storagePathPrefix?: string;
+  toastSuccessNoun?: string;
 }
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
@@ -70,6 +72,8 @@ export function ProofAttachmentsInput({
   disabled = false,
   compact = false,
   onUploadingChange,
+  storagePathPrefix = 'accounts-enquiries/proofs',
+  toastSuccessNoun = 'customer enquiry proof',
 }: ProofAttachmentsInputProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
@@ -102,10 +106,12 @@ export function ProofAttachmentsInput({
         const cleanName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
         let fileUrl = '';
 
+        const cleanPrefix = storagePathPrefix.replace(/^\/+|\/+$/g, '') || 'accounts-enquiries/proofs';
+
         try {
           const storageRef = ref(
             storage,
-            `accounts-enquiries/proofs/${safeKey}/${Date.now()}_${cleanName}`
+            `${cleanPrefix}/${safeKey}/${Date.now()}_${cleanName}`
           );
           await uploadBytes(storageRef, file);
           fileUrl = await getDownloadURL(storageRef);
@@ -138,7 +144,7 @@ export function ProofAttachmentsInput({
         onChange([...attachments, ...added]);
         toast({
           title: 'Proof attached',
-          description: `${added.length} file${added.length > 1 ? 's' : ''} uploaded as customer enquiry proof.`,
+          description: `${added.length} file${added.length > 1 ? 's' : ''} uploaded as ${toastSuccessNoun}.`,
         });
       }
     } finally {

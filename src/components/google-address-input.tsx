@@ -17,6 +17,7 @@ interface GoogleAddressInputProps {
   value?: string;
   onChange?: (value: string) => void;
   showSelectedBadge?: boolean;
+  showAttention?: boolean;
 }
 
 const parseAddressComponents = (components: google.maps.GeocoderAddressComponent[]): Address => {
@@ -50,8 +51,10 @@ export function GoogleAddressInput({
   value,
   onChange,
   showSelectedBadge = true,
+  showAttention = false,
 }: GoogleAddressInputProps) {
   const [inputValue, setInputValue] = useState<string>(value ?? '');
+  const [attentionValue, setAttentionValue] = useState<string>(initialAddress?.attention ?? '');
   const [predictions, setPredictions] = useState<google.maps.places.AutocompletePrediction[]>([]);
   const [isFocused, setIsFocused] = useState(false);
   const [selectedAddressObj, setSelectedAddressObj] = useState<Partial<Address> | null>(initialAddress || null);
@@ -89,6 +92,9 @@ export function GoogleAddressInput({
       ].filter(Boolean);
       if (parts.length > 0) {
         setInputValue(parts.join(', '));
+      }
+      if (initialAddress.attention !== undefined) {
+        setAttentionValue(initialAddress.attention || '');
       }
     }
   }, [initialAddress]);
@@ -129,6 +135,9 @@ export function GoogleAddressInput({
       (place, status) => {
         if (status === google.maps.places.PlacesServiceStatus.OK && place && place.address_components) {
           const parsed = parseAddressComponents(place.address_components);
+          if (attentionValue.trim()) {
+            parsed.attention = attentionValue.trim();
+          }
           if (place.geometry?.location) {
             parsed.lat = place.geometry.location.lat();
             parsed.lng = place.geometry.location.lng();
@@ -147,7 +156,7 @@ export function GoogleAddressInput({
         }
       }
     );
-  }, [onAddressSelect, onChange]);
+  }, [onAddressSelect, onChange, attentionValue]);
 
   return (
     <div className={`space-y-2 relative ${className}`}>
@@ -196,6 +205,23 @@ export function GoogleAddressInput({
           <span>{selectedAddressObj.street || selectedAddressObj.address1}, {selectedAddressObj.city} {selectedAddressObj.state} {selectedAddressObj.zip}</span>
           <span className="text-[#095c7b] font-medium">Selected</span>
         </div>
+      )}
+
+      {showAttention && (
+        <Input
+          value={attentionValue}
+          onChange={(e) => {
+            const val = e.target.value;
+            setAttentionValue(val);
+            if (selectedAddressObj && (selectedAddressObj.street || selectedAddressObj.city)) {
+              const updated = { ...selectedAddressObj, attention: val.trim() || undefined } as Address;
+              setSelectedAddressObj(updated);
+              onAddressSelect(updated);
+            }
+          }}
+          placeholder="Attention (Optional, e.g. John Smith)"
+          className="focus-visible:ring-[#095c7b] bg-white text-xs"
+        />
       )}
     </div>
   );

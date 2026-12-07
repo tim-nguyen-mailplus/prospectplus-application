@@ -3,6 +3,7 @@ import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 import { Lead, Operator, UserProfile } from '@/lib/types';
+import { fetchOperatorsForFranchiseesAdmin } from '@/lib/operator-server-utils';
 import { canFranchiseeAccessLead, isFranchiseeRole } from '@/lib/lead-permissions';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
 import {
@@ -453,50 +454,11 @@ async function fetchOperatorsForFranchisee(
   franchiseeId?: string,
   franchiseeName?: string
 ): Promise<Operator[]> {
-  const operatorsMap = new Map<string, Operator>();
-  const candidateIds = new Set<string>();
-  if (franchiseeId && franchiseeId !== 'ALL') {
-    candidateIds.add(String(franchiseeId).trim());
-  }
-
-  if (franchiseeName && franchiseeName !== 'ALL') {
-    const fSnap = await db
-      .collection('franchisees')
-      .where('name', '==', franchiseeName)
-      .limit(3)
-      .get();
-    fSnap.docs.forEach((d) => {
-      candidateIds.add(d.id);
-      const data = d.data();
-      if (data?.internalId) candidateIds.add(String(data.internalId));
-    });
-  }
-
-  for (const cid of candidateIds) {
-    if (!cid) continue;
-    const [mainSnap, linkedSnap] = await Promise.all([
-      db.collection('operators').where('mainFranchiseeId', '==', cid).get(),
-      db.collection('operators').where('linkedFranchiseeIds', 'array-contains', cid).get(),
-    ]);
-    mainSnap.docs.forEach((docSnap) => {
-      operatorsMap.set(docSnap.id, {
-        internalId: docSnap.id,
-        ...(docSnap.data() as any),
-      } as Operator);
-    });
-    linkedSnap.docs.forEach((docSnap) => {
-      operatorsMap.set(docSnap.id, {
-        internalId: docSnap.id,
-        ...(docSnap.data() as any),
-      } as Operator);
-    });
-  }
-
-  return Array.from(operatorsMap.values()).sort((a, b) => {
-    const nameA = `${a.givenNames || ''} ${a.surname || ''}`.trim();
-    const nameB = `${b.givenNames || ''} ${b.surname || ''}`.trim();
-    return nameA.localeCompare(nameB);
-  });
+  return fetchOperatorsForFranchiseesAdmin(
+    db,
+    franchiseeId ? [franchiseeId] : [],
+    franchiseeName
+  );
 }
 
 function normalizeLeaveDoc(id: string, raw: Record<string, any>): FranchiseeLeaveEntry {

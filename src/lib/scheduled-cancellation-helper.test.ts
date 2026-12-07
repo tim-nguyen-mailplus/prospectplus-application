@@ -77,6 +77,27 @@ function runTests() {
   );
   passed++;
 
+  // 4c. Resold customer whose scfAcceptedAt is newer than the historical cancellation processedAt must NOT be active
+  assert.equal(
+    isScheduledCancellationActive(
+      {
+        id: '538783',
+        status: 'Signed',
+        customerStatus: 'Signed',
+        scheduledCancellation: null,
+        cancellationDate: '26/3/2026',
+        scfAcceptedAt: '2026-11-30T22:47:51.282Z',
+      },
+      {
+        status: 'Cancelled',
+        cancellationDate: '26/3/2026',
+        processedAt: '2026-07-16T07:36:48.929Z',
+      }
+    ),
+    false
+  );
+  passed++;
+
   // 5. Finish date countdown formatting
   const ref = new Date(2026, 10, 17); // Nov 17, 2026
   const future = getScheduledCancellationFinishInfo('2026-11-30', ref);

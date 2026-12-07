@@ -3,6 +3,7 @@ import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 import { Lead, Operator, UserProfile } from '@/lib/types';
+import { fetchOperatorsForFranchiseesAdmin } from '@/lib/operator-server-utils';
 import {
   canFranchiseeAccessLead,
   canManageCustomerRunSchedule,
@@ -155,39 +156,11 @@ async function fetchOperatorsForFranchiseeAdmin(
   franchiseeId?: string,
   franchiseeName?: string
 ): Promise<Operator[]> {
-  const operatorsMap = new Map<string, Operator>();
-  const candidateIds = new Set<string>();
-  if (franchiseeId) candidateIds.add(String(franchiseeId).trim());
-
-  // Also resolve franchisee document to get internalId if only name was provided
-  if (franchiseeName) {
-    const fSnap = await db
-      .collection('franchisees')
-      .where('name', '==', franchiseeName)
-      .limit(2)
-      .get();
-    fSnap.docs.forEach((d) => {
-      candidateIds.add(d.id);
-      const data = d.data();
-      if (data?.internalId) candidateIds.add(String(data.internalId));
-    });
-  }
-
-  for (const cid of candidateIds) {
-    if (!cid) continue;
-    const [mainSnap, linkedSnap] = await Promise.all([
-      db.collection('operators').where('mainFranchiseeId', '==', cid).get(),
-      db.collection('operators').where('linkedFranchiseeIds', 'array-contains', cid).get(),
-    ]);
-    mainSnap.docs.forEach((doc) => {
-      operatorsMap.set(doc.id, { internalId: doc.id, ...(doc.data() as any) } as Operator);
-    });
-    linkedSnap.docs.forEach((doc) => {
-      operatorsMap.set(doc.id, { internalId: doc.id, ...(doc.data() as any) } as Operator);
-    });
-  }
-
-  return Array.from(operatorsMap.values());
+  return fetchOperatorsForFranchiseesAdmin(
+    db,
+    franchiseeId ? [franchiseeId] : [],
+    franchiseeName
+  );
 }
 
 async function fetchSignedCustomersForFranchiseeAdmin(

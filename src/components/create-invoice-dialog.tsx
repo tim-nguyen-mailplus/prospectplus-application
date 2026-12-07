@@ -1524,6 +1524,7 @@ export function CreateInvoiceWorkbench({
           itemName: base.itemName || existing.itemName,
           itemCode: base.itemCode || existing.itemCode,
           displayName: base.displayName || base.itemName || existing.displayName,
+          itemDetails: (base.itemDetails || '').trim() || (existing.itemDetails || '').trim(),
           rate: mergedRate,
           qty: finalQty,
           amount: finalAmount,
@@ -1887,6 +1888,20 @@ export function CreateInvoiceWorkbench({
     return (matched as any)?.rateType === 'monthly' ? 'monthly' : 'per_service';
   }, [liveCompanyServices, company.services, linkedCompany?.services, catalogItems]);
 
+  // Resolve the company's configured description / details for a service
+  const getCompanyServiceDescription = useCallback((serviceItem: ServiceCatalogItem | string): string => {
+    const primaryServices = Array.isArray(liveCompanyServices) && liveCompanyServices.length > 0
+      ? liveCompanyServices
+      : (Array.isArray(company.services) ? company.services : []);
+    const linkedServices = Array.isArray(linkedCompany?.services) ? linkedCompany.services : [];
+    const combinedServices = [...primaryServices, ...linkedServices];
+    if (combinedServices.length === 0) return '';
+
+    const matched = combinedServices.find((s: any) => areSameServiceItem(s, serviceItem, catalogItems));
+    if (!matched) return '';
+    return String(matched.description || (matched as any).details || '').trim();
+  }, [liveCompanyServices, company.services, linkedCompany?.services, catalogItems]);
+
   const companyCancellationYmd = useMemo(
     () => resolveCompanyCancellationYmd(company),
     [company]
@@ -1968,6 +1983,7 @@ export function CreateInvoiceWorkbench({
         const billingTarget: 'parent' | 'linked' = isSecureCashParent
           ? (isAllowedOnParent ? 'parent' : 'linked')
           : 'parent';
+        const serviceDesc = String(s.description || (s as any).details || '').trim();
 
         initialLines.push({
           id: `line-init-${idx}-${resolvedItemId || resolvedCode}-${seg.segmentStartYmd}`,
@@ -1982,7 +1998,7 @@ export function CreateInvoiceWorkbench({
           qty: computedQty,
           rate: rate,
           amount: computedAmount,
-          itemDetails: '',
+          itemDetails: serviceDesc,
           isAutoCalculated: !isExtra && !isMonthlyRate && Boolean(freq) && !isAdhocFreq,
           calcBreakdown: calc,
           billingTarget,
@@ -2004,6 +2020,7 @@ export function CreateInvoiceWorkbench({
         const calc = calculateServiceWorkingDays(sStart, sEnd, 'Mon,Tue,Wed,Thu,Fri', effectiveState);
         const cbCompanyRate = getCompanyServiceRate(cbCat || 'CB');
         const defaultRate = cbCompanyRate !== null ? cbCompanyRate : 0;
+        const cbDesc = getCompanyServiceDescription(cbCat || 'CB');
         initialLines.unshift({
           id: `line-cb-default-${cbCat?.netsuiteItemId || cbCat?.itemId || '30'}`,
           itemId: cbCat?.netsuiteItemId || cbCat?.itemId || '30',
@@ -2016,7 +2033,7 @@ export function CreateInvoiceWorkbench({
           qty: calc.billableDaysCount,
           rate: defaultRate,
           amount: Number((calc.billableDaysCount * defaultRate).toFixed(2)),
-          itemDetails: '',
+          itemDetails: cbDesc,
           isAutoCalculated: true,
           calcBreakdown: calc,
           billingTarget: 'parent',
@@ -2026,7 +2043,7 @@ export function CreateInvoiceWorkbench({
     }
 
     return deduplicateDraftLines(initialLines, activeCatalog);
-  }, [company, liveCompanyServices, liveServiceHistory, liveScheduledServiceChange, catalogItems, customerState, isSecureCashParent, deduplicateDraftLines, getCompanyServiceRate]);
+  }, [company, liveCompanyServices, liveServiceHistory, liveScheduledServiceChange, catalogItems, customerState, isSecureCashParent, deduplicateDraftLines, getCompanyServiceRate, getCompanyServiceDescription]);
 
   // Helper to determine if account administration fee is applicable for this customer
   const isCompanyAccountAdminFeeApplicable = useCallback((comp: any): boolean => {
@@ -2152,6 +2169,9 @@ export function CreateInvoiceWorkbench({
         const target: 'parent' | 'linked' = isSecureCashParent
           ? (isAllowedOnParent ? 'parent' : 'linked')
           : ((l as any).billingTarget || 'parent');
+        const fallbackDesc = resolvedItemType === 'service'
+          ? getCompanyServiceDescription(cat || resolvedCode || resolvedItemName)
+          : '';
 
         return {
           id: l.id || `line-tmpl-${idx}-${resolvedItemId || resolvedCode}`,
@@ -2166,7 +2186,7 @@ export function CreateInvoiceWorkbench({
           qty,
           rate: resolvedRate,
           amount,
-          itemDetails: l.itemDetails || '',
+          itemDetails: (l.itemDetails && l.itemDetails.trim()) ? l.itemDetails : fallbackDesc,
           isAutoCalculated: resolvedRateType === 'monthly' ? false : (Boolean(l.isAutoCalculated) && !isAdhocFreq),
           calcBreakdown: calc,
           billingTarget: target,
@@ -2219,6 +2239,7 @@ export function CreateInvoiceWorkbench({
               (resolvedCode && ml.itemCode === resolvedCode) ||
               (resolvedItemName && ml.itemName === resolvedItemName))
         );
+        const serviceDesc = String(s.description || (s as any).details || '').trim();
 
         return {
           id: `line-tmpl-seg-${idx}-${resolvedItemId || resolvedCode}-${seg.segmentStartYmd}`,
@@ -2233,7 +2254,9 @@ export function CreateInvoiceWorkbench({
           qty,
           rate,
           amount: Number((qty * rate).toFixed(2)),
-          itemDetails: matchingTmplLine?.itemDetails || '',
+          itemDetails: (matchingTmplLine?.itemDetails && matchingTmplLine.itemDetails.trim())
+            ? matchingTmplLine.itemDetails
+            : serviceDesc,
           isAutoCalculated: !isMonthlyRate && Boolean(freq) && !isAdhocFreq,
           calcBreakdown: calc,
           billingTarget: target,
@@ -2249,7 +2272,7 @@ export function CreateInvoiceWorkbench({
     } else {
       setLines(deduplicateDraftLines(mappedLines, activeCatalog));
     }
-  }, [customerState, isSecureCashParent, catalogItems, company, liveCompanyServices, liveServiceHistory, liveScheduledServiceChange, isCompanyAccountAdminFeeApplicable, deduplicateDraftLines, getCompanyServiceRate]);
+  }, [customerState, isSecureCashParent, catalogItems, company, liveCompanyServices, liveServiceHistory, liveScheduledServiceChange, isCompanyAccountAdminFeeApplicable, deduplicateDraftLines, getCompanyServiceRate, getCompanyServiceDescription]);
 
   const initializedDialogKeyRef = useRef<string | null>(null);
   const lastCalcPeriodKeyRef = useRef<string>('');
@@ -2348,24 +2371,32 @@ export function CreateInvoiceWorkbench({
                 }
                 return liveData.services;
               });
-              // Backfill any missing service rates in-place without resetting line IDs or user-entered quantities
+              // Backfill any missing service rates and descriptions in-place without resetting line IDs or user-entered quantities
               if (!isLockedToSubmittedSnapshotRef.current) {
                 setLines(prevLines => {
                   if (prevLines.length === 0) return prevLines;
                   const activeCatalog = catalogItemsRef.current.length > 0 ? catalogItemsRef.current : catalogItems;
                   let changed = false;
                   const updated = prevLines.map(line => {
-                    if (line.itemType !== 'service' || line.rate > 0) return line;
+                    if (line.itemType !== 'service') return line;
                     const matched = liveData.services.find((s: any) =>
                       areSameServiceItem(s, line.itemCode || line.itemName, activeCatalog)
                     );
+                    if (!matched) return line;
                     const liveRate = Number(matched?.rate ?? matched?.price ?? 0);
-                    if (!isNaN(liveRate) && liveRate > 0) {
+                    const liveDesc = String(matched?.description || matched?.details || '').trim();
+                    const needsRateBackfill = line.rate <= 0 && !isNaN(liveRate) && liveRate > 0;
+                    const needsDescBackfill = !String(line.itemDetails || '').trim() && liveDesc.length > 0;
+                    if (needsRateBackfill || needsDescBackfill) {
                       changed = true;
+                      const nextRate = needsRateBackfill ? liveRate : line.rate;
                       return {
                         ...line,
-                        rate: liveRate,
-                        amount: Number(((line.qty || 0) * liveRate).toFixed(2)),
+                        ...(needsRateBackfill ? {
+                          rate: nextRate,
+                          amount: Number(((line.qty || 0) * nextRate).toFixed(2)),
+                        } : {}),
+                        ...(needsDescBackfill ? { itemDetails: liveDesc } : {}),
                       };
                     }
                     return line;
@@ -2958,6 +2989,7 @@ export function CreateInvoiceWorkbench({
         const billingTarget: 'parent' | 'linked' = isSecureCashParent
           ? (isAllowedOnParent ? 'parent' : 'linked')
           : (item.billingTarget || 'parent');
+        const companyDesc = !isExtra ? getCompanyServiceDescription(catalogItem) : '';
 
         return {
           ...item,
@@ -2972,6 +3004,7 @@ export function CreateInvoiceWorkbench({
           qty: newQty,
           rate: rate,
           amount: amount,
+          itemDetails: item.itemName === finalItemName ? item.itemDetails : companyDesc,
           isAutoCalculated: !isExtra && !isMonthlyRate && !isAdhocFreq,
           calcBreakdown: calc,
           billingTarget,
@@ -3134,6 +3167,7 @@ export function CreateInvoiceWorkbench({
     const companyRate = getCompanyServiceRate(selected);
     const resolvedRate = companyRate !== null ? companyRate : 0;
     const resolvedQty = isMonthlyRate ? 1 : (calc ? calc.billableDaysCount : 0);
+    const companyDesc = getCompanyServiceDescription(selected);
 
     const newLine: InvoiceLineDraft = {
       id: `line-srv-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
@@ -3148,7 +3182,7 @@ export function CreateInvoiceWorkbench({
       qty: resolvedQty,
       rate: resolvedRate,
       amount: Number((resolvedQty * resolvedRate).toFixed(2)),
-      itemDetails: '',
+      itemDetails: companyDesc,
       isAutoCalculated: !isAdhocFreq && !isMonthlyRate,
       calcBreakdown: calc,
       billingTarget: target,

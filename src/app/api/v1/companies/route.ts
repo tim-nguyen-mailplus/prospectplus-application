@@ -218,6 +218,16 @@ export async function POST(req: NextRequest) {
     if (body.mpexInvoicingCycle !== undefined) companyPayload.mpexInvoicingCycle = body.mpexInvoicingCycle;
     if (body.paymentTerms !== undefined) companyPayload.paymentTerms = body.paymentTerms;
     if (body.creditLimit !== undefined) companyPayload.creditLimit = Number(body.creditLimit);
+    if (body.rtaDisplayName !== undefined) companyPayload.rtaDisplayName = String(body.rtaDisplayName);
+    if (body.updateInvoiceDate !== undefined) companyPayload.updateInvoiceDate = Boolean(body.updateInvoiceDate);
+    if (body.invoiceMethod !== undefined) companyPayload.invoiceMethod = String(body.invoiceMethod);
+    if (body.invoiceConsolidationMethod !== undefined) companyPayload.invoiceConsolidationMethod = String(body.invoiceConsolidationMethod);
+    if (body.invoiceByEmail !== undefined) companyPayload.invoiceByEmail = Boolean(body.invoiceByEmail);
+    if (body.excludeFromBatchPrinting !== undefined) companyPayload.excludeFromBatchPrinting = Boolean(body.excludeFromBatchPrinting);
+    if (body.excludeFromDebtorCampaign !== undefined) companyPayload.excludeFromDebtorCampaign = Boolean(body.excludeFromDebtorCampaign);
+    if (body.consolidatedInvoices !== undefined) companyPayload.consolidatedInvoices = Boolean(body.consolidatedInvoices);
+    if (body.nationalAccounts !== undefined) companyPayload.nationalAccounts = Boolean(body.nationalAccounts);
+    if (body.useHosName !== undefined) companyPayload.useHosName = Boolean(body.useHosName);
 
     // Primary Site Address
     if (body.address && typeof body.address === 'object') {

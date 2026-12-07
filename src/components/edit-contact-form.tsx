@@ -1,5 +1,6 @@
 'use client'
 
+import { useState } from "react"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useForm } from "react-hook-form"
 import { z } from "zod"
@@ -17,9 +18,25 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { useToast } from "@/hooks/use-toast"
 import { sendContactToNetSuite } from "@/services/netsuite"
 import { logActivity, upsertLeadContactInFirestore } from "@/services/firebase"
+import { provisionLocalMileAccess, provisionShipMateAccess } from "@/lib/contact-portal-access"
 import type { Contact } from "@/lib/types"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
+import { AlertTriangle, Lock, Pencil } from "lucide-react"
 import { useAuth } from "@/hooks/use-auth"
-import { isFranchiseeRole } from "@/lib/lead-permissions"
+import {
+  canEditOrDeleteSignedCustomerContacts,
+  getContactPortalAccess,
+  isFranchiseeRole,
+} from "@/lib/lead-permissions"
 
 const isValidRealEmail = (val: string | undefined | null) => {
     if (!val) return true;
@@ -58,12 +75,18 @@ interface EditContactFormProps {
   onContactUpdated: (contact: Contact) => void
   onClose: () => void;
   collectionName?: 'leads' | 'companies'
+  isSignedCustomer?: boolean
+  portalAccessOverride?: ReturnType<typeof getContactPortalAccess> | null
 }
 
-export function EditContactForm({ leadId, contact, onContactUpdated, onClose, collectionName = 'leads' }: EditContactFormProps) {
+export function EditContactForm({ leadId, contact, onContactUpdated, onClose, collectionName = 'leads', isSignedCustomer = false, portalAccessOverride = null }: EditContactFormProps) {
   const { toast } = useToast()
-  const { user, userProfile } = useAuth()
+  const { user, userProfile, isSuperAdmin } = useAuth()
   const isFranchisee = isFranchiseeRole(userProfile)
+  const localPortalAccess = getContactPortalAccess(contact)
+  const portalAccess = portalAccessOverride ?? localPortalAccess
+  const [isEmailUnlocked, setIsEmailUnlocked] = useState(!portalAccess.hasAnyAccess)
+  const [showEmailWarningDialog, setShowEmailWarningDialog] = useState(false)
 
   const nameParts = (contact.name || '').trim().split(' ');
   const defaultFirstName = contact.firstName || nameParts[0] || '';
@@ -80,11 +103,19 @@ export function EditContactForm({ leadId, contact, onContactUpdated, onClose, co
       isPrimary: !!contact.isPrimary,
       isAccountsPayable: !!contact.isAccountsPayable,
       accessToLocalMile: contact.accessToLocalMile === 'yes',
-      accessToShipMate: contact.accessToShipMate === 'yes',
+      accessToShipMate: contact.accessToShipMate === 'yes' || contact.shipmateStatus === 'Activated' || contact.shipmateStatus === 'Password Sent',
     },
   })
 
   async function onSubmit(values: z.infer<typeof formSchema>) {
+    if (isSignedCustomer && !canEditOrDeleteSignedCustomerContacts(userProfile, isSuperAdmin)) {
+      toast({
+        variant: "destructive",
+        title: "Permission Denied",
+        description: "Only Admins and Superadmins can edit contacts for signed customers.",
+      })
+      return
+    }
     try {
       const firstName = values.firstName.trim();
       const lastName = values.lastName.trim();
@@ -94,6 +125,10 @@ export function EditContactForm({ leadId, contact, onContactUpdated, onClose, co
 
       // If LocalMile access was previously 'yes' and is now being revoked, call the deactivation endpoint
       const hadLocalMileAccess = contact.accessToLocalMile === 'yes';
+      const hadShipMateAccess =
+        contact.accessToShipMate === 'yes' ||
+        contact.shipmateStatus === 'Activated' ||
+        contact.shipmateStatus === 'Password Sent';
       if (hadLocalMileAccess && !values.accessToLocalMile && values.email) {
         try {
           console.log(`[Edit Contact] Revoking LocalMile access for ${values.email} (lead: ${leadId})...`);
@@ -111,6 +146,14 @@ export function EditContactForm({ leadId, contact, onContactUpdated, onClose, co
         }
       }
 
+      const revokedShipMateFields = hadShipMateAccess && !values.accessToShipMate
+        ? {
+            shipmateStatus: null as any,
+            accountActivated: false,
+            createPasswordEmailSent: false,
+          }
+        : {};
+
       const updatedContactData: Contact = { 
         ...contact, 
         firstName,
@@ -123,6 +166,7 @@ export function EditContactForm({ leadId, contact, onContactUpdated, onClose, co
         isAccountsPayable: values.isAccountsPayable,
         accessToLocalMile: newAccessToLocalMile,
         accessToShipMate: newAccessToShipMate,
+        ...revokedShipMateFields,
       };
 
       let response: { success: boolean; message: string; contactId?: string } = {
@@ -145,6 +189,7 @@ export function EditContactForm({ leadId, contact, onContactUpdated, onClose, co
             isAccountsPayable: values.isAccountsPayable,
             accessToLocalMile: newAccessToLocalMile,
             accessToShipMate: newAccessToShipMate,
+            ...revokedShipMateFields,
           }
         });
         if (nsResponse && typeof nsResponse === 'object') {
@@ -167,48 +212,95 @@ export function EditContactForm({ leadId, contact, onContactUpdated, onClose, co
         : !hadLocalMileAccess && values.accessToLocalMile
         ? ' (LocalMile access granted)'
         : '';
+      const shipMateNote = hadShipMateAccess && !values.accessToShipMate
+        ? ' (ShipMate access revoked)'
+        : !hadShipMateAccess && values.accessToShipMate
+        ? ' (ShipMate access granted)'
+        : '';
+
+      let savedContactId = contact.id;
+      let syncedWithNetSuite = true;
 
       if (!response.success) {
         if (collectionName === 'leads') {
           console.warn(`[EditContactForm] NetSuite contact update failed for lead ${leadId}, saving to Firestore:`, response.message);
-          const savedContactId = await upsertLeadContactInFirestore(leadId, updatedContactData, {
+          savedContactId = await upsertLeadContactInFirestore(leadId, updatedContactData, {
             contactId: contact.id,
             syncedWithNetSuite: false,
             lastNetSuiteError: response.message,
-            activityNotes: `Contact details updated locally (pending NetSuite sync) for ${fullName}. Primary: ${values.isPrimary}, Accounts Payable: ${values.isAccountsPayable}, LocalMile: ${newAccessToLocalMile}${localMileNote}`,
+            activityNotes: `Contact details updated locally (pending NetSuite sync) for ${fullName}. Primary: ${values.isPrimary}, Accounts Payable: ${values.isAccountsPayable}, LocalMile: ${newAccessToLocalMile}, ShipMate: ${newAccessToShipMate}${localMileNote}${shipMateNote}`,
             author: user?.displayName || 'Unknown',
           });
-
-          toast({
-            title: "Success",
-            description: `Contact saved locally (pending NetSuite sync).${localMileNote}`,
-          })
-          onContactUpdated({
-            ...updatedContactData,
-            id: savedContactId,
-            syncedWithNetSuite: false,
-          });
-          onClose();
-          return;
+          syncedWithNetSuite = false;
+        } else {
+          throw new Error(response.message || "Failed to update contact in NetSuite.");
         }
-        throw new Error(response.message || "Failed to update contact in NetSuite.");
+      } else {
+        if (response.contactId) {
+          savedContactId = response.contactId;
+        }
+        await logActivity(leadId, {
+            type: 'Update',
+            notes: `Contact details updated for ${fullName}. Primary: ${values.isPrimary}, Accounts Payable: ${values.isAccountsPayable}, LocalMile: ${newAccessToLocalMile}, ShipMate: ${newAccessToShipMate}${localMileNote}${shipMateNote}`,
+            author: user?.displayName || 'Unknown'
+        }, collectionName);
       }
 
-      await logActivity(leadId, {
-          type: 'Update',
-          notes: `Contact details updated for ${fullName}. Primary: ${values.isPrimary}, Accounts Payable: ${values.isAccountsPayable}, LocalMile: ${newAccessToLocalMile}${localMileNote}`,
-          author: user?.displayName || 'Unknown'
-      }, collectionName);
+      let finalContact: Contact = {
+        ...updatedContactData,
+        id: savedContactId,
+        syncedWithNetSuite,
+      };
+      const portalWarnings: string[] = [];
+
+      if (values.accessToShipMate && values.email && (!hadShipMateAccess || !contact.shipmateStatus || contact.shipmateStatus === 'No Access')) {
+        const smRes = await provisionShipMateAccess({
+          parentId: leadId,
+          parentType: collectionName,
+          contactId: savedContactId,
+          firstName,
+          lastName,
+          email: values.email,
+          phone: values.phone || '',
+          userName: user?.displayName || '',
+          userEmail: user?.email || '',
+        });
+        if (smRes.success && smRes.updates) {
+          finalContact = { ...finalContact, ...smRes.updates };
+        } else if (!smRes.success) {
+          portalWarnings.push(`ShipMate: ${smRes.error || 'provisioning failed'}`);
+        }
+      }
+
+      if (values.accessToLocalMile && values.email && (!hadLocalMileAccess || !contact.localMilePlusAuthLink)) {
+        const lmRes = await provisionLocalMileAccess({
+          leadId,
+          collectionName,
+          contactId: savedContactId,
+          firstName,
+          lastName,
+          email: values.email,
+          phone: values.phone || '',
+          userName: user?.displayName || '',
+          userEmail: user?.email || '',
+        });
+        if (lmRes.success && lmRes.updates) {
+          finalContact = { ...finalContact, ...lmRes.updates };
+        } else if (!lmRes.success) {
+          portalWarnings.push(`LocalMile: ${lmRes.error || 'provisioning failed'}`);
+        }
+      }
 
       toast({
-        title: "Success",
-        description: `Contact updated successfully.${localMileNote}`,
+        title: syncedWithNetSuite ? "Success" : "Saved Locally",
+        description: [
+          syncedWithNetSuite
+            ? `Contact updated successfully.${localMileNote}${shipMateNote}`
+            : `Contact saved locally (pending NetSuite sync).${localMileNote}${shipMateNote}`,
+          portalWarnings.length > 0 ? `Portal provisioning warning (${portalWarnings.join('; ')})` : '',
+        ].filter(Boolean).join(' '),
       })
-      onContactUpdated({
-        ...updatedContactData,
-        ...(response.contactId ? { id: response.contactId } : {}),
-        syncedWithNetSuite: true,
-      });
+      onContactUpdated(finalContact);
       onClose();
     } catch (error: any) {
       console.error("Failed to update contact:", error)
@@ -269,10 +361,42 @@ export function EditContactForm({ leadId, contact, onContactUpdated, onClose, co
           name="email"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Email</FormLabel>
-              <FormControl>
-                <Input placeholder="john.doe@example.com" {...field} />
-              </FormControl>
+              <div className="flex items-center justify-between gap-2">
+                <FormLabel>Email</FormLabel>
+                {portalAccess.hasAnyAccess && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5">
+                    <Lock className="h-3 w-3" />
+                    {portalAccess.platformLabel} Access
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <FormControl>
+                  <Input
+                    placeholder="john.doe@example.com"
+                    {...field}
+                    readOnly={!isEmailUnlocked}
+                    className={!isEmailUnlocked ? "bg-slate-100 text-slate-600 cursor-not-allowed" : undefined}
+                    onClick={() => {
+                      if (!isEmailUnlocked) {
+                        setShowEmailWarningDialog(true)
+                      }
+                    }}
+                  />
+                </FormControl>
+                {portalAccess.hasAnyAccess && !isEmailUnlocked && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="shrink-0 border-amber-300 text-amber-800 hover:bg-amber-50"
+                    onClick={() => setShowEmailWarningDialog(true)}
+                  >
+                    <Pencil className="h-3.5 w-3.5 mr-1.5" />
+                    Edit Email
+                  </Button>
+                )}
+              </div>
               <FormMessage />
             </FormItem>
           )}
@@ -373,6 +497,37 @@ export function EditContactForm({ leadId, contact, onContactUpdated, onClose, co
             </Button>
         </div>
       </form>
+      <AlertDialog open={showEmailWarningDialog} onOpenChange={setShowEmailWarningDialog}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2 text-amber-800">
+              <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0" />
+              {portalAccess.platformLabel} Access Warning
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-slate-700">
+              <strong>{contact.name || contact.email}</strong> currently has active{" "}
+              <strong>{portalAccess.platformLabel}</strong> access using{" "}
+              <strong>{contact.email}</strong>. Changing this email address may affect
+              their {portalAccess.platformLabel} portal login and notifications.
+              <br />
+              <br />
+              Are you sure you want to edit the email address?
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-amber-600 text-white hover:bg-amber-700"
+              onClick={() => {
+                setIsEmailUnlocked(true)
+                setShowEmailWarningDialog(false)
+              }}
+            >
+              Proceed to Edit Email
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Form>
   )
 }

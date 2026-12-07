@@ -577,7 +577,149 @@ export async function PATCH(request: Request) {
     const nowIso = new Date().toISOString();
 
     if (action === 'cancel') {
-      // 1. Mark cs_request / cancellation doc as Cancelled
+      const targetId = leadId || reqData.prospectPlusId || '';
+
+      if (isCancelRequestType) {
+        // 1. Fetch company / lead docs and any matching cancellation docs in cs_requests / cancellations
+        const compRef = targetId ? db.collection('companies').doc(targetId) : null;
+        const leadRef = targetId ? db.collection('leads').doc(targetId) : null;
+        const [compSnap, leadSnap, pendingCsSnap, pendingCancelSnap, linkedCancelSnap] = await Promise.all([
+          compRef ? compRef.get() : Promise.resolve(null),
+          leadRef ? leadRef.get() : Promise.resolve(null),
+          targetId ? db.collection('cs_requests').where('leadId', '==', targetId).get() : Promise.resolve(null),
+          targetId ? db.collection('cancellations').where('leadId', '==', targetId).get() : Promise.resolve(null),
+          !isDocFallback ? db.collection('cancellations').where('csRequestId', '==', requestId).get() : Promise.resolve(null),
+        ]);
+
+        const fallbackDocData = (compSnap?.exists ? compSnap.data() : null) || (leadSnap?.exists ? leadSnap.data() : null) || {};
+
+        // 2. Capture full cancellation request details for Activity History before deleting
+        const reqStopDate =
+          reqData.cancellationDate ||
+          reqData.cancellationdate ||
+          reqData.trueServiceCancellationDate ||
+          fallbackDocData.cancellationDate ||
+          fallbackDocData.cancellationdate ||
+          '';
+        const reqTheme = reqData.cancellationTheme || fallbackDocData.cancellationTheme || '';
+        const reqWhy = reqData.cancellationWhy || reqData.cancellationCategory || fallbackDocData.cancellationWhy || fallbackDocData.cancellationCategory || '';
+        const reqReason = reqData.cancellationReason || fallbackDocData.cancellationReason || '';
+        const reqRequestedBy = reqData.requestedBy || reqData.contactName || '';
+        const reqCapturedBy = reqData.capturedBy || reqData.processedBy || fallbackDocData.cancellationProcessedBy || '';
+        const reqRequestedDate = reqData.requestedDate || '';
+        const reqNotes = reqData.notes || reqData.cancellationNotes || fallbackDocData.cancellationNotes || '';
+
+        const detailLines: string[] = [
+          `Cancellation request (#${requestId}) was withdrawn by ${userDisplayName}. All cancellation request details have been deleted.`,
+        ];
+        if (reqRequestedBy) detailLines.push(`Requested By: ${reqRequestedBy}`);
+        if (reqCapturedBy) detailLines.push(`Captured By: ${reqCapturedBy}`);
+        if (reqRequestedDate) detailLines.push(`Requested Date: ${reqRequestedDate}`);
+        if (reqStopDate) detailLines.push(`Requested Stop Date: ${reqStopDate}`);
+        if (reqTheme || reqWhy || reqReason) {
+          detailLines.push(`Reason: ${[reqTheme, reqWhy, reqReason].filter(Boolean).join(' > ')}`);
+        }
+        if (reqNotes) detailLines.push(`Request Notes: ${reqNotes}`);
+        if (notes) detailLines.push(`Withdrawal Reason: ${notes}`);
+        const actNote = detailLines.join('\n');
+
+        // 3. Delete the cancellation request doc(s) from cs_requests and cancellations
+        const docsToDelete = new Map<string, FirebaseFirestore.DocumentReference>();
+        if (reqSnap?.exists) {
+          docsToDelete.set(`${reqRef.parent.id}/${reqRef.id}`, reqRef);
+        }
+        for (const d of [
+          ...(pendingCsSnap?.docs || []),
+          ...(pendingCancelSnap?.docs || []),
+          ...(linkedCancelSnap?.docs || []),
+        ]) {
+          const dData = d.data();
+          const dType = dData.requestType || (d.ref.parent.id === 'cancellations' ? 'cancellation' : '');
+          const isPendingStatus = !dData.status || ['Pending', 'In Review', 'In Progress', 'Save Stage'].includes(dData.status);
+          if (d.id === requestId || dData.csRequestId === requestId || (dType === 'cancellation' && isPendingStatus)) {
+            docsToDelete.set(`${d.ref.parent.id}/${d.id}`, d.ref);
+          }
+        }
+        await Promise.all(Array.from(docsToDelete.values()).map((ref) => ref.delete()));
+
+        // 4. Delete all cancellation request fields on company / lead docs and normalize status
+        for (const snap of [compSnap, leadSnap]) {
+          if (snap && snap.exists) {
+            const docData = snap.data() || {};
+            const docUpdates: Record<string, any> = {
+              cancellationRequested: false,
+              cancellationReason: FieldValue.delete(),
+              cancellationReasonId: FieldValue.delete(),
+              cancellationTheme: FieldValue.delete(),
+              cancellationThemeId: FieldValue.delete(),
+              cancellationWhy: FieldValue.delete(),
+              cancellationWhyId: FieldValue.delete(),
+              cancellationCategory: FieldValue.delete(),
+              cancellationNotes: FieldValue.delete(),
+              cancellationDate: FieldValue.delete(),
+              cancellationdate: FieldValue.delete(),
+              cancellationType: FieldValue.delete(),
+              cancelledByFranchisee: FieldValue.delete(),
+              isFranchiseeCancelled: FieldValue.delete(),
+              cancellationProcessedAt: FieldValue.delete(),
+              cancellationProcessedBy: FieldValue.delete(),
+              serviceCancelledOnDate: FieldValue.delete(),
+              serviceCancelledBy: FieldValue.delete(),
+              scheduledCancellation: FieldValue.delete(),
+              updatedAt: FieldValue.serverTimestamp(),
+            };
+            if (
+              docData.customerStatus !== 'Lost Customer' &&
+              docData.status !== 'Lost Customer' &&
+              docData.statusReason &&
+              docData.statusReason === docData.cancellationReason
+            ) {
+              docUpdates.statusReason = FieldValue.delete();
+            }
+            if (
+              docData.customerStatus === 'Service Change Requested' ||
+              docData.customerStatus === 'Cancellation Requested'
+            ) {
+              docUpdates.customerStatus = 'Signed';
+            }
+            if (
+              docData.status === 'Service Change Requested' ||
+              docData.status === 'Cancellation Requested'
+            ) {
+              docUpdates.status = 'Signed';
+            }
+            await snap.ref.update(docUpdates);
+          }
+        }
+
+        // 5. Store withdrawal & deleted request details in Activity History
+        const activityTargetRef = compSnap?.exists ? compRef : (leadSnap?.exists ? leadRef : null);
+        if (activityTargetRef) {
+          await activityTargetRef.collection('activity').add({
+            type: 'Update',
+            date: nowIso,
+            notes: actNote,
+            author: userDisplayName,
+            syncedWithNetSuite: false,
+          });
+        }
+
+        await syncCsOutcomeToAccountsEnquiry({
+          leadId: targetId || undefined,
+          csRequestDocId: reqRef.parent.id === 'cs_requests' ? reqRef.id : undefined,
+          cancellationDocId: reqRef.parent.id === 'cancellations' ? reqRef.id : undefined,
+          outcome: 'saved',
+          actor: userDisplayName,
+          notes: notes || 'Cancellation request withdrawn / customer saved by Customer Success',
+        });
+
+        return NextResponse.json({
+          success: true,
+          message: 'Cancellation request withdrawn and all cancellation details deleted successfully',
+        });
+      }
+
+      // Change of Service request cancellation
       if (reqSnap?.exists) {
         const currentNotes = reqData.notes || reqData.cancellationNotes || '';
         const cancelReasonNote = notes ? `\n[Cancellation Reason]: ${notes}` : '';
@@ -590,41 +732,18 @@ export async function PATCH(request: Request) {
         });
       }
 
-      // If cancelling a cancellation request, also mark any matching pending docs in cs_requests / cancellations as Cancelled
-      const targetId = leadId || reqData.prospectPlusId || '';
-      if (isCancelRequestType && targetId) {
-        const [pendingCsSnap, pendingCancelSnap] = await Promise.all([
-          db.collection('cs_requests').where('leadId', '==', targetId).get(),
-          db.collection('cancellations').where('leadId', '==', targetId).get(),
-        ]);
-        for (const d of [...pendingCsSnap.docs, ...pendingCancelSnap.docs]) {
-          const dData = d.data();
-          const dType = dData.requestType || (d.ref.parent.id === 'cancellations' ? 'cancellation' : '');
-          if (dType === 'cancellation' && (!dData.status || dData.status === 'Pending' || dData.status === 'In Review')) {
-            await d.ref.update({
-              status: 'Cancelled',
-              cancelledAt: nowIso,
-              cancelledBy: userDisplayName,
-              updatedAt: FieldValue.serverTimestamp(),
-            });
-          }
-        }
-      }
-
-      // 2. Update company / lead doc in both collections if present: remove flag and normalize status
       if (targetId) {
         const compRef = db.collection('companies').doc(targetId);
         const leadRef = db.collection('leads').doc(targetId);
         const [compSnap, leadSnap] = await Promise.all([compRef.get(), leadRef.get()]);
 
-        const label = isCancelRequestType ? 'Cancellation' : 'Change of Service';
-        const actNote = `Active ${label} request (#${requestId}) was cancelled by ${userDisplayName}.${notes ? `\nReason: ${notes}` : ''}`;
+        const actNote = `Active Change of Service request (#${requestId}) was cancelled by ${userDisplayName}.${notes ? `\nReason: ${notes}` : ''}`;
 
         for (const snap of [compSnap, leadSnap]) {
           if (snap.exists) {
             const docData = snap.data();
             const docUpdates: any = {
-              ...(isCancelRequestType ? { cancellationRequested: false } : { serviceChangeRequested: false }),
+              serviceChangeRequested: false,
               updatedAt: FieldValue.serverTimestamp(),
             };
             if (
@@ -655,20 +774,9 @@ export async function PATCH(request: Request) {
         }
       }
 
-      if (isCancelRequestType) {
-        await syncCsOutcomeToAccountsEnquiry({
-          leadId: targetId || undefined,
-          csRequestDocId: reqRef.parent.id === 'cs_requests' ? reqRef.id : undefined,
-          cancellationDocId: reqRef.parent.id === 'cancellations' ? reqRef.id : undefined,
-          outcome: 'saved',
-          actor: userDisplayName,
-          notes: notes || 'Cancellation request withdrawn / customer saved by Customer Success',
-        });
-      }
-
       return NextResponse.json({
         success: true,
-        message: isCancelRequestType ? 'Cancellation request withdrawn successfully' : 'Service change request cancelled successfully'
+        message: 'Service change request cancelled successfully'
       });
     }
 
