@@ -251,8 +251,7 @@ import { RequestCompanyIdentityChangeDialog, type IdentityChangeFocus } from './
 import { SofDialog } from './standing-order-form'
 import { ManualSofUploadDialog } from './manual-sof-upload-dialog'
 import { ManageAdditionalAddressesDialog } from './manage-additional-addresses-dialog'
-import { ClosestAusPostBanner } from './closest-auspost-banner'
-import { TerritoryCoverageBanner } from './territory-coverage-banner'
+import { CompanyLocationsCard } from './company-locations-card'
 import { TaggedAddress } from '@/lib/types'
 import { Alert, AlertTitle, AlertDescription } from './ui/alert'
 import { initiateLocalMileTrial, initiateMPProductsTrial, resendLocalMileEmail, recreateLocalMileCode } from '@/services/netsuite-localmile-proxy'
@@ -8611,8 +8610,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                     )}
                   </CardHeader>
                   <CardContent className="p-5 space-y-5">
-                    {/* 1. Core Profile & Identifiers (Customer ID, ABN, Industry, Website) */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
+                    {/* 1. Core Profile & Identifiers (Customer ID, ABN, RTA - Display Name, Industry, Website) */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3.5 sm:gap-4">
                       <DetailItem icon={Key} label="Customer ID" value={lead.entityId} copyable />
                       {isEditingAbn ? (
                         <div className="rounded-xl border border-[#095c7b]/40 bg-white p-3.5 sm:p-4 shadow-2xs space-y-2 flex flex-col justify-between">
@@ -8685,6 +8684,15 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                           );
                         })()
                       )}
+                      <DetailItem
+                        icon={Building2}
+                        label="RTA - Display Name"
+                        value={lead.rtaDisplayName || '-'}
+                        copyable={Boolean(lead.rtaDisplayName)}
+                        actionIcon={canManageInvoicingRules ? Edit : undefined}
+                        onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                        actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                      />
                       <DetailItem
                         icon={Tag}
                         label="Industry"
@@ -9265,546 +9273,69 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                 </Card>
 
                 {/* 3. Consolidated Locations, Billing Role & Territory Diagnostics Card */}
-                <Card className="border-slate-200/80 shadow-xs overflow-hidden">
-                  <CardHeader className="py-3.5 px-5 bg-slate-50/50 dark:bg-slate-900/30 border-b border-slate-100 flex flex-row flex-wrap items-center justify-between gap-2">
-                    <CardTitle className="font-sans flex items-center gap-2.5 text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
-                      <span className="w-7 h-7 rounded-lg bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center shrink-0">
-                        <MapPin className="w-4 h-4" />
-                      </span>
-                      Locations &amp; Territory Coverage
-                    </CardTitle>
-                    <div className="flex items-center gap-2">
-                      {isFranchiseeUser ? (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="h-7 text-xs font-semibold bg-white border-[#095c7b]/40 text-[#095c7b] hover:bg-[#095c7b]/5 shadow-2xs"
-                          onClick={() =>
-                            isFranchiseeCompanyProfileLocked
-                              ? openRequestProfileChange('Site Address')
-                              : openEmailAleyna('edit_lead', ['Site Address'])
-                          }
-                        >
-                          <Mail className="mr-1.5 h-3 w-3 text-[#095c7b]" />
-                          Request Address Change
-                        </Button>
-                      ) : (!isCompanyProfile || canBtn('btnEditSignedAddress')) && (
-                        <>
-                          {(isSignedCustomer(lead) ? canBtn('btnEditSignedAddress') : !isFranchiseeRole(userProfile)) ? (
-                            <Button variant="outline" size="sm" className="h-7 text-xs font-semibold bg-white shadow-2xs" onClick={() => setIsAddressDialogOpen(true)}>
-                              <Edit className="mr-1.5 h-3 w-3 text-[#095c7b]" />
-                              Edit Site
-                            </Button>
-                          ) : (
-                            <Button variant="outline" size="sm" className="h-7 text-xs font-semibold bg-white shadow-2xs" onClick={() => { setAleynaRequestType('edit_site'); setIsEmailAleynaOpen(true); }}>
-                              <Mail className="mr-1.5 h-3 w-3 text-[#095c7b]" />
-                              Request Site Edit
-                            </Button>
-                          )}
-                          {(!isSignedCustomer(lead) || canBtn('btnEditSignedAddress')) && (
-                            <Button variant="outline" size="sm" className="h-7 text-xs font-semibold bg-white shadow-2xs" onClick={() => setIsPostalAddressDialogOpen(true)}>
-                              <Inbox className="mr-1.5 h-3 w-3 text-[#095c7b]" />
-                              {lead.postalAddress?.street ? 'Edit Postal' : 'Add Postal'}
-                            </Button>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  </CardHeader>
-
-                  <CardContent className="p-5 space-y-4">
-                    {/* Side-by-Side Site & Postal Address Summary */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {/* Site Address Box */}
-                      <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 dark:bg-slate-900/40 p-3.5 flex flex-col justify-between gap-3">
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-                              <MapPin className="w-3.5 h-3.5 text-[#095c7b]" />
-                              Site Address
-                            </span>
-                            <div className="flex items-center gap-1">
-                              <Button variant="ghost" size="icon" className="h-6 w-6 text-slate-500 hover:text-slate-900 hover:bg-white rounded-md" onClick={() => setSelectedAddress(fullAddressStr)} title="Verify Address">
-                                <Search className="h-3.5 w-3.5" />
-                              </Button>
-                              <CopyButton textToCopy={fullAddressStr} className="h-6 w-6 text-slate-500 hover:text-slate-900 hover:bg-white rounded-md" iconClassName="h-3.5 w-3.5" />
-                            </div>
-                          </div>
-                          {typeof lead.address === 'object' && lead.address?.attention && (
-                            <p className="text-xs font-semibold text-[#095c7b]">
-                              Attention: {lead.address.attention}
-                            </p>
-                          )}
-                          <p className="text-sm font-medium text-slate-800 dark:text-slate-100 leading-relaxed break-words">
-                            {fullAddressStr || 'No site address configured'}
-                          </p>
-                        </div>
-
-                        <div className="pt-2.5 border-t border-slate-200/60 flex items-center justify-between">
-                          <span className="text-[11px] text-muted-foreground font-medium">Billing Role:</span>
-                          {(!lead.billingAddressType || lead.billingAddressType === 'site') ? (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
-                              <Check className="h-3 w-3" /> Billing Address
-                            </span>
-                          ) : (!isFranchiseeUser && (!isSignedCustomer(lead) || canEditSignedCustomerAddress(userProfile, isSuperAdmin))) ? (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="h-6 text-[11px] px-2 bg-white hover:bg-slate-50"
-                              onClick={async () => {
-                                try {
-                                  await updateLeadDetails(lead.id, lead, { billingAddressType: 'site' });
-                                  setLead(prev => ({ ...prev, billingAddressType: 'site' }));
-                                  toast({ title: 'Billing Address Updated', description: 'Site Address set as Billing Address.' });
-                                } catch (e) {
-                                  toast({ variant: 'destructive', title: 'Error', description: 'Failed to update billing address.' });
-                                }
-                              }}
-                            >
-                              Mark as Billing
-                            </Button>
-                          ) : (
-                            <span className="text-[11px] text-muted-foreground">Not Billing</span>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Postal / PO Box Address Box */}
-                      {(() => {
-                        const extraPoBoxes = (lead.additionalAddresses || []).filter((addr) => {
-                          const t = (addr.tag || '').trim().toLowerCase();
-                          return t === 'po box' || t === 'additional po box';
+                <CompanyLocationsCard
+                  lead={lead}
+                  fullAddressStr={fullAddressStr}
+                  isCompanyProfile={isCompanyProfile}
+                  isFranchiseeUser={isFranchiseeUser}
+                  isFranchiseeCompanyProfileLocked={isFranchiseeCompanyProfileLocked}
+                  isSigned={isSignedCustomer(lead)}
+                  userIsFranchiseeRole={isFranchiseeRole(userProfile)}
+                  canEditAddress={!isSignedCustomer(lead) || canEditSignedCustomerAddress(userProfile, isSuperAdmin)}
+                  canBtn={canBtn}
+                  partnerLocationName={partnerLocationName}
+                  ausPostParentLpoId={ausPostParentLpoId}
+                  ausPostLpoName={ausPostLpoName}
+                  ausPostLpoCompany={ausPostLpoCompany}
+                  lpoConnectActive={lpoConnectActive}
+                  localMileStatus={localMileStatus}
+                  isSyncingLocalMileAddress={isSyncingLocalMileAddress}
+                  showLocationDiagnostics={showLocationDiagnostics}
+                  setShowLocationDiagnostics={setShowLocationDiagnostics}
+                  formatAddressString={formatAddressString}
+                  onOpenAddressDialog={() => setIsAddressDialogOpen(true)}
+                  onOpenPostalDialog={() => setIsPostalAddressDialogOpen(true)}
+                  onOpenEmailAleyna={(type, fields) => {
+                    if (fields) {
+                      openEmailAleyna(type as any, fields as any);
+                    } else {
+                      setAleynaRequestType(type as any);
+                      setIsEmailAleynaOpen(true);
+                    }
+                  }}
+                  onOpenRequestProfileChange={(field) => openRequestProfileChange(field as any)}
+                  onVerifyAddress={(addressStr) => setSelectedAddress(addressStr)}
+                  onAddAdditionalAddress={handleAddAdditionalAddress}
+                  onEditAdditionalAddress={handleEditAdditionalAddress}
+                  onDeleteAdditionalAddress={handleDeleteAdditionalAddress}
+                  onSetBillingAddress={async (type, addr) => {
+                    try {
+                      if (type === 'site' || type === 'postal') {
+                        await updateLeadDetails(lead.id, lead, { billingAddressType: type });
+                        setLead(prev => ({ ...prev, billingAddressType: type }));
+                        toast({
+                          title: 'Billing Address Updated',
+                          description: `${type === 'site' ? 'Site Address' : 'Postal Address'} set as Billing Address.`,
                         });
-                        const hasPrimaryPostal = Boolean(lead.postalAddress?.street || lead.postalAddress?.address1);
-                        const hasAnyPostal = hasPrimaryPostal || extraPoBoxes.length > 0;
-
-                        return (
-                          <div className={cn(
-                            "rounded-xl border p-3.5 flex flex-col justify-between gap-3",
-                            hasAnyPostal
-                              ? "border-slate-200/80 bg-slate-50/60 dark:bg-slate-900/40"
-                              : "border-amber-200/90 bg-amber-50/40"
-                          )}>
-                            <div className="space-y-2">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-                                  <Inbox className="w-3.5 h-3.5 text-[#095c7b]" />
-                                  Postal / PO Box Address{extraPoBoxes.length > 0 ? `es (${(hasPrimaryPostal ? 1 : 0) + extraPoBoxes.length})` : ''}
-                                </span>
-                                <span className="text-[10px] text-slate-400">AMPO / SOF</span>
-                              </div>
-                              {hasAnyPostal ? (
-                                <div className="space-y-2.5">
-                                  {hasPrimaryPostal && lead.postalAddress && (
-                                    <div className="space-y-0.5">
-                                      {lead.postalAddress.attention && (
-                                        <p className="text-xs font-semibold text-[#095c7b]">
-                                          Attention: {lead.postalAddress.attention}
-                                        </p>
-                                      )}
-                                      {lead.postalAddress.address1 && (
-                                        <p className="text-sm font-bold text-slate-900">{lead.postalAddress.address1}</p>
-                                      )}
-                                      {(partnerLocationName || lead.postalAddress.partnerLocationName) && (
-                                        <div className="flex items-center gap-1 text-xs font-semibold text-primary my-0.5 bg-primary/10 px-2 py-0.5 rounded border border-primary/20 w-fit">
-                                          <Building className="w-3 h-3 text-primary shrink-0" />
-                                          <span>{partnerLocationName || lead.postalAddress.partnerLocationName}</span>
-                                        </div>
-                                      )}
-                                      {lead.postalAddress.street && (
-                                        <p className="text-sm font-medium text-slate-800">{lead.postalAddress.street}</p>
-                                      )}
-                                      <p className="text-xs text-slate-600">{lead.postalAddress.city}, {lead.postalAddress.state} {lead.postalAddress.zip}</p>
-                                    </div>
-                                  )}
-                                  {extraPoBoxes.map((po, idx) => (
-                                    <div key={po.id || idx} className="pt-2 border-t border-slate-200/70 space-y-0.5">
-                                      {po.attention && (
-                                        <p className="text-xs font-semibold text-[#095c7b]">
-                                          Attention: {po.attention}
-                                        </p>
-                                      )}
-                                      {po.address1 && (
-                                        <p className="text-sm font-bold text-slate-900">{po.address1}</p>
-                                      )}
-                                      {po.partnerLocationName && (
-                                        <div className="flex items-center gap-1 text-xs font-semibold text-primary my-0.5 bg-primary/10 px-2 py-0.5 rounded border border-primary/20 w-fit">
-                                          <Building className="w-3 h-3 text-primary shrink-0" />
-                                          <span>{po.partnerLocationName}</span>
-                                        </div>
-                                      )}
-                                      {po.street && (
-                                        <p className="text-sm font-medium text-slate-800">{po.street}</p>
-                                      )}
-                                      <p className="text-xs text-slate-600">{po.city}, {po.state} {po.zip}</p>
-                                    </div>
-                                  ))}
-                                </div>
-                              ) : (
-                                <div className="flex items-center gap-2 text-amber-800 text-xs font-medium py-1">
-                                  <Info className="w-4 h-4 shrink-0 text-amber-600" />
-                                  <span>Add a PO Box address to complete Standing Order (AMPO) requirements.</span>
-                                </div>
-                              )}
-                            </div>
-
-                            <div className="pt-2.5 border-t border-slate-200/60 flex items-center justify-between">
-                              <span className="text-[11px] text-muted-foreground font-medium">Billing Role:</span>
-                              {hasPrimaryPostal ? (
-                                lead.billingAddressType === 'postal' ? (
-                                  <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
-                                    <Check className="h-3 w-3" /> Billing Address
-                                  </span>
-                                ) : (!isFranchiseeUser && (!isSignedCustomer(lead) || canEditSignedCustomerAddress(userProfile, isSuperAdmin))) ? (
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-6 text-[11px] px-2 bg-white hover:bg-slate-50"
-                                    onClick={async () => {
-                                      try {
-                                        await updateLeadDetails(lead.id, lead, { billingAddressType: 'postal' });
-                                        setLead(prev => ({ ...prev, billingAddressType: 'postal' }));
-                                        toast({ title: 'Billing Address Updated', description: 'Postal Address set as Billing Address.' });
-                                      } catch (e) {
-                                        toast({ variant: 'destructive', title: 'Error', description: 'Failed to update billing address.' });
-                                      }
-                                    }}
-                                  >
-                                    Mark as Billing
-                                  </Button>
-                                ) : (
-                                  <span className="text-[11px] text-muted-foreground">Not Billing</span>
-                                )
-                              ) : (
-                                <span className="text-[11px] text-slate-400 italic">No postal address</span>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })()}
-                    </div>
-
-                    {/* Attached H2H & AM Street Addresses */}
-                    {(() => {
-                      const h2hAddresses = (lead.additionalAddresses || []).filter((addr) =>
-                        (addr.tag || '').toLowerCase().includes('h2h')
-                      );
-                      const amStreetAddresses = (lead.additionalAddresses || []).filter((addr) =>
-                        (addr.tag || '').trim().toLowerCase() === 'am street'
-                      );
-                      if (h2hAddresses.length === 0 && amStreetAddresses.length === 0) return null;
-
-                      const canModify = !isFranchiseeUser && (!isSignedCustomer(lead) || canEditSignedCustomerAddress(userProfile, isSuperAdmin));
-
-                      return (
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                          {h2hAddresses.length > 0 && (
-                            <div className="rounded-xl border border-emerald-200/90 bg-emerald-50/40 p-3.5 flex flex-col justify-between gap-2.5">
-                              <div className="space-y-2">
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="text-xs font-bold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
-                                    <MapPin className="w-3.5 h-3.5 text-emerald-700" />
-                                    H2H Service Address{h2hAddresses.length > 1 ? `es (${h2hAddresses.length})` : ''}
-                                  </span>
-                                  <span className="inline-flex items-center rounded-md bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
-                                    H2H
-                                  </span>
-                                </div>
-                                <div className="space-y-2">
-                                  {h2hAddresses.map((addr, idx) => {
-                                    const addrStr = formatAddressString(addr);
-                                    return (
-                                      <div key={addr.id || idx} className={cn("flex items-start justify-between gap-2", idx > 0 && "pt-2 border-t border-emerald-200/60")}>
-                                        <div className="min-w-0 flex-1 space-y-1">
-                                          {addr.attention && (
-                                            <p className="text-xs font-semibold text-emerald-800">
-                                              Attention: {addr.attention}
-                                            </p>
-                                          )}
-                                          <p className="text-sm font-medium text-slate-800 leading-relaxed break-words">{addrStr}</p>
-                                          {lead.billingAddressType === addr.id && (
-                                            <span className="inline-flex items-center gap-1 rounded-md bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-                                              <Check className="h-3 w-3" /> Billing Address
-                                            </span>
-                                          )}
-                                        </div>
-                                        <div className="flex items-center gap-0.5 shrink-0">
-                                          <Button variant="ghost" size="icon" className="h-6 w-6 text-slate-500 hover:text-slate-900 hover:bg-white rounded-md" onClick={() => setSelectedAddress(addrStr)} title="Verify Address">
-                                            <Search className="h-3.5 w-3.5" />
-                                          </Button>
-                                          <CopyButton textToCopy={addrStr} className="h-6 w-6 text-slate-500 hover:text-slate-900 hover:bg-white rounded-md" iconClassName="h-3.5 w-3.5" />
-                                          {canModify && (
-                                            <>
-                                              <Button variant="ghost" size="icon" className="h-6 w-6 text-slate-500 hover:text-slate-900 hover:bg-white rounded-md" onClick={() => handleEditAdditionalAddress(addr)} title="Edit H2H Address">
-                                                <Edit className="h-3.5 w-3.5" />
-                                              </Button>
-                                              {addr.id && (
-                                                <Button variant="ghost" size="icon" className="h-6 w-6 text-destructive hover:bg-destructive/10 rounded-md" onClick={() => handleDeleteAdditionalAddress(addr.id!)} title="Delete H2H Address">
-                                                  <Trash2 className="h-3.5 w-3.5" />
-                                                </Button>
-                                              )}
-                                            </>
-                                          )}
-                                        </div>
-                                      </div>
-                                    );
-                                  })}
-                                </div>
-                              </div>
-                            </div>
-                          )}
-
-                          {amStreetAddresses.length > 0 && (
-                            <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 dark:bg-slate-900/40 p-3.5 flex flex-col justify-between gap-2.5">
-                              <div className="space-y-2">
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
-                                    <MapPin className="w-3.5 h-3.5 text-[#095c7b]" />
-                                    AM Street Address{amStreetAddresses.length > 1 ? `es (${amStreetAddresses.length})` : ''}
-                                  </span>
-                                  <span className="text-[10px] text-slate-400">AMST / SOF</span>
-                                </div>
-                                <div className="space-y-2">
-                                  {amStreetAddresses.map((addr, idx) => {
-                                    const addrStr = formatAddressString(addr);
-                                    return (
-                                      <div key={addr.id || idx} className={cn("flex items-start justify-between gap-2", idx > 0 && "pt-2 border-t border-slate-200/60")}>
-                                        <div className="min-w-0 flex-1 space-y-1">
-                                          {addr.attention && (
-                                            <p className="text-xs font-semibold text-[#095c7b]">
-                                              Attention: {addr.attention}
-                                            </p>
-                                          )}
-                                          <p className="text-sm font-medium text-slate-800 leading-relaxed break-words">{addrStr}</p>
-                                          {lead.billingAddressType === addr.id && (
-                                            <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
-                                              <Check className="h-3 w-3" /> Billing Address
-                                            </span>
-                                          )}
-                                        </div>
-                                        <div className="flex items-center gap-0.5 shrink-0">
-                                          <Button variant="ghost" size="icon" className="h-6 w-6 text-slate-500 hover:text-slate-900 hover:bg-white rounded-md" onClick={() => setSelectedAddress(addrStr)} title="Verify Address">
-                                            <Search className="h-3.5 w-3.5" />
-                                          </Button>
-                                          <CopyButton textToCopy={addrStr} className="h-6 w-6 text-slate-500 hover:text-slate-900 hover:bg-white rounded-md" iconClassName="h-3.5 w-3.5" />
-                                          {canModify && (
-                                            <>
-                                              <Button variant="ghost" size="icon" className="h-6 w-6 text-slate-500 hover:text-slate-900 hover:bg-white rounded-md" onClick={() => handleEditAdditionalAddress(addr)} title="Edit AM Street Address">
-                                                <Edit className="h-3.5 w-3.5" />
-                                              </Button>
-                                              {addr.id && (
-                                                <Button variant="ghost" size="icon" className="h-6 w-6 text-destructive hover:bg-destructive/10 rounded-md" onClick={() => handleDeleteAdditionalAddress(addr.id!)} title="Delete AM Street Address">
-                                                  <Trash2 className="h-3.5 w-3.5" />
-                                                </Button>
-                                              )}
-                                            </>
-                                          )}
-                                        </div>
-                                      </div>
-                                    );
-                                  })}
-                                </div>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })()}
-
-                    {/* Always show LocalMile out-of-sync warning immediately if out of sync */}
-                    {(() => {
-                      const lmAddr = localMileStatus?.address;
-                      const cleanCmp = (v?: string) => (v && v !== 'undefined' ? v.trim().toLowerCase() : '');
-                      const leadAddrObj: any = typeof lead.address === 'object' && lead.address ? lead.address : {};
-                      const isLmOutOfSync = Boolean(
-                        localMileStatus?.exists &&
-                        lmAddr &&
-                        (
-                          cleanCmp(lmAddr.street) !== cleanCmp(leadAddrObj.street || (lead as any).street) ||
-                          cleanCmp(lmAddr.address1) !== cleanCmp(leadAddrObj.address1) ||
-                          cleanCmp(lmAddr.city) !== cleanCmp(leadAddrObj.city || (lead as any).city) ||
-                          cleanCmp(lmAddr.state) !== cleanCmp(leadAddrObj.state || (lead as any).state) ||
-                          cleanCmp(lmAddr.zip) !== cleanCmp(leadAddrObj.zip || (lead as any).zip)
-                        )
-                      );
-                      if (!isLmOutOfSync) return null;
-                      const lmFormattedStr = lmAddr
-                        ? [lmAddr.address1, lmAddr.street, [lmAddr.city, lmAddr.state, lmAddr.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')
-                        : '';
-                      return (
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border border-amber-300 bg-amber-50/80 p-3 text-xs text-amber-900">
-                          <div className="flex items-start gap-2">
-                            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
-                            <div>
-                              <span className="font-semibold">LocalMile address out of sync:</span>{' '}
-                              <span>{lmFormattedStr || 'Blank'}</span>
-                            </div>
-                          </div>
-                          {!isFranchiseeUser && (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              disabled={isSyncingLocalMileAddress}
-                              className="h-7 text-xs font-semibold border-amber-300 bg-white hover:bg-amber-100 text-amber-900 shrink-0"
-                              onClick={handleSyncAddressWithLocalMile}
-                            >
-                              <RefreshCw className={cn("mr-1.5 h-3 w-3", isSyncingLocalMileAddress && "animate-spin")} />
-                              {isSyncingLocalMileAddress ? 'Syncing...' : 'Sync with LocalMile'}
-                            </Button>
-                          )}
-                        </div>
-                      );
-                    })()}
-
-                    {/* Progressive Disclosure Drawer: Map, Closest AusPost, Territory Coverage & Additional Addresses */}
-                    <Collapsible open={showLocationDiagnostics} onOpenChange={setShowLocationDiagnostics} className="pt-3 border-t border-slate-100">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                          {ausPostLpoName && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium">
-                              <Store className="w-3 h-3 text-[#095c7b]" />
-                              Closest LPO: <strong>{ausPostLpoName}</strong>
-                            </span>
-                          )}
-                          {(lead.additionalAddresses?.length || 0) > 0 && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-primary/10 text-primary font-semibold">
-                              +{lead.additionalAddresses?.length} Tagged {lead.additionalAddresses?.length === 1 ? 'Address' : 'Addresses'}
-                            </span>
-                          )}
-                        </div>
-
-                        <CollapsibleTrigger asChild>
-                          <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs font-semibold text-[#095c7b] hover:text-[#084c66] hover:bg-[#095c7b]/8 ml-auto">
-                            <span>{showLocationDiagnostics ? 'Hide Map & Territory Tools' : 'Map, Territory Coverage & Tagged Addresses'}</span>
-                            {showLocationDiagnostics ? <ChevronUp className="ml-1.5 h-3.5 w-3.5" /> : <ChevronDown className="ml-1.5 h-3.5 w-3.5" />}
-                          </Button>
-                        </CollapsibleTrigger>
-                      </div>
-
-                      <CollapsibleContent className="pt-4 mt-3 border-t border-slate-100 space-y-4">
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
-                          {lead.latitude && lead.longitude ? (
-                            <div className="h-52 rounded-xl border border-slate-200/80 overflow-hidden shadow-inner bg-muted">
-                              <iframe
-                                width="100%"
-                                height="100%"
-                                frameBorder="0"
-                                style={{ border: 0 }}
-                                src={`https://maps.google.com/maps?q=${lead.latitude},${lead.longitude}&t=&z=15&ie=UTF8&iwloc=&output=embed`}
-                                allowFullScreen
-                              />
-                            </div>
-                          ) : (
-                            <div className="h-52 rounded-xl border border-dashed border-slate-200 flex items-center justify-center text-xs text-slate-400">
-                              Map coordinates unavailable for this address
-                            </div>
-                          )}
-
-                          <div className="space-y-3">
-                            <ClosestAusPostBanner
-                              lead={lead}
-                              ausPostParentLpoId={ausPostParentLpoId}
-                              ausPostLpoName={ausPostLpoName}
-                              ausPostLpoCompany={ausPostLpoCompany}
-                              lpoConnectActive={lpoConnectActive}
-                            />
-                            <TerritoryCoverageBanner
-                              lead={lead}
-                              onLeadUpdated={(updatedLead) => setLead(updatedLead)}
-                            />
-                            {!isFranchiseeUser && (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                disabled={isSyncingLocalMileAddress}
-                                className="w-full h-8 text-xs font-semibold rounded-lg bg-white hover:bg-slate-50 border-slate-200 text-slate-700"
-                                onClick={handleSyncAddressWithLocalMile}
-                              >
-                                <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5", isSyncingLocalMileAddress && "animate-spin")} />
-                                {isSyncingLocalMileAddress ? 'Syncing with LocalMile...' : 'Sync Address with LocalMile'}
-                              </Button>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Additional Tagged Addresses */}
-                        <div className="pt-3 border-t border-slate-100 space-y-2.5">
-                          <div className="flex items-center justify-between">
-                            <h4 className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Additional Tagged Addresses</h4>
-                            {(!isSignedCustomer(lead) || canEditSignedCustomerAddress(userProfile, isSuperAdmin)) && (
-                              <Button variant="outline" size="sm" className="h-7 text-xs font-medium" onClick={() => handleAddAdditionalAddress()}>
-                                <Plus className="h-3 w-3 mr-1" />
-                                Add Tagged Address
-                              </Button>
-                            )}
-                          </div>
-                          {lead.additionalAddresses && lead.additionalAddresses.length > 0 ? (
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                              {lead.additionalAddresses.map((addr) => {
-                                const addrStr = formatAddressString(addr);
-                                return (
-                                  <div key={addr.id} className="flex items-start justify-between gap-2 p-2.5 rounded-xl border border-slate-200/80 bg-white text-card-foreground">
-                                    <div className="space-y-1 min-w-0 flex-1">
-                                      <div className="flex items-center gap-1.5 flex-wrap">
-                                        <span className="inline-flex items-center rounded-md bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary ring-1 ring-inset ring-primary/20">
-                                          {addr.tag}
-                                        </span>
-                                        {lead.billingAddressType === addr.id && (
-                                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
-                                            <Check className="h-3 w-3" /> Billing
-                                          </span>
-                                        )}
-                                      </div>
-                                      {addr.attention && (
-                                        <p className="text-xs font-medium text-[#095c7b]">Attention: {addr.attention}</p>
-                                      )}
-                                      <p className="text-xs text-muted-foreground break-words">{addrStr}</p>
-                                    </div>
-                                    <div className="flex items-center gap-1 shrink-0">
-                                      {lead.billingAddressType !== addr.id && (!isSignedCustomer(lead) || canEditSignedCustomerAddress(userProfile, isSuperAdmin)) && (
-                                        <Button
-                                          variant="ghost"
-                                          size="sm"
-                                          className="h-7 text-[11px] text-muted-foreground hover:text-foreground"
-                                          onClick={async () => {
-                                            try {
-                                              await updateLeadDetails(lead.id, lead, { billingAddressType: addr.id, billingAddress: addr });
-                                              setLead(prev => ({ ...prev, billingAddressType: addr.id, billingAddress: addr }));
-                                              toast({ title: 'Billing Address Updated', description: `${addr.tag || 'Additional address'} set as Billing Address.` });
-                                            } catch (e) {
-                                              toast({ variant: 'destructive', title: 'Error', description: 'Failed to update billing address.' });
-                                            }
-                                          }}
-                                        >
-                                          Set as Billing
-                                        </Button>
-                                      )}
-                                      <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground" onClick={() => setSelectedAddress(addrStr)}>
-                                        <Search className="h-3.5 w-3.5" />
-                                      </Button>
-                                      {(!isSignedCustomer(lead) || canEditSignedCustomerAddress(userProfile, isSuperAdmin)) && (
-                                        <>
-                                          <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground" onClick={() => handleEditAdditionalAddress(addr)}>
-                                            <Edit className="h-3.5 w-3.5" />
-                                          </Button>
-                                          <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive hover:bg-destructive/10" onClick={() => handleDeleteAdditionalAddress(addr.id!)}>
-                                            <Trash2 className="h-3.5 w-3.5" />
-                                          </Button>
-                                        </>
-                                      )}
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          ) : (
-                            <p className="text-xs text-slate-400 italic">No additional tagged addresses configured.</p>
-                          )}
-                        </div>
-                      </CollapsibleContent>
-                    </Collapsible>
-                  </CardContent>
-                </Card>
+                      } else if (addr) {
+                        await updateLeadDetails(lead.id, lead, { billingAddressType: type, billingAddress: addr });
+                        setLead(prev => ({ ...prev, billingAddressType: type, billingAddress: addr }));
+                        toast({
+                          title: 'Billing Address Updated',
+                          description: `${addr.tag || 'Additional address'} set as Billing Address.`,
+                        });
+                      }
+                    } catch {
+                      toast({
+                        variant: 'destructive',
+                        title: 'Error',
+                        description: 'Failed to update billing address.',
+                      });
+                    }
+                  }}
+                  onSyncAddressWithLocalMile={handleSyncAddressWithLocalMile}
+                  onLeadUpdated={(updatedLead) => setLead(updatedLead)}
+                />
               </TabsContent>
 
               {userProfile?.activeRole?.toLowerCase() !== 'user' && (
@@ -12980,15 +12511,6 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                               : 'No (Standard Email)'
                           }
                           copyable={Boolean(lead.invoicePortalUrl)}
-                          actionIcon={canManageInvoicingRules ? Edit : undefined}
-                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
-                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
-                        />
-                        <DetailItem
-                          icon={Building2}
-                          label="RTA - Display Name"
-                          value={lead.rtaDisplayName || '-'}
-                          copyable={Boolean(lead.rtaDisplayName)}
                           actionIcon={canManageInvoicingRules ? Edit : undefined}
                           onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
                           actionClassName="text-primary hover:text-primary/80 h-6 w-6"

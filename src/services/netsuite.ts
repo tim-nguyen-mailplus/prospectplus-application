@@ -4,6 +4,7 @@ import type { DiscoveryData, Lead, Contact, Note, Activity, Address, CheckinQues
 import { prospectWebsiteTool as aiProspectWebsiteTool } from '@/ai/flows/prospect-website-tool';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
+import { mergeAdditionalAddresses } from '@/lib/address-utils';
 
 
 const LEAD_SOURCE_ID_MAP: Record<string, string> = {
@@ -887,10 +888,14 @@ async function runAddressSyncInBackground(leadId: string): Promise<void> {
         const postalAddress = data?.postalAddress;
 
         const addressesSnap = await db.collection(pathPrefix).doc(leadId).collection('addresses').get();
-        const additionalAddresses = addressesSnap.docs.map(doc => ({
+        const subcollectionAddresses = addressesSnap.docs.map(doc => ({
             id: doc.id,
             ...doc.data()
         })) as any[];
+        const additionalAddresses = mergeAdditionalAddresses(
+            Array.isArray(data?.additionalAddresses) ? data.additionalAddresses : [],
+            subcollectionAddresses
+        );
 
         const tasks: { type: 'site' | 'postal' | 'additional'; tag?: string; address: any; partnerLocationId?: string }[] = [];
 

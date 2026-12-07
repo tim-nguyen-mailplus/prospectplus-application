@@ -16,6 +16,7 @@ import { generateRandomAlphanumeric } from '@/lib/prospect-plus-id';
 import { deactivateLocalMileAccessForLead } from './localmile-deactivation';
 import { deactivateMailPlusCustomerForLead } from './mailplus-customer-deactivation';
 import { REVERSE_OUTCOME_TO_STATUS_MAP } from '@/lib/status-outcome-mapping';
+import { mergeAdditionalAddresses } from '@/lib/address-utils';
 import {
     MULTISITE_ACCOUNT_MANAGER_UID,
     MULTISITE_ACCOUNT_MANAGER_EMAIL,
@@ -731,7 +732,10 @@ async function getLeadFromFirebase(leadId: string, includeSubCollections = true)
             transformedLead.contactCount = finalContacts.length;
             transformedLead.bucketHistory = bucketHistory;
             transformedLead.companyInsights = companyInsights;
-            transformedLead.additionalAddresses = additionalAddresses;
+            transformedLead.additionalAddresses = mergeAdditionalAddresses(
+                Array.isArray(data.additionalAddresses) ? data.additionalAddresses : [],
+                additionalAddresses
+            );
         }
 
         return transformedLead;
@@ -1006,7 +1010,10 @@ async function getCompanyFromFirebase(companyId: string, includeSubCollections =
             transformedCompany.contactCount = finalCompanyContacts.length;
             transformedCompany.bucketHistory = bucketHistory;
             transformedCompany.companyInsights = companyInsights;
-            transformedCompany.additionalAddresses = additionalAddresses;
+            transformedCompany.additionalAddresses = mergeAdditionalAddresses(
+                Array.isArray(data.additionalAddresses) ? data.additionalAddresses : [],
+                additionalAddresses
+            );
             transformedCompany.scfs = scfs;
         }
 
@@ -3566,7 +3573,31 @@ async function addAdditionalAddress(leadId: string, address: Omit<TaggedAddress,
 async function updateAdditionalAddress(leadId: string, addressId: string, address: Partial<TaggedAddress>, isCompany: boolean): Promise<void> {
     const colName = isCompany ? 'companies' : 'leads';
     const ref = doc(firestore, colName, leadId, 'addresses', addressId);
-    await updateDoc(ref, prepareForFirestore(address));
+    const subSnap = await getDoc(ref);
+    if (subSnap.exists()) {
+        await updateDoc(ref, prepareForFirestore(address));
+    }
+
+    const parentRef = doc(firestore, colName, leadId);
+    const parentSnap = await getDoc(parentRef);
+    if (parentSnap.exists()) {
+        const parentData = parentSnap.data();
+        if (Array.isArray(parentData?.additionalAddresses)) {
+            const idx = parentData.additionalAddresses.findIndex(
+                (item: any) => String(item?.id) === String(addressId)
+            );
+            if (idx !== -1) {
+                const updatedList = [...parentData.additionalAddresses];
+                updatedList[idx] = prepareForFirestore({
+                    ...updatedList[idx],
+                    ...address,
+                    id: addressId,
+                });
+                await updateDoc(parentRef, { additionalAddresses: updatedList });
+            }
+        }
+    }
+
     const addrSummary = [address.street, address.city, address.state, address.zip].filter(Boolean).join(', ');
     logActivity(leadId, {
         type: 'Update',
@@ -3577,7 +3608,25 @@ async function updateAdditionalAddress(leadId: string, addressId: string, addres
 async function deleteAdditionalAddress(leadId: string, addressId: string, isCompany: boolean): Promise<void> {
     const colName = isCompany ? 'companies' : 'leads';
     const ref = doc(firestore, colName, leadId, 'addresses', addressId);
-    await deleteDoc(ref);
+    const subSnap = await getDoc(ref);
+    if (subSnap.exists()) {
+        await deleteDoc(ref);
+    }
+
+    const parentRef = doc(firestore, colName, leadId);
+    const parentSnap = await getDoc(parentRef);
+    if (parentSnap.exists()) {
+        const parentData = parentSnap.data();
+        if (Array.isArray(parentData?.additionalAddresses)) {
+            const filtered = parentData.additionalAddresses.filter(
+                (item: any) => String(item?.id) !== String(addressId)
+            );
+            if (filtered.length !== parentData.additionalAddresses.length) {
+                await updateDoc(parentRef, { additionalAddresses: filtered });
+            }
+        }
+    }
+
     logActivity(leadId, {
         type: 'Update',
         notes: 'Additional address deleted.',

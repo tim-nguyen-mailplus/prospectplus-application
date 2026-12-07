@@ -74,6 +74,8 @@ import { collection, getDocs, query, where, doc, updateDoc, getDoc, limit, addDo
 import { generatePricingTable, generateSuburbMapping } from '@/lib/pricing-helpers';
 import { encryptLeadId } from '@/lib/localmile-security';
 import { isContactEmpty } from '@/lib/contact-utils';
+import { normalizeFrequencyDays } from '@/lib/australian-state-holidays';
+import { ServiceFrequencySelector } from './service-frequency-selector';
 
 interface Template {
   id: string;
@@ -104,7 +106,7 @@ const VALID_ACCOUNT_MANAGERS = ["Lee Russell", "Kerina Helliwell", "Luke F", "Ac
 
 const formSchema = z.object({
   selectedServices: z.array(z.string()),
-  frequencies: z.record(z.union([z.array(z.string()), z.literal('Adhoc')])),
+  frequencies: z.record(z.union([z.array(z.string()), z.string()])),
   trialDateRange: z.custom<DateRange>().optional(),
   startDate: z.date().optional(),
   selectedContactId: z.string().optional(),
@@ -112,6 +114,7 @@ const formSchema = z.object({
   shipmateContactIds: z.array(z.string()).optional(),
   localmileContactIds: z.array(z.string()).optional(),
   rates: z.record(z.coerce.number().min(0)).optional(),
+  rateTypes: z.record(z.enum(['per_service', 'monthly'])).optional(),
   descriptions: z.record(z.string().optional()).optional(),
   serviceDetails: z.record(z.string().optional()).optional(),
   createLocalMileSchedules: z.record(z.boolean().optional()).optional(),
@@ -961,6 +964,7 @@ export function ServiceSelectionDialog({
       selectedServices: [],
       frequencies: {},
       rates: {},
+      rateTypes: {},
       descriptions: {},
       serviceDetails: {},
       createLocalMileSchedules: {},
@@ -1200,6 +1204,7 @@ export function ServiceSelectionDialog({
       let initialSelectedServices: string[] = [];
       let initialFrequencies: Record<string, any> = {};
       let initialRates: Record<string, any> = {};
+      let initialRateTypes: Record<string, 'per_service' | 'monthly'> = {};
       let initialDescriptions: Record<string, string> = {};
       let startDate = undefined;
 
@@ -1251,6 +1256,10 @@ export function ServiceSelectionDialog({
         initialRates = candidateServices.reduce((acc: any, s: any) => {
           const sName = normalizeLpoServiceName(s.name || s.service);
           return { ...acc, [sName]: s.rate ?? s.price ?? '' };
+        }, {});
+        initialRateTypes = candidateServices.reduce((acc: any, s: any) => {
+          const sName = normalizeLpoServiceName(s.name || s.service);
+          return { ...acc, [sName]: s.rateType === 'monthly' ? 'monthly' : 'per_service' };
         }, {});
         initialDescriptions = candidateServices.reduce((acc: any, s: any) => {
           const sName = normalizeLpoServiceName(s.name || s.service);
@@ -1324,6 +1333,7 @@ export function ServiceSelectionDialog({
         selectedServices: initialSelectedServices,
         frequencies: initialFrequencies,
         rates: initialRates,
+        rateTypes: initialRateTypes,
         descriptions: initialDescriptions,
         serviceDetails: initialDescriptions,
         startDate: startDate,
@@ -1378,6 +1388,7 @@ export function ServiceSelectionDialog({
       const rawFreq = values.frequencies?.[s];
       const freqDisplay = Array.isArray(rawFreq) ? rawFreq.join(', ') : (rawFreq || '');
       const rate = Number(values.rates?.[s] || 0).toFixed(2);
+      const isMonthlyRate = values.rateTypes?.[s] === 'monthly';
 
       const cleanName = s.replace(/\s+\d+$/, '').trim();
       const matchedService = rawServices.find(rs =>
@@ -1391,7 +1402,7 @@ export function ServiceSelectionDialog({
         <tr>
           <td style="padding: 8px; border: 1px solid #ced4da;">${displayName}</td>
           <td style="padding: 8px; border: 1px solid #ced4da;">${freqDisplay}</td>
-          <td style="padding: 8px; border: 1px solid #ced4da; text-align: right;">$${rate}</td>
+          <td style="padding: 8px; border: 1px solid #ced4da; text-align: right;">$${rate}${isMonthlyRate ? ' / month' : ''}</td>
         </tr>
       `;
     });
@@ -2192,11 +2203,12 @@ export function ServiceSelectionDialog({
         const priorMatch = Array.isArray(lead.services)
           ? lead.services.find((ps: any) => String(ps?.name || '').trim().toLowerCase() === String(serviceName).trim().toLowerCase())
           : undefined;
+        const selectedRateType = values.rateTypes?.[serviceName] || priorMatch?.rateType;
         const svc: any = {
           name: serviceName as any,
           frequency: (values.frequencies[serviceName] || 'Adhoc') as "Adhoc" | ("Mon" | "Tue" | "Wed" | "Thu" | "Fri")[],
           rate: values.rates?.[serviceName] !== undefined && values.rates?.[serviceName] !== null && (values.rates?.[serviceName] as any) !== '' ? Number(values.rates[serviceName]) : 0,
-          ...(priorMatch?.rateType ? { rateType: priorMatch.rateType } : {}),
+          ...(selectedRateType ? { rateType: selectedRateType } : {}),
           ...(desc ? { description: desc, details: desc } : {}),
         };
         if (mode === 'Free Trial') {
@@ -2886,7 +2898,8 @@ export function ServiceSelectionDialog({
               const isRecurring = Array.isArray(s.frequency) || (typeof s.frequency === 'string' && s.frequency.toLowerCase() !== 'adhoc');
               if (isPmpo && isRecurring) {
                 try {
-                  const freqArr = Array.isArray(s.frequency) ? s.frequency : (typeof s.frequency === 'string' ? s.frequency.split(',').map((f: string) => f.trim()).filter(Boolean) : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']);
+                  const normDays = normalizeFrequencyDays(s.frequency);
+                  const freqArr = Array.isArray(normDays) && normDays.length > 0 ? normDays : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
                   await fetch('/api/localmile/scheduled-jobs', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -4011,6 +4024,7 @@ export function ServiceSelectionDialog({
                                     const newName = getSuffixedName(val, field.value || []);
                                     field.onChange([...(field.value || []), newName]);
                                     form.setValue(`frequencies.${newName}`, isLpoProcessLead ? 'Adhoc' : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']);
+                                    form.setValue(`rateTypes.${newName}`, 'per_service');
                                     const matchingService = rawServices.find(rs => rs.name === val || rs.code === val || rs.netsuiteItemName === val);
                                     const defaultDesc = matchingService?.description || matchingService?.details || '';
                                     if (defaultDesc) {
@@ -4038,183 +4052,60 @@ export function ServiceSelectionDialog({
                       )}
 
                       {selectedServices.length > 0 && (
-                        <div className="rounded-md border mt-6 bg-card overflow-hidden shadow-sm">
-                          <div className="bg-muted/30 px-4 py-2.5 border-b flex items-center justify-between">
+                        <div className="rounded-xl border border-slate-200 mt-6 bg-white overflow-hidden shadow-sm">
+                          <div className="bg-slate-50/80 px-4 py-2.5 border-b border-slate-200 flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2">
-                              <Truck className="w-4 h-4 text-primary" />
-                              <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">
+                              <Truck className="w-4 h-4 text-[#095c7b]" />
+                              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800">
                                 {selectionType === 'products' ? 'Included Default Service' : 'Selected Services'}
                               </h4>
                             </div>
-                            {selectionType === 'products' && (
-                              <span className="text-[11px] bg-primary/10 text-primary font-medium px-2 py-0.5 rounded-full border border-primary/20">
+                            {selectionType === 'products' ? (
+                              <span className="text-[11px] bg-[#095c7b]/10 text-[#095c7b] font-medium px-2 py-0.5 rounded-full border border-[#095c7b]/20">
                                 Default service for Products Only
+                              </span>
+                            ) : (
+                              <span className="text-[11px] text-slate-500 font-medium tabular-nums">
+                                {selectedServices.length} {selectedServices.length === 1 ? 'service' : 'services'}
                               </span>
                             )}
                           </div>
-                          <Table>
-                            <TableHeader className="bg-muted/50">
-                              <TableRow>
-                                <TableHead>Service</TableHead>
-                                <TableHead>Frequency</TableHead>
-                                {(mode === 'Signup' || mode === 'Quote' || mode === 'Resell') && <TableHead className="w-[120px]">Rate</TableHead>}
-                                {mode === 'Signup' && !isLpoNetworkBucket && <TableHead className="w-[110px]">LocalMile Sync</TableHead>}
-                                <TableHead className="w-[50px]"></TableHead>
-                              </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                              {selectedServices.map((serviceName) => (
-                                <TableRow key={serviceName}>
-                                  <TableCell className="font-medium align-top pt-3 space-y-1.5 min-w-[200px]">
-                                    <div className="font-semibold text-slate-800 text-xs">{serviceName}</div>
-                                    <FormField
-                                      control={form.control}
-                                      name={`descriptions.${serviceName}`}
-                                      render={({ field }) => (
-                                        <FormItem className="space-y-0">
-                                          <FormControl>
-                                            <Input
-                                              placeholder="Description / details (optional)"
-                                              className="text-[11px] h-7 bg-slate-50/70 hover:bg-slate-50 focus:bg-white border-slate-200 placeholder:text-muted-foreground/60"
-                                              {...field}
-                                              value={field.value || ''}
-                                              onChange={(e) => {
-                                                field.onChange(e.target.value);
-                                                form.setValue(`serviceDetails.${serviceName}`, e.target.value);
-                                              }}
-                                            />
-                                          </FormControl>
-                                        </FormItem>
-                                      )}
-                                    />
-                                  </TableCell>
-                                  <TableCell className="align-top">
-                                    <FormField
-                                      control={form.control}
-                                      name={`frequencies.${serviceName}`}
-                                      render={({ field }) => (
-                                        <FormItem className="space-y-2">
-                                          <FormControl>
-                                            <Select
-                                              onValueChange={(val) => {
-                                                if (val === 'Adhoc') {
-                                                  field.onChange('Adhoc');
-                                                } else if (val === 'Daily') {
-                                                  field.onChange(['Mon', 'Tue', 'Wed', 'Thu', 'Fri']);
-                                                } else {
-                                                  field.onChange([]); // Custom, start empty
-                                                }
-                                              }}
-                                              value={
-                                                field.value === 'Adhoc' ? 'Adhoc' :
-                                                  (Array.isArray(field.value) && field.value.length === 5) ? 'Daily' : 'Custom'
-                                              }
-                                            >
-                                              <SelectTrigger className="w-full min-w-[140px] h-9">
-                                                <SelectValue placeholder="Frequency" />
-                                              </SelectTrigger>
-                                              <SelectContent>
-                                                <SelectItem value="Daily">Daily (Mon-Fri)</SelectItem>
-                                                <SelectItem value="Adhoc">Adhoc (On Demand)</SelectItem>
-                                                <SelectItem value="Custom">Custom Days</SelectItem>
-                                              </SelectContent>
-                                            </Select>
-                                          </FormControl>
 
-                                          {field.value !== 'Adhoc' && (!Array.isArray(field.value) || field.value.length !== 5) && (
-                                            <div className="flex gap-1 pt-1">
-                                              {days.map((day) => {
-                                                const isChecked = Array.isArray(field.value) && field.value.includes(day);
-                                                return (
-                                                  <Button
-                                                    key={day}
-                                                    type="button"
-                                                    variant={isChecked ? "default" : "outline"}
-                                                    size="sm"
-                                                    className="h-7 w-7 p-0 text-[10px]"
-                                                    onClick={() => {
-                                                      const current = Array.isArray(field.value) ? field.value : [];
-                                                      const next = isChecked ? current.filter(d => d !== day) : [...current, day];
-                                                      field.onChange(next);
-                                                    }}
-                                                  >
-                                                    {day.charAt(0)}
-                                                  </Button>
-                                                );
-                                              })}
-                                            </div>
-                                          )}
-                                        </FormItem>
-                                      )}
-                                    />
-                                  </TableCell>
-
-                                  {(mode === 'Signup' || mode === 'Quote' || mode === 'Resell') && (
-                                    <TableCell className="align-top">
+                          <div className="divide-y divide-slate-200/80">
+                            {selectedServices.map((serviceName) => (
+                              <div key={serviceName} className="p-4 space-y-3.5 hover:bg-slate-50/30 transition-colors">
+                                {/* Header: Service Name + LocalMile Sync + Remove */}
+                                <div className="flex items-center justify-between gap-3">
+                                  <div className="font-semibold text-sm text-slate-900 min-w-0 truncate">
+                                    {serviceName}
+                                  </div>
+                                  <div className="flex items-center gap-3 shrink-0">
+                                    {mode === 'Signup' && !isLpoNetworkBucket && (serviceName.toLowerCase().includes('ampo') || serviceName.toLowerCase().includes('pmpo')) && hasLocalMileAccessRender && (
                                       <FormField
                                         control={form.control}
-                                        name={`rates.${serviceName}`}
+                                        name={`createLocalMileSchedules.${serviceName}`}
                                         render={({ field }) => (
-                                          <FormItem>
+                                          <FormItem className="flex flex-row items-center space-x-2 space-y-0">
                                             <FormControl>
-                                              <div className="relative">
-                                                <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground text-sm">$</span>
-                                                <Input
-                                                  type="number"
-                                                  step="0.01"
-                                                  min="0"
-                                                  placeholder="0.00"
-                                                  className="pl-6 h-9"
-                                                  {...field}
-                                                  onChange={(e) => {
-                                                    const val = e.target.value;
-                                                    field.onChange(val === '' ? '' : parseFloat(val));
-                                                  }}
-                                                  value={field.value !== undefined && field.value !== null ? field.value : ''}
-                                                />
-                                              </div>
+                                              <Checkbox
+                                                checked={field.value !== false}
+                                                onCheckedChange={field.onChange}
+                                              />
                                             </FormControl>
+                                            <FormLabel className="font-medium text-xs text-slate-600 cursor-pointer whitespace-nowrap">
+                                              LocalMile Sync
+                                            </FormLabel>
                                           </FormItem>
                                         )}
                                       />
-                                    </TableCell>
-                                  )}
-
-                                  {mode === 'Signup' && !isLpoNetworkBucket && (
-                                    <TableCell className="align-top">
-                                      {(serviceName.toLowerCase().includes('ampo') || serviceName.toLowerCase().includes('pmpo')) && hasLocalMileAccessRender ? (
-                                        <FormField
-                                          control={form.control}
-                                          name={`createLocalMileSchedules.${serviceName}`}
-                                          render={({ field }) => (
-                                            <FormItem className="flex flex-row items-start space-x-2 space-y-0 pt-2">
-                                              <FormControl>
-                                                <Checkbox
-                                                  checked={field.value !== false}
-                                                  onCheckedChange={field.onChange}
-                                                />
-                                              </FormControl>
-                                              <div className="space-y-1 leading-none">
-                                                <FormLabel className="font-normal text-xs text-muted-foreground cursor-pointer">
-                                                  Create
-                                                </FormLabel>
-                                              </div>
-                                            </FormItem>
-                                          )}
-                                        />
-                                      ) : (
-                                        <div className="pt-2 text-xs text-muted-foreground">-</div>
-                                      )}
-                                    </TableCell>
-                                  )}
-
-                                  <TableCell className="align-top text-right">
+                                    )}
                                     {!(selectionType === 'products' && serviceName === 'MP Parcel Pickup') && (
                                       <Button
                                         type="button"
                                         variant="ghost"
                                         size="sm"
-                                        className="h-9 w-9 p-0 text-muted-foreground hover:text-destructive"
+                                        aria-label={`Remove ${serviceName}`}
+                                        className="h-8 w-8 p-0 rounded-full text-slate-400 hover:text-destructive hover:bg-red-50"
                                         onClick={() => {
                                           const newSelected = selectedServices.filter(s => s !== serviceName);
                                           form.setValue('selectedServices', newSelected);
@@ -4226,6 +4117,9 @@ export function ServiceSelectionDialog({
                                           const rates = { ...form.getValues('rates') };
                                           delete rates[serviceName];
                                           form.setValue('rates', rates);
+                                          const rTypes = { ...form.getValues('rateTypes') };
+                                          delete rTypes[serviceName];
+                                          form.setValue('rateTypes', rTypes);
                                           form.clearErrors(`rates.${serviceName}` as any);
                                           form.clearErrors(`frequencies.${serviceName}` as any);
 
@@ -4247,11 +4141,135 @@ export function ServiceSelectionDialog({
                                         <Trash2 className="h-4 w-4" />
                                       </Button>
                                     )}
-                                  </TableCell>
-                                </TableRow>
-                              ))}
-                            </TableBody>
-                          </Table>
+                                  </div>
+                                </div>
+
+                                {/* Controls: Frequency + Rate stacked cleanly on mobile/narrow, side-by-side on wider */}
+                                <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
+                                  <div className={cn(
+                                    'space-y-1.5',
+                                    (mode === 'Signup' || mode === 'Quote' || mode === 'Resell') ? 'md:col-span-7' : 'md:col-span-12'
+                                  )}>
+                                    <span className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                                      Frequency
+                                    </span>
+                                    <FormField
+                                      control={form.control}
+                                      name={`frequencies.${serviceName}`}
+                                      render={({ field }) => (
+                                        <FormItem className="space-y-1">
+                                          <FormControl>
+                                            <ServiceFrequencySelector
+                                              value={field.value}
+                                              onChange={field.onChange}
+                                            />
+                                          </FormControl>
+                                        </FormItem>
+                                      )}
+                                    />
+                                  </div>
+
+                                  {(mode === 'Signup' || mode === 'Quote' || mode === 'Resell') && (
+                                    <div className="md:col-span-5 space-y-2">
+                                      <span className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                                        Rate
+                                      </span>
+                                      <FormField
+                                        control={form.control}
+                                        name={`rates.${serviceName}`}
+                                        render={({ field }) => (
+                                          <FormItem>
+                                            <FormControl>
+                                              <div className="relative">
+                                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm font-medium">$</span>
+                                                <Input
+                                                  type="number"
+                                                  step="0.01"
+                                                  min="0"
+                                                  placeholder="0.00"
+                                                  className="pl-7 h-9 tabular-nums bg-white"
+                                                  {...field}
+                                                  onChange={(e) => {
+                                                    const val = e.target.value;
+                                                    field.onChange(val === '' ? '' : parseFloat(val));
+                                                  }}
+                                                  value={field.value !== undefined && field.value !== null ? field.value : ''}
+                                                />
+                                              </div>
+                                            </FormControl>
+                                          </FormItem>
+                                        )}
+                                      />
+                                      <FormField
+                                        control={form.control}
+                                        name={`rateTypes.${serviceName}`}
+                                        render={({ field }) => {
+                                          const isMonthlyRate = field.value === 'monthly';
+                                          return (
+                                            <div className="space-y-1">
+                                              <div className="inline-flex w-full p-0.5 rounded-lg bg-slate-100 border border-slate-200/80">
+                                                <button
+                                                  type="button"
+                                                  onClick={() => field.onChange('per_service')}
+                                                  className={cn(
+                                                    'flex-1 px-2.5 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap transition-all',
+                                                    !isMonthlyRate
+                                                      ? 'bg-white text-[#095c7b] shadow-2xs ring-1 ring-slate-200/80'
+                                                      : 'text-slate-500 hover:text-slate-800'
+                                                  )}
+                                                >
+                                                  Per Service
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => field.onChange('monthly')}
+                                                  className={cn(
+                                                    'flex-1 px-2.5 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap transition-all',
+                                                    isMonthlyRate
+                                                      ? 'bg-indigo-600 text-white shadow-2xs'
+                                                      : 'text-slate-500 hover:text-slate-800'
+                                                  )}
+                                                >
+                                                  Monthly
+                                                </button>
+                                              </div>
+                                              {isMonthlyRate && (
+                                                <p className="text-[11px] text-indigo-700 font-medium leading-snug">
+                                                  Billed as qty 1/month; keep pickup days selected.
+                                                </p>
+                                              )}
+                                            </div>
+                                          );
+                                        }}
+                                      />
+                                    </div>
+                                  )}
+                                </div>
+
+                                {/* Optional Description / Details */}
+                                <FormField
+                                  control={form.control}
+                                  name={`descriptions.${serviceName}`}
+                                  render={({ field }) => (
+                                    <FormItem className="space-y-0">
+                                      <FormControl>
+                                        <Input
+                                          placeholder="Description / details (optional)"
+                                          className="text-xs h-8 bg-slate-50/70 hover:bg-slate-50 focus:bg-white border-slate-200 placeholder:text-slate-400"
+                                          {...field}
+                                          value={field.value || ''}
+                                          onChange={(e) => {
+                                            field.onChange(e.target.value);
+                                            form.setValue(`serviceDetails.${serviceName}`, e.target.value);
+                                          }}
+                                        />
+                                      </FormControl>
+                                    </FormItem>
+                                  )}
+                                />
+                              </div>
+                            ))}
+                          </div>
                         </div>
                       )}
 

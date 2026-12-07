@@ -13,8 +13,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Trash2, Plus, AlertCircle, Loader2, Building2, Search } from 'lucide-react';
+import { Trash2, AlertCircle, Loader2, Building2, Search } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 import { useToast } from '@/hooks/use-toast';
@@ -24,9 +23,9 @@ import { collection, query, where, getDocs } from 'firebase/firestore';
 import { updateLeadServices, updateLeadDetails } from '@/services/firebase';
 import type { Lead, ServiceSelection } from '@/lib/types';
 import { deduplicateCompanyServices, areSameServiceItem } from '@/lib/invoice-services-catalog';
-import { isFortnightlyFrequency, normalizeFrequencyDays } from '@/lib/australian-state-holidays';
 import { isBankingServiceSelected, isH2hServiceSelected, getNearbyBanks, saveOrUpdateTaggedAddress, normalizeState } from '@/lib/bank-utils';
 import { GoogleAddressInput } from './google-address-input';
+import { ServiceFrequencySelector, type ServiceFrequencyValue } from './service-frequency-selector';
 
 interface ManageServicesDialogProps {
   isOpen: boolean;
@@ -34,8 +33,6 @@ interface ManageServicesDialogProps {
   lead: Lead;
   onSuccess: () => void;
 }
-
-const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] as const;
 
 export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: ManageServicesDialogProps) {
   const pathname = usePathname();
@@ -188,51 +185,12 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
     setConfiguredServices(updated);
   };
 
-  const handleFrequencyChange = (index: number, day: 'Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri', checked: boolean) => {
+  const handleServiceFrequencyChange = (index: number, nextFreq: ServiceFrequencyValue) => {
     const updated = [...configuredServices];
-    const service = updated[index];
-    const wasFortnightly = isFortnightlyFrequency(service.frequency);
-    const norm = normalizeFrequencyDays(service.frequency);
-    let currentFreq = Array.isArray(norm) ? [...norm] : [];
-    if (checked) {
-      if (!currentFreq.includes(day)) {
-        currentFreq.push(day);
-      }
-    } else {
-      currentFreq = currentFreq.filter(d => d !== day);
-    }
-
-    // Sort to keep Mon-Fri order
-    const dayOrder = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5 };
-    currentFreq.sort((a, b) => dayOrder[a] - dayOrder[b]);
-
-    service.frequency = wasFortnightly
-      ? (currentFreq.length > 0 ? `Fortnightly (${currentFreq.join(',')})` : 'Fortnightly')
-      : currentFreq;
-    setConfiguredServices(updated);
-  };
-
-  const handleAdhocToggle = (index: number, isAdhoc: boolean) => {
-    const updated = [...configuredServices];
-    const service = updated[index];
-    if (isAdhoc) {
-      service.frequency = 'Adhoc';
-    } else {
-      service.frequency = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
-    }
-    setConfiguredServices(updated);
-  };
-
-  const handleFortnightlyToggle = (index: number, isFortnightly: boolean) => {
-    const updated = [...configuredServices];
-    const service = updated[index];
-    const norm = normalizeFrequencyDays(service.frequency);
-    const days = Array.isArray(norm) ? norm : [];
-    if (isFortnightly) {
-      service.frequency = days.length > 0 ? `Fortnightly (${days.join(',')})` : 'Fortnightly';
-    } else {
-      service.frequency = days.length > 0 ? days : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
-    }
+    updated[index] = {
+      ...updated[index],
+      frequency: nextFreq,
+    };
     setConfiguredServices(updated);
   };
 
@@ -399,7 +357,7 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[85vh] flex flex-col p-6">
+      <DialogContent className="max-w-3xl max-h-[85vh] flex flex-col p-6">
         <DialogHeader>
           <DialogTitle className="text-lg font-bold text-[#095c7b]">Directly Configure Services</DialogTitle>
           <DialogDescription>
@@ -453,19 +411,16 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
                 ) : (
                   <div className="space-y-3">
                     {configuredServices.map((svc, idx) => {
-                      const isAdhoc = svc.frequency === 'Adhoc';
-                      const isFortnightly = isFortnightlyFrequency(svc.frequency);
-                      const normDays = normalizeFrequencyDays(svc.frequency);
-                      const freqList = Array.isArray(normDays) ? normDays : [];
                       const isMonthlyRate = svc.rateType === 'monthly';
                       return (
-                        <div key={idx} className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-3 hover:border-slate-300 transition-colors">
-                          <div className="flex justify-between items-center pb-2 border-b">
+                        <div key={idx} className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-4 hover:border-slate-300 transition-colors">
+                          <div className="flex justify-between items-center pb-2.5 border-b border-slate-100">
                             <span className="font-bold text-sm text-slate-800">{svc.name}</span>
                             <Button
                               type="button"
                               variant="ghost"
                               size="sm"
+                              aria-label={`Remove ${svc.name}`}
                               onClick={() => handleRemoveService(idx)}
                               className="text-red-500 hover:text-red-700 hover:bg-red-50 h-8 w-8 p-0 rounded-full"
                             >
@@ -473,50 +428,16 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
                             </Button>
                           </div>
 
-                          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                            {/* Frequency Selection */}
-                            <div className="space-y-2 md:col-span-1">
-                              <span className="block text-xs font-bold text-slate-500 uppercase tracking-wider">Frequency</span>
-                              <div className="space-y-2">
-                                <div className="flex items-center gap-2">
-                                  <Checkbox
-                                    id={`adhoc-${idx}`}
-                                    checked={isAdhoc}
-                                    onCheckedChange={(checked) => handleAdhocToggle(idx, !!checked)}
-                                  />
-                                  <Label htmlFor={`adhoc-${idx}`} className="text-xs font-semibold text-slate-700">Adhoc / Non-Recurring</Label>
-                                </div>
+                          {/* Frequency Selection */}
+                          <div className="space-y-2">
+                            <span className="block text-xs font-bold text-slate-500 uppercase tracking-wider">Frequency</span>
+                            <ServiceFrequencySelector
+                              value={svc.frequency}
+                              onChange={(nextFreq) => handleServiceFrequencyChange(idx, nextFreq)}
+                            />
+                          </div>
 
-                                {!isAdhoc && (
-                                  <>
-                                    <div className="flex items-center gap-2">
-                                      <Checkbox
-                                        id={`fortnightly-${idx}`}
-                                        checked={isFortnightly}
-                                        onCheckedChange={(checked) => handleFortnightlyToggle(idx, !!checked)}
-                                      />
-                                      <Label htmlFor={`fortnightly-${idx}`} className="text-xs font-semibold text-slate-700">Fortnightly (Every 2 Weeks)</Label>
-                                    </div>
-                                    <div className="flex flex-wrap gap-2 pt-1">
-                                      {DAYS.map(day => {
-                                        const isChecked = freqList.includes(day);
-                                        return (
-                                          <div key={day} className="flex items-center gap-1.5 border border-slate-100 bg-slate-50 px-2 py-1 rounded-md">
-                                            <Checkbox
-                                              id={`day-${day}-${idx}`}
-                                              checked={isChecked}
-                                              onCheckedChange={(checked) => handleFrequencyChange(idx, day, !!checked)}
-                                            />
-                                            <Label htmlFor={`day-${day}-${idx}`} className="text-[11px] font-semibold text-slate-600">{day}</Label>
-                                          </div>
-                                        );
-                                      })}
-                                    </div>
-                                  </>
-                                )}
-                              </div>
-                            </div>
-
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-slate-100">
                             {/* Rate Customization */}
                             <div className="space-y-2">
                               <span className="block text-xs font-bold text-slate-500 uppercase tracking-wider">Rate ($)</span>
@@ -528,7 +449,7 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
                                   min="0"
                                   value={svc.rate ?? ''}
                                   onChange={(e) => handleRateChange(idx, e.target.value)}
-                                  className="h-8 text-xs max-w-[120px]"
+                                  className="h-8 text-xs max-w-[120px] tabular-nums"
                                 />
                               </div>
                               <div className="flex items-center gap-1.5 pt-1">
@@ -536,7 +457,7 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
                                   type="button"
                                   onClick={() => handleRateTypeChange(idx, 'per_service')}
                                   className={`px-2 py-1 rounded text-[10px] font-semibold border transition-colors ${!isMonthlyRate
-                                    ? 'bg-slate-800 text-white border-slate-800'
+                                    ? 'bg-[#095c7b] text-white border-[#095c7b]'
                                     : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
                                     }`}
                                 >

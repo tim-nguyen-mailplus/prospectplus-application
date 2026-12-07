@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { validateExternalApiKey } from '@/lib/external-api-auth';
+import { mergeAdditionalAddresses } from '@/lib/address-utils';
 import { findAllLeadsByIdOrInternalId, findLeadByIdOrInternalId } from '@/lib/lead-lookup';
 import { generateSearchKeywords } from '@/lib/search/search-utils';
 import {
@@ -43,9 +44,13 @@ export async function GET(
     const contactsSnap = await db.collection(collectionName).doc(leadId).collection('contacts').get().catch(() => null);
     const contacts = contactsSnap ? contactsSnap.docs.map(d => ({ id: d.id, ...d.data() })) : (lead.contacts || []);
 
-    // Fetch addresses subcollection
+    // Fetch addresses subcollection and merge with any document-level additionalAddresses
     const addressesSnap = await db.collection(collectionName).doc(leadId).collection('addresses').get().catch(() => null);
-    const additionalAddresses = addressesSnap ? addressesSnap.docs.map(d => ({ id: d.id, ...d.data() })) : [];
+    const subcollectionAddresses = addressesSnap ? addressesSnap.docs.map(d => ({ id: d.id, ...d.data() })) : [];
+    const additionalAddresses = mergeAdditionalAddresses(
+      Array.isArray(lead.additionalAddresses) ? lead.additionalAddresses : [],
+      subcollectionAddresses as any[]
+    );
 
     return NextResponse.json({
       success: true,

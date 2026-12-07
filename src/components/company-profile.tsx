@@ -3248,6 +3248,14 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                   <div className="space-y-8">
                     <DetailItem icon={Key} label="Customer ID" value={company.entityId} copyable />
                     <DetailItem icon={Hash} label="NetSuite Internal ID" value={(company as any).internalid || company.salesRecordInternalId} copyable />
+                    <DetailItem
+                      icon={Building}
+                      label="RTA - Display Name"
+                      value={company.rtaDisplayName || '-'}
+                      copyable={Boolean(company.rtaDisplayName)}
+                      actionIcon={canManageInvoicingRules ? Edit : undefined}
+                      onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                    />
                     <DetailItem icon={CalendarIcon} label={getLeadDisplayDateLabel(company)} value={formatDate(getLeadDisplayDateValue(company))} />
                     {isEditingWebsite ? (
                       <div className="space-y-1">
@@ -4176,14 +4184,6 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                           : 'No (Standard Email)'
                       }
                       copyable={Boolean(company.invoicePortalUrl)}
-                      actionIcon={canManageInvoicingRules ? Edit : undefined}
-                      onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
-                    />
-                    <DetailItem
-                      icon={Building}
-                      label="RTA - Display Name"
-                      value={company.rtaDisplayName || '-'}
-                      copyable={Boolean(company.rtaDisplayName)}
                       actionIcon={canManageInvoicingRules ? Edit : undefined}
                       onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
                     />
