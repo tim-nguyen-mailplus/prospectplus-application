@@ -22,6 +22,7 @@ import {
   ENQUIRY_TYPE_LABELS,
   FINAL_CLOSED_STATUSES,
   formatOwnerWithUserName,
+  getCustomerFollowUpDueInfo,
   getEnquiryOwnerUserName,
   getEnquiryTypeLabel,
   getEnquiryTypes,
@@ -75,7 +76,7 @@ export function AccountsEnquiriesDashboard() {
   const [ownerFilter, setOwnerFilter] = useState('all');
   const [colorFilter, setColorFilter] = useState('all');
   const [queueScope, setQueueScope] = useState<
-    'finance_action' | 'with_cs' | 'franchisee_followup' | 'closed' | 'all'
+    'finance_action' | 'follow_up_due' | 'with_cs' | 'franchisee_followup' | 'closed' | 'all'
   >('finance_action');
   const [sortField, setSortField] = useState<
     'companyName' | 'franchisee' | 'enquiryType' | 'monthlySpend' | 'owner' | 'status' | 'createdAt'
@@ -231,6 +232,7 @@ export function AccountsEnquiriesDashboard() {
       );
 
     const financeAction = enquiries.filter(isFinanceOpen).length;
+    const followUpDue = enquiries.filter((e) => getCustomerFollowUpDueInfo(e).isDue).length;
     const withCs = enquiries.filter(isCsOpen).length;
     const franchiseeFollowup = enquiries.filter(isFranchiseeOpen).length;
     const closed = enquiries.filter(
@@ -238,6 +240,7 @@ export function AccountsEnquiriesDashboard() {
     ).length;
     return {
       financeAction,
+      followUpDue,
       withCs,
       franchiseeFollowup,
       closed,
@@ -256,6 +259,8 @@ export function AccountsEnquiriesDashboard() {
               item.financeFranchiseeTrack.status !== 'resolved'
           );
         if (!finOpen) return false;
+      } else if (queueScope === 'follow_up_due') {
+        if (!getCustomerFollowUpDueInfo(item).isDue) return false;
       } else if (queueScope === 'with_cs') {
         const csOpen =
           ['sarah_cancellation_risk', 'sarah_followup'].includes(item.status) ||
@@ -702,6 +707,7 @@ export function AccountsEnquiriesDashboard() {
             <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Finance Queue Views">
               {[
                 { id: 'finance_action' as const, label: 'Needs Finance Action', count: scopeCounts.financeAction },
+                { id: 'follow_up_due' as const, label: 'Follow-up Due (3+ wd)', count: scopeCounts.followUpDue },
                 { id: 'with_cs' as const, label: 'CS Follow-up (Sarah)', count: scopeCounts.withCs },
                 { id: 'franchisee_followup' as const, label: 'Franchisee Follow-up', count: scopeCounts.franchiseeFollowup },
                 { id: 'closed' as const, label: 'Closed / Resolved', count: scopeCounts.closed },
@@ -881,6 +887,8 @@ export function AccountsEnquiriesDashboard() {
                       const ownerLabel = isDualTeamEnquiry(item)
                         ? `CS (${item.csTrack?.assignedToName || item.assignedCsUserName || 'Sarah'}) + Finance`
                         : formatOwnerWithUserName(meta.owner, ownerUserName);
+                      const followUpInfo = getCustomerFollowUpDueInfo(item);
+                      const invStatus = item.invoiceStatus || (item.dateInvoicePaid ? 'Paid in Full' : undefined);
                       return (
                         <button
                           key={item.id}
@@ -927,6 +935,29 @@ export function AccountsEnquiriesDashboard() {
                               {new Date(item.createdAt).toLocaleDateString('en-AU')}
                             </span>
                           </div>
+                          {(followUpInfo.isDue || invStatus) && (
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                              {followUpInfo.isDue && (
+                                <span className="inline-flex items-center rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
+                                  Follow-up due · {followUpInfo.workingDaysSinceLastContact}wd
+                                </span>
+                              )}
+                              {invStatus && (
+                                <span
+                                  className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-medium ${
+                                    invStatus.toLowerCase().includes('paid')
+                                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                      : invStatus.toLowerCase().includes('overdue')
+                                      ? 'border-rose-200 bg-rose-50 text-rose-800'
+                                      : 'border-slate-200 bg-slate-50 text-slate-700'
+                                  }`}
+                                >
+                                  {item.invoiceNumber ? `${item.invoiceNumber} · ` : 'Inv: '}
+                                  {invStatus}
+                                </span>
+                              )}
+                            </div>
+                          )}
                           {renderDualTrackPills(item, true)}
                         </button>
                       );
@@ -1004,6 +1035,7 @@ export function AccountsEnquiriesDashboard() {
                               </th>
                             );
                           })}
+                          <th className="px-4 py-3 text-left">Invoice Status</th>
                           <th className="px-4 py-3 text-left">Proof</th>
                           <th className="px-4 py-3 text-right">Action</th>
                         </tr>
@@ -1108,6 +1140,14 @@ export function AccountsEnquiriesDashboard() {
                                 <div className="flex flex-col items-start gap-1">
                                   {renderStatusBadge(item)}
                                   {renderDualTrackPills(item)}
+                                  {(() => {
+                                    const followUpInfo = getCustomerFollowUpDueInfo(item);
+                                    return followUpInfo.isDue ? (
+                                      <span className="inline-flex items-center rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
+                                        Follow-up due · {followUpInfo.workingDaysSinceLastContact}wd
+                                      </span>
+                                    ) : null;
+                                  })()}
                                   {(item.status === 'franchisee_followup' ||
                                     item.financeFranchiseeTrack?.enabled) && (
                                     <span
@@ -1130,6 +1170,40 @@ export function AccountsEnquiriesDashboard() {
                               </td>
                               <td className="px-4 py-3 text-xs text-slate-500 tabular-nums">
                                 {new Date(item.createdAt).toLocaleDateString('en-AU')}
+                              </td>
+                              <td className="px-4 py-3">
+                                {(() => {
+                                  const invStatus =
+                                    item.invoiceStatus ||
+                                    (item.dateInvoicePaid ? 'Paid in Full' : undefined);
+                                  if (!invStatus) {
+                                    return (
+                                      <span className="text-xs text-slate-400">
+                                        {item.invoiceNumber ? item.invoiceNumber : '—'}
+                                      </span>
+                                    );
+                                  }
+                                  const lower = invStatus.toLowerCase();
+                                  const cls = lower.includes('paid')
+                                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                    : lower.includes('overdue')
+                                    ? 'border-rose-200 bg-rose-50 text-rose-800'
+                                    : 'border-amber-200 bg-amber-50 text-amber-800';
+                                  return (
+                                    <div className="flex flex-col items-start gap-0.5">
+                                      <span
+                                        className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-medium ${cls}`}
+                                      >
+                                        {invStatus}
+                                      </span>
+                                      {item.invoiceNumber && (
+                                        <span className="text-[10px] font-mono text-slate-500">
+                                          {item.invoiceNumber}
+                                        </span>
+                                      )}
+                                    </div>
+                                  );
+                                })()}
                               </td>
                               <td className="px-4 py-3">
                                 {item.proofAttachments && item.proofAttachments.length > 0 ? (

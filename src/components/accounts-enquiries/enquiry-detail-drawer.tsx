@@ -1553,12 +1553,39 @@ export function EnquiryDetailPanel({
                   </div>
                 </div>
                 <div>
-                  <div className="text-[11px] font-medium text-slate-600">
-                    Offered Rate
-                  </div>
-                  <div className="mt-0.5 text-sm font-bold text-emerald-700 tabular-nums">
-                    {offeredRate}%
-                  </div>
+                  {Boolean(
+                    enquiry.offerSentAt ||
+                      enquiry.status === 'offer_sent' ||
+                      enquiry.offerDecision ||
+                      (enquiry.emailsSent || []).some((e) => e.template === 'offer_228')
+                  ) ? (
+                    <>
+                      <div className="text-[11px] font-medium text-slate-600">
+                        Offered Rate
+                      </div>
+                      <div className="mt-0.5 text-sm font-bold text-emerald-700 tabular-nums">
+                        {offeredRate}%
+                      </div>
+                    </>
+                  ) : enquiry.finalSurchargeRate !== undefined ? (
+                    <>
+                      <div className="text-[11px] font-medium text-slate-600">
+                        Agreed Rate
+                      </div>
+                      <div className="mt-0.5 text-sm font-bold text-teal-700 tabular-nums">
+                        {enquiry.finalSurchargeRate}%
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="text-[11px] font-medium text-slate-600">
+                        Offered Rate
+                      </div>
+                      <div className="mt-0.5 text-sm font-medium text-slate-500">
+                        Not offered
+                      </div>
+                    </>
+                  )}
                 </div>
               </>
             ) : (
@@ -3947,6 +3974,11 @@ export function EnquiryDetailPanel({
           </h3>
           <div className="border-l border-slate-200 ml-1.5 pl-4 space-y-3">
             {(enquiry.timeline || [])
+              .filter(
+                (entry) =>
+                  entry.actor !== 'System Reconciliation' &&
+                  entry.actor !== 'Customer Success / Service Update'
+              )
               .slice()
               .reverse()
               .map((entry) => (

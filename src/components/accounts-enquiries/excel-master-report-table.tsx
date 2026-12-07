@@ -220,6 +220,9 @@ export function ExcelMasterReportTable({
             <th className="px-3 py-3 text-left min-w-[190px]">
               {renderSortHeader('enquiryType', 'Enquiry & Invoice')}
             </th>
+            <th className="px-3 py-3 text-left min-w-[130px]">
+              Invoice Status
+            </th>
             <th className="px-3 py-3 text-left min-w-[165px]">
               <div className="inline-flex items-center gap-1">
                 {renderSortHeader('createdAt', 'First Reply Time')}
@@ -384,6 +387,41 @@ export function ExcelMasterReportTable({
                     </div>
                   </td>
 
+                  {/* Invoice Status */}
+                  <td className="px-3 py-3 align-top">
+                    {(() => {
+                      const invStatus =
+                        row.invoiceStatus || (row.dateInvoicePaid ? 'Paid in Full' : undefined);
+                      if (!invStatus) {
+                        return (
+                          <span className="text-[11px] text-slate-400">
+                            {row.invoiceNumber ? 'Unknown' : '—'}
+                          </span>
+                        );
+                      }
+                      const lower = invStatus.toLowerCase();
+                      const cls = lower.includes('paid')
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                        : lower.includes('overdue')
+                        ? 'border-rose-200 bg-rose-50 text-rose-800'
+                        : 'border-amber-200 bg-amber-50 text-amber-800';
+                      return (
+                        <div className="space-y-0.5">
+                          <span
+                            className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium ${cls}`}
+                          >
+                            {invStatus}
+                          </span>
+                          {row.dateInvoicePaid && (
+                            <div className="text-[10px] text-emerald-700 tabular-nums">
+                              Paid {fmtDate(row.dateInvoicePaid)}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+                  </td>
+
                   {/* First Reply Time */}
                   <td className="px-3 py-3 align-top tabular-nums">
                     <div className="flex items-center gap-1.5 flex-wrap">
@@ -511,11 +549,21 @@ export function ExcelMasterReportTable({
 
                   {/* Status & Ownership */}
                   <td className="px-3 py-3 align-top">
-                    <span
-                      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium ${statusInfo.cls}`}
-                    >
-                      {statusInfo.label}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium ${statusInfo.cls}`}
+                      >
+                        {statusInfo.label}
+                      </span>
+                      {row.isFollowUpDue && (
+                        <span
+                          title="No outbound follow-up recorded in 3+ working days — reach out to confirm with customer"
+                          className="inline-flex items-center rounded-md border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900 cursor-help"
+                        >
+                          Follow-up due · {row.workingDaysSinceLastContact}wd
+                        </span>
+                      )}
+                    </div>
                     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
                       <span>
                         Owner:{' '}
@@ -554,9 +602,12 @@ export function ExcelMasterReportTable({
                     <div className="mt-1 flex items-center gap-3 text-[11px]">
                       <Link
                         href={`/admin/accounts-enquiries?enquiryId=${row.id}`}
-                        className="font-medium text-[#095c7b] hover:underline"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-medium text-[#095c7b] hover:underline"
                       >
-                        Open enquiry
+                        <span>Open enquiry</span>
+                        <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
                       </Link>
                       {row.emailThreadUrl && (
                         <a
@@ -576,7 +627,7 @@ export function ExcelMasterReportTable({
                 {/* Expandable Full Audit Drawer */}
                 {isExpanded && (
                   <tr className="bg-slate-50/80 border-b border-slate-200">
-                    <td colSpan={7} className="px-5 py-4">
+                    <td colSpan={8} className="px-5 py-4">
                       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 bg-white rounded-lg border border-slate-200 p-4 shadow-2xs">
                         <div>
                           <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">

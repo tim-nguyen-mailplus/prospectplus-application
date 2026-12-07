@@ -291,6 +291,7 @@ export interface AccountsEnquiry {
   creditMemoNumber?: string;
   creditMemoId?: string;
   dateInvoicePaid?: string;
+  invoiceStatus?: string;
   emailThreadUrl?: string;
   ppPic?: string;
   nextStepComments?: string;
@@ -422,6 +423,7 @@ export interface WeeklyEnquiryReportMetrics {
     netsuiteId?: string;
     contactName?: string;
     invoiceNumber?: string;
+    invoiceStatus?: string;
     aveInvValueExFuelGst: number;
     surchargeBilledEst: number;
     isHighValue500Plus: boolean;
@@ -444,6 +446,8 @@ export interface WeeklyEnquiryReportMetrics {
     emailThreadUrl?: string;
     dateInvoicePaid?: string;
     daysOpen: number | null;
+    isFollowUpDue?: boolean;
+    workingDaysSinceLastContact?: number | null;
     ppPic: string;
     nextStepComments?: string;
   }>;

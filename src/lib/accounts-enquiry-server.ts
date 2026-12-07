@@ -545,7 +545,85 @@ export async function listAccountsEnquiries(): Promise<AccountsEnquiry[]> {
     ...(doc.data() as Omit<AccountsEnquiry, 'id'>),
   }));
 
-  return reconcilePendingCsEnquiries(enquiries);
+  const reconciled = await reconcilePendingCsEnquiries(enquiries);
+  await enrichInvoiceStatusForEnquiries(reconciled);
+  return reconciled;
+}
+
+async function enrichInvoiceStatusForEnquiries(
+  enquiries: AccountsEnquiry[]
+): Promise<void> {
+  const candidates = enquiries.filter(
+    (e) => Boolean(e.leadId) && Boolean(e.invoiceNumber)
+  );
+  if (candidates.length === 0) return;
+
+  try {
+    const uniqueLeadCols = Array.from(
+      new Set(
+        candidates.map((e) => `${e.targetCollection || 'companies'}:${e.leadId}`)
+      )
+    ).slice(0, 60);
+
+    const statusByLead = new Map<string, Map<string, { status: string; paidIso?: string }>>();
+
+    await Promise.all(
+      uniqueLeadCols.map(async (key) => {
+        const [col, lId] = key.split(':');
+        try {
+          const snap = await adminDb.collection(col).doc(lId).collection('invoices').get();
+          const byNum = new Map<string, { status: string; paidIso?: string }>();
+          snap.docs.forEach((d) => {
+            const data = d.data() || {};
+            const evalRes = evaluateInvoiceUnpaid(data);
+            const rawStatus = String(
+              data.status || data.invoiceStatus || evalRes.status || ''
+            ).trim();
+            if (!rawStatus) return;
+
+            const isPaid = rawStatus.toLowerCase().includes('paid');
+            let paidIso: string | undefined;
+            if (isPaid) {
+              const paidDate =
+                data.datePaid || data.paidAt || data.lastModifiedDate || data.updatedAt || '';
+              paidIso =
+                typeof paidDate === 'string' && paidDate
+                  ? paidDate
+                  : paidDate?.toDate
+                  ? paidDate.toDate().toISOString()
+                  : undefined;
+            }
+
+            [d.id, data.invoiceDocumentID, data.documentId, data.tranId, data.invoiceNum]
+              .filter(Boolean)
+              .forEach((num) => {
+                byNum.set(String(num).replace(/^#/, '').trim().toUpperCase(), {
+                  status: rawStatus,
+                  paidIso,
+                });
+              });
+          });
+          statusByLead.set(key, byNum);
+        } catch {
+          // ignore
+        }
+      })
+    );
+
+    for (const item of candidates) {
+      const key = `${item.targetCollection || 'companies'}:${item.leadId}`;
+      const invKey = String(item.invoiceNumber || '').replace(/^#/, '').trim().toUpperCase();
+      const matched = statusByLead.get(key)?.get(invKey);
+      if (matched) {
+        item.invoiceStatus = matched.status;
+        if (!item.dateInvoicePaid && matched.paidIso) {
+          item.dateInvoicePaid = matched.paidIso;
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[AccountsEnquiry] Failed to enrich invoice statuses:', err);
+  }
 }
 
 /**

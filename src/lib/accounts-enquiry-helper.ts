@@ -363,6 +363,71 @@ export function isEligibleForThreeDayReminder(
   return now.getTime() - initialEmailMs >= THREE_DAY_REMINDER_MS;
 }
 
+/**
+ * Returns true when an open enquiry awaiting customer reply/confirmation has had
+ * no outbound follow-up for at least 3 working days (excluding weekends).
+ */
+export function getCustomerFollowUpDueInfo(
+  enquiry: Pick<
+    AccountsEnquiry,
+    | 'status'
+    | 'offerDecision'
+    | 'offerSentAt'
+    | 'standardTemplateSentAt'
+    | 'firstAccountsReplyAt'
+    | 'emailsSent'
+    | 'updatedAt'
+  >,
+  now: Date = new Date()
+): {
+  isDue: boolean;
+  workingDaysSinceLastContact: number | null;
+  lastContactAt?: string;
+} {
+  if (!isOpenEnquiry(enquiry)) {
+    return { isDue: false, workingDaysSinceLastContact: null };
+  }
+  if (
+    enquiry.status === 'sarah_followup' ||
+    enquiry.status === 'franchisee_followup' ||
+    enquiry.status === 'sarah_cancellation_risk'
+  ) {
+    return { isDue: false, workingDaysSinceLastContact: null };
+  }
+  if (enquiry.offerDecision) {
+    return { isDue: false, workingDaysSinceLastContact: null };
+  }
+
+  const emailDates = (enquiry.emailsSent || []).map((e) => e.sentAt);
+  const candidates = [
+    ...emailDates,
+    enquiry.offerSentAt,
+    enquiry.standardTemplateSentAt,
+    enquiry.firstAccountsReplyAt,
+  ]
+    .filter((d): d is string => Boolean(d))
+    .filter((d) => !Number.isNaN(new Date(d).getTime()))
+    .sort((a, b) => new Date(b).getTime() - new Date(a).getTime());
+
+  const lastContactAt = candidates[0];
+  if (!lastContactAt) {
+    return { isDue: false, workingDaysSinceLastContact: null };
+  }
+
+  const workingDaysSinceLastContact = calculateWorkingDaysBetween(
+    lastContactAt,
+    now.toISOString()
+  );
+  const isDue =
+    workingDaysSinceLastContact !== null && workingDaysSinceLastContact >= 3;
+
+  return {
+    isDue,
+    workingDaysSinceLastContact,
+    lastContactAt,
+  };
+}
+
 export function isNotActionedEnquiry(
   enquiry: Pick<
     AccountsEnquiry,
@@ -938,6 +1003,8 @@ export function calculateWeeklyEnquiryMetrics(
         ? 'Cancelled'
         : item.csTrack?.outcome;
 
+    const followUpInfo = getCustomerFollowUpDueInfo(item);
+
     enquiryRows.push({
       id: item.id,
       companyName: item.companyName,
@@ -967,6 +1034,7 @@ export function calculateWeeklyEnquiryMetrics(
       netsuiteId: item.netsuiteId,
       contactName: item.contactName,
       invoiceNumber: item.invoiceNumber,
+      invoiceStatus: item.invoiceStatus || (item.dateInvoicePaid ? 'Paid in Full' : undefined),
       aveInvValueExFuelGst: aveExFuelGst,
       surchargeBilledEst,
       isHighValue500Plus: Boolean(item.isHighValue500Plus || spend >= HIGH_VALUE_THRESHOLD_MONTHLY_SPEND),
@@ -989,6 +1057,8 @@ export function calculateWeeklyEnquiryMetrics(
       emailThreadUrl: item.emailThreadUrl,
       dateInvoicePaid: item.dateInvoicePaid,
       daysOpen,
+      isFollowUpDue: followUpInfo.isDue,
+      workingDaysSinceLastContact: followUpInfo.workingDaysSinceLastContact,
       ppPic: item.ppPic || currentHandler,
       nextStepComments: item.nextStepComments || item.summary,
     });
