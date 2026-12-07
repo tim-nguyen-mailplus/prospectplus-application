@@ -12,6 +12,7 @@ import {
   DebtAssignedUser,
   DebtAgingBucket,
   DebtStatus,
+  DebtMaapUploadMetadata,
   formatCurrency,
   formatCurrencyRounded,
   isAccountAssignedToUser,
@@ -62,6 +63,8 @@ import {
   UserPlus,
   Sliders,
   ChevronDown,
+  Upload,
+  Banknote,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -84,6 +87,7 @@ import { DebtActionWorkbench } from './debt-action-workbench';
 import { InvoicePortalEditor } from './invoice-portal-editor';
 import { DebtAnalyticsSection } from './debt-analytics-section';
 import { SplitWorkloadDialog } from './split-workload-dialog';
+import { MaapUploadDialog } from './maap-upload-dialog';
 import { evaluateContactVerification } from '@/lib/debt-management/contact-verification';
 import { LogEnquiryDialog } from '@/components/accounts-enquiries/log-enquiry-dialog';
 import { canManageDebtAllocations } from '@/lib/lead-permissions';
@@ -164,6 +168,7 @@ export default function DebtManagementDashboard() {
     agingFilter: DebtAgingBucket | 'all';
     statusFilter: DebtStatus | 'all';
     lastContactFilter: LastContactFilterValue;
+    maapPaymentFilter: 'all' | 'exclude_maap' | 'only_maap';
   }>({
     search: '',
     assigneeFilter: 'all',
@@ -172,6 +177,7 @@ export default function DebtManagementDashboard() {
     agingFilter: 'all',
     statusFilter: 'all',
     lastContactFilter: 'all',
+    maapPaymentFilter: 'all',
   });
 
   // Sorting
@@ -188,6 +194,8 @@ export default function DebtManagementDashboard() {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [viewMode, setViewMode] = useState<'queue' | 'workbench'>('queue');
   const [isSplitDialogOpen, setIsSplitDialogOpen] = useState(false);
+  const [isMaapUploadOpen, setIsMaapUploadOpen] = useState(false);
+  const [maapMetadata, setMaapMetadata] = useState<DebtMaapUploadMetadata | null>(null);
 
   // Copied indicator
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -227,6 +235,7 @@ export default function DebtManagementDashboard() {
       setAccounts(data.accounts || []);
       setSummary(data.summary || null);
       setTeamMembers(data.teamMembers || []);
+      setMaapMetadata(data.maapMetadata || null);
 
       // If currently working an account in the workbench, sync its latest data
       if (activeAccount) {
@@ -327,9 +336,23 @@ export default function DebtManagementDashboard() {
         return false;
       }
 
+      // MAAP Payment Filter
+      const hasMaapPayment = Boolean(acc.maapPaymentMatch?.hasPayment);
+      if (appliedFilters.maapPaymentFilter === 'exclude_maap' && hasMaapPayment) {
+        return false;
+      }
+      if (appliedFilters.maapPaymentFilter === 'only_maap' && !hasMaapPayment) {
+        return false;
+      }
+
       return true;
     });
   }, [visibleAccounts, appliedFilters, user?.uid]);
+
+  const maapMatchedCount = useMemo(
+    () => visibleAccounts.filter((a) => Boolean(a.maapPaymentMatch?.hasPayment)).length,
+    [visibleAccounts]
+  );
 
   // Quick Tab Counts computed from accounts matching active filters
   const tabCounts = useMemo(() => {
@@ -1066,6 +1089,26 @@ export default function DebtManagementDashboard() {
             type="button"
             variant="outline"
             size="sm"
+            onClick={() => setIsMaapUploadOpen(true)}
+            className={`text-xs gap-1.5 shadow-xs font-semibold active:scale-95 transition-all ${
+              maapMatchedCount > 0
+                ? 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300'
+                : 'bg-white hover:bg-slate-50 text-slate-800 border-slate-300'
+            }`}
+          >
+            <Upload className="w-3.5 h-3.5 text-amber-600" />
+            Upload MAAP
+            {maapMatchedCount > 0 && (
+              <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-amber-200/80 text-amber-950 text-[10px] font-extrabold">
+                {maapMatchedCount}
+              </span>
+            )}
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
             onClick={exportCsv}
             className="bg-white hover:bg-slate-50 text-slate-800 text-xs gap-1.5 border-slate-300 shadow-xs font-semibold active:scale-95 transition-all"
           >
@@ -1153,7 +1196,7 @@ export default function DebtManagementDashboard() {
           />
         </div>
 
-        <div className={`grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 ${canDistribute ? 'xl:grid-cols-7' : 'xl:grid-cols-6'} gap-3.5 items-end`}>
+        <div className={`grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 ${canDistribute ? 'xl:grid-cols-8' : 'xl:grid-cols-7'} gap-3.5 items-end`}>
           {/* Search Input */}
           <div className="space-y-1.5">
             <label className="text-xs font-medium text-slate-700 flex items-center gap-1.5">
@@ -1294,6 +1337,26 @@ export default function DebtManagementDashboard() {
               triggerClassName="w-full h-9 text-xs bg-white border-slate-200"
             />
           </div>
+
+          {/* MAAP Payments Filter */}
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-slate-700 flex items-center gap-1.5">
+              <Banknote className="w-3.5 h-3.5 text-amber-600" />
+              MAAP Payments
+            </label>
+            <SearchableSelect
+              value={draftFilters.maapPaymentFilter}
+              onValueChange={(val: any) => updateDraftFilter('maapPaymentFilter', val)}
+              placeholder="All Accounts"
+              searchPlaceholder="Filter MAAP status..."
+              options={[
+                { value: 'all', label: 'All Accounts' },
+                { value: 'exclude_maap', label: 'Hide MAAP Payments' },
+                { value: 'only_maap', label: 'Only MAAP Payments' },
+              ]}
+              triggerClassName="w-full h-9 text-xs bg-white border-slate-200"
+            />
+          </div>
         </div>
       </div>
 
@@ -1416,7 +1479,8 @@ export default function DebtManagementDashboard() {
           appliedFilters.statusFilter !== 'all' ||
           appliedFilters.assigneeFilter !== 'all' ||
           appliedFilters.franchiseeFilter !== 'all' ||
-          appliedFilters.companyStatusFilter !== 'all') && (
+          appliedFilters.companyStatusFilter !== 'all' ||
+          appliedFilters.maapPaymentFilter !== 'all') && (
             <div className="px-5 py-2 bg-slate-50/80 border-b border-slate-100 flex flex-wrap items-center gap-2 text-xs">
               <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
                 Active Filters:
@@ -1477,6 +1541,21 @@ export default function DebtManagementDashboard() {
                         'Selected'}
                   </span>
                   <X className="w-3 h-3 text-slate-500" />
+                </button>
+              )}
+              {appliedFilters.maapPaymentFilter !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => applyFilters((prev) => ({ ...prev, maapPaymentFilter: 'all' }))}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-300 text-amber-900 font-semibold hover:bg-amber-100 cursor-pointer"
+                >
+                  <span>
+                    MAAP:{' '}
+                    {appliedFilters.maapPaymentFilter === 'exclude_maap'
+                      ? 'Hidden'
+                      : 'Only MAAP Payments'}
+                  </span>
+                  <X className="w-3 h-3 text-amber-700" />
                 </button>
               )}
               <span className="ml-auto text-[11px] font-bold text-slate-600 tabular-nums">
@@ -1724,11 +1803,17 @@ export default function DebtManagementDashboard() {
                 paginatedAccounts.map((acc) => {
                   const isSelected = selectedCompanyIds.includes(acc.companyId);
                   const isExpanded = Boolean(expandedCompanyIds[acc.companyId]);
+                  const hasMaapPayment = Boolean(acc.maapPaymentMatch?.hasPayment);
                   return (
                     <React.Fragment key={acc.companyId}>
                       <tr
-                        className={`hover:bg-slate-50/90 transition-colors duration-150 ${isSelected ? 'bg-[#095c7b]/[0.06] ring-1 ring-inset ring-[#095c7b]/20' : ''
-                          }`}
+                        className={`transition-colors duration-150 ${
+                          isSelected
+                            ? 'bg-[#095c7b]/[0.06] ring-1 ring-inset ring-[#095c7b]/20'
+                            : hasMaapPayment
+                              ? 'bg-amber-50/90 hover:bg-amber-100/80 border-l-4 border-l-amber-500'
+                              : 'hover:bg-slate-50/90'
+                        }`}
                       >
                         {canDistribute && (
                           <td className="py-3 px-4 w-10">
@@ -1800,6 +1885,16 @@ export default function DebtManagementDashboard() {
                                     className="text-[9px] uppercase px-1.5 py-0 h-4 font-black tracking-wider animate-pulse shrink-0"
                                   >
                                     Cancellation Req
+                                  </Badge>
+                                )}
+                                {acc.maapPaymentMatch && (
+                                  <Badge
+                                    variant="outline"
+                                    className="text-[9.5px] px-1.5 py-0 h-4 font-bold bg-amber-100 text-amber-900 border-amber-300 shrink-0 gap-1"
+                                    title={`MAAP Payment Received: ${formatCurrency(acc.maapPaymentMatch.totalAmount)} (${acc.maapPaymentMatch.paymentCount} payment${acc.maapPaymentMatch.paymentCount === 1 ? '' : 's'}) • Doc #: ${acc.maapPaymentMatch.documentNumbers.join(', ') || '-'} • MAAP Acct: ${acc.maapPaymentMatch.maapClientAccount || '-'}${acc.maapPaymentMatch.latestPaymentDate ? ` • Latest: ${acc.maapPaymentMatch.latestPaymentDate}` : ''}`}
+                                  >
+                                    <Banknote className="w-2.5 h-2.5 text-amber-700" />
+                                    MAAP Paid: {formatCurrency(acc.maapPaymentMatch.totalAmount)}
                                   </Badge>
                                 )}
                               </div>
@@ -2255,6 +2350,40 @@ export default function DebtManagementDashboard() {
                         <tr className="bg-slate-50/80 border-b border-slate-200">
                           <td colSpan={canDistribute ? 14 : 13} className="px-6 py-3">
                             <div className="rounded-lg border border-slate-200 bg-white overflow-hidden shadow-2xs">
+                              {acc.maapPaymentMatch && (
+                                <div className="px-3.5 py-2 bg-amber-50 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
+                                  <div className="flex items-center gap-2 font-semibold">
+                                    <Banknote className="w-4 h-4 text-amber-700 shrink-0" />
+                                    <span>
+                                      MAAP Payment Detected: {formatCurrency(acc.maapPaymentMatch.totalAmount)} across{' '}
+                                      {acc.maapPaymentMatch.paymentCount} payment
+                                      {acc.maapPaymentMatch.paymentCount === 1 ? '' : 's'}
+                                    </span>
+                                  </div>
+                                  <div className="text-[11px] text-amber-800 flex flex-wrap items-center gap-3">
+                                    {acc.maapPaymentMatch.maapClientAccount && (
+                                      <span>
+                                        MAAP Acct: <strong className="font-mono">{acc.maapPaymentMatch.maapClientAccount}</strong>
+                                      </span>
+                                    )}
+                                    {acc.maapPaymentMatch.proposedCustomer && (
+                                      <span>
+                                        Proposed Customer: <strong>{acc.maapPaymentMatch.proposedCustomer}</strong>
+                                      </span>
+                                    )}
+                                    {acc.maapPaymentMatch.documentNumbers.length > 0 && (
+                                      <span>
+                                        Doc #: <strong className="font-mono">{acc.maapPaymentMatch.documentNumbers.join(', ')}</strong>
+                                      </span>
+                                    )}
+                                    {acc.maapPaymentMatch.latestPaymentDate && (
+                                      <span>
+                                        Date: <strong>{acc.maapPaymentMatch.latestPaymentDate}</strong>
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              )}
                               <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs">
                                 <div className="font-bold text-slate-800 flex items-center gap-2">
                                   <Receipt className="w-3.5 h-3.5 text-[#095c7b]" />
@@ -2570,6 +2699,19 @@ export default function DebtManagementDashboard() {
         }
       />
       <ExportRequestDialog {...exportAccess.dialogProps} />
+      <MaapUploadDialog
+        open={isMaapUploadOpen}
+        onOpenChange={setIsMaapUploadOpen}
+        accounts={accounts}
+        activeMetadata={maapMetadata}
+        userHeaders={{
+          'x-user-uid': user?.uid || '',
+          'x-user-email': userProfile?.email || user?.email || '',
+          'x-user-name': userProfile?.displayName || user?.displayName || '',
+          'x-user-role': userProfile?.activeRole || userProfile?.role || '',
+        }}
+        onSuccess={() => fetchAccounts(true)}
+      />
     </div>
   );
 }

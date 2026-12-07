@@ -1,25 +1,25 @@
 {
-  "periodLabel": "24 Nov – 1 Dec 2026",
-  "windowLongLabel": "24 November – 1 December 2026",
-  "attachmentName": "mailplus-weekly-release-deck-24-nov-1-dec-2026.html",
-  "totalCount": 58,
-  "generatedAt": "2026-11-30T21:35:40.147Z",
+  "periodLabel": "1 Dec – 8 Dec 2026",
+  "windowLongLabel": "1 December – 8 December 2026",
+  "attachmentName": "mailplus-weekly-release-deck-1-dec-8-dec-2026.html",
+  "totalCount": 50,
+  "generatedAt": "2026-12-07T22:16:22.010Z",
   "repos": {
     "prospectplus": {
-      "count": 54,
-      "summary": "Enhance complete monthly invoicing, invoice update & details dialogs, and line validation tests; Refine completion invoice export, reporting edge cases & tests, and client UI; Refine completion endpoints, invoice export, client UI, and reporting/utils tests; plus 51 additional updates."
+      "count": 48,
+      "summary": "Enhance enquiry helpers, server sync, dashboard, detail drawer, and Excel master report; Add CS outcome sync endpoint, enhance weekly/master enquiry reports, and update permissions/nav/SOP; Enforce ownership-period payout visibility in franchisee commission overview & tables with tests; plus 45 additional updates."
     },
     "localmile": {
-      "count": 0,
-      "summary": "No new releases in this 7-day window."
+      "count": 1,
+      "summary": "Unify ProspectPlus/NetSuite T&C sync and normalize active customer status checks."
     },
     "lpo": {
       "count": 0,
       "summary": "No new releases in this 7-day window."
     },
     "website": {
-      "count": 4,
-      "summary": "Update shipping surcharge table for November 30th 2026; Update franchise territories and clean up Reviews.io modal elements on unmount; Add shared email and Australian phone validation across forms; plus 1 additional updates."
+      "count": 1,
+      "summary": "Update shipping surcharge table for December 7th 2026."
     }
   }
 }

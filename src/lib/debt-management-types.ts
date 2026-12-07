@@ -216,6 +216,8 @@ export interface DebtAccount {
   contactNeedsUpdateReason?: string | null;
   contactFlaggedAt?: string | null;
   contactFlaggedBy?: { uid: string; name: string } | null;
+  maapBankAcctNo?: string;
+  maapPaymentMatch?: DebtMaapPaymentSummary | null;
   invoices: DebtInvoice[];
   updatedAt?: string;
 }
@@ -613,5 +615,54 @@ export interface CustomerPaymentStats {
   onTimeCount: number;
   onTimeRate: number | null;
   previousInvoices: PaidInvoiceHistoryItem[];
+}
+
+export interface DebtMaapPaymentRecord {
+  id: string;
+  period?: string | null;
+  date?: string | null;
+  documentNumber?: string | null;
+  paymentCategory?: string | null;
+  paymentType?: string | null;
+  internalId?: string | null;
+  type?: string | null;
+  amount: number;
+  proposedCustomerRaw?: string | null;
+  proposedAccountNumber?: string | null;
+  proposedCustomerName?: string | null;
+  maapClientAccount?: string | null;
+}
+
+export type DebtMaapMatchBasis = 'maap_number' | 'proposed_customer' | 'both';
+
+export interface DebtMaapPaymentSummary {
+  hasPayment: true;
+  totalAmount: number;
+  paymentCount: number;
+  latestPaymentDate: string | null;
+  maapClientAccount: string | null;
+  proposedCustomer: string | null;
+  documentNumbers: string[];
+  matchBasis: DebtMaapMatchBasis;
+  payments: Array<{
+    id: string;
+    documentNumber: string | null;
+    date: string | null;
+    amount: number;
+    paymentType: string | null;
+    period: string | null;
+    maapClientAccount: string | null;
+    proposedCustomer: string | null;
+  }>;
+}
+
+export interface DebtMaapUploadMetadata {
+  fileName: string;
+  uploadedAt: string;
+  uploadedByUid?: string;
+  uploadedByName?: string;
+  uploadedByEmail?: string;
+  recordCount: number;
+  totalAmount: number;
 }
 

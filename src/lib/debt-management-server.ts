@@ -16,7 +16,13 @@ import {
   AdjustPricingRequest,
   SendCancellationEscalationRequest,
   UpsertDebtContactRequest,
+  DebtMaapPaymentRecord,
+  DebtMaapUploadMetadata,
 } from './debt-management-types';
+import {
+  buildMaapLookupIndex,
+  matchAccountToMaapPayments,
+} from './debt-management/maap-matching';
 import { evaluateContactVerification } from './debt-management/contact-verification';
 import {
   inferContactMethodFromOutcome,
@@ -693,13 +699,21 @@ export async function loadOverdueDebtAccounts(
     .catch(() => null);
 
   const watchersPromise = db.collection('invoice_payment_watchers').get().catch(() => null);
+  const maapPromise = db.collection('debt_management_config').doc('maap_payments').get().catch(() => null);
 
-  const [rolling12Snap, descSnap, ddMmSnap, watchersSnap] = await Promise.all([
+  const [rolling12Snap, descSnap, ddMmSnap, watchersSnap, maapSnap] = await Promise.all([
     rolling12Query,
     descQuery,
     ddMmQuery,
     watchersPromise,
+    maapPromise,
   ]);
+
+  const maapRecords: DebtMaapPaymentRecord[] =
+    maapSnap && maapSnap.exists && Array.isArray(maapSnap.data()?.records)
+      ? maapSnap.data()!.records
+      : [];
+  const maapIndex = maapRecords.length > 0 ? buildMaapLookupIndex(maapRecords) : null;
 
   if (rolling12Snap && !rolling12Snap.empty) {
     for (const d of rolling12Snap.docs) {
@@ -1165,11 +1179,34 @@ export async function loadOverdueDebtAccounts(
         ? Math.round(((outstandingDebtIncGst / past12MonthsRevenueIncGst) * 365) * 10) / 10
         : null;
 
+    const resolvedMaapBankAcctNo = String(
+      comp.maapBankAcctNo ||
+        comp.maap_bank_acct_no ||
+        comp.maapBankAccountNo ||
+        rawInvoices[0]?.maapBankAcctNo ||
+        rawInvoices[0]?.maap_bank_acct_no ||
+        rawInvoices[0]?.maapBankAccountNo ||
+        ''
+    ).trim() || undefined;
+
+    const maapPaymentMatch = maapIndex
+      ? matchAccountToMaapPayments(
+          {
+            maapBankAcctNo: resolvedMaapBankAcctNo,
+            accountNumber: resolvedAccountNumber,
+            companyName: resolvedCompanyName,
+          },
+          maapIndex
+        )
+      : null;
+
     accounts.push({
       companyId,
       companyName: resolvedCompanyName,
       companyStatus: resolvedCompanyStatus,
       accountNumber: resolvedAccountNumber,
+      maapBankAcctNo: resolvedMaapBankAcctNo,
+      maapPaymentMatch,
       phone: resolvedPhone,
       customerPhone: comp.customerPhone || resolvedPhone,
       email: resolvedEmail,
@@ -1385,13 +1422,44 @@ export async function loadSingleDebtAccountFast(
       ? 'Callback Scheduled'
       : 'Pending Call');
 
+  const resolvedSingleCompanyName =
+    comp.companyName || comp.company || comp.customerName || comp.name || 'Customer #' + companyId;
+  const resolvedSingleAccountNumber =
+    comp.accountNumber || comp.netsuiteId || comp.customerEntityId || comp.internalId || companyId;
+  const resolvedSingleMaapBankAcctNo = String(
+    comp.maapBankAcctNo ||
+      comp.maap_bank_acct_no ||
+      comp.maapBankAccountNo ||
+      rawInvoices[0]?.maapBankAcctNo ||
+      rawInvoices[0]?.maap_bank_acct_no ||
+      rawInvoices[0]?.maapBankAccountNo ||
+      ''
+  ).trim() || undefined;
+
+  const maapSnapSingle = await db.collection('debt_management_config').doc('maap_payments').get().catch(() => null);
+  const maapRecordsSingle: DebtMaapPaymentRecord[] =
+    maapSnapSingle && maapSnapSingle.exists && Array.isArray(maapSnapSingle.data()?.records)
+      ? maapSnapSingle.data()!.records
+      : [];
+  const singleMaapMatch =
+    maapRecordsSingle.length > 0
+      ? matchAccountToMaapPayments(
+          {
+            maapBankAcctNo: resolvedSingleMaapBankAcctNo,
+            accountNumber: resolvedSingleAccountNumber,
+            companyName: resolvedSingleCompanyName,
+          },
+          buildMaapLookupIndex(maapRecordsSingle)
+        )
+      : null;
+
   return {
     companyId,
-    companyName:
-      comp.companyName || comp.company || comp.customerName || comp.name || 'Customer #' + companyId,
+    companyName: resolvedSingleCompanyName,
     companyStatus: String(comp.customerStatus || comp.status || '').trim() || undefined,
-    accountNumber:
-      comp.accountNumber || comp.netsuiteId || comp.customerEntityId || comp.internalId || companyId,
+    accountNumber: resolvedSingleAccountNumber,
+    maapBankAcctNo: resolvedSingleMaapBankAcctNo,
+    maapPaymentMatch: singleMaapMatch,
     phone: resolvedPhone,
     customerPhone: comp.customerPhone || resolvedPhone,
     email: resolvedEmail,
@@ -2615,4 +2683,62 @@ export async function dispatchPeriodicDebtContactReminders(
     collectorsSkippedCooldown,
     totalAccountsFlagged,
   };
+}
+
+const MAAP_PAYMENTS_COLLECTION = 'debt_management_config';
+const MAAP_PAYMENTS_DOC_ID = 'maap_payments';
+
+export async function getMaapPaymentsData(db: Firestore): Promise<{
+  metadata: DebtMaapUploadMetadata | null;
+  records: DebtMaapPaymentRecord[];
+}> {
+  const snap = await db.collection(MAAP_PAYMENTS_COLLECTION).doc(MAAP_PAYMENTS_DOC_ID).get();
+  if (!snap.exists) {
+    return { metadata: null, records: [] };
+  }
+  const data = snap.data() || {};
+  const records: DebtMaapPaymentRecord[] = Array.isArray(data.records) ? data.records : [];
+  const metadata: DebtMaapUploadMetadata | null = data.metadata || null;
+  return { metadata, records };
+}
+
+export async function saveMaapPaymentsData(
+  db: Firestore,
+  params: {
+    fileName: string;
+    records: DebtMaapPaymentRecord[];
+    uploadedByUid?: string;
+    uploadedByName?: string;
+    uploadedByEmail?: string;
+  }
+): Promise<DebtMaapUploadMetadata> {
+  const totalAmount = Number(
+    params.records.reduce((sum, r) => sum + (Number(r.amount) || 0), 0).toFixed(2)
+  );
+  const metadata: DebtMaapUploadMetadata = {
+    fileName: params.fileName,
+    uploadedAt: new Date().toISOString(),
+    uploadedByUid: params.uploadedByUid,
+    uploadedByName: params.uploadedByName,
+    uploadedByEmail: params.uploadedByEmail,
+    recordCount: params.records.length,
+    totalAmount,
+  };
+
+  await db
+    .collection(MAAP_PAYMENTS_COLLECTION)
+    .doc(MAAP_PAYMENTS_DOC_ID)
+    .set({
+      metadata,
+      records: params.records,
+      updatedAt: metadata.uploadedAt,
+    });
+
+  invalidateDebtAccountsCache();
+  return metadata;
+}
+
+export async function clearMaapPaymentsData(db: Firestore): Promise<void> {
+  await db.collection(MAAP_PAYMENTS_COLLECTION).doc(MAAP_PAYMENTS_DOC_ID).delete();
+  invalidateDebtAccountsCache();
 }

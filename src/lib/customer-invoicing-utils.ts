@@ -386,3 +386,68 @@ export function isHistoricalLockedInvoice(
   }
   return isHistoricalLockedBillingMonth(resolved, lockedUpToMonthOverride, unlockedOverrides);
 }
+
+export interface DefaultInvoiceBillingMonthResult {
+  yearMonth: string;
+  year: number;
+  monthIndex: number;
+  isFirstTwoWeeksRule: boolean;
+  advancedFromLockedPeriod: boolean;
+}
+
+/**
+ * Computes the default billing month (`YYYY-MM`) when creating a new invoice:
+ * - During days 1-14 of a month, defaults to the previous month.
+ * - From day 15 onwards, defaults to the current month.
+ * - If that candidate month is locked by the period-lock policy, advances
+ *   month-by-month to the first unlocked month.
+ */
+export function resolveDefaultInvoiceBillingMonth(options?: {
+  now?: Date;
+  lockedUpToMonth?: string | null;
+  unlockedOverrides?: string[] | null;
+}): DefaultInvoiceBillingMonthResult {
+  const now = options?.now ?? new Date();
+  const isFirstTwoWeeksRule = now.getDate() <= 14;
+  let year = now.getFullYear();
+  let monthIndex = now.getMonth() - (isFirstTwoWeeksRule ? 1 : 0);
+  if (monthIndex < 0) {
+    year -= 1;
+    monthIndex += 12;
+  }
+
+  let advancedFromLockedPeriod = false;
+  for (let step = 0; step < 24; step++) {
+    const ym = `${year}-${String(monthIndex + 1).padStart(2, '0')}`;
+    if (
+      !isHistoricalLockedBillingMonth(
+        ym,
+        options?.lockedUpToMonth,
+        options?.unlockedOverrides
+      )
+    ) {
+      return {
+        yearMonth: ym,
+        year,
+        monthIndex,
+        isFirstTwoWeeksRule,
+        advancedFromLockedPeriod,
+      };
+    }
+    advancedFromLockedPeriod = true;
+    monthIndex += 1;
+    if (monthIndex >= 12) {
+      year += 1;
+      monthIndex = 0;
+    }
+  }
+
+  const fallbackYm = `${year}-${String(monthIndex + 1).padStart(2, '0')}`;
+  return {
+    yearMonth: fallbackYm,
+    year,
+    monthIndex,
+    isFirstTwoWeeksRule,
+    advancedFromLockedPeriod,
+  };
+}

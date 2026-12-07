@@ -34,12 +34,12 @@ import {
   CustomerQueueItem,
 } from '@/components/create-invoice-dialog';
 import {
-  getDefaultBillingMonth,
   INVOICING_QUEUE_STORAGE_KEY,
   readPersistedInvoicingState,
   savePersistedInvoicingState,
   buildCustomerInvoicingQueryString,
 } from '@/components/admin/customer-invoicing-client';
+import { resolveDefaultInvoiceBillingMonth } from '@/lib/customer-invoicing-utils';
 import { useToast } from '@/hooks/use-toast';
 import { toast as sonnerToast } from 'sonner';
 
@@ -59,13 +59,41 @@ export default function CreateCompanyInvoicePage() {
   const [error, setError] = useState(false);
   const loadedContextKeyRef = useRef<string | null>(null);
 
+  const paramMonth = searchParams?.get('month');
+  const hasExplicitMonthParam = Boolean(paramMonth && /^\d{4}-\d{2}$/.test(paramMonth));
+  const [resolvedDefaultMonth, setResolvedDefaultMonth] = useState<string | null>(() =>
+    hasExplicitMonthParam ? null : null
+  );
+
+  useEffect(() => {
+    if (hasExplicitMonthParam) return;
+    let cancelled = false;
+    fetch('/api/invoices/period-lock', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled) return;
+        const resolved = resolveDefaultInvoiceBillingMonth({
+          lockedUpToMonth: data?.success ? data?.policy?.lockedUpToMonth : null,
+          unlockedOverrides: data?.success ? data?.policy?.unlockedOverrides : null,
+        });
+        setResolvedDefaultMonth(resolved.yearMonth);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setResolvedDefaultMonth(resolveDefaultInvoiceBillingMonth().yearMonth);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [hasExplicitMonthParam]);
+
   const activeMonth = useMemo(() => {
-    const paramMonth = searchParams?.get('month');
-    if (paramMonth && /^\d{4}-\d{2}$/.test(paramMonth)) {
+    if (hasExplicitMonthParam && paramMonth) {
       return paramMonth;
     }
-    return getDefaultBillingMonth().yearMonth;
-  }, [searchParams]);
+    return resolvedDefaultMonth || resolveDefaultInvoiceBillingMonth().yearMonth;
+  }, [hasExplicitMonthParam, paramMonth, resolvedDefaultMonth]);
 
   const requestedInvoiceId = useMemo(() => {
     const raw = searchParams?.get('invoiceId');
@@ -97,6 +125,7 @@ export default function CreateCompanyInvoicePage() {
       return;
     }
     if (authLoading || loadingPermissions || !userProfile) return;
+    if (!hasExplicitMonthParam && !resolvedDefaultMonth) return;
 
     if (!hasAccess) {
       setLoading(false);

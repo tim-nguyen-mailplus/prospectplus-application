@@ -12,6 +12,7 @@ import {
   resolveInvoiceBillingMonth,
   isHistoricalLockedBillingMonth,
   isHistoricalLockedInvoice,
+  resolveDefaultInvoiceBillingMonth,
 } from './customer-invoicing-utils';
 import type { Invoice, Lead } from './types';
 
@@ -306,5 +307,54 @@ describe('historical invoice lock (Oct 2026 and earlier)', () => {
 
     assert.equal(isHistoricalLockedInvoice(null, '2026-10'), true);
     assert.equal(isHistoricalLockedInvoice(null, '2026-11'), false);
+  });
+
+  it('resolveDefaultInvoiceBillingMonth advances past locked billing periods', () => {
+    // Dec 8, 2026 (first 2 weeks) normally defaults to Nov 2026, but advances to Dec 2026 when Nov 2026 is locked
+    const dec8 = new Date(2026, 11, 8);
+    const lockedNov = resolveDefaultInvoiceBillingMonth({
+      now: dec8,
+      lockedUpToMonth: '2026-11',
+      unlockedOverrides: [],
+    });
+    assert.equal(lockedNov.yearMonth, '2026-12');
+    assert.equal(lockedNov.isFirstTwoWeeksRule, true);
+    assert.equal(lockedNov.advancedFromLockedPeriod, true);
+
+    // Emergency unlock on Nov 2026 keeps Nov 2026 as the default during the first 2 weeks of Dec
+    const unlockedNov = resolveDefaultInvoiceBillingMonth({
+      now: dec8,
+      lockedUpToMonth: '2026-11',
+      unlockedOverrides: ['2026-11'],
+    });
+    assert.equal(unlockedNov.yearMonth, '2026-11');
+    assert.equal(unlockedNov.advancedFromLockedPeriod, false);
+
+    // When only Oct 2026 is locked, Dec 8 defaults to Nov 2026
+    const onlyOctLocked = resolveDefaultInvoiceBillingMonth({
+      now: dec8,
+      lockedUpToMonth: '2026-10',
+    });
+    assert.equal(onlyOctLocked.yearMonth, '2026-11');
+    assert.equal(onlyOctLocked.advancedFromLockedPeriod, false);
+
+    // Dec 20, 2026 (after 1st 2 weeks) defaults to Dec 2026 directly
+    const dec20 = new Date(2026, 11, 20);
+    const afterTwoWeeks = resolveDefaultInvoiceBillingMonth({
+      now: dec20,
+      lockedUpToMonth: '2026-11',
+    });
+    assert.equal(afterTwoWeeks.yearMonth, '2026-12');
+    assert.equal(afterTwoWeeks.isFirstTwoWeeksRule, false);
+    assert.equal(afterTwoWeeks.advancedFromLockedPeriod, false);
+
+    // Year rollover: Jan 5, 2027 with Dec 2026 locked advances to Jan 2027
+    const jan5 = new Date(2027, 0, 5);
+    const rollover = resolveDefaultInvoiceBillingMonth({
+      now: jan5,
+      lockedUpToMonth: '2026-12',
+    });
+    assert.equal(rollover.yearMonth, '2027-01');
+    assert.equal(rollover.advancedFromLockedPeriod, true);
   });
 });

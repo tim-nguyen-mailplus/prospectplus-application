@@ -171,6 +171,7 @@ import { isCompanyOwnedFranchisee } from '@/lib/accounting-types';
 import {
   isHistoricalLockedBillingMonth,
   isHistoricalLockedInvoice,
+  resolveDefaultInvoiceBillingMonth,
 } from '@/lib/customer-invoicing-utils';
 import {
   calculateBillableLineItemsTotal,
@@ -242,6 +243,50 @@ interface InvoiceLineDraft {
 }
 
 export type { CustomerQueueItem };
+
+interface InvoicePeriodLockPolicySnapshot {
+  lockedUpToMonth: string;
+  unlockedOverrides: string[];
+}
+
+let cachedPeriodLockPolicy: InvoicePeriodLockPolicySnapshot | null = null;
+
+function computeMonthPeriodDates(
+  targetMonth: Date,
+  cancellationYmd?: string | null,
+  now: Date = new Date()
+): {
+  sStart: string;
+  sEnd: string;
+  invDate: string;
+  preset: 'lastMonth' | 'thisMonth' | 'custom';
+} {
+  const targetStartYmd = format(startOfMonth(targetMonth), 'yyyy-MM-dd');
+  const targetEndYmd = format(endOfMonth(targetMonth), 'yyyy-MM-dd');
+  const isCancelledInTargetMonth = Boolean(
+    cancellationYmd &&
+    cancellationYmd >= targetStartYmd &&
+    cancellationYmd < targetEndYmd
+  );
+
+  const sStart = format(startOfMonth(targetMonth), 'dd/MM/yyyy');
+  const sEnd = isCancelledInTargetMonth && cancellationYmd
+    ? ymdToDmy(cancellationYmd)
+    : format(endOfMonth(targetMonth), 'dd/MM/yyyy');
+  const invDate = sEnd;
+
+  const targetYm = format(targetMonth, 'yyyy-MM');
+  const thisYm = format(now, 'yyyy-MM');
+  const lastYm = format(subMonths(now, 1), 'yyyy-MM');
+  const preset: 'lastMonth' | 'thisMonth' | 'custom' =
+    targetYm === thisYm
+      ? 'thisMonth'
+      : targetYm === lastYm
+        ? 'lastMonth'
+        : 'custom';
+
+  return { sStart, sEnd, invDate, preset };
+}
 
 export interface CreateInvoiceWorkbenchProps {
   open?: boolean;
@@ -741,6 +786,32 @@ export function CreateInvoiceWorkbench({
   );
 
   const [franchiseesList, setFranchiseesList] = useState<Franchisee[]>([]);
+  const [periodLockPolicy, setPeriodLockPolicy] = useState<InvoicePeriodLockPolicySnapshot | null>(
+    () => cachedPeriodLockPolicy
+  );
+  const hasUserEditedDatesRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    fetch('/api/invoices/period-lock', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.success || !data.policy) return;
+        const nextPolicy: InvoicePeriodLockPolicySnapshot = {
+          lockedUpToMonth: String(data.policy.lockedUpToMonth || ''),
+          unlockedOverrides: Array.isArray(data.policy.unlockedOverrides)
+            ? data.policy.unlockedOverrides.map(String)
+            : [],
+        };
+        cachedPeriodLockPolicy = nextPolicy;
+        setPeriodLockPolicy(nextPolicy);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
 
   const isHeadOfficeOwned = useMemo(() => {
     const franId = String((company as any)?.franchiseeId || '').trim();
@@ -760,8 +831,17 @@ export function CreateInvoiceWorkbench({
 
   const hasExistingInvoice = Boolean(submittedInvoiceId || validExistingMonthInvoice);
   const isHistoricalLocked = Boolean(
-    isHistoricalLockedBillingMonth(activeBillingYearMonth) ||
-      isHistoricalLockedInvoice(validExistingMonthInvoice)
+    isHistoricalLockedBillingMonth(
+      activeBillingYearMonth,
+      periodLockPolicy?.lockedUpToMonth,
+      periodLockPolicy?.unlockedOverrides
+    ) ||
+      isHistoricalLockedInvoice(
+        validExistingMonthInvoice,
+        null,
+        periodLockPolicy?.lockedUpToMonth,
+        periodLockPolicy?.unlockedOverrides
+      )
   );
   const isRawPeriodOrInvoiceLocked = Boolean(
     isMonthLocked || (validExistingMonthInvoice as any)?.isLocked || isHistoricalLocked
@@ -1789,6 +1869,7 @@ export function CreateInvoiceWorkbench({
   // Set default dates on preset change
   const setPresetDates = useCallback((preset: 'lastMonth' | 'thisMonth' | 'custom') => {
     if (isFranchiseeRole) return;
+    hasUserEditedDatesRef.current = true;
     setPeriodPreset(preset);
     const now = new Date();
     if (preset === 'lastMonth') {
@@ -2318,6 +2399,7 @@ export function CreateInvoiceWorkbench({
     if (!open) {
       initializedDialogKeyRef.current = null;
       lastCalcPeriodKeyRef.current = '';
+      hasUserEditedDatesRef.current = false;
       setErrorMessage(null);
       setErrorDetails(null);
       setTemplate(null);
@@ -2333,6 +2415,7 @@ export function CreateInvoiceWorkbench({
       return;
     }
     initializedDialogKeyRef.current = dialogInitKey;
+    hasUserEditedDatesRef.current = false;
     setRateDecisionByLineId({});
     setIsRateDiffDialogOpen(false);
     setLivePricingNotes(
@@ -2535,17 +2618,17 @@ export function CreateInvoiceWorkbench({
     setBillingAbn(initAbn);
     setIsEditingAddress(false);
 
-    // 5. Set default dates according to initialBillingMonth or role and timing
-    // The only time the date needs to be that of the previous month, is if the invoice is being created in the 1st 2 weeks of a month (days 1-14).
-    // Otherwise (after the 1st 2 weeks, day 15 onwards), default to the current month.
+    // 5. Set default dates according to initialBillingMonth or role, timing, and period lock
+    // The only time the date needs to be that of the previous month, is if the invoice is being created in the 1st 2 weeks of a month (days 1-14) AND that month is not locked.
+    // Otherwise (after day 14, or if the previous month is already locked), default to the next unlocked month (e.g. current month).
     // The invoice date is always defaulted to the end of the month being billed for.
-    let sStart = '';
-    let sEnd = '';
-    let invDate = '';
-
     const now = new Date();
-    const isFirstTwoWeeks = now.getDate() <= 14;
-    let targetMonth = isFirstTwoWeeks ? subMonths(now, 1) : now;
+    const resolvedDefault = resolveDefaultInvoiceBillingMonth({
+      now,
+      lockedUpToMonth: periodLockPolicy?.lockedUpToMonth,
+      unlockedOverrides: periodLockPolicy?.unlockedOverrides,
+    });
+    let targetMonth = new Date(resolvedDefault.year, resolvedDefault.monthIndex, 1);
 
     if (initialBillingMonth && /^\d{4}-\d{2}$/.test(initialBillingMonth)) {
       const [yStr, mStr] = initialBillingMonth.split('-');
@@ -2556,22 +2639,14 @@ export function CreateInvoiceWorkbench({
       }
     }
 
-    const targetStartYmd = format(startOfMonth(targetMonth), 'yyyy-MM-dd');
-    const targetEndYmd = format(endOfMonth(targetMonth), 'yyyy-MM-dd');
-    const isCancelledInTargetMonth = Boolean(
-      companyCancellationYmd &&
-      companyCancellationYmd >= targetStartYmd &&
-      companyCancellationYmd < targetEndYmd
+    const { sStart, sEnd, invDate, preset } = computeMonthPeriodDates(
+      targetMonth,
+      companyCancellationYmd,
+      now
     );
-
-    sStart = format(startOfMonth(targetMonth), 'dd/MM/yyyy');
-    sEnd = isCancelledInTargetMonth && companyCancellationYmd
-      ? ymdToDmy(companyCancellationYmd)
-      : format(endOfMonth(targetMonth), 'dd/MM/yyyy');
-    invDate = sEnd;
     const resolvedState = normalizeState(initState || 'NSW');
     lastCalcPeriodKeyRef.current = '';
-    setPeriodPreset(isFirstTwoWeeks ? 'lastMonth' : 'thisMonth');
+    setPeriodPreset(preset);
     setStartDateStr(sStart);
     setEndDateStr(sEnd);
     setInvoiceDateStr(invDate);
@@ -2638,6 +2713,54 @@ export function CreateInvoiceWorkbench({
       });
 
   }, [open, company?.id, initialBillingMonth]);
+
+  // If period lock policy loads after initial render and the defaulted month is locked, advance dates to the next unlocked month.
+  useEffect(() => {
+    if (!open || !periodLockPolicy) return;
+    if (initialBillingMonth && /^\d{4}-\d{2}$/.test(initialBillingMonth)) return;
+    if (hasExistingInvoice || hasUserEditedDatesRef.current) return;
+
+    const now = new Date();
+    const resolved = resolveDefaultInvoiceBillingMonth({
+      now,
+      lockedUpToMonth: periodLockPolicy.lockedUpToMonth,
+      unlockedOverrides: periodLockPolicy.unlockedOverrides,
+    });
+
+    if (resolved.yearMonth === activeBillingYearMonth) return;
+
+    const targetMonth = new Date(resolved.year, resolved.monthIndex, 1);
+    const { sStart, sEnd, invDate, preset } = computeMonthPeriodDates(
+      targetMonth,
+      companyCancellationYmd,
+      now
+    );
+
+    lastCalcPeriodKeyRef.current = '';
+    setPeriodPreset(preset);
+    setStartDateStr(sStart);
+    setEndDateStr(sEnd);
+    setInvoiceDateStr(invDate);
+
+    if (!hasUnsavedChanges) {
+      if (template && Array.isArray(template.lines) && template.lines.length > 0) {
+        applyTemplateToDialog(template, sStart, sEnd);
+      } else {
+        setLines(buildDefaultCompanyLines(sStart, sEnd));
+      }
+    }
+  }, [
+    open,
+    periodLockPolicy,
+    initialBillingMonth,
+    hasExistingInvoice,
+    activeBillingYearMonth,
+    companyCancellationYmd,
+    hasUnsavedChanges,
+    template,
+    applyTemplateToDialog,
+    buildDefaultCompanyLines,
+  ]);
 
   const applyExistingInvoiceToDialog = useCallback((inv: any) => {
     if (!inv || typeof inv !== 'object') return;
@@ -6722,7 +6845,10 @@ export function CreateInvoiceWorkbench({
                     type="button"
                     size="sm"
                     variant={periodPreset === 'custom' ? 'default' : 'outline'}
-                    onClick={() => setPeriodPreset('custom')}
+                    onClick={() => {
+                      hasUserEditedDatesRef.current = true;
+                      setPeriodPreset('custom');
+                    }}
                     className={`h-7 text-xs ${periodPreset === 'custom' ? 'bg-[#095c7b] text-white' : 'border-slate-300'}`}
                   >
                     Custom
@@ -6752,6 +6878,7 @@ export function CreateInvoiceWorkbench({
                   value={startDateStr}
                   disabled={isFranchiseeRole}
                   onChange={e => {
+                    hasUserEditedDatesRef.current = true;
                     setStartDateStr(e.target.value);
                     setPeriodPreset('custom');
                   }}
@@ -6768,6 +6895,7 @@ export function CreateInvoiceWorkbench({
                   value={endDateStr}
                   disabled={isFranchiseeRole}
                   onChange={e => {
+                    hasUserEditedDatesRef.current = true;
                     const newEnd = e.target.value;
                     setEndDateStr(newEnd);
                     setPeriodPreset('custom');
@@ -6787,7 +6915,10 @@ export function CreateInvoiceWorkbench({
                 <Input
                   value={invoiceDateStr}
                   disabled={isFranchiseeRole}
-                  onChange={e => setInvoiceDateStr(e.target.value)}
+                  onChange={e => {
+                    hasUserEditedDatesRef.current = true;
+                    setInvoiceDateStr(e.target.value);
+                  }}
                   placeholder="30/09/2026"
                   className="h-8 text-xs mt-1 border-slate-300 disabled:bg-slate-100 disabled:text-slate-600 disabled:cursor-not-allowed"
                 />

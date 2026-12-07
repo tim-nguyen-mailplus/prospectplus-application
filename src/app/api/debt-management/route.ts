@@ -22,6 +22,7 @@ import {
   upsertDebtContact,
   normalizeDateString,
   resolveInvoiceDueDate,
+  getMaapPaymentsData,
 } from '@/lib/debt-management-server';
 import { sendOverdueInvoicesEmail } from '@/lib/debt-management-email';
 import { buildDebtInvoicePdfDataUri, buildDebtStatementPdfDataUri, resolveCompanyAddressForPdf } from '@/lib/debt-invoice-pdf';
@@ -922,11 +923,16 @@ export async function GET(req: NextRequest) {
       }));
     }
 
+    const { metadata: maapMetadata } = await getMaapPaymentsData(db).catch(() => ({
+      metadata: null,
+    }));
+
     return NextResponse.json({
       success: true,
       accounts: filtered,
       summary,
       teamMembers,
+      maapMetadata,
     });
   } catch (error: any) {
     console.error('[GET /api/debt-management] Error:', error);
