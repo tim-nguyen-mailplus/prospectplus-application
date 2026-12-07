@@ -37,7 +37,7 @@ export interface LostStatusMismatchAlertParams {
 
 /**
  * Sends an alert email to ankith.ravindran@mailplus.com.au and mailplusit@mailplus.com.au
- * when an external API sync attempts to revert a Lost Customer back to Signed.
+ * when an external API sync attempts to revert a Lost Customer in the `companies` collection back to Signed.
  */
 export async function notifyLostCustomerStatusMismatch(
   params: LostStatusMismatchAlertParams
@@ -51,6 +51,10 @@ export async function notifyLostCustomerStatusMismatch(
     strippedFields,
     preservedStatus,
   } = params;
+
+  if (collectionName !== 'companies') {
+    return;
+  }
 
   const hasSignedAttempt =
     (strippedFields.includes('customerStatus') && isSignedStatusValue(attemptedValues.customerStatus)) ||

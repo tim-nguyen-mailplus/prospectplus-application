@@ -10,7 +10,6 @@ import {
   isLocalMilePendingStatus,
   isProtectedFromLocalMilePending,
 } from '@/lib/netsuite-status-guard';
-import { notifyLostCustomerStatusMismatch } from '@/lib/netsuite-status-mismatch-alert';
 
 const db = getFirestore(adminApp);
 const API_KEY = process.env.PROSPECTPLUS_API_KEY;
@@ -107,11 +106,6 @@ export async function PATCH(
     const compSnap = await db.collection('companies').doc(leadId).get();
     const companyExists = compSnap.exists;
     const isProtectedStatus = isProtectedFromLocalMilePending(existingData, companyExists);
-    const attemptedStatusValues = {
-      customerStatus: updateData.customerStatus,
-      status: updateData.status,
-      netsuiteLeadStatus: updateData.netsuiteLeadStatus,
-    };
     const guardResult = guardAgainstLocalMilePendingOverwrite(updateData, existingData, companyExists);
     const cancelGuardResult = guardAgainstExternalCancellationOverwrite(updateData, existingData);
     const lostStatusGuardResult = guardAgainstLostCustomerStatusOverwrite(updateData, existingData);
@@ -119,15 +113,6 @@ export async function PATCH(
       console.info(
         `[PATCH /api/leads/${leadId}] Preserved Lost status (${lostStatusGuardResult.preservedStatus}); stripped external fields: ${lostStatusGuardResult.strippedFields.join(', ')}`
       );
-      void notifyLostCustomerStatusMismatch({
-        leadId,
-        collectionName: 'leads',
-        endpoint: `/api/leads/${leadId} (PATCH)`,
-        existingData,
-        attemptedValues: attemptedStatusValues,
-        strippedFields: lostStatusGuardResult.strippedFields,
-        preservedStatus: lostStatusGuardResult.preservedStatus,
-      });
     }
     if (cancelGuardResult.prevented) {
       console.info(

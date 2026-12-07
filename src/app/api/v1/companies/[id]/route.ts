@@ -33,9 +33,9 @@ export async function GET(
       return NextResponse.json({ success: false, message: 'Missing company ID.' }, { status: 400 });
     }
 
-    const lookup = await findLeadByIdOrInternalId(rawId);
+    const lookup = await findLeadByIdOrInternalId(rawId, ['companies']);
     if (!lookup) {
-      return NextResponse.json({ success: false, message: 'Company or Lead not found.' }, { status: 404 });
+      return NextResponse.json({ success: false, message: 'Company not found.' }, { status: 404 });
     }
 
     const { lead, leadId, collectionName } = lookup;
@@ -92,9 +92,9 @@ async function handleUpdate(
       return NextResponse.json({ success: false, message: 'Invalid or empty JSON body payload.' }, { status: 400 });
     }
 
-    const matches = await findAllLeadsByIdOrInternalId(rawId);
+    const matches = await findAllLeadsByIdOrInternalId(rawId, ['companies']);
     if (matches.length === 0) {
-      return NextResponse.json({ success: false, message: `Company or Lead "${rawId}" not found.` }, { status: 404 });
+      return NextResponse.json({ success: false, message: `Company "${rawId}" not found.` }, { status: 404 });
     }
 
     const baseUpdatePayload: Record<string, any> = {
@@ -142,7 +142,7 @@ async function handleUpdate(
           console.info(
             `[API /api/v1/companies/${leadId}] Preserved Lost status (${lostStatusGuardResult.preservedStatus}); stripped fields: ${lostStatusGuardResult.strippedFields.join(', ')}`
           );
-          if (!alertedIds.has(leadId)) {
+          if (collectionName === 'companies' && !alertedIds.has(leadId)) {
             alertedIds.add(leadId);
             void notifyLostCustomerStatusMismatch({
               leadId,
