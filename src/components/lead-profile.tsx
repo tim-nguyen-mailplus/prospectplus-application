@@ -111,7 +111,7 @@ import { rekeyLeadToNetSuite } from '@/services/rekey-lead'
 import { OrganiseOnboardingDialog } from '@/components/customer-success/organise-onboarding-dialog'
 import { ActiveServiceChangeDialog } from '@/components/customer-success/active-service-change-dialog'
 import { encryptLeadId } from '@/lib/localmile-security'
-import { isLeadActionableForUser, canReassignLead, canChangeBucket, isSaleDealsVisible, isAccountManagerUser, canFranchiseeAccessLead, canChangeFranchisee, isSignedCustomer, isLostCustomerOrLead, isSignedOrWonCompany, isFranchiseeRole, isAccountOrSalesManager, isDialerRole, isOutboundLead, canManageCompanyInvoicingRules, canAccessDebtManagement, canAccessAccountingAndFinance, canEditSignedCustomerAddress, canEditOrDeleteSignedCustomerContacts, canEditSignedCustomerIdentity, getContactPortalAccess, canManageRtaCustomerStatus, isMarketingSpecialistRole } from '@/lib/lead-permissions'
+import { isLeadActionableForUser, canReassignLead, canChangeBucket, isSaleDealsVisible, isAccountManagerUser, canFranchiseeAccessLead, canChangeFranchisee, isSignedCustomer, isLostCustomerOrLead, isSignedOrWonCompany, isFranchiseeRole, isAccountOrSalesManager, isDialerRole, isOutboundLead, canManageCompanyInvoicingRules, canAccessDebtManagement, canAccessAccountingAndFinance, canManageInvoiceTemplates, canEditSignedCustomerAddress, canEditOrDeleteSignedCustomerContacts, canEditSignedCustomerIdentity, getContactPortalAccess, canManageRtaCustomerStatus, isMarketingSpecialistRole } from '@/lib/lead-permissions'
 import { isEligibleCustomerForBillingMonth, resolveCompanyCancellationYmd } from '@/lib/service-period-proration'
 import { AccessDenied } from '@/components/access-denied'
 import { checkHasAmpo, checkHasAmStreet, checkHasSofAddress, checkHasStreetAddress, isLpoEntity } from '@/lib/standing-order'
@@ -253,6 +253,7 @@ import { RequestCompanyIdentityChangeDialog, type IdentityChangeFocus } from './
 import { SofDialog } from './standing-order-form'
 import { ManualSofUploadDialog } from './manual-sof-upload-dialog'
 import { ManageAdditionalAddressesDialog } from './manage-additional-addresses-dialog'
+import { CustomerInvoiceTemplateSection } from '@/components/invoices/customer-invoice-template-section'
 import { CompanyLocationsCard } from './company-locations-card'
 import { TaggedAddress } from '@/lib/types'
 import { Alert, AlertTitle, AlertDescription } from './ui/alert'
@@ -12258,6 +12259,12 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
               </TabsContent>
 
               <TabsContent value="invoices" className="flex flex-col gap-6 mt-0">
+                {/* Customer Invoice Template Section (Visible only to Finance, Finance Managers, Admins & SuperAdmins) */}
+                {isCompanyProfile &&
+                  canManageInvoiceTemplates(userProfile, isSuperAdmin, user?.uid) && (
+                    <CustomerInvoiceTemplateSection company={lead} />
+                  )}
+
                 {/* Debt Collection Notes & Payment History Card (Visible to Debt/Finance Staff & Linked Franchisee) */}
                 {(() => {
                   const canViewDebt = Boolean(

@@ -1433,8 +1433,39 @@ export function canAccessFinancialReporting(
 }
 
 /**
+ * Strictly checks whether a user is authorized to view, create, edit, delete,
+ * or import Customer Invoicing Templates.
+ * Restricted strictly to Finance, Finance Managers, Admins, and SuperAdmins.
+ * Franchisees, Debt Management, and other roles are never permitted.
+ */
+export function canManageInvoiceTemplates(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false,
+  fallbackUid?: string | null
+): boolean {
+  const allowedRoles = [
+    'admin',
+    'superadmin',
+    'super admin',
+    'super_admin',
+    'super user',
+    'finance manager',
+    'finanace manager',
+    'finance',
+  ];
+
+  return hasRoleBasedAccountingAccess(
+    allowedRoles,
+    [...NON_ACCOUNTING_SWITCHED_ROLES, 'debt management'],
+    userProfile,
+    isSuperAdmin,
+    fallbackUid
+  );
+}
+
+/**
  * Strictly checks whether a user is authorized to bulk import Customer Invoicing Templates via CSV.
- * Restricted strictly to Admins, SuperAdmins, and Finance Managers.
+ * Restricted strictly to Admins, SuperAdmins, Finance, and Finance Managers.
  * Franchisees and other roles are never permitted.
  */
 export function canManageInvoiceTemplatesImport(
@@ -1442,20 +1473,7 @@ export function canManageInvoiceTemplatesImport(
   isSuperAdmin: boolean = false,
   fallbackUid?: string | null
 ): boolean {
-  if (!userProfile && !isSuperAdmin) return false;
-
-  const activeRoleLower = String(
-    userProfile?.activeRole || userProfile?.defaultRole || userProfile?.role || ''
-  )
-    .toLowerCase()
-    .trim();
-
-  // Franchisees (including impersonated or switched franchisee roles) can never import templates
-  if (activeRoleLower === 'franchisee' || activeRoleLower.includes('franchisee')) {
-    return false;
-  }
-
-  return canAccessAccountingAndFinance(userProfile, isSuperAdmin, fallbackUid);
+  return canManageInvoiceTemplates(userProfile, isSuperAdmin, fallbackUid);
 }
 
 /**

@@ -36,7 +36,7 @@ import {
 } from "@/components/ui/sidebar"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Briefcase, LogOut, Archive, FileText, BarChart2, User, UserCheck, ChevronsUpDown, ChevronsDownUp, Phone, PhoneCall, PhoneMissed, PhoneIncoming, ListTodo, Calendar, CalendarOff, CalendarCheck, PlusCircle, Map, Star, Route, History, BarChart3, LayoutDashboard, Settings, Database, CheckSquare, Save, CheckCircle2, ClipboardCheck, LayoutGrid, Clock, MapPin, AlertCircle, Inbox, Mail, ShieldAlert, ShieldCheck, Percent, ChevronRight, ChevronDown, Building, ListFilter, ScanLine, Package, Box, Users, Ticket, HelpCircle, Activity, DollarSign, Sparkles, Laptop, Search, PanelLeft, Layers, UserX, ArrowUpRight, ArrowUp, XCircle, Tag, Plus, X, Globe, Network, TrendingUp, TrendingDown, Store, Home, KeyRound, ListTree, Eye, Menu, Barcode, Receipt, BookOpen } from "lucide-react"
+import { Briefcase, LogOut, Archive, FileText, BarChart2, User, UserCheck, ChevronsUpDown, ChevronsDownUp, Phone, PhoneCall, PhoneMissed, PhoneIncoming, ListTodo, Calendar, CalendarOff, CalendarCheck, PlusCircle, Map, Star, Route, History, BarChart3, LayoutDashboard, Settings, Database, CheckSquare, Save, CheckCircle2, ClipboardCheck, LayoutGrid, Clock, MapPin, AlertCircle, Inbox, Mail, ShieldAlert, ShieldCheck, Percent, ChevronRight, ChevronDown, Building, ListFilter, ScanLine, Package, Box, Users, Ticket, HelpCircle, Activity, DollarSign, Sparkles, Laptop, Search, PanelLeft, Layers, UserX, ArrowUpRight, ArrowUp, XCircle, Tag, Plus, X, Globe, Network, TrendingUp, TrendingDown, Store, Home, KeyRound, ListTree, Eye, Menu, Barcode, Receipt, BookOpen, Bookmark } from "lucide-react"
 import { useAuth } from "@/hooks/use-auth"
 import { useToast } from "@/hooks/use-toast"
 import { usePermissions } from "@/hooks/use-permissions"
@@ -64,6 +64,7 @@ import {
   canAccessInvoicesAndCredits,
   canAccessInvoicingCompletion,
   canAccessInvoiceRateChanges,
+  canManageInvoiceTemplates,
   canAccessInvoicingCatalog,
   canAccessFranchiseeCommission,
   canAccessFinancialReporting,
@@ -244,7 +245,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     if (path.startsWith('/admin/franchisee-commission')) {
       return 'finance-accounting';
     }
-    if (path.startsWith('/admin/chart-of-accounts') || path.startsWith('/admin/financial-dashboard') || path.startsWith('/admin/accounting') || path.startsWith('/admin/services') || path.startsWith('/admin/products') || path.startsWith('/admin/surcharges-fees') || path.startsWith('/admin/non-customer-items') || path.startsWith('/financial-reporting') || path.startsWith('/admin/debt-reporting') || path.startsWith('/admin/customer-invoicing') || path.startsWith('/admin/invoicing-completion') || path.startsWith('/admin/invoice-rate-changes') || path.startsWith('/admin/invoices')) {
+    if (path.startsWith('/admin/chart-of-accounts') || path.startsWith('/admin/financial-dashboard') || path.startsWith('/admin/accounting') || path.startsWith('/admin/services') || path.startsWith('/admin/products') || path.startsWith('/admin/surcharges-fees') || path.startsWith('/admin/non-customer-items') || path.startsWith('/financial-reporting') || path.startsWith('/admin/debt-reporting') || path.startsWith('/admin/customer-invoicing') || path.startsWith('/admin/invoicing-completion') || path.startsWith('/admin/invoice-rate-changes') || path.startsWith('/admin/invoice-templates') || path.startsWith('/admin/invoices')) {
       return 'finance-accounting';
     }
     if (path.startsWith('/admin/dashboard') || path.startsWith('/admin/mailbox')) {
@@ -554,6 +555,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/admin/customer-invoicing': { label: 'Customer Invoicing', category: 'Finance & Accounting', icon: DollarSign, href: '/admin/customer-invoicing' },
     '/admin/invoicing-completion': { label: 'Invoicing Completion', category: 'Finance & Accounting', icon: CheckCircle2, href: '/admin/invoicing-completion' },
     '/admin/invoice-rate-changes': { label: 'Invoice Rate Changes', category: 'Finance & Accounting', icon: History, href: '/admin/invoice-rate-changes' },
+    '/admin/invoice-templates': { label: 'Invoice Templates', category: 'Finance & Accounting', icon: Bookmark, href: '/admin/invoice-templates' },
     '/admin/invoices': { label: 'Invoices & Credits', category: 'Finance & Accounting', icon: Receipt, href: '/admin/invoices' },
     '/admin/invoice-pdf-requests': { label: 'Invoice PDF Approvals', category: 'Finance & Accounting', icon: ShieldCheck, href: '/admin/invoice-pdf-requests' },
     '/admin/debt-management/overview': { label: 'Debt Overview', category: 'Debt Management', icon: LayoutDashboard, href: '/admin/debt-management/overview' },
@@ -1134,6 +1136,11 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     isSuperAdmin,
     effectiveUid
   );
+  const canViewInvoiceTemplates = canManageInvoiceTemplates(
+    userProfile,
+    isSuperAdmin,
+    effectiveUid
+  );
   const canAccessAccounting = canView('accountingAndFinance');
   const canAccessInvoicingCatalogItems = canView('invoicingCatalog');
   const canAccessCommission =
@@ -1221,6 +1228,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         }
         if (canViewInvoiceRateChanges) {
           financeItems.push({ href: '/admin/invoice-rate-changes', label: 'Invoice Rate Changes', icon: History });
+        }
+        if (canViewInvoiceTemplates) {
+          financeItems.push({ href: '/admin/invoice-templates', label: 'Invoice Templates', icon: Bookmark });
         }
         if (canViewInvoicesAndCredits) {
           financeItems.push({ href: '/admin/invoices', label: 'Invoices & Credits', icon: Receipt });
@@ -3034,6 +3044,9 @@ const isBlockedForUserRole = (
   if (path === '/admin/invoice-rate-changes' || path.startsWith('/admin/invoice-rate-changes/')) {
     return !canAccessInvoiceRateChanges(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
   }
+  if (path === '/admin/invoice-templates' || path.startsWith('/admin/invoice-templates/')) {
+    return !canManageInvoiceTemplates(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
+  }
 
   if (
     path === '/admin/services' ||
@@ -3257,6 +3270,7 @@ const CUSTOM_TIMER_PATHS = [
   '/admin/debt-management/overview',
   '/admin/invoicing-completion',
   '/admin/invoice-rate-changes',
+  '/admin/invoice-templates',
   '/admin/invoices',
   '/account-manager/reports',
   '/franchisee-home',
@@ -3277,6 +3291,7 @@ const getPageNameFromPath = (path: string) => {
   if (path === '/admin/customer-invoicing') return 'Customer Invoicing';
   if (path === '/admin/invoicing-completion') return 'Invoicing Completion';
   if (path === '/admin/invoice-rate-changes') return 'Invoice Rate Changes';
+  if (path === '/admin/invoice-templates') return 'Invoice Templates';
   if (path === '/admin/invoices') return 'Invoices & Credits';
   if (path === '/admin/invoice-pdf-requests') return 'Invoice PDF Approvals';
   if (path === '/admin/chart-of-accounts' || path === '/admin/financial-dashboard' || path === '/admin/accounting') return 'Chart of Accounts & GL';

@@ -15,6 +15,7 @@ import {
 import { isInvoicePeriodLockedServer } from '@/lib/invoice-period-lock-server';
 import { isUnrestrictedInvoiceViewer } from '@/lib/invoice-visibility';
 import { filterInvoicesForUserServer } from '@/lib/invoice-visibility-server';
+import { notifyMissingCompanyOnExternalApi } from '@/lib/netsuite-status-mismatch-alert';
 
 export const dynamic = 'force-dynamic';
 
@@ -415,58 +416,28 @@ async function handleUpdate(
       );
     }
 
-    // Resolve company document ID (supports doc ID or internalid)
-    let companyDocId = rawCompanyId;
-    let companyDoc = await db.collection('companies').doc(companyDocId).get();
+    // Strict lookup by companies document ID only
+    const companyDocId = String(rawCompanyId).trim();
+    const companyDoc = await db.collection('companies').doc(companyDocId).get();
 
     if (!companyDoc.exists) {
-      let querySnap = await db.collection('companies').where('internalid', '==', rawCompanyId).limit(1).get();
-      if (querySnap.empty && !isNaN(Number(rawCompanyId))) {
-        querySnap = await db.collection('companies').where('internalid', '==', Number(rawCompanyId)).limit(1).get();
-      }
-      if (querySnap.empty) {
-        querySnap = await db.collection('companies').where('internalId', '==', rawCompanyId).limit(1).get();
-      }
-
-      if (!querySnap.empty) {
-        companyDocId = querySnap.docs[0].id;
-      } else {
-        return NextResponse.json(
-          { success: false, message: 'Company not found' },
-          { status: 404 }
-        );
-      }
+      void notifyMissingCompanyOnExternalApi({
+        docId: companyDocId,
+        method: req.method,
+        endpoint: `/api/companies/${companyDocId}/invoices/${rawInvoiceId}`,
+        payload: body,
+      });
+      return NextResponse.json(
+        { success: false, message: 'Company not found' },
+        { status: 404 }
+      );
     }
 
     const invoicesRef = db.collection('companies').doc(companyDocId).collection('invoices');
 
-    // Resolve invoice document ID (avoid .where() on invoices subcollection as single-field indexes are exempted)
-    let targetInvoiceDocId = rawInvoiceId;
-    let invoiceDoc = await invoicesRef.doc(targetInvoiceDocId).get();
-
-    if (!invoiceDoc.exists) {
-      const cleanTarget = rawInvoiceId.replace(/^#/, '').trim().toLowerCase();
-      const allSnap = await invoicesRef.get();
-      const matchedDoc = allSnap.docs.find((d) => {
-        const data = d.data() || {};
-        const candidates = [
-          d.id,
-          data.invoiceInternalID,
-          data.invoiceDocumentID,
-          data.documentId,
-          data.invoiceNum,
-          data.id,
-        ];
-        return candidates.some(
-          (c) => c != null && String(c).replace(/^#/, '').trim().toLowerCase() === cleanTarget
-        );
-      });
-
-      if (matchedDoc) {
-        targetInvoiceDocId = matchedDoc.id;
-        invoiceDoc = matchedDoc;
-      }
-    }
+    // Strict lookup by invoices subcollection document ID only
+    const targetInvoiceDocId = String(rawInvoiceId).trim();
+    const invoiceDoc = await invoicesRef.doc(targetInvoiceDocId).get();
 
     if (invoiceDoc.exists) {
       const isModifyingInvoiceContent =

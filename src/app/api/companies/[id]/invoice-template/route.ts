@@ -116,6 +116,7 @@ export async function POST(
       includeAdminFee: Boolean(body.includeAdminFee),
       adminFeeQty: Number(body.adminFeeQty || 1),
       adminFeeRate: Number(body.adminFeeRate || 9.00),
+      includeFuelSurcharge: body.includeFuelSurcharge !== undefined ? Boolean(body.includeFuelSurcharge) : true,
       lines: body.lines || [],
       billingAddressOverride: body.billingAddressOverride || undefined,
       createdAt,

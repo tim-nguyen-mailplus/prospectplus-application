@@ -684,11 +684,14 @@ export function BulkImportInvoiceTemplates({
               'qty',
             ]);
             const rawDetails = getColumnValue(row, [
-              'Item Details',
               'Description',
+              'Item Details',
+              'Line Description',
+              'Service Description',
               'Memo',
               'Notes',
               'itemDetails',
+              'description',
             ]);
             const rawGst = getColumnValue(row, [
               'GST Applicable',
@@ -1035,15 +1038,15 @@ export function BulkImportInvoiceTemplates({
       </div>
 
       {/* Reference Guide for CSV Columns & Service Codes */}
-      <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2.5 text-xs">
+      <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3 text-xs">
         <div className="flex items-center gap-1.5 font-bold text-slate-800">
           <HelpCircle className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
-          <span>CSV Format &amp; Column Reference</span>
+          <span>CSV Format &amp; Required Columns Reference</span>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[11px] text-slate-600">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-[11px] text-slate-600">
           <div className="rounded-lg bg-slate-50 p-2.5 border border-slate-100">
             <p className="font-bold text-slate-800 mb-1">1. Required Columns</p>
-            <p>
+            <p className="leading-relaxed">
               <code className="font-mono bg-white px-1 py-0.5 rounded border text-[#095c7b]">
                 Customer ID
               </code>{' '}
@@ -1051,23 +1054,26 @@ export function BulkImportInvoiceTemplates({
               <code className="font-mono bg-white px-1 py-0.5 rounded border">Company Name</code>) +{' '}
               <code className="font-mono bg-white px-1 py-0.5 rounded border text-[#095c7b]">
                 Service Code
-              </code>
+              </code>{' '}
+              (or <code className="font-mono bg-white px-1 py-0.5 rounded border">Item Name</code>).
             </p>
           </div>
           <div className="rounded-lg bg-slate-50 p-2.5 border border-slate-100">
-            <p className="font-bold text-slate-800 mb-1">2. Common Service Codes</p>
+            <p className="font-bold text-slate-800 mb-1">2. Line Item Columns (Optional)</p>
             <p className="leading-relaxed">
-              <code className="font-mono bg-white px-1 rounded border">AMPO</code>,{' '}
-              <code className="font-mono bg-white px-1 rounded border">PMPO</code>,{' '}
-              <code className="font-mono bg-white px-1 rounded border">DX Service</code>,{' '}
-              <code className="font-mono bg-white px-1 rounded border">CB</code>,{' '}
-              <code className="font-mono bg-white px-1 rounded border">Package: AMPO &amp; PMPO</code>,{' '}
-              <code className="font-mono bg-white px-1 rounded border">10910</code> (LPO Bag)
+              <code className="font-mono bg-white px-1 rounded border text-[#095c7b]">Description</code>{' '}
+              (or <code className="font-mono bg-white px-1 rounded border">Item Details</code>) for
+              per-line service description/memo,{' '}
+              <code className="font-mono bg-white px-1 rounded border">Item Type</code> (
+              <code className="font-mono">service</code> / <code className="font-mono">extra</code>),{' '}
+              <code className="font-mono bg-white px-1 rounded border">Rate</code>,{' '}
+              <code className="font-mono bg-white px-1 rounded border">Quantity</code>,{' '}
+              <code className="font-mono bg-white px-1 rounded border">GST Applicable</code> (Yes/No).
             </p>
           </div>
           <div className="rounded-lg bg-slate-50 p-2.5 border border-slate-100">
             <p className="font-bold text-slate-800 mb-1">
-              3. Frequency (Exact Days or Weekly Count)
+              3. Frequency (Exact Days or Count)
             </p>
             <p className="leading-relaxed">
               Enter exact days (<code className="font-mono bg-white px-1 rounded border">Mon,Wed,Fri</code>)
@@ -1077,8 +1083,22 @@ export function BulkImportInvoiceTemplates({
               <code className="font-mono bg-white px-1 rounded border">Daily</code>, or{' '}
               <code className="font-mono bg-white px-1 rounded border">Adhoc</code>.{' '}
               <span className="text-emerald-800 font-semibold">
-                If a customer already has days selected, their existing days are preserved.
+                Existing customer days are preserved.
               </span>
+            </p>
+          </div>
+          <div className="rounded-lg bg-slate-50 p-2.5 border border-slate-100">
+            <p className="font-bold text-slate-800 mb-1">4. Template Header Columns (Optional)</p>
+            <p className="leading-relaxed">
+              <code className="font-mono bg-white px-1 rounded border">Invoice Type</code> (Service,
+              MP Products, Adhoc),{' '}
+              <code className="font-mono bg-white px-1 rounded border">Include Admin Fee</code> (Yes/No),{' '}
+              <code className="font-mono bg-white px-1 rounded border">Include Fuel Surcharge</code>{' '}
+              (Yes/No). Common codes:{' '}
+              <code className="font-mono bg-white px-1 rounded border">AMPO</code>,{' '}
+              <code className="font-mono bg-white px-1 rounded border">PMPO</code>,{' '}
+              <code className="font-mono bg-white px-1 rounded border">DX Service</code>,{' '}
+              <code className="font-mono bg-white px-1 rounded border">CB</code>.
             </p>
           </div>
         </div>
@@ -1330,6 +1350,14 @@ export function BulkImportInvoiceTemplates({
                               >
                                 GST Free
                               </Badge>
+                            )}
+                            {line.itemDetails && (
+                              <span
+                                className="text-[10px] text-slate-600 italic truncate max-w-[200px]"
+                                title={line.itemDetails}
+                              >
+                                — {line.itemDetails}
+                              </span>
                             )}
                           </div>
                         ))}

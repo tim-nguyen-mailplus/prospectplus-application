@@ -3,15 +3,19 @@ import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { validateExternalApiKey } from '@/lib/external-api-auth';
 import { mergeAdditionalAddresses } from '@/lib/address-utils';
-import { findAllLeadsByIdOrInternalId, findLeadByIdOrInternalId } from '@/lib/lead-lookup';
 import { generateSearchKeywords } from '@/lib/search/search-utils';
 import {
   guardAgainstExternalCancellationOverwrite,
   guardAgainstLocalMilePendingOverwrite,
   guardAgainstLostCustomerStatusOverwrite,
 } from '@/lib/netsuite-status-guard';
-import { notifyLostCustomerStatusMismatch } from '@/lib/netsuite-status-mismatch-alert';
+import {
+  notifyCompanyEntityIdMismatch,
+  notifyLostCustomerStatusMismatch,
+  notifyMissingCompanyOnExternalApi,
+} from '@/lib/netsuite-status-mismatch-alert';
 import { changeMailPlusCustomerCompanyNameOnServer } from '@/services/mailplus-customer-deactivation-server';
+import type { Lead } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,18 +32,25 @@ export async function GET(
 
   try {
     const resolvedParams = await params;
-    const rawId = resolvedParams.id;
+    const cleanId = String(resolvedParams.id || '').trim();
 
-    if (!rawId) {
+    if (!cleanId) {
       return NextResponse.json({ success: false, message: 'Missing company ID.' }, { status: 400 });
     }
 
-    const lookup = await findLeadByIdOrInternalId(rawId, ['companies']);
-    if (!lookup) {
+    const collectionName = 'companies' as const;
+    const docSnap = await db.collection(collectionName).doc(cleanId).get();
+    if (!docSnap.exists) {
+      void notifyMissingCompanyOnExternalApi({
+        docId: cleanId,
+        method: req.method,
+        endpoint: `/api/v1/companies/${cleanId}`,
+      });
       return NextResponse.json({ success: false, message: 'Company not found.' }, { status: 404 });
     }
 
-    const { lead, leadId, collectionName } = lookup;
+    const leadId = docSnap.id;
+    const lead = { id: leadId, ...docSnap.data() } as Lead;
 
     // Fetch contacts subcollection
     const contactsSnap = await db.collection(collectionName).doc(leadId).collection('contacts').get().catch(() => null);
@@ -82,9 +93,9 @@ async function handleUpdate(
 
   try {
     const resolvedParams = await params;
-    const rawId = resolvedParams.id;
+    const cleanId = String(resolvedParams.id || '').trim();
 
-    if (!rawId) {
+    if (!cleanId) {
       return NextResponse.json({ success: false, message: 'Missing company ID.' }, { status: 400 });
     }
 
@@ -93,10 +104,53 @@ async function handleUpdate(
       return NextResponse.json({ success: false, message: 'Invalid or empty JSON body payload.' }, { status: 400 });
     }
 
-    const matches = await findAllLeadsByIdOrInternalId(rawId, ['companies']);
-    if (matches.length === 0) {
-      return NextResponse.json({ success: false, message: `Company "${rawId}" not found.` }, { status: 404 });
+    const collectionName = 'companies' as const;
+    const docRef = db.collection(collectionName).doc(cleanId);
+    const docSnap = await docRef.get();
+    if (!docSnap.exists) {
+      void notifyMissingCompanyOnExternalApi({
+        docId: cleanId,
+        method: req.method,
+        endpoint: `/api/v1/companies/${cleanId}`,
+        payload: body,
+      });
+      return NextResponse.json({ success: false, message: `Company "${cleanId}" not found.` }, { status: 404 });
     }
+
+    const existingData = docSnap.data() || {};
+    const existingEntityId = String(
+      existingData.entityId || existingData.customerEntityId || ''
+    ).trim();
+    const incomingEntityId = String(
+      body.entityId ?? body.customerEntityId ?? ''
+    ).trim();
+
+    if (existingEntityId && incomingEntityId && existingEntityId !== incomingEntityId) {
+      void notifyCompanyEntityIdMismatch({
+        docId: docSnap.id,
+        method: req.method,
+        endpoint: `/api/v1/companies/${cleanId}`,
+        existingData,
+        existingEntityId,
+        incomingEntityId,
+        payload: body,
+      });
+      return NextResponse.json(
+        {
+          success: false,
+          message: `Customer ID (entityId) mismatch for companies/${docSnap.id}: existing "${existingEntityId}" vs incoming "${incomingEntityId}". Update blocked.`,
+        },
+        { status: 409 }
+      );
+    }
+
+    const matches = [
+      {
+        lead: { id: docSnap.id, ...existingData } as Lead,
+        leadId: docSnap.id,
+        collectionName,
+      },
+    ];
 
     const baseUpdatePayload: Record<string, any> = {
       ...body,
@@ -148,7 +202,7 @@ async function handleUpdate(
             void notifyLostCustomerStatusMismatch({
               leadId,
               collectionName,
-              endpoint: `/api/v1/companies/${rawId} (${req.method})`,
+              endpoint: `/api/v1/companies/${cleanId} (${req.method})`,
               existingData: lead,
               attemptedValues: attemptedStatusValues,
               strippedFields: lostStatusGuardResult.strippedFields,

@@ -25,7 +25,6 @@ const ALLOWED_ROLES = new Set([
   'finance manager',
   'finanace manager',
   'finance',
-  'debt management',
 ]);
 
 async function verifyTemplateImportAccess(
@@ -207,6 +206,7 @@ export interface BulkTemplateImportCustomerInput {
     rate?: number | string;
     qty?: number | string;
     itemDetails?: string;
+    description?: string;
     gstApplicable?: 'Yes' | 'No' | boolean | string;
     isAutoCalculated?: boolean;
   }>;
@@ -579,7 +579,7 @@ export async function POST(req: NextRequest) {
           qty: resolvedQty,
           rate: resolvedRate,
           amount: resolvedAmount,
-          itemDetails: String(rawLine.itemDetails || '').trim(),
+          itemDetails: String(rawLine.itemDetails ?? rawLine.description ?? '').trim(),
           isAutoCalculated:
             rawLine.isAutoCalculated !== undefined
               ? Boolean(rawLine.isAutoCalculated) && resolvedFrequency !== 'Adhoc'
@@ -712,7 +712,7 @@ export async function POST(req: NextRequest) {
       addBatchSet(compDocRef.collection('activity').doc(), {
         type: 'Update',
         notes: `Invoice template ${isTemplateUpdate ? 'updated' : 'created'} via CSV Bulk Import (${finalLines.length} line items).`,
-        author: authInfo.displayName || authInfo.email || 'Bulk Import',
+        author: authInfo.name || authInfo.email || 'Bulk Import',
         ...(authInfo.email ? { email: authInfo.email } : {}),
         date: nowIso,
         source: 'bulk_import',

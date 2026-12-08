@@ -4,6 +4,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { syncFranchiseeBillAndLedgerForInvoice } from '@/lib/accounting-server';
 import { getInvoiceLineItemSortPriority } from '@/lib/utils';
 import { logInvoiceActivity } from '@/lib/invoice-activity-server';
+import { notifyMissingCompanyOnExternalApi } from '@/lib/netsuite-status-mismatch-alert';
 
 export const dynamic = 'force-dynamic';
 
@@ -47,27 +48,21 @@ export async function POST(
       );
     }
 
-    // Resolve company document ID (supports doc ID or internalid)
-    let companyDocId = rawCompanyId;
-    let companyDoc = await db.collection('companies').doc(companyDocId).get();
+    // Strict lookup by companies document ID only
+    const companyDocId = String(rawCompanyId).trim();
+    const companyDoc = await db.collection('companies').doc(companyDocId).get();
 
     if (!companyDoc.exists) {
-      let querySnap = await db.collection('companies').where('internalid', '==', rawCompanyId).limit(1).get();
-      if (querySnap.empty && !isNaN(Number(rawCompanyId))) {
-        querySnap = await db.collection('companies').where('internalid', '==', Number(rawCompanyId)).limit(1).get();
-      }
-      if (querySnap.empty) {
-        querySnap = await db.collection('companies').where('internalId', '==', rawCompanyId).limit(1).get();
-      }
-
-      if (!querySnap.empty) {
-        companyDocId = querySnap.docs[0].id;
-      } else {
-        return NextResponse.json(
-          { success: false, message: 'Company not found' },
-          { status: 404 }
-        );
-      }
+      void notifyMissingCompanyOnExternalApi({
+        docId: companyDocId,
+        method: req.method,
+        endpoint: `/api/companies/${companyDocId}/invoices`,
+        payload: body,
+      });
+      return NextResponse.json(
+        { success: false, message: 'Company not found' },
+        { status: 404 }
+      );
     }
 
     const invoicesRef = db.collection('companies').doc(companyDocId).collection('invoices');
