@@ -3574,14 +3574,16 @@ export default function CSRequestsDashboard() {
                                 </Button>
                               ) : (
                                 <Button
+                                  asChild
                                   size="sm"
-                                  onClick={() => handleOpenProcess(req)}
                                   className={`h-8 px-3.5 text-xs font-bold text-white shadow-2xs cursor-pointer ${req.status === 'Pending'
                                       ? 'bg-[#095c7b] hover:bg-[#07475f]'
                                       : 'bg-slate-700 hover:bg-slate-800'
                                     }`}
                                 >
-                                  {req.status === 'Pending' ? 'Process' : 'Review'}
+                                  <Link href={`/customer-success/requests/${encodeURIComponent(req.id)}`}>
+                                    {req.status === 'Pending' ? 'Process' : 'Review'}
+                                  </Link>
                                 </Button>
                               )}
 

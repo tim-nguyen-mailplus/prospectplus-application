@@ -898,13 +898,14 @@ export function calculateWeeklyEnquiryMetrics(
               }]
             : []),
         ];
-    // Report ONLY emails under the "Fuel Surcharge Templates" campaign
+    // Report emails under "Fuel Surcharge Templates" as well as CS outreach emails
     const emailsSent = rawEmails.filter(
       (em) =>
         em.campaignName === 'Fuel Surcharge Templates' ||
         em.template === 'standard_explanation' ||
         em.template === 'offer_22_8' ||
-        em.template === 'offer_accepted_confirmation'
+        em.template === 'offer_accepted_confirmation' ||
+        em.template === 'cs_outreach'
     );
     totalEmailsSent += emailsSent.length;
 
