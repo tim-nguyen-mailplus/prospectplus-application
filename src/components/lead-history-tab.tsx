@@ -6,10 +6,16 @@ import type { DateRange } from 'react-day-picker';
 import { startOfDay, endOfDay } from 'date-fns';
 import {
   Activity as ActivityIcon,
+  AlertCircle,
+  ArrowDownLeft,
+  ArrowRight,
+  ArrowUpRight,
   Calendar as CalendarIcon,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   ClipboardEdit,
+  Clock,
   Download,
   Edit,
   ExternalLink,
@@ -23,8 +29,6 @@ import {
   RefreshCw,
   Search,
   User,
-  AlertCircle,
-  CheckCircle2,
   Webhook,
 } from 'lucide-react';
 
@@ -54,6 +58,13 @@ const INITIAL_HISTORY_FILTERS: HistoryTabFilters = {
   searchQuery: '',
 };
 
+const PAGE_SIZE_OPTIONS = [
+  { value: 15, label: '15' },
+  { value: 30, label: '30' },
+  { value: 50, label: '50' },
+  { value: 0, label: 'All' },
+];
+
 type ActivityCategory = 'call' | 'api' | 'status' | 'email' | 'update';
 
 function resolveHistoryDate(raw: unknown): Date | null {
@@ -77,6 +88,22 @@ function resolveHistoryDate(raw: unknown): Date | null {
     return Number.isNaN(d.getTime()) ? null : d;
   }
   return null;
+}
+
+function formatCompactTimestamp(raw: unknown): string {
+  const formatted = formatInTimezone(raw as any, 'Australia/Sydney', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  });
+  return formatted || safeFormatDate(raw as any, 'PPpp');
+}
+
+function formatFullTimestamp(raw: unknown): string {
+  return formatInTimezone(raw as any, 'Australia/Sydney', 'PPpp') || safeFormatDate(raw as any, 'PPpp');
 }
 
 function matchesDateRange(rawDate: unknown, range?: DateRange): boolean {
@@ -108,6 +135,13 @@ function getEmailPerformer(email: EmailRecord): string {
   return normalizePerformer(anyEmail.sentBy || anyEmail.author || email.sender);
 }
 
+function formatBucketLabel(bucket?: string): string {
+  if (!bucket) return 'Unknown';
+  return bucket
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
 function classifyActivity(activity: Activity): {
   category: ActivityCategory;
   label: string;
@@ -135,7 +169,10 @@ function classifyActivity(activity: Activity): {
     notesLower.includes('status:') ||
     notesLower.includes('signed')
   ) {
-    const isCancel = notesLower.includes('cancellation') || notesLower.includes('cancelled') || notesLower.includes('withdrawn');
+    const isCancel =
+      notesLower.includes('cancellation') ||
+      notesLower.includes('cancelled') ||
+      notesLower.includes('withdrawn');
     return {
       category: 'status',
       label: isCancel ? 'Cancellation' : 'Status',
@@ -179,6 +216,122 @@ function classifyActivity(activity: Activity): {
     iconBgClass: 'bg-slate-100 text-slate-600',
     Icon: ActivityIcon,
   };
+}
+
+function useSectionPagination<T>(items: T[], resetKey: unknown, defaultPageSize = 15) {
+  const [page, setPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState<number>(defaultPageSize);
+
+  useEffect(() => {
+    setPage(1);
+  }, [items.length, pageSize, resetKey]);
+
+  const totalItems = items.length;
+  const totalPages = pageSize <= 0 ? 1 : Math.max(1, Math.ceil(totalItems / pageSize));
+  const safePage = Math.min(page, totalPages);
+
+  const pagedItems = useMemo(() => {
+    if (pageSize <= 0) return items;
+    const start = (safePage - 1) * pageSize;
+    return items.slice(start, start + pageSize);
+  }, [items, safePage, pageSize]);
+
+  return {
+    page: safePage,
+    setPage,
+    pageSize,
+    setPageSize,
+    totalItems,
+    totalPages,
+    pagedItems,
+  };
+}
+
+function HistoryRowsPerPageSelector({
+  totalItems,
+  pageSize,
+  onPageSizeChange,
+}: {
+  totalItems: number;
+  pageSize: number;
+  onPageSizeChange: (size: number) => void;
+}) {
+  if (totalItems <= 15) return null;
+  return (
+    <div className="flex items-center gap-2 text-xs text-slate-600">
+      <span className="text-slate-500 hidden sm:inline">Rows:</span>
+      <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50/70 p-0.5">
+        {PAGE_SIZE_OPTIONS.map((opt) => (
+          <button
+            key={opt.label}
+            type="button"
+            onClick={() => onPageSizeChange(opt.value)}
+            className={cn(
+              'px-2 py-0.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer',
+              pageSize === opt.value
+                ? 'bg-[#095c7b] text-white shadow-2xs'
+                : 'text-slate-600 hover:text-slate-900'
+            )}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function HistoryPaginationFooter({
+  page,
+  totalPages,
+  pageSize,
+  totalItems,
+  onPageChange,
+}: {
+  page: number;
+  totalPages: number;
+  pageSize: number;
+  totalItems: number;
+  onPageChange: (nextPage: number) => void;
+}) {
+  if (pageSize <= 0 || totalItems <= pageSize) return null;
+  return (
+    <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+      <span>
+        Showing{' '}
+        <span className="font-semibold text-slate-800">{(page - 1) * pageSize + 1}</span>–
+        <span className="font-semibold text-slate-800">
+          {Math.min(page * pageSize, totalItems)}
+        </span>{' '}
+        of <span className="font-semibold text-slate-800">{totalItems}</span>
+      </span>
+      <div className="flex items-center gap-1.5">
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-7 px-2 text-xs"
+          disabled={page <= 1}
+          onClick={() => onPageChange(Math.max(1, page - 1))}
+        >
+          <ChevronLeft className="w-3.5 h-3.5 mr-0.5" />
+          Prev
+        </Button>
+        <span className="px-2 font-medium text-slate-700">
+          Page {page} of {totalPages}
+        </span>
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-7 px-2 text-xs"
+          disabled={page >= totalPages}
+          onClick={() => onPageChange(Math.min(totalPages, page + 1))}
+        >
+          Next
+          <ChevronRight className="w-3.5 h-3.5 ml-0.5" />
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 export interface LeadHistoryTabProps {
@@ -243,6 +396,7 @@ export function LeadHistoryTab({
   onForwardEmail,
 }: LeadHistoryTabProps) {
   const [historyFilter, setHistoryFilter] = useState<HistorySectionFilter>('all');
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
 
   const {
     draftFilters,
@@ -254,10 +408,9 @@ export function LeadHistoryTab({
     hasActiveFilters,
   } = useStagedFilters<HistoryTabFilters>(INITIAL_HISTORY_FILTERS);
 
-  // Activity Log pagination & expansion state
-  const [activityPage, setActivityPage] = useState<number>(1);
-  const [activityPageSize, setActivityPageSize] = useState<number>(15);
-  const [expandedActivityIds, setExpandedActivityIds] = useState<Record<string, boolean>>({});
+  const toggleExpand = (key: string) => {
+    setExpandedIds((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   // Build sorted, deduplicated "Performed By" options across all History sections
   const performerOptions = useMemo(() => {
@@ -370,21 +523,12 @@ export function LeadHistoryTab({
     });
   }, [lead.bucketHistory, appliedFilters]);
 
-  // Reset pagination when filtered activities or page size change
-  useEffect(() => {
-    setActivityPage(1);
-  }, [filteredActivities.length, activityPageSize, appliedFilters]);
-
-  const totalActivities = filteredActivities.length;
-  const totalActivityPages =
-    activityPageSize <= 0 ? 1 : Math.max(1, Math.ceil(totalActivities / activityPageSize));
-  const safeActivityPage = Math.min(activityPage, totalActivityPages);
-
-  const paginatedActivities = useMemo(() => {
-    if (activityPageSize <= 0) return filteredActivities;
-    const start = (safeActivityPage - 1) * activityPageSize;
-    return filteredActivities.slice(start, start + activityPageSize);
-  }, [filteredActivities, safeActivityPage, activityPageSize]);
+  // Pagination for every History section
+  const notesPagination = useSectionPagination(filteredNotes, appliedFilters);
+  const callsPagination = useSectionPagination(filteredCallHistory, appliedFilters);
+  const activityPagination = useSectionPagination(filteredActivities, appliedFilters);
+  const emailsPagination = useSectionPagination(filteredEmails, appliedFilters);
+  const bucketPagination = useSectionPagination(filteredBucketHistory, appliedFilters);
 
   const totalUnfilteredCount =
     sortedNotes.length +
@@ -407,15 +551,10 @@ export function LeadHistoryTab({
     appliedFilters.performedBy !== 'all' ||
     appliedFilters.searchQuery.trim().length > 0;
 
-  const toggleExpandActivity = (id: string) => {
-    setExpandedActivityIds((prev) => ({ ...prev, [id]: !prev[id] }));
-  };
-
   return (
     <div className="flex flex-col gap-5">
       {/* Unified History Section Pill Bar + Staged Filter Controls */}
       <div className="bg-white dark:bg-card p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-3.5">
-        {/* Section Switcher Pills */}
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
           <div className="flex flex-wrap items-center gap-1.5">
             {[
@@ -458,7 +597,7 @@ export function LeadHistoryTab({
           </div>
         </div>
 
-        {/* Staged Filter Bar (Date Range, Performed By, Keyword Search, Apply/Reset) */}
+        {/* Staged Filter Bar */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
           <div className="lg:col-span-4 space-y-1.5">
             <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
@@ -524,7 +663,7 @@ export function LeadHistoryTab({
       {/* Notes Section */}
       {(historyFilter === 'all' || historyFilter === 'notes') && (
         <Card className="border-slate-200/80 shadow-xs bg-white">
-          <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between space-y-0">
+          <CardHeader className="pb-3 border-b border-slate-100 flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
             <CardTitle className="flex items-center gap-2 text-base font-bold text-slate-900">
               <ClipboardEdit className="w-4 h-4 text-[#095c7b]" />
               Notes
@@ -534,52 +673,109 @@ export function LeadHistoryTab({
                   : filteredNotes.length}
               </Badge>
             </CardTitle>
-            <Button variant="outline" size="sm" className="h-7 text-xs font-medium" onClick={onOpenLogNote}>
-              <Plus className="w-3.5 h-3.5 mr-1" /> Add Note
-            </Button>
+            <div className="flex items-center gap-2.5">
+              <HistoryRowsPerPageSelector
+                totalItems={notesPagination.totalItems}
+                pageSize={notesPagination.pageSize}
+                onPageSizeChange={notesPagination.setPageSize}
+              />
+              <Button variant="outline" size="sm" className="h-7 text-xs font-medium" onClick={onOpenLogNote}>
+                <Plus className="w-3.5 h-3.5 mr-1" /> Add Note
+              </Button>
+            </div>
           </CardHeader>
-          <CardContent className="pt-5 space-y-3">
-            {filteredNotes.map((note) => (
+          <CardContent className="pt-4">
+            {notesPagination.pagedItems.length > 0 ? (
               <div
-                key={note.id}
-                className="text-sm border-l-2 pl-4 py-1.5 border-[#095c7b]/40 bg-slate-50/50 rounded-r-lg pr-3 flex justify-between items-start group"
-              >
-                <div className="space-y-1 pr-4 flex-1">
-                  <p className="whitespace-pre-wrap text-slate-800">{note.content}</p>
-                  <div className="flex flex-wrap items-center gap-2 mt-1">
-                    <p className="text-xs text-muted-foreground">
-                      {safeFormatDate(note.date, 'PPpp')} by{' '}
-                      <span className="font-medium text-slate-700">{note.author}</span>
-                    </p>
-                    {(note as any).enquiryId && (
-                      <Link
-                        href={`/admin/accounts-enquiries?enquiryId=${encodeURIComponent(String((note as any).enquiryId))}`}
-                        className="inline-flex items-center gap-1 text-[11px] font-medium text-[#095c7b] hover:underline bg-sky-50 border border-sky-200 rounded px-1.5 py-0.5"
-                      >
-                        <ExternalLink className="h-3 w-3" />
-                        View Accounts Enquiry
-                      </Link>
-                    )}
-                  </div>
-                </div>
-                {note.author === userDisplayName && (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-7 w-7 text-slate-400 hover:text-slate-900 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
-                    onClick={() => onStartEditNote(note)}
-                  >
-                    <Edit className="h-3.5 w-3.5" />
-                    <span className="sr-only">Edit note</span>
-                  </Button>
+                className={cn(
+                  'space-y-2.5',
+                  notesPagination.pageSize === 0 && 'max-h-[560px] overflow-y-auto pr-1'
                 )}
+              >
+                {notesPagination.pagedItems.map((note) => {
+                  const expandKey = `note-${note.id}`;
+                  const isLong = (note.content || '').length > 260;
+                  const isExpanded = Boolean(expandedIds[expandKey]);
+                  return (
+                    <div
+                      key={note.id}
+                      className="rounded-lg border border-slate-200/80 border-l-[3px] border-l-[#095c7b] bg-slate-50/40 hover:bg-slate-50/90 p-3 transition-colors group"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex-1 min-w-0 space-y-1.5">
+                          <p
+                            className={cn(
+                              'text-sm text-slate-800 whitespace-pre-wrap leading-relaxed',
+                              isLong && !isExpanded && 'line-clamp-3'
+                            )}
+                          >
+                            {note.content}
+                          </p>
+                          {isLong && (
+                            <button
+                              type="button"
+                              onClick={() => toggleExpand(expandKey)}
+                              className="text-[11px] font-semibold text-[#095c7b] hover:underline cursor-pointer"
+                            >
+                              {isExpanded ? 'Show less' : 'Show more'}
+                            </button>
+                          )}
+                          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                            {note.author && (
+                              <span className="inline-flex items-center gap-1 bg-white border border-slate-200/80 text-slate-700 px-1.5 py-0.5 rounded text-[10px] font-medium">
+                                <User className="w-2.5 h-2.5 text-slate-500" />
+                                {note.author}
+                              </span>
+                            )}
+                            {(note as any).enquiryId && (
+                              <Link
+                                href={`/admin/accounts-enquiries?enquiryId=${encodeURIComponent(
+                                  String((note as any).enquiryId)
+                                )}`}
+                                className="inline-flex items-center gap-1 text-[11px] font-medium text-[#095c7b] hover:underline bg-sky-50 border border-sky-200 rounded px-1.5 py-0.5"
+                              >
+                                <ExternalLink className="h-3 w-3" />
+                                View Accounts Enquiry
+                              </Link>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span
+                            className="text-[11px] text-slate-500 tabular-nums whitespace-nowrap"
+                            title={formatFullTimestamp(note.date)}
+                          >
+                            {formatCompactTimestamp(note.date)}
+                          </span>
+                          {note.author === userDisplayName && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-7 w-7 text-slate-400 hover:text-slate-900 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
+                              onClick={() => onStartEditNote(note)}
+                            >
+                              <Edit className="h-3.5 w-3.5" />
+                              <span className="sr-only">Edit note</span>
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-            ))}
-            {filteredNotes.length === 0 && (
-              <p className="text-sm text-muted-foreground text-center py-4">
+            ) : (
+              <p className="text-sm text-muted-foreground text-center py-6">
                 {isFilteringApplied ? 'No notes match the selected filters.' : 'No notes found.'}
               </p>
             )}
+            <HistoryPaginationFooter
+              page={notesPagination.page}
+              totalPages={notesPagination.totalPages}
+              pageSize={notesPagination.pageSize}
+              totalItems={notesPagination.totalItems}
+              onPageChange={notesPagination.setPage}
+            />
           </CardContent>
         </Card>
       )}
@@ -587,26 +783,31 @@ export function LeadHistoryTab({
       {/* Calls Section */}
       {(historyFilter === 'all' || historyFilter === 'calls') && (
         <Card className="border-slate-200/80 shadow-xs bg-white">
-          <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between space-y-0">
+          <CardHeader className="pb-3 border-b border-slate-100 flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
             <CardTitle className="flex items-center gap-2 text-base font-bold text-slate-900">
               <Phone className="w-4 h-4 text-[#095c7b]" />
               Calls
-            </CardTitle>
-            <Badge
-              variant="secondary"
-              className="font-semibold text-xs bg-slate-100 text-slate-700 border border-slate-200 flex items-center gap-1.5"
-            >
-              <span>
-                {filteredUniqueCallIdsCount} Unique Call{filteredUniqueCallIdsCount === 1 ? '' : 's'} (with Call ID)
-              </span>
-              {filteredPendingCalls.length > 0 && (
-                <span className="text-purple-700 font-medium bg-purple-50 px-1.5 py-0.5 rounded border border-purple-200">
-                  • {filteredPendingCalls.length} Pending Sync
+              <Badge
+                variant="secondary"
+                className="ml-1 font-semibold text-xs bg-slate-100 text-slate-700 border border-slate-200 flex items-center gap-1.5"
+              >
+                <span>
+                  {filteredUniqueCallIdsCount} Unique Call{filteredUniqueCallIdsCount === 1 ? '' : 's'} (with Call ID)
                 </span>
-              )}
-            </Badge>
+                {filteredPendingCalls.length > 0 && (
+                  <span className="text-purple-700 font-medium bg-purple-50 px-1.5 py-0.5 rounded border border-purple-200">
+                    • {filteredPendingCalls.length} Pending Sync
+                  </span>
+                )}
+              </Badge>
+            </CardTitle>
+            <HistoryRowsPerPageSelector
+              totalItems={callsPagination.totalItems}
+              pageSize={callsPagination.pageSize}
+              onPageSizeChange={callsPagination.setPageSize}
+            />
           </CardHeader>
-          <CardContent className="pt-5 space-y-4">
+          <CardContent className="pt-4 space-y-3">
             {filteredPendingCalls.map((pCall) => {
               const isDialpad =
                 pCall.telephonyProvider === 'dialpad' || pCall.notes?.toLowerCase().includes('dialpad');
@@ -616,27 +817,35 @@ export function LeadHistoryTab({
                   className="p-3 rounded-lg border border-purple-200 bg-purple-50/50 dark:bg-purple-950/20 dark:border-purple-800 space-y-2"
                 >
                   <div className="flex justify-between items-start gap-4">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <Badge
-                          variant="outline"
-                          className="bg-purple-100 text-purple-800 border-purple-300 font-semibold text-[11px]"
-                        >
-                          {isDialpad
-                            ? 'Dialpad Call Initiated (Pending Sync)'
-                            : 'AirCall Call Initiated (Pending Sync)'}
-                        </Badge>
-                      </div>
-                      <p className="font-medium text-foreground text-sm mt-1">
-                        {cleanCallNotes(pCall.notes)}
-                      </p>
-                      <div className="flex items-center gap-2 text-xs text-muted-foreground mt-0.5">
-                        {pCall.author && <span>Performed by: {pCall.author}</span>}
-                        {pCall.phoneNumber && <span>• Number: {pCall.phoneNumber}</span>}
+                    <div className="space-y-1">
+                      <Badge
+                        variant="outline"
+                        className="bg-purple-100 text-purple-800 border-purple-300 font-semibold text-[11px]"
+                      >
+                        {isDialpad
+                          ? 'Dialpad Call Initiated (Pending Sync)'
+                          : 'AirCall Call Initiated (Pending Sync)'}
+                      </Badge>
+                      <p className="font-medium text-foreground text-sm">{cleanCallNotes(pCall.notes)}</p>
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                        {pCall.author && (
+                          <span className="inline-flex items-center gap-1 bg-white border border-purple-200/80 text-slate-700 px-1.5 py-0.5 rounded font-medium">
+                            <User className="w-2.5 h-2.5 text-slate-500" />
+                            {pCall.author}
+                          </span>
+                        )}
+                        {pCall.phoneNumber && (
+                          <span className="bg-white border border-purple-200/80 px-1.5 py-0.5 rounded">
+                            {pCall.phoneNumber}
+                          </span>
+                        )}
                       </div>
                     </div>
-                    <span className="text-xs text-muted-foreground shrink-0 text-right">
-                      {safeFormatDate(pCall.date, 'PPpp')}
+                    <span
+                      className="text-[11px] text-slate-500 shrink-0 tabular-nums whitespace-nowrap"
+                      title={formatFullTimestamp(pCall.date)}
+                    >
+                      {formatCompactTimestamp(pCall.date)}
                     </span>
                   </div>
                   {isDialpad && (
@@ -665,139 +874,187 @@ export function LeadHistoryTab({
               );
             })}
 
-            {filteredCallHistory.map((call) => {
-              const isDialpadCall =
-                call.telephonyProvider === 'dialpad' || call.notes?.toLowerCase().includes('dialpad');
-              const recordingAssetUrl =
-                call.recordingAssetUrl ||
-                call.recordingUrl ||
-                (call as any).recording ||
-                (!isDialpadCall && call.callId
-                  ? `https://assets.aircall.io/calls/${call.callId}/recording/info`
-                  : undefined);
-              const callStatus = call.telephonyStatus || call.aircallStatus || (call as any).status;
-              return (
-                <div key={call.id} className="text-sm border-b pb-3 last:border-b-0 space-y-2">
-                  <div className="flex justify-between items-start gap-4">
-                    <div>
-                      <p className="font-medium text-foreground">{cleanCallNotes(call.notes)}</p>
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground mt-1">
-                        {call.author && (
-                          <span>
-                            Performed by: <span className="font-medium text-slate-700">{call.author}</span>
-                          </span>
+            {callsPagination.pagedItems.length > 0 && (
+              <div
+                className={cn(
+                  'divide-y divide-slate-100',
+                  callsPagination.pageSize === 0 && 'max-h-[560px] overflow-y-auto pr-1'
+                )}
+              >
+                {callsPagination.pagedItems.map((call) => {
+                  const isDialpadCall =
+                    call.telephonyProvider === 'dialpad' || call.notes?.toLowerCase().includes('dialpad');
+                  const recordingAssetUrl =
+                    call.recordingAssetUrl ||
+                    call.recordingUrl ||
+                    (call as any).recording ||
+                    (!isDialpadCall && call.callId
+                      ? `https://assets.aircall.io/calls/${call.callId}/recording/info`
+                      : undefined);
+                  const callStatus = call.telephonyStatus || call.aircallStatus || (call as any).status;
+                  return (
+                    <div
+                      key={call.id}
+                      className="py-3 first:pt-0 last:pb-0 flex items-start gap-3 hover:bg-slate-50/70 rounded-lg px-2 -mx-2 transition-colors"
+                    >
+                      <div
+                        className={cn(
+                          'mt-0.5 w-7 h-7 rounded-full flex items-center justify-center shrink-0',
+                          isDialpadCall ? 'bg-purple-100 text-purple-700' : 'bg-sky-100 text-sky-700'
                         )}
-                        <span>
-                          {isDialpadCall ? 'Dialpad' : 'AirCall'} ID:{' '}
-                          <code className="bg-muted px-1.5 py-0.5 rounded font-mono text-[10px]">
-                            {call.callId}
-                          </code>
-                        </span>
-                        <span>Duration: {call.duration || '0s'}</span>
-                        {callStatus && (
-                          <span className="capitalize font-normal text-muted-foreground">
-                            Status: <span className="font-medium text-foreground">{callStatus}</span>
+                      >
+                        <Phone className="w-3.5 h-3.5" />
+                      </div>
+                      <div className="flex-1 min-w-0 space-y-2">
+                        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-1.5 sm:gap-4">
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <p className="text-sm font-medium text-slate-900 leading-snug">
+                              {cleanCallNotes(call.notes)}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                              <Badge
+                                variant="outline"
+                                className={cn(
+                                  'text-[10px] px-1.5 py-0 h-4 font-semibold',
+                                  isDialpadCall
+                                    ? 'bg-purple-50 text-purple-700 border-purple-200'
+                                    : 'bg-sky-50 text-sky-700 border-sky-200'
+                                )}
+                              >
+                                {isDialpadCall ? 'Dialpad' : 'AirCall'}
+                              </Badge>
+                              {call.author && (
+                                <span className="inline-flex items-center gap-1 bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded text-[10px] font-medium">
+                                  <User className="w-2.5 h-2.5 text-slate-500" />
+                                  {call.author}
+                                </span>
+                              )}
+                              <span className="inline-flex items-center gap-1 bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded text-[10px] font-medium">
+                                <Clock className="w-2.5 h-2.5 text-slate-500" />
+                                {call.duration || '0s'}
+                              </span>
+                              {callStatus && (
+                                <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4 capitalize">
+                                  {callStatus}
+                                </Badge>
+                              )}
+                              {call.event && (
+                                <span className="text-[10px] text-slate-600">
+                                  Event: <span className="font-medium text-slate-800">{call.event}</span>
+                                </span>
+                              )}
+                              <span className="text-[10px]">
+                                ID:{' '}
+                                <code className="bg-muted px-1 py-0.5 rounded font-mono text-[10px]">
+                                  {call.callId}
+                                </code>
+                              </span>
+                            </div>
+                          </div>
+                          <span
+                            className="text-[11px] text-slate-500 shrink-0 tabular-nums whitespace-nowrap"
+                            title={formatFullTimestamp(call.date)}
+                          >
+                            {formatCompactTimestamp(call.date)}
                           </span>
-                        )}
-                        {call.event && (
-                          <span className="text-muted-foreground">
-                            Event: <span className="font-medium text-foreground">{call.event}</span>
-                          </span>
-                        )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          {recordingAssetUrl && (
+                            <Button
+                              asChild
+                              variant="outline"
+                              size="sm"
+                              className="h-7 px-2.5 text-xs border-blue-200 text-blue-700 hover:bg-blue-50/50 hover:text-blue-800 font-semibold"
+                            >
+                              <a href={recordingAssetUrl} target="_blank" rel="noopener noreferrer">
+                                <ExternalLink className="mr-1.5 h-3 w-3" />
+                                Recording Link
+                              </a>
+                            </Button>
+                          )}
+                          {call.callId &&
+                            (() => {
+                              const callTranscript = transcripts.find((t) => t.callId === call.callId);
+                              return callTranscript ? (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-7 px-2.5 text-xs border-emerald-200 text-emerald-700 hover:bg-emerald-50/50 hover:text-emerald-800 font-semibold"
+                                  onClick={() => onSelectTranscript(callTranscript)}
+                                >
+                                  <FileText className="mr-1.5 h-3 w-3" />
+                                  View Transcript
+                                </Button>
+                              ) : (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-7 px-2.5 text-xs border-violet-200 text-violet-700 hover:bg-violet-50/50 hover:text-violet-800 font-semibold disabled:opacity-50"
+                                  onClick={() => onGetTranscriptForCall(call)}
+                                  disabled={fetchingTranscriptId === call.callId}
+                                >
+                                  {fetchingTranscriptId === call.callId ? (
+                                    <Loader2 className="mr-1.5 h-3 w-3 animate-spin" />
+                                  ) : (
+                                    <Download className="mr-1.5 h-3 w-3" />
+                                  )}
+                                  Fetch Transcript
+                                </Button>
+                              );
+                            })()}
+                          {canManageCallLink(userProfile, call, {
+                            isSuperAdmin,
+                            authEmail,
+                            authUid,
+                          }) && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="h-7 px-2.5 text-xs border-slate-200 text-slate-700 hover:bg-slate-50 font-semibold"
+                              onClick={() =>
+                                onSetReassignCallTarget({
+                                  activityId: call.id,
+                                  callId: call.callId!,
+                                  sourceCollection: isSignedOrWonCompany(lead) ? 'companies' : 'leads',
+                                  sourceId: lead.id,
+                                  currentName: lead.companyName || 'Unknown',
+                                  duration: call.duration,
+                                  date: call.date,
+                                  notes: call.notes,
+                                })
+                              }
+                            >
+                              <Move className="mr-1.5 h-3 w-3" />
+                              Unlink / Reassign
+                            </Button>
+                          )}
+                        </div>
                       </div>
                     </div>
-                    <span className="text-xs text-muted-foreground shrink-0 text-right">
-                      {safeFormatDate(call.date, 'PPpp')}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2 pt-2">
-                    {recordingAssetUrl && (
-                      <Button
-                        asChild
-                        variant="outline"
-                        size="sm"
-                        className="h-8 px-3 text-xs border-blue-200 text-blue-700 hover:bg-blue-50/50 hover:text-blue-800 font-semibold"
-                      >
-                        <a href={recordingAssetUrl} target="_blank" rel="noopener noreferrer">
-                          <ExternalLink className="mr-1.5 h-3.5 w-3.5" />
-                          Recording Link
-                        </a>
-                      </Button>
-                    )}
-                    {call.callId &&
-                      (() => {
-                        const callTranscript = transcripts.find((t) => t.callId === call.callId);
-                        return (
-                          <>
-                            {callTranscript ? (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                className="h-8 px-3 text-xs border-emerald-200 text-emerald-700 hover:bg-emerald-50/50 hover:text-emerald-800 font-semibold"
-                                onClick={() => onSelectTranscript(callTranscript)}
-                              >
-                                <FileText className="mr-1.5 h-3.5 w-3.5" />
-                                View Transcript
-                              </Button>
-                            ) : (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                className="h-8 px-3 text-xs border-violet-200 text-violet-700 hover:bg-violet-50/50 hover:text-violet-800 font-semibold disabled:opacity-50"
-                                onClick={() => onGetTranscriptForCall(call)}
-                                disabled={fetchingTranscriptId === call.callId}
-                              >
-                                {fetchingTranscriptId === call.callId ? (
-                                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                                ) : (
-                                  <Download className="mr-1.5 h-3.5 w-3.5" />
-                                )}
-                                Fetch Transcript
-                              </Button>
-                            )}
-                          </>
-                        );
-                      })()}
-                    {canManageCallLink(userProfile, call, {
-                      isSuperAdmin,
-                      authEmail,
-                      authUid,
-                    }) && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="h-8 px-3 text-xs border-slate-200 text-slate-700 hover:bg-slate-50 font-semibold"
-                        onClick={() =>
-                          onSetReassignCallTarget({
-                            activityId: call.id,
-                            callId: call.callId!,
-                            sourceCollection: isSignedOrWonCompany(lead) ? 'companies' : 'leads',
-                            sourceId: lead.id,
-                            currentName: lead.companyName || 'Unknown',
-                            duration: call.duration,
-                            date: call.date,
-                            notes: call.notes,
-                          })
-                        }
-                      >
-                        <Move className="mr-1.5 h-3.5 w-3.5" />
-                        Unlink / Reassign
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+                  );
+                })}
+              </div>
+            )}
+
             {filteredCallHistory.length === 0 && filteredPendingCalls.length === 0 && (
-              <p className="text-sm text-muted-foreground text-center py-4">
+              <p className="text-sm text-muted-foreground text-center py-6">
                 {isFilteringApplied ? 'No calls match the selected filters.' : 'No calls found.'}
               </p>
             )}
+
+            <HistoryPaginationFooter
+              page={callsPagination.page}
+              totalPages={callsPagination.totalPages}
+              pageSize={callsPagination.pageSize}
+              totalItems={callsPagination.totalItems}
+              onPageChange={callsPagination.setPage}
+            />
           </CardContent>
         </Card>
       )}
 
-      {/* Activity Log Section (Paginated, Scannable Timeline) */}
+      {/* Activity Log Section */}
       {(historyFilter === 'all' || historyFilter === 'activity') && (
         <Card className="border-slate-200/80 shadow-xs bg-white">
           <CardHeader className="pb-3 border-b border-slate-100 flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
@@ -810,45 +1067,22 @@ export function LeadHistoryTab({
                   : filteredActivities.length}
               </Badge>
             </CardTitle>
-
-            {totalActivities > 0 && (
-              <div className="flex items-center gap-2 text-xs text-slate-600">
-                <span className="text-slate-500 hidden sm:inline">Rows per page:</span>
-                <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50/70 p-0.5">
-                  {[
-                    { value: 15, label: '15' },
-                    { value: 30, label: '30' },
-                    { value: 50, label: '50' },
-                    { value: 0, label: 'All' },
-                  ].map((opt) => (
-                    <button
-                      key={opt.label}
-                      type="button"
-                      onClick={() => setActivityPageSize(opt.value)}
-                      className={cn(
-                        'px-2 py-0.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer',
-                        activityPageSize === opt.value
-                          ? 'bg-[#095c7b] text-white shadow-2xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      )}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
+            <HistoryRowsPerPageSelector
+              totalItems={activityPagination.totalItems}
+              pageSize={activityPagination.pageSize}
+              onPageSizeChange={activityPagination.setPageSize}
+            />
           </CardHeader>
 
           <CardContent className="pt-4">
-            {paginatedActivities.length > 0 ? (
+            {activityPagination.pagedItems.length > 0 ? (
               <div
                 className={cn(
                   'divide-y divide-slate-100',
-                  activityPageSize === 0 && 'max-h-[560px] overflow-y-auto pr-1'
+                  activityPagination.pageSize === 0 && 'max-h-[560px] overflow-y-auto pr-1'
                 )}
               >
-                {paginatedActivities.map((a) => {
+                {activityPagination.pagedItems.map((a) => {
                   const isCall = a.type === 'Call' && a.callId;
                   const isDialpadAct =
                     a.telephonyProvider === 'dialpad' || a.notes?.toLowerCase().includes('dialpad');
@@ -869,7 +1103,8 @@ export function LeadHistoryTab({
                   const { label: catLabel, badgeClass, iconBgClass, Icon: CatIcon } = classifyActivity(a);
                   const displayText = a.type === 'Call' ? cleanCallNotes(a.notes) : a.notes;
                   const isLongText = (displayText || '').length > 180;
-                  const isExpanded = Boolean(expandedActivityIds[a.id]);
+                  const expandKey = `activity-${a.id}`;
+                  const isExpanded = Boolean(expandedIds[expandKey]);
 
                   return (
                     <div
@@ -894,7 +1129,7 @@ export function LeadHistoryTab({
                             {isLongText && (
                               <button
                                 type="button"
-                                onClick={() => toggleExpandActivity(a.id)}
+                                onClick={() => toggleExpand(expandKey)}
                                 className="text-[11px] font-semibold text-[#095c7b] hover:underline mt-0.5 cursor-pointer"
                               >
                                 {isExpanded ? 'Show less' : 'Show more'}
@@ -978,16 +1213,9 @@ export function LeadHistoryTab({
 
                         <span
                           className="text-[11px] text-slate-500 shrink-0 tabular-nums whitespace-nowrap"
-                          title={formatInTimezone(a.date, 'Australia/Sydney', 'PPpp')}
+                          title={formatFullTimestamp(a.date)}
                         >
-                          {formatInTimezone(a.date, 'Australia/Sydney', {
-                            day: 'numeric',
-                            month: 'short',
-                            year: 'numeric',
-                            hour: 'numeric',
-                            minute: '2-digit',
-                            hour12: true,
-                          })}
+                          {formatCompactTimestamp(a.date)}
                         </span>
                       </div>
                     </div>
@@ -1000,47 +1228,13 @@ export function LeadHistoryTab({
               </p>
             )}
 
-            {/* Pagination Footer */}
-            {activityPageSize > 0 && totalActivities > activityPageSize && (
-              <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-                <span>
-                  Showing{' '}
-                  <span className="font-semibold text-slate-800">
-                    {(safeActivityPage - 1) * activityPageSize + 1}
-                  </span>
-                  –
-                  <span className="font-semibold text-slate-800">
-                    {Math.min(safeActivityPage * activityPageSize, totalActivities)}
-                  </span>{' '}
-                  of <span className="font-semibold text-slate-800">{totalActivities}</span>
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-7 px-2 text-xs"
-                    disabled={safeActivityPage <= 1}
-                    onClick={() => setActivityPage((p) => Math.max(1, p - 1))}
-                  >
-                    <ChevronLeft className="w-3.5 h-3.5 mr-0.5" />
-                    Prev
-                  </Button>
-                  <span className="px-2 font-medium text-slate-700">
-                    Page {safeActivityPage} of {totalActivityPages}
-                  </span>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-7 px-2 text-xs"
-                    disabled={safeActivityPage >= totalActivityPages}
-                    onClick={() => setActivityPage((p) => Math.min(totalActivityPages, p + 1))}
-                  >
-                    Next
-                    <ChevronRight className="w-3.5 h-3.5 ml-0.5" />
-                  </Button>
-                </div>
-              </div>
-            )}
+            <HistoryPaginationFooter
+              page={activityPagination.page}
+              totalPages={activityPagination.totalPages}
+              pageSize={activityPagination.pageSize}
+              totalItems={activityPagination.totalItems}
+              onPageChange={activityPagination.setPage}
+            />
           </CardContent>
         </Card>
       )}
@@ -1048,7 +1242,7 @@ export function LeadHistoryTab({
       {/* Emails Section */}
       {(historyFilter === 'all' || historyFilter === 'emails') && (
         <Card className="border-slate-200/80 shadow-xs bg-white">
-          <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between space-y-0">
+          <CardHeader className="pb-3 border-b border-slate-100 flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
             <CardTitle className="flex items-center gap-2 text-base font-bold text-slate-900">
               <Mail className="w-4 h-4 text-[#095c7b]" />
               Emails
@@ -1058,64 +1252,131 @@ export function LeadHistoryTab({
                   : filteredEmails.length}
               </Badge>
             </CardTitle>
+            <HistoryRowsPerPageSelector
+              totalItems={emailsPagination.totalItems}
+              pageSize={emailsPagination.pageSize}
+              onPageSizeChange={emailsPagination.setPageSize}
+            />
           </CardHeader>
-          <CardContent className="pt-5 space-y-4">
-            {filteredEmails.map((email) => {
-              const isReceived = email.status === 'received';
-              const performer = getEmailPerformer(email);
-              return (
-                <div
-                  key={email.id}
-                  className="text-sm border-b pb-3 last:border-b-0 flex flex-col sm:flex-row justify-between items-start gap-4"
-                >
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <p className="font-semibold text-slate-800 dark:text-slate-100">{email.subject}</p>
-                      {isReceived ? (
-                        <Badge
-                          variant="outline"
-                          className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border-emerald-300"
-                        >
-                          Inbound Reply
-                        </Badge>
-                      ) : (
-                        <Badge
-                          variant="outline"
-                          className="text-[10px] font-semibold text-blue-700 bg-blue-50 border-blue-200"
-                        >
-                          Outbound
-                        </Badge>
-                      )}
-                      {(email as any).intent && (
-                        <Badge variant="secondary" className="text-[10px] font-medium bg-slate-100 text-slate-700">
-                          {(email as any).intent}
-                        </Badge>
-                      )}
+          <CardContent className="pt-4">
+            {emailsPagination.pagedItems.length > 0 ? (
+              <div
+                className={cn(
+                  'divide-y divide-slate-100',
+                  emailsPagination.pageSize === 0 && 'max-h-[560px] overflow-y-auto pr-1'
+                )}
+              >
+                {emailsPagination.pagedItems.map((email) => {
+                  const isReceived = email.status === 'received';
+                  const performer = getEmailPerformer(email);
+                  return (
+                    <div
+                      key={email.id}
+                      className="py-3 first:pt-0 last:pb-0 flex items-start gap-3 hover:bg-slate-50/70 rounded-lg px-2 -mx-2 transition-colors"
+                    >
+                      <div
+                        className={cn(
+                          'mt-0.5 w-7 h-7 rounded-full flex items-center justify-center shrink-0',
+                          isReceived
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : 'bg-blue-100 text-blue-700'
+                        )}
+                      >
+                        {isReceived ? (
+                          <ArrowDownLeft className="w-3.5 h-3.5" />
+                        ) : (
+                          <ArrowUpRight className="w-3.5 h-3.5" />
+                        )}
+                      </div>
+
+                      <div className="flex-1 min-w-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-4">
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <p className="text-sm font-semibold text-slate-900 truncate">
+                              {email.subject || '(No Subject)'}
+                            </p>
+                            {isReceived ? (
+                              <Badge
+                                variant="outline"
+                                className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border-emerald-300 h-4 px-1.5 py-0"
+                              >
+                                Inbound Reply
+                              </Badge>
+                            ) : (
+                              <Badge
+                                variant="outline"
+                                className="text-[10px] font-semibold text-blue-700 bg-blue-50 border-blue-200 h-4 px-1.5 py-0"
+                              >
+                                Outbound
+                              </Badge>
+                            )}
+                            {(email as any).intent && (
+                              <Badge
+                                variant="secondary"
+                                className="text-[10px] font-medium bg-slate-100 text-slate-700 h-4 px-1.5 py-0"
+                              >
+                                {(email as any).intent}
+                              </Badge>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                            <span>
+                              {isReceived
+                                ? `From: ${email.sender || 'Lead'}`
+                                : `To: ${email.recipient}`}
+                            </span>
+                            {performer && !isReceived && (
+                              <span className="inline-flex items-center gap-1 bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded text-[10px] font-medium">
+                                <User className="w-2.5 h-2.5 text-slate-500" />
+                                {performer}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span
+                            className="text-[11px] text-slate-500 tabular-nums whitespace-nowrap mr-1"
+                            title={formatFullTimestamp(email.sentAt)}
+                          >
+                            {formatCompactTimestamp(email.sentAt)}
+                          </span>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-7 px-2.5 text-xs"
+                            onClick={() => onPreviewEmail(email)}
+                          >
+                            Preview
+                          </Button>
+                          {!isFranchiseeRole(userProfile) && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="h-7 px-2.5 text-xs"
+                              onClick={() => onForwardEmail(email)}
+                            >
+                              Forward
+                            </Button>
+                          )}
+                        </div>
+                      </div>
                     </div>
-                    <p className="text-xs text-muted-foreground">
-                      {safeFormatDate(email.sentAt, 'PPpp')}{' '}
-                      {isReceived ? `from ${email.sender || 'Lead'}` : `to ${email.recipient}`}
-                      {performer && !isReceived && ` • Performed by: ${performer}`}
-                    </p>
-                  </div>
-                  <div className="flex gap-2 shrink-0">
-                    <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => onPreviewEmail(email)}>
-                      Preview
-                    </Button>
-                    {!isFranchiseeRole(userProfile) && (
-                      <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => onForwardEmail(email)}>
-                        Forward
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-            {filteredEmails.length === 0 && (
-              <p className="text-sm text-muted-foreground text-center py-4">
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground text-center py-6">
                 {isFilteringApplied ? 'No emails match the selected filters.' : 'No emails sent yet.'}
               </p>
             )}
+            <HistoryPaginationFooter
+              page={emailsPagination.page}
+              totalPages={emailsPagination.totalPages}
+              pageSize={emailsPagination.pageSize}
+              totalItems={emailsPagination.totalItems}
+              onPageChange={emailsPagination.setPage}
+            />
           </CardContent>
         </Card>
       )}
@@ -1123,7 +1384,7 @@ export function LeadHistoryTab({
       {/* Bucket History Section */}
       {(historyFilter === 'all' || historyFilter === 'bucket') && (
         <Card className="border-slate-200/80 shadow-xs bg-white">
-          <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between space-y-0">
+          <CardHeader className="pb-3 border-b border-slate-100 flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
             <CardTitle className="flex items-center gap-2 text-base font-bold text-slate-900">
               <Move className="w-4 h-4 text-[#095c7b]" />
               Bucket History
@@ -1133,27 +1394,79 @@ export function LeadHistoryTab({
                   : filteredBucketHistory.length}
               </Badge>
             </CardTitle>
+            <HistoryRowsPerPageSelector
+              totalItems={bucketPagination.totalItems}
+              pageSize={bucketPagination.pageSize}
+              onPageSizeChange={bucketPagination.setPageSize}
+            />
           </CardHeader>
-          <CardContent className="pt-5 space-y-4">
-            {filteredBucketHistory.length > 0 ? (
-              <div className="space-y-3">
-                {filteredBucketHistory.map((history) => (
-                  <div key={history.id} className="text-sm border-l-2 pl-4 py-1 border-primary/30">
-                    <p className="font-semibold text-slate-700">
-                      Moved from <span className="capitalize">{history.oldBucket.replace('_', ' ')}</span> to{' '}
-                      <span className="capitalize">{history.newBucket.replace('_', ' ')}</span>
-                    </p>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      {safeFormatDate(history.date, 'PPpp')} by {history.author}
-                    </p>
+          <CardContent className="pt-4">
+            {bucketPagination.pagedItems.length > 0 ? (
+              <div
+                className={cn(
+                  'divide-y divide-slate-100',
+                  bucketPagination.pageSize === 0 && 'max-h-[560px] overflow-y-auto pr-1'
+                )}
+              >
+                {bucketPagination.pagedItems.map((history) => (
+                  <div
+                    key={history.id}
+                    className="py-2.5 first:pt-0 last:pb-0 flex items-start gap-3 hover:bg-slate-50/70 rounded-lg px-2 -mx-2 transition-colors"
+                  >
+                    <div className="mt-0.5 w-6 h-6 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                      <Move className="w-3.5 h-3.5" />
+                    </div>
+                    <div className="flex-1 min-w-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-4">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                          <span className="text-slate-500 font-medium">Moved from</span>
+                          <Badge
+                            variant="outline"
+                            className="bg-slate-50 text-slate-700 border-slate-200 font-semibold text-[11px] px-2 py-0"
+                          >
+                            {formatBucketLabel(history.oldBucket)}
+                          </Badge>
+                          <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <Badge
+                            variant="outline"
+                            className="bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/25 font-semibold text-[11px] px-2 py-0"
+                          >
+                            {formatBucketLabel(history.newBucket)}
+                          </Badge>
+                        </div>
+                        {history.author && (
+                          <div className="flex items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1 bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded text-[10px] font-medium">
+                              <User className="w-2.5 h-2.5 text-slate-500" />
+                              {history.author}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                      <span
+                        className="text-[11px] text-slate-500 shrink-0 tabular-nums whitespace-nowrap"
+                        title={formatFullTimestamp(history.date)}
+                      >
+                        {formatCompactTimestamp(history.date)}
+                      </span>
+                    </div>
                   </div>
                 ))}
               </div>
             ) : (
-              <p className="text-sm text-muted-foreground text-center py-4">
-                {isFilteringApplied ? 'No bucket changes match the selected filters.' : 'No bucket changes recorded.'}
+              <p className="text-sm text-muted-foreground text-center py-6">
+                {isFilteringApplied
+                  ? 'No bucket changes match the selected filters.'
+                  : 'No bucket changes recorded.'}
               </p>
             )}
+            <HistoryPaginationFooter
+              page={bucketPagination.page}
+              totalPages={bucketPagination.totalPages}
+              pageSize={bucketPagination.pageSize}
+              totalItems={bucketPagination.totalItems}
+              onPageChange={bucketPagination.setPage}
+            />
           </CardContent>
         </Card>
       )}
