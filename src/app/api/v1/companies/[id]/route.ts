@@ -8,6 +8,7 @@ import {
   guardAgainstExternalCancellationOverwrite,
   guardAgainstLocalMilePendingOverwrite,
   guardAgainstLostCustomerStatusOverwrite,
+  guardAgainstRecentServiceChangeOverwrite,
 } from '@/lib/netsuite-status-guard';
 import {
   notifyCompanyEntityIdMismatch,
@@ -212,6 +213,20 @@ async function handleUpdate(
         );
         const cancelGuardResult = guardAgainstExternalCancellationOverwrite(updatePayload, lead);
         const lostStatusGuardResult = guardAgainstLostCustomerStatusOverwrite(updatePayload, lead);
+        const serviceGuardResult = Object.prototype.hasOwnProperty.call(updatePayload, 'services')
+          ? guardAgainstRecentServiceChangeOverwrite(updatePayload.services, lead, {
+              force: Boolean(body.force || body.forceServiceOverwrite),
+            })
+          : { prevented: false, reason: '', lastServiceChangeDate: null, matchesArchivedHistory: false };
+        if (serviceGuardResult.prevented) {
+          console.info(
+            `[API /api/v1/companies/${leadId}] Blocked stale service overwrite (${serviceGuardResult.reason}); stripped services/MRR fields.`
+          );
+          delete updatePayload.services;
+          delete updatePayload.monthlyValue;
+          delete updatePayload.mrr;
+          delete updatePayload.estimatedMrr;
+        }
         if (lostStatusGuardResult.prevented) {
           console.info(
             `[API /api/v1/companies/${leadId}] Preserved Lost status (${lostStatusGuardResult.preservedStatus}); stripped fields: ${lostStatusGuardResult.strippedFields.join(', ')}`
@@ -241,7 +256,7 @@ async function handleUpdate(
         await docRef.collection('activity').add({
           type: 'Update',
           date: new Date().toISOString(),
-          notes: `Company details updated via External API.${updatePayload.status ? ` Status: ${updatePayload.status}.` : ''}${guardResult.prevented ? ` (Preserved existing status '${guardResult.preservedStatus}' instead of overwriting to LocalMile Pending)` : ''}${cancelGuardResult.prevented ? ` (Preserved existing ProspectPlus cancellation details; ignored external fields: ${cancelGuardResult.strippedFields.join(', ')})` : ''}`,
+          notes: `Company details updated via External API.${updatePayload.status ? ` Status: ${updatePayload.status}.` : ''}${guardResult.prevented ? ` (Preserved existing status '${guardResult.preservedStatus}' instead of overwriting to LocalMile Pending)` : ''}${cancelGuardResult.prevented ? ` (Preserved existing ProspectPlus cancellation details; ignored external fields: ${cancelGuardResult.strippedFields.join(', ')})` : ''}${serviceGuardResult.prevented ? ` (Preserved recent service change from ${serviceGuardResult.lastServiceChangeDate}; ignored stale external services)` : ''}`,
           author: 'External API'
         });
 

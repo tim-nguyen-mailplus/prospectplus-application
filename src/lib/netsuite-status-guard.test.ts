@@ -3,6 +3,7 @@ import {
   guardAgainstExternalCancellationOverwrite,
   guardAgainstLocalMilePendingOverwrite,
   guardAgainstLostCustomerStatusOverwrite,
+  guardAgainstRecentServiceChangeOverwrite,
   hasExistingCancellationReason,
   isLocalMilePendingStatus,
   isProtectedFromLocalMilePending,
@@ -198,6 +199,64 @@ function runTests() {
   });
   assert.equal(activeSignedRes.prevented, false);
   assert.equal(activeSignedPayload.customerStatus, 'Signed');
+  passed++;
+
+  // 7. Recent service change protection against stale NetSuite service overwrites
+  const nowMs = Date.parse('2026-12-08T06:00:00.000Z');
+  const maviumExisting = {
+    lastServiceChangeDate: '2026-12-06T13:05:06.249Z',
+    services: [{ name: 'AMPO', rate: 18.5, frequency: ['Wed'] }],
+    serviceHistory: [
+      {
+        services: [{ name: 'AMPO', rate: 12.5, frequency: [] }],
+        replacedAt: '2026-12-06T13:05:06.249Z',
+      },
+    ],
+  };
+
+  // Blocks stale NetSuite payload matching archived history
+  const staleRes = guardAgainstRecentServiceChangeOverwrite(
+    [{ name: 'AMPO', rate: 12.5, frequency: [] }],
+    maviumExisting,
+    { nowMs }
+  );
+  assert.equal(staleRes.prevented, true);
+  assert.equal(staleRes.matchesArchivedHistory, true);
+  assert.equal(staleRes.lastServiceChangeDate, '2026-12-06T13:05:06.249Z');
+
+  // Blocks differing NetSuite payload within 45-day window even if not in history
+  const diffRes = guardAgainstRecentServiceChangeOverwrite(
+    [{ name: 'Package: AMPO & PMPO', rate: 28.18, frequency: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] }],
+    maviumExisting,
+    { nowMs }
+  );
+  assert.equal(diffRes.prevented, true);
+  assert.equal(diffRes.matchesArchivedHistory, false);
+
+  // Allows harmless sync when rates & frequencies already match live services
+  const matchingRes = guardAgainstRecentServiceChangeOverwrite(
+    [{ name: 'AMPO', rate: 18.5, frequency: ['Wed'], description: '- None -' }],
+    maviumExisting,
+    { nowMs }
+  );
+  assert.equal(matchingRes.prevented, false);
+
+  // Allows when force=true
+  const forcedRes = guardAgainstRecentServiceChangeOverwrite(
+    [{ name: 'AMPO', rate: 12.5, frequency: [] }],
+    maviumExisting,
+    { nowMs, force: true }
+  );
+  assert.equal(forcedRes.prevented, false);
+
+  // Allows when lastServiceChangeDate is older than 45 days
+  const oldNowMs = Date.parse('2027-02-01T00:00:00.000Z');
+  const expiredRes = guardAgainstRecentServiceChangeOverwrite(
+    [{ name: 'AMPO', rate: 12.5, frequency: [] }],
+    maviumExisting,
+    { nowMs: oldNowMs }
+  );
+  assert.equal(expiredRes.prevented, false);
   passed++;
 
   console.log(`All ${passed} NetSuite status guard test groups passed.`);

@@ -6,6 +6,7 @@ import { calculateMonthlyValue } from '@/lib/mrr';
 import { areSameServiceItem, deduplicateCompanyServices, resolveCanonicalServiceIdentity } from '@/lib/invoice-services-catalog';
 import { logActivityServer } from '@/services/firebase-server';
 import { logExternalApiRequest } from '@/lib/external-api-logger';
+import { guardAgainstRecentServiceChangeOverwrite } from '@/lib/netsuite-status-guard';
 
 export const dynamic = 'force-dynamic';
 
@@ -261,6 +262,53 @@ async function handleUpdateServices(
       }
     }
     finalServices = deduplicateCompanyServices(finalServices, firestoreServices);
+  }
+
+  const { searchParams } = new URL(req.url);
+  const forceOverwrite =
+    body.force === true ||
+    body.forceServiceOverwrite === true ||
+    searchParams.get('force') === 'true';
+
+  const serviceGuard = guardAgainstRecentServiceChangeOverwrite(finalServices, existingData, {
+    force: forceOverwrite,
+  });
+
+  if (serviceGuard.prevented) {
+    const targetCollection = companyRef.path.startsWith('leads/') ? 'leads' : 'companies';
+    const skipNow = new Date().toISOString();
+    console.info(
+      `[Services Route] Blocked stale service overwrite for ${targetCollection}/${companyDocId}: ${serviceGuard.reason}`
+    );
+
+    await companyRef.collection('activity').add({
+      type: 'Update',
+      date: skipNow,
+      notes: `Blocked stale External API service overwrite (preserved recent service change from ${serviceGuard.lastServiceChangeDate}).`,
+      author: 'External API',
+    }).catch(() => {});
+
+    await logExternalApiRequest({
+      req,
+      route: '/api/v1/companies/[id]/services',
+      companyId: companyDocId,
+      body,
+      statusCode: 200,
+      outcome: `Skipped stale service overwrite: ${serviceGuard.reason}`,
+    });
+
+    return NextResponse.json(
+      {
+        success: true,
+        skipped: true,
+        message: 'Skipped stale service overwrite to protect recent ProspectPlus service change.',
+        reason: serviceGuard.reason,
+        companyId: companyDocId,
+        mode,
+        services: existingData.services,
+      },
+      { status: 200 }
+    );
   }
 
   const now = new Date().toISOString();

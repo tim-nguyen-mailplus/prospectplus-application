@@ -252,3 +252,136 @@ export function guardAgainstLostCustomerStatusOverwrite(
     preservedStatus,
   };
 }
+
+const DEFAULT_SERVICE_CHANGE_PROTECTION_DAYS = 45;
+
+function normalizeServiceForGuard(s: any): { rate: number; freq: string } {
+  const rate = Number(s?.rate ?? 0);
+  const rawFreq = s?.frequency;
+  const freq = Array.isArray(rawFreq)
+    ? [...rawFreq].map((d) => String(d).trim().toLowerCase()).filter(Boolean).sort().join(',')
+    : String(rawFreq || '').trim().toLowerCase();
+  return {
+    rate: Number.isFinite(rate) ? Math.round(rate * 100) / 100 : 0,
+    freq,
+  };
+}
+
+function doServiceRatesAndFreqsMatch(a: unknown, b: unknown): boolean {
+  if (!Array.isArray(a) || !Array.isArray(b)) return false;
+  if (a.length !== b.length) return false;
+  const sortFn = (x: { rate: number; freq: string }, y: { rate: number; freq: string }) =>
+    x.rate - y.rate || x.freq.localeCompare(y.freq);
+  const normA = a.map(normalizeServiceForGuard).sort(sortFn);
+  const normB = b.map(normalizeServiceForGuard).sort(sortFn);
+  return JSON.stringify(normA) === JSON.stringify(normB);
+}
+
+/**
+ * Prevents external NetSuite/API sync payloads from overwriting `services` (and MRR)
+ * when a ProspectPlus service change was recently promoted or applied (`lastServiceChangeDate`
+ * or `serviceHistory[0].replacedAt` within `protectionWindowDays`), unless `force` is true
+ * or the incoming services already match the live services' rates & frequencies.
+ */
+export function guardAgainstRecentServiceChangeOverwrite(
+  incomingServices: unknown,
+  existingData: Record<string, any> | null | undefined,
+  options?: {
+    force?: boolean;
+    nowMs?: number;
+    protectionWindowDays?: number;
+  }
+): {
+  prevented: boolean;
+  reason: string;
+  lastServiceChangeDate: string | null;
+  matchesArchivedHistory: boolean;
+} {
+  if (options?.force) {
+    return {
+      prevented: false,
+      reason: 'force=true',
+      lastServiceChangeDate: null,
+      matchesArchivedHistory: false,
+    };
+  }
+
+  if (!existingData || !Array.isArray(existingData.services) || existingData.services.length === 0) {
+    return {
+      prevented: false,
+      reason: 'no_existing_services',
+      lastServiceChangeDate: null,
+      matchesArchivedHistory: false,
+    };
+  }
+
+  if (!Array.isArray(incomingServices)) {
+    return {
+      prevented: false,
+      reason: 'no_incoming_services',
+      lastServiceChangeDate: null,
+      matchesArchivedHistory: false,
+    };
+  }
+
+  const rawChangeDate =
+    existingData.lastServiceChangeDate ||
+    existingData.serviceHistory?.[0]?.replacedAt ||
+    null;
+
+  if (!rawChangeDate) {
+    return {
+      prevented: false,
+      reason: 'no_last_service_change_date',
+      lastServiceChangeDate: null,
+      matchesArchivedHistory: false,
+    };
+  }
+
+  const changeMs = Date.parse(String(rawChangeDate));
+  if (Number.isNaN(changeMs)) {
+    return {
+      prevented: false,
+      reason: 'invalid_last_service_change_date',
+      lastServiceChangeDate: String(rawChangeDate),
+      matchesArchivedHistory: false,
+    };
+  }
+
+  const nowMs = options?.nowMs ?? Date.now();
+  const windowDays = options?.protectionWindowDays ?? DEFAULT_SERVICE_CHANGE_PROTECTION_DAYS;
+  const windowMs = windowDays * 24 * 60 * 60 * 1000;
+
+  if (nowMs - changeMs > windowMs) {
+    return {
+      prevented: false,
+      reason: 'outside_protection_window',
+      lastServiceChangeDate: String(rawChangeDate),
+      matchesArchivedHistory: false,
+    };
+  }
+
+  // If incoming services already match the live services (rates & frequencies), allow harmless sync.
+  if (doServiceRatesAndFreqsMatch(incomingServices, existingData.services)) {
+    return {
+      prevented: false,
+      reason: 'matches_live_services',
+      lastServiceChangeDate: String(rawChangeDate),
+      matchesArchivedHistory: false,
+    };
+  }
+
+  const history = Array.isArray(existingData.serviceHistory) ? existingData.serviceHistory : [];
+  const matchesArchivedHistory = history.some(
+    (entry: any) => Array.isArray(entry?.services) && doServiceRatesAndFreqsMatch(incomingServices, entry.services)
+  );
+
+  return {
+    prevented: true,
+    reason: matchesArchivedHistory
+      ? `Incoming services match archived serviceHistory while lastServiceChangeDate (${rawChangeDate}) is within ${windowDays}d`
+      : `Incoming services differ from live services promoted/changed at ${rawChangeDate} (within ${windowDays}d protection window)`,
+    lastServiceChangeDate: String(rawChangeDate),
+    matchesArchivedHistory,
+  };
+}

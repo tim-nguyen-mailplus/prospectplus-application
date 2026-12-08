@@ -7,6 +7,7 @@ import {
   guardAgainstExternalCancellationOverwrite,
   guardAgainstLocalMilePendingOverwrite,
   guardAgainstLostCustomerStatusOverwrite,
+  guardAgainstRecentServiceChangeOverwrite,
   isLocalMilePendingStatus,
   isProtectedFromLocalMilePending,
 } from '@/lib/netsuite-status-guard';
@@ -109,6 +110,20 @@ export async function PATCH(
     const guardResult = guardAgainstLocalMilePendingOverwrite(updateData, existingData, companyExists);
     const cancelGuardResult = guardAgainstExternalCancellationOverwrite(updateData, existingData);
     const lostStatusGuardResult = guardAgainstLostCustomerStatusOverwrite(updateData, existingData);
+    const serviceGuardResult = Object.prototype.hasOwnProperty.call(updateData, 'services')
+      ? guardAgainstRecentServiceChangeOverwrite(updateData.services, existingData, {
+          force: Boolean(body.force || body.forceServiceOverwrite),
+        })
+      : { prevented: false, reason: '', lastServiceChangeDate: null, matchesArchivedHistory: false };
+    if (serviceGuardResult.prevented) {
+      console.info(
+        `[PATCH /api/leads/${leadId}] Blocked stale service overwrite (${serviceGuardResult.reason}); stripped services/MRR fields.`
+      );
+      delete updateData.services;
+      delete updateData.monthlyValue;
+      delete updateData.mrr;
+      delete updateData.estimatedMrr;
+    }
     if (lostStatusGuardResult.prevented) {
       console.info(
         `[PATCH /api/leads/${leadId}] Preserved Lost status (${lostStatusGuardResult.preservedStatus}); stripped external fields: ${lostStatusGuardResult.strippedFields.join(', ')}`
