@@ -606,6 +606,7 @@ export function AskClient() {
                         chartType={msg.result.chartType}
                         humanSummary={msg.result.humanSummary}
                         insights={msg.result.insights}
+                        invoiceSummary={msg.result.invoiceSummary}
                         spec={msg.result.spec}
                         questionText={precedingUserQuestion}
                         suggestedFollowUps={msg.result.suggestedFollowUps}

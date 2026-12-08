@@ -33,6 +33,26 @@ import { QuickTaskDialog } from "@/components/ask/quick-task-dialog";
 import { RecordPreviewDrawer } from "@/components/ask/record-preview-drawer";
 import { AskSearchDiagnostic } from "@/lib/ask/query-spec";
 
+export interface InvoiceLocationSummary {
+  name: string;
+  invoiceCount: number;
+  serviceTotal: number;
+  fuelTotal: number;
+  avgFuelRatePercent: number | null;
+  invoiceTotal: number;
+}
+
+export interface InvoiceSummaryData {
+  title: string;
+  subtitle: string;
+  serviceTotal: number;
+  fuelTotal: number;
+  avgFuelRatePercent: number | null;
+  grandTotal: number;
+  uniqueServices?: string[];
+  locations?: InvoiceLocationSummary[];
+}
+
 interface ResultsViewProps {
   collection: string;
   intent: "list" | "count" | "aggregate";
@@ -42,6 +62,7 @@ interface ResultsViewProps {
   chartType?: "bar" | "pie" | "line" | "table" | "none";
   humanSummary: string;
   insights?: string;
+  invoiceSummary?: InvoiceSummaryData;
   spec?: any;
   questionText?: string;
   suggestedFollowUps?: string[];
@@ -67,7 +88,9 @@ const CURRENCY_FIELDS = new Set([
   "rate",
   "ampoRate",
   "pmpoRate",
-  "packageRate"
+  "packageRate",
+  "serviceAmount",
+  "fuelSurchargeAmount"
 ]);
 
 function formatColumnHeader(col: string): string {
@@ -86,10 +109,17 @@ function formatColumnHeader(col: string): string {
     dateLeadEntered: "Date Entered",
     followUpDate: "Follow Up",
     invoiceDocumentID: "Invoice #",
+    invoiceNumber: "Invoice #",
     invoiceDate: "Invoice Date",
     invoiceTotal: "Total ($)",
     invoiceStatus: "Status",
     invoiceType: "Type",
+    childLocation: "Location",
+    services: "Services Charged",
+    serviceRate: "Service Rate",
+    serviceAmount: "Service Total ($)",
+    fuelSurchargeAmount: "Fuel Surcharge ($)",
+    fuelSurchargePercent: "Fuel Rate (%)",
     syncedWithNetSuite: "NS Synced",
     requestType: "Request Type",
     cancellationTheme: "Theme",
@@ -128,6 +158,7 @@ export function ResultsView({
   chartType = "table",
   humanSummary,
   insights,
+  invoiceSummary,
   spec,
   questionText,
   suggestedFollowUps = [],
@@ -344,14 +375,122 @@ export function ResultsView({
   return (
     <div className="flex flex-col gap-3 w-full">
       {/* 1. Executive Insight Takeaway */}
-      {insights && (
-        <div className="flex items-start gap-2.5 bg-gradient-to-r from-[#095c7b]/8 via-teal-500/5 to-transparent border border-[#095c7b]/20 rounded-xl p-3 text-xs text-slate-800">
-          <div className="p-1 rounded-md bg-[#095c7b] text-white shrink-0 mt-0.5">
-            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+      {(insights || invoiceSummary) && (
+        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-2xs space-y-3.5">
+          <div className="flex items-start gap-2.5">
+            <div className="p-1.5 rounded-lg bg-[#095c7b]/10 text-[#095c7b] shrink-0 mt-0.5">
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h4 className="text-xs font-semibold text-slate-900">
+                  {invoiceSummary ? invoiceSummary.title : "Executive Takeaway"}
+                </h4>
+                {invoiceSummary?.subtitle && (
+                  <span className="text-[11px] text-slate-500 font-medium">
+                    {invoiceSummary.subtitle}
+                  </span>
+                )}
+              </div>
+              {insights && (
+                <p className="text-xs text-slate-600 leading-relaxed mt-1">
+                  {insights}
+                </p>
+              )}
+            </div>
           </div>
-          <div className="flex-1 leading-relaxed">
-            <strong className="text-[#095c7b] font-semibold">Executive Takeaway:</strong> {insights}
-          </div>
+
+          {invoiceSummary && (
+            <>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="rounded-lg border border-slate-200/80 bg-slate-50/60 px-3 py-2">
+                  <div className="text-[11px] font-medium text-slate-500">Service Charges</div>
+                  <div className="text-sm font-semibold text-slate-900 tabular-nums mt-0.5">
+                    ${invoiceSummary.serviceTotal.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-slate-200/80 bg-slate-50/60 px-3 py-2">
+                  <div className="text-[11px] font-medium text-slate-500">Fuel Surcharge</div>
+                  <div className="text-sm font-semibold text-slate-900 tabular-nums mt-0.5">
+                    ${invoiceSummary.fuelTotal.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-slate-200/80 bg-slate-50/60 px-3 py-2">
+                  <div className="text-[11px] font-medium text-slate-500">Avg Fuel Rate</div>
+                  <div className="text-sm font-semibold text-[#095c7b] tabular-nums mt-0.5">
+                    {invoiceSummary.avgFuelRatePercent !== null
+                      ? `${invoiceSummary.avgFuelRatePercent.toFixed(2)}%`
+                      : "—"}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-slate-200/80 bg-slate-50/60 px-3 py-2">
+                  <div className="text-[11px] font-medium text-slate-500">Total Invoiced</div>
+                  <div className="text-sm font-semibold text-slate-900 tabular-nums mt-0.5">
+                    ${invoiceSummary.grandTotal.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </div>
+                </div>
+              </div>
+
+              {invoiceSummary.uniqueServices && invoiceSummary.uniqueServices.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-medium text-slate-500 mr-0.5">
+                    Services billed:
+                  </span>
+                  {invoiceSummary.uniqueServices.map((svc) => (
+                    <span
+                      key={svc}
+                      className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200/80"
+                    >
+                      {svc}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {invoiceSummary.locations && invoiceSummary.locations.length > 0 && (
+                <div className="border border-slate-200 rounded-lg overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                          <th className="text-left font-semibold px-3 py-2">Location</th>
+                          <th className="text-right font-semibold px-2.5 py-2">Invoices</th>
+                          <th className="text-right font-semibold px-2.5 py-2">Services</th>
+                          <th className="text-right font-semibold px-2.5 py-2">Fuel ($)</th>
+                          <th className="text-right font-semibold px-2.5 py-2">Avg Fuel %</th>
+                          <th className="text-right font-semibold px-3 py-2">Total</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {invoiceSummary.locations.map((loc) => (
+                          <tr key={loc.name} className="hover:bg-slate-50/60 transition-colors">
+                            <td className="px-3 py-2 font-medium text-slate-800">{loc.name}</td>
+                            <td className="px-2.5 py-2 text-right text-slate-600 tabular-nums">
+                              {loc.invoiceCount}
+                            </td>
+                            <td className="px-2.5 py-2 text-right text-slate-700 tabular-nums">
+                              ${loc.serviceTotal.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </td>
+                            <td className="px-2.5 py-2 text-right text-slate-700 tabular-nums">
+                              ${loc.fuelTotal.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </td>
+                            <td className="px-2.5 py-2 text-right font-medium text-[#095c7b] tabular-nums">
+                              {loc.avgFuelRatePercent !== null
+                                ? `${loc.avgFuelRatePercent.toFixed(2)}%`
+                                : "—"}
+                            </td>
+                            <td className="px-3 py-2 text-right font-semibold text-slate-900 tabular-nums">
+                              ${loc.invoiceTotal.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
         </div>
       )}
 

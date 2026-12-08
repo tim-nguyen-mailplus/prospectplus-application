@@ -322,7 +322,7 @@ export const QuerySpecSchema = z.object({
     to: z.string().optional()
   }).optional(),
   groupBy: z.string().optional(),
-  aggregateOp: z.enum(['count', 'sum', 'avg', 'am_stage_breakdown']).optional(),
+  aggregateOp: z.enum(['count', 'sum', 'avg', 'am_stage_breakdown', 'multisite_child_invoices']).optional(),
   aggregateField: z.string().optional(),
   chartType: z.enum(['bar', 'pie', 'line', 'table', 'none']).optional(),
   humanSummary: z.string(),
@@ -464,6 +464,23 @@ export interface AskChatMessage {
     chartType?: 'bar' | 'pie' | 'line' | 'table' | 'none';
     humanSummary: string;
     insights?: string;
+    invoiceSummary?: {
+      title: string;
+      subtitle: string;
+      serviceTotal: number;
+      fuelTotal: number;
+      avgFuelRatePercent: number | null;
+      grandTotal: number;
+      uniqueServices?: string[];
+      locations?: Array<{
+        name: string;
+        invoiceCount: number;
+        serviceTotal: number;
+        fuelTotal: number;
+        avgFuelRatePercent: number | null;
+        invoiceTotal: number;
+      }>;
+    };
     suggestedFollowUps?: string[];
     searchDiagnostic?: AskSearchDiagnostic;
     comparison?: {
@@ -695,6 +712,16 @@ export function getSydneyDateBoundaries(
         to: endOfDay(lastDay).toISOString()
       };
     }
+    case 'last_quarter':
+    case 'past_quarter': {
+      const quarterMonth = Math.floor(now.getMonth() / 3) * 3 - 3;
+      const firstDay = new Date(now.getFullYear(), quarterMonth, 1);
+      const lastDay = new Date(now.getFullYear(), quarterMonth + 3, 0);
+      return {
+        from: startOfDay(firstDay).toISOString(),
+        to: endOfDay(lastDay).toISOString()
+      };
+    }
     case 'this_year': {
       const firstDay = new Date(now.getFullYear(), 0, 1);
       const lastDay = new Date(now.getFullYear(), 11, 31);
@@ -712,6 +739,26 @@ export function getSydneyDateBoundaries(
       };
     }
     default: {
+      const dynamicMatch = normalized.match(/^(?:last|past)_(\d+)_(days?|weeks?|months?|years?)$/);
+      if (dynamicMatch) {
+        const amount = parseInt(dynamicMatch[1], 10);
+        const unit = dynamicMatch[2];
+        const start = new Date(now);
+        if (unit.startsWith('day')) {
+          start.setDate(start.getDate() - amount);
+        } else if (unit.startsWith('week')) {
+          start.setDate(start.getDate() - amount * 7);
+        } else if (unit.startsWith('month')) {
+          start.setMonth(start.getMonth() - amount);
+        } else if (unit.startsWith('year')) {
+          start.setFullYear(start.getFullYear() - amount);
+        }
+        return {
+          from: startOfDay(start).toISOString(),
+          to: endOfDay(now).toISOString()
+        };
+      }
+
       const result: { from?: string; to?: string } = {};
       if (fromInput) {
         const parsedFrom = new Date(fromInput);

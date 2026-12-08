@@ -2,11 +2,12 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import { useAuth } from "@/hooks/use-auth";
-import { Sparkles, X, Send, Info, GraduationCap } from "lucide-react";
+import { Sparkles, X, Send, Info, GraduationCap, HelpCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ResultsView } from "@/components/ask/results-view";
 import { AskTrainingDialog } from "@/components/ask/ask-training-dialog";
+import { AskQueryCoach, LiveQueryHintBar } from "@/components/ask/ask-query-coach";
 import { canAccessAskProspectPlus } from "@/lib/lead-permissions";
 import { AiThinkingWave } from "@/components/ai-thinking-wave";
 import { CopyButton } from "@/components/ui/copy-button";
@@ -28,6 +29,8 @@ export function AskChatbot() {
   const [trainingOpen, setTrainingOpen] = useState(false);
   const [trainingPrefillQuestion, setTrainingPrefillQuestion] = useState("");
   const [trainingFailedSpec, setTrainingFailedSpec] = useState<any>(null);
+  const [showGuide, setShowGuide] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
   const [messages, setMessages] = useState<Message[]>([
     {
       id: "welcome",
@@ -176,6 +179,19 @@ export function AskChatbot() {
           <div className="flex items-center gap-1">
             <button
               type="button"
+              onClick={() => setShowGuide((prev) => !prev)}
+              title="How to ask Prospect+"
+              className={`transition px-2 py-1 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer ${
+                showGuide
+                  ? "bg-white/20 text-white"
+                  : "text-white/90 hover:text-white hover:bg-white/10"
+              }`}
+            >
+              <HelpCircle className="h-4 w-4" aria-hidden="true" />
+              <span>Guide</span>
+            </button>
+            <button
+              type="button"
               onClick={() => openTrainer("")}
               title="Teach & Personalize AI"
               className="text-white/90 hover:text-white transition px-2 py-1 rounded-lg hover:bg-white/10 text-xs font-medium flex items-center gap-1 cursor-pointer"
@@ -255,6 +271,7 @@ export function AskChatbot() {
                       chartType={msg.result.chartType}
                       humanSummary={msg.result.humanSummary}
                       insights={msg.result.insights}
+                      invoiceSummary={msg.result.invoiceSummary}
                       spec={msg.result.spec}
                       questionText={precedingUserQuestion}
                       suggestedFollowUps={msg.result.suggestedFollowUps}
@@ -275,13 +292,36 @@ export function AskChatbot() {
             </div>
           )}
 
+          {(messages.length === 1 || showGuide) && !loading && (
+            <AskQueryCoach
+              compact
+              onSelectTemplate={(template, autoRun) => {
+                setShowGuide(false);
+                if (autoRun) {
+                  handleSend(template);
+                } else {
+                  setQuestion(template);
+                  setTimeout(() => inputRef.current?.focus(), 0);
+                }
+              }}
+            />
+          )}
+
           <div ref={messagesEndRef} />
         </div>
 
         {/* Input Bar */}
         <div className="p-3 border-t border-slate-200 bg-white shrink-0">
+          <LiveQueryHintBar
+            draft={question}
+            onApplyHint={(addition) => {
+              setQuestion((prev) => `${prev.trimEnd()}${addition}`);
+              setTimeout(() => inputRef.current?.focus(), 0);
+            }}
+          />
           <div className="flex items-center gap-2">
             <Input
+              ref={inputRef}
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
               placeholder="Ask your query (e.g. 'Show my hot leads')"

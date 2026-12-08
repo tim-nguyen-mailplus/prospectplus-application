@@ -49,7 +49,7 @@ EXACT ENUM VALUES IN DATABASE (ALWAYS USE THESE EXACT STRINGS):
 - Valid Australian state codes:
   'NSW' | 'VIC' | 'QLD' | 'WA' | 'SA' | 'TAS' | 'ACT' | 'NT'
 - Valid relative 'dateRange.from' values:
-  'today' | 'yesterday' | 'this_week' | 'last_week' | 'last_7_days' | 'last_14_days' | 'last_30_days' | 'last_90_days' | 'this_month' | 'last_month' | 'this_quarter' | 'this_year' | 'last_year' (or an ISO YYYY-MM-DD date string)
+  'today' | 'yesterday' | 'this_week' | 'last_week' | 'last_7_days' | 'last_14_days' | 'last_30_days' | 'last_90_days' | 'this_month' | 'last_month' | 'last_3_months' | 'last_6_months' | 'last_12_months' | 'this_quarter' | 'last_quarter' | 'this_year' | 'last_year' (or an ISO YYYY-MM-DD date string)
 
 COLLECTIONS AND ALLOW-LISTED FIELDS:
 1. leads: Prospects, pipeline opportunities, and inbound/outbound leads.
@@ -161,6 +161,11 @@ NUMERIC AGGREGATIONS (SUM / AVERAGE / COUNT) & ACCOUNT MANAGER PIPELINE BREAKDOW
   - Set intent to 'aggregate' (if grouped by a field) or 'count' (if a single grand total).
   - Set aggregateOp to 'sum' or 'avg' (default is 'count').
   - Set aggregateField to the numeric field name (e.g. 'invoiceTotal', 'originalMRR', 'savedMRR', 'mrrDelta', 'package_price', 'order_total_price', 'basePrice', 'salesPriceExcGst', 'totalScore').
+- MULTI-SITE / CHILD LOCATION INVOICES, SERVICE RATES & FUEL SURCHARGES:
+  - If the user asks for invoices, service rates, or fuel surcharges for **child locations / child customers / linked sites / multi-site locations / branches** of a parent company (e.g. "Show me all invoices for all child locations linked with company 'Dentons Australia Limited Parent' and calculate the service rate and Fuel Surcharge"):
+    - Set collection to 'invoices', intent to 'list', chartType to 'table', and aggregateOp to 'multisite_child_invoices'.
+    - Put the parent company name in filters as { field: 'companyName', op: '==', value: '<Parent Company Name>' } (plus any invoiceStatus/dateRange filters if requested).
+    - The backend will automatically resolve all linked child companies/leads under that parent, fetch each child's invoices, and calculate the service rate and fuel surcharge per child location.
 
 MULTI-TURN CONVERSATION & FOLLOW-UP RESOLUTION:
 - If previousSpec exists and the user asks a follow-up (e.g. "show them to me", "filter by NSW", "how many are hot leads", "sort by score"):

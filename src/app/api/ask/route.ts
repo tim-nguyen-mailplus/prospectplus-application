@@ -14,6 +14,11 @@ import {
 import { canAccessAskProspectPlus } from '@/lib/lead-permissions';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
 import { resolveImpersonatedUid } from '@/lib/api-auth';
+import {
+  getInvoiceLineItems,
+  isFuelSurchargeLineItem,
+  isAccountAdminFeeLineItem
+} from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
 
@@ -77,8 +82,9 @@ const PRIORITY_COLUMNS: Record<string, string[]> = {
     'postcode', 'linkStatus', 'isConverted', 'linkedFranchiseeName', 'salesRep'
   ],
   invoices: [
-    'companyName', 'invoiceDocumentID', 'invoiceDate', 'invoiceTotal',
-    'invoiceStatus', 'invoiceType', 'franchisee', 'syncedWithNetSuite'
+    'companyName', 'invoiceDocumentID', 'invoiceDate', 'services', 'serviceRate',
+    'serviceAmount', 'fuelSurchargeAmount', 'fuelSurchargePercent', 'invoiceTotal',
+    'invoiceStatus', 'franchisee'
   ],
   cs_requests: [
     'companyName', 'requestType', 'status', 'franchisee', 'cancellationTheme',
@@ -242,6 +248,90 @@ function selectOrderedColumns(collection: string, rows: any[]): string[] {
  * Enriches subcollection group documents with parent company/lead metadata
  * (companyName, franchisee, leadId) when not already stored on the subdocument.
  */
+function extractInvoiceChargeBreakdown(inv: Record<string, any>, docId: string) {
+  const lineItems = getInvoiceLineItems(inv);
+  const fuelLines = lineItems.filter((it) => isFuelSurchargeLineItem(it));
+  const adminLines = lineItems.filter((it) => isAccountAdminFeeLineItem(it));
+  const serviceLines = lineItems.filter(
+    (it) => !isFuelSurchargeLineItem(it) && !isAccountAdminFeeLineItem(it)
+  );
+
+  const serviceAmount = Number(
+    serviceLines
+      .reduce((sum, it) => sum + Number(it.totalAmount ?? Number(it.rate || 0) * Number(it.qty || 1)), 0)
+      .toFixed(2)
+  );
+
+  const services =
+    serviceLines
+      .map((it) => it.service || it.itemName || 'Service')
+      .filter(Boolean)
+      .join(', ') || '—';
+
+  const serviceRate =
+    serviceLines.length > 0
+      ? serviceLines
+          .map((it) => {
+            const r = Number(it.rate || 0).toFixed(2);
+            const q = Number(it.qty || 1);
+            return q !== 1 ? `$${r} × ${q}` : `$${r}`;
+          })
+          .join(' | ')
+      : '—';
+
+  const fuelFromLines = fuelLines.reduce(
+    (sum, it) => sum + Number(it.totalAmount ?? Number(it.rate || 0) * Number(it.qty || 1)),
+    0
+  );
+  const fuelSurchargeAmount = Number(
+    (fuelFromLines > 0 ? fuelFromLines : Number(inv.fuelSurchargeAmount || 0)).toFixed(2)
+  );
+
+  let fuelSurchargePercentNum: number | null = null;
+  if (
+    inv.fuelSurchargePercent !== undefined &&
+    inv.fuelSurchargePercent !== null &&
+    !Number.isNaN(Number(inv.fuelSurchargePercent))
+  ) {
+    fuelSurchargePercentNum = Number(Number(inv.fuelSurchargePercent).toFixed(2));
+  } else if (fuelSurchargeAmount > 0 && serviceAmount > 0) {
+    fuelSurchargePercentNum = Number(((fuelSurchargeAmount / serviceAmount) * 100).toFixed(2));
+  }
+
+  const fuelSurchargePercent =
+    fuelSurchargePercentNum !== null ? `${fuelSurchargePercentNum.toFixed(2)}%` : '—';
+
+  const adminFeeAmount = Number(
+    adminLines
+      .reduce((sum, it) => sum + Number(it.totalAmount ?? Number(it.rate || 0) * Number(it.qty || 1)), 0)
+      .toFixed(2)
+  );
+
+  const invoiceTotal = Number(
+    Number(
+      inv.invoiceTotal ??
+        inv.totalAmount ??
+        inv.total ??
+        serviceAmount + fuelSurchargeAmount + adminFeeAmount
+    ).toFixed(2)
+  );
+
+  const invoiceNumber = String(
+    inv.invoiceDocumentID || inv.invoiceNum || inv.tranId || inv.tranid || docId
+  );
+
+  return {
+    invoiceNumber,
+    services,
+    serviceRate,
+    serviceAmount,
+    fuelSurchargeAmount,
+    fuelSurchargePercent,
+    fuelSurchargePercentNum,
+    invoiceTotal
+  };
+}
+
 async function enrichSubcollectionDocsWithParents(
   docs: FirebaseFirestore.QueryDocumentSnapshot[],
   db: FirebaseFirestore.Firestore
@@ -662,6 +752,371 @@ export async function POST(request: NextRequest) {
       spec.filters = [{ field: 'email', op: '==', value: userProfile.email }];
     }
 
+    // 6b. Special Multi-Site Child Location Invoices, Service Rate & Fuel Surcharge Handler
+    const isMultisiteChildInvoiceQuestion =
+      spec.aggregateOp === 'multisite_child_invoices' ||
+      (spec.collection === 'invoices' &&
+        (qLower.includes('child') ||
+          qLower.includes('multi-site') ||
+          qLower.includes('multisite') ||
+          qLower.includes('linked location') ||
+          qLower.includes('linked site') ||
+          qLower.includes('branches')));
+
+    if (isMultisiteChildInvoiceQuestion) {
+      const parentCompanyFilter = spec.filters.find((f) => f.field === 'companyName');
+      const targetParentName = parentCompanyFilter ? String(parentCompanyFilter.value || '').trim() : '';
+
+      if (targetParentName) {
+        // 1. Find parent company/lead doc(s)
+        const targetLower = targetParentName.toLowerCase();
+        const parentDocs: Array<{ id: string; data: Record<string, any> }> = [];
+
+        const [exactCompSnap, exactLeadSnap] = await Promise.all([
+          db.collection('companies').where('companyName', '==', targetParentName).get(),
+          db.collection('leads').where('companyName', '==', targetParentName).get()
+        ]);
+
+        exactCompSnap.docs.forEach((d) => parentDocs.push({ id: d.id, data: d.data() || {} }));
+        exactLeadSnap.docs.forEach((d) => parentDocs.push({ id: d.id, data: d.data() || {} }));
+
+        // Case-insensitive / partial fallback if exact match returned nothing
+        if (parentDocs.length === 0) {
+          const [allCompSnap, allLeadSnap] = await Promise.all([
+            db
+              .collection('companies')
+              .select(
+                'companyName',
+                'internalid',
+                'internalId',
+                'prospectPlusId',
+                'lpoLeadId',
+                'linkedLpoLeadId',
+                'ausPostParentLpoId',
+                'netsuiteId',
+                'customerEntityId',
+                'entityId'
+              )
+              .get(),
+            db
+              .collection('leads')
+              .select(
+                'companyName',
+                'internalid',
+                'internalId',
+                'prospectPlusId',
+                'lpoLeadId',
+                'linkedLpoLeadId',
+                'ausPostParentLpoId',
+                'customerEntityId',
+                'entityId'
+              )
+              .get()
+          ]);
+          const matchDoc = (d: FirebaseFirestore.QueryDocumentSnapshot) => {
+            const data = d.data() || {};
+            const name = String(data.companyName || '').trim().toLowerCase();
+            if (name === targetLower || (name && (name.includes(targetLower) || targetLower.includes(name)))) {
+              parentDocs.push({ id: d.id, data });
+            }
+          };
+          allCompSnap.docs.forEach(matchDoc);
+          if (parentDocs.length === 0) {
+            allLeadSnap.docs.forEach(matchDoc);
+          }
+        }
+
+        const parentIdSet = new Set<string>();
+        const parentDocIds = new Set<string>();
+        for (const p of parentDocs) {
+          parentDocIds.add(p.id);
+          parentIdSet.add(p.id);
+          const d = p.data;
+          [
+            d.id,
+            d.internalId,
+            d.internalid,
+            d.prospectPlusId,
+            d.lpoLeadId,
+            d.linkedLpoLeadId,
+            d.ausPostParentLpoId,
+            d.netsuiteId,
+            d.customerEntityId,
+            d.entityId
+          ].forEach((val) => {
+            if (val !== undefined && val !== null && String(val).trim() !== '') {
+              parentIdSet.add(String(val).trim());
+            }
+          });
+        }
+
+        // 2. Query all child locations across companies & leads
+        const childMap = new Map<string, { id: string; companyName: string; franchisee: string; state: string; city: string; invoiceCompanyIds: string[] }>();
+        if (parentIdSet.size > 0) {
+          const childQueries: Promise<FirebaseFirestore.QuerySnapshot>[] = [];
+          const linkFields = [
+            'parentLeadId',
+            'parentCompanyId',
+            'parentProspectPlusId',
+            'createdParentLeadId',
+            'ausPostParentLpoId'
+          ];
+          for (const pId of Array.from(parentIdSet)) {
+            for (const field of linkFields) {
+              childQueries.push(db.collection('companies').where(field, '==', pId).get());
+              childQueries.push(db.collection('leads').where(field, '==', pId).get());
+            }
+          }
+          const childSnaps = await Promise.all(childQueries.map((q) => q.catch(() => null)));
+          for (const snap of childSnaps) {
+            if (!snap) continue;
+            for (const docSnap of snap.docs) {
+              if (parentDocIds.has(docSnap.id)) continue;
+              const d = docSnap.data() || {};
+              const fran = String(d.franchisee || d.franchiseeName || '').trim();
+              if (isFranchisee && resolvedFranchisee) {
+                const allowedFrans = (Array.isArray(resolvedFranchisee) ? resolvedFranchisee : [resolvedFranchisee]).map((n) =>
+                  n.toLowerCase()
+                );
+                if (!allowedFrans.includes(fran.toLowerCase())) continue;
+              }
+              const candidateInvIds = Array.from(
+                new Set(
+                  [docSnap.id, d.companyId, d.internalId, d.internalid, d.netsuiteId]
+                    .filter((v) => v !== undefined && v !== null && String(v).trim() !== '')
+                    .map((v) => String(v).trim())
+                )
+              );
+              const existing = childMap.get(docSnap.id);
+              if (!existing) {
+                childMap.set(docSnap.id, {
+                  id: docSnap.id,
+                  companyName: String(d.companyName || d.name || docSnap.id),
+                  franchisee: fran || 'Unassigned',
+                  state: String(d.state || ''),
+                  city: String(d.city || ''),
+                  invoiceCompanyIds: candidateInvIds
+                });
+              }
+            }
+          }
+        }
+
+        // 3. Fetch invoices directly from companies/{childId}/invoices for each child location
+        const extraFilters = spec.filters.filter((f) => f.field !== 'companyName');
+        const dateBounds = spec.dateRange
+          ? getSydneyDateBoundaries(spec.dateRange.from, spec.dateRange.to)
+          : null;
+        const fromDateObj = dateBounds?.from ? new Date(dateBounds.from) : null;
+        const toDateObj = dateBounds?.to ? new Date(dateBounds.to) : null;
+
+        const childList = Array.from(childMap.values());
+        const invoiceRows: any[] = [];
+        const seenInvIds = new Set<string>();
+        const childStats = new Map<
+          string,
+          {
+            invoiceCount: number;
+            serviceTotal: number;
+            fuelTotal: number;
+            fuelPctSum: number;
+            fuelPctCount: number;
+            invoiceTotal: number;
+          }
+        >();
+
+        const BATCH_SIZE = 15;
+        for (let i = 0; i < childList.length; i += BATCH_SIZE) {
+          const batch = childList.slice(i, i + BATCH_SIZE);
+          await Promise.all(
+            batch.map(async (child) => {
+              const childInvDocs: FirebaseFirestore.QueryDocumentSnapshot[] = [];
+              for (const compId of child.invoiceCompanyIds) {
+                try {
+                  const invSnap = await db.collection('companies').doc(compId).collection('invoices').get();
+                  if (!invSnap.empty) {
+                    childInvDocs.push(...invSnap.docs);
+                    break;
+                  }
+                } catch {
+                  // ignore
+                }
+              }
+
+              if (!childStats.has(child.companyName)) {
+                childStats.set(child.companyName, {
+                  invoiceCount: 0,
+                  serviceTotal: 0,
+                  fuelTotal: 0,
+                  fuelPctSum: 0,
+                  fuelPctCount: 0,
+                  invoiceTotal: 0
+                });
+              }
+
+              for (const invDoc of childInvDocs) {
+                const uniqueKey = `${child.id}__${invDoc.id}`;
+                if (seenInvIds.has(uniqueKey)) continue;
+                seenInvIds.add(uniqueKey);
+
+                const inv = invDoc.data() || {};
+                const statusVal = String(inv.invoiceStatus || inv.status || 'Unknown');
+                const invDateRaw = inv.invoiceDate || inv.createdAt || '';
+                const invDateStr = typeof invDateRaw === 'string'
+                  ? invDateRaw.slice(0, 10)
+                  : invDateRaw?.toDate
+                  ? invDateRaw.toDate().toISOString().slice(0, 10)
+                  : '';
+
+                // Apply optional extra filters (e.g. invoiceStatus)
+                let matchesExtra = true;
+                for (const ef of extraFilters) {
+                  const actual = ef.field === 'status' || ef.field === 'invoiceStatus' ? statusVal : inv[ef.field];
+                  if (ef.op === '==' && String(actual ?? '').toLowerCase() !== String(ef.value ?? '').toLowerCase()) {
+                    matchesExtra = false;
+                    break;
+                  }
+                  if (ef.op === '!=' && String(actual ?? '').toLowerCase() === String(ef.value ?? '').toLowerCase()) {
+                    matchesExtra = false;
+                    break;
+                  }
+                }
+                if (!matchesExtra) continue;
+
+                // Apply optional dateRange
+                if (fromDateObj || toDateObj) {
+                  const parsed = parseDateString(invDateRaw);
+                  if (!parsed) continue;
+                  if (fromDateObj && parsed < fromDateObj) continue;
+                  if (toDateObj && parsed > toDateObj) continue;
+                }
+
+                const breakdown = extractInvoiceChargeBreakdown(inv, invDoc.id);
+
+                const st = childStats.get(child.companyName)!;
+                st.invoiceCount += 1;
+                st.serviceTotal += breakdown.serviceAmount;
+                st.fuelTotal += breakdown.fuelSurchargeAmount;
+                if (breakdown.fuelSurchargePercentNum !== null) {
+                  st.fuelPctSum += breakdown.fuelSurchargePercentNum;
+                  st.fuelPctCount += 1;
+                }
+                st.invoiceTotal += breakdown.invoiceTotal;
+
+                invoiceRows.push({
+                  id: invDoc.id,
+                  companyId: child.id,
+                  childLocation: child.companyName,
+                  invoiceNumber: breakdown.invoiceNumber,
+                  invoiceDate: invDateStr,
+                  invoiceStatus: statusVal,
+                  services: breakdown.services,
+                  serviceRate: breakdown.serviceRate,
+                  serviceAmount: breakdown.serviceAmount,
+                  fuelSurchargeAmount: breakdown.fuelSurchargeAmount,
+                  fuelSurchargePercent: breakdown.fuelSurchargePercent,
+                  fuelSurchargePercentNum: breakdown.fuelSurchargePercentNum,
+                  invoiceTotal: breakdown.invoiceTotal,
+                  franchisee: String(inv.franchisee || child.franchisee || 'Unassigned')
+                });
+              }
+            })
+          );
+        }
+
+        invoiceRows.sort(
+          (a, b) =>
+            a.childLocation.localeCompare(b.childLocation) ||
+            String(b.invoiceDate || '').localeCompare(String(a.invoiceDate || ''))
+        );
+
+        const grandService = Number(invoiceRows.reduce((s, r) => s + r.serviceAmount, 0).toFixed(2));
+        const grandFuel = Number(invoiceRows.reduce((s, r) => s + r.fuelSurchargeAmount, 0).toFixed(2));
+        const grandTotal = Number(invoiceRows.reduce((s, r) => s + r.invoiceTotal, 0).toFixed(2));
+
+        const fuelPctValues = invoiceRows
+          .map((r) => r.fuelSurchargePercentNum)
+          .filter((v): v is number => typeof v === 'number' && !Number.isNaN(v));
+        const avgFuelRatePercent =
+          fuelPctValues.length > 0
+            ? Number((fuelPctValues.reduce((s, v) => s + v, 0) / fuelPctValues.length).toFixed(2))
+            : null;
+
+        const uniqueServices = Array.from(
+          new Set(
+            invoiceRows
+              .flatMap((r) => String(r.services || '').split(','))
+              .map((s) => s.trim())
+              .filter((s) => s && s !== '—')
+          )
+        );
+
+        const locationSummaries = Array.from(childStats.entries())
+          .filter(([, st]) => st.invoiceCount > 0)
+          .map(([name, st]) => ({
+            name,
+            invoiceCount: st.invoiceCount,
+            serviceTotal: Number(st.serviceTotal.toFixed(2)),
+            fuelTotal: Number(st.fuelTotal.toFixed(2)),
+            avgFuelRatePercent:
+              st.fuelPctCount > 0 ? Number((st.fuelPctSum / st.fuelPctCount).toFixed(2)) : null,
+            invoiceTotal: Number(st.invoiceTotal.toFixed(2))
+          }))
+          .sort((a, b) => b.invoiceTotal - a.invoiceTotal);
+
+        const columns = [
+          'childLocation',
+          'invoiceNumber',
+          'invoiceDate',
+          'invoiceStatus',
+          'services',
+          'serviceRate',
+          'serviceAmount',
+          'fuelSurchargeAmount',
+          'fuelSurchargePercent',
+          'invoiceTotal',
+          'franchisee'
+        ];
+
+        const formatMoney = (n: number) =>
+          `$${n.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+        return NextResponse.json({
+          spec,
+          humanSummary:
+            invoiceRows.length > 0
+              ? `Found ${invoiceRows.length} invoices across ${locationSummaries.length} linked locations for ${targetParentName}.`
+              : `Found ${childList.length} linked locations for ${targetParentName}, with no matching invoices.`,
+          insights:
+            invoiceRows.length > 0
+              ? `Across ${locationSummaries.length} linked locations for ${targetParentName}, ${invoiceRows.length} invoices totaled ${formatMoney(grandTotal)}${avgFuelRatePercent !== null ? ` with an average fuel surcharge rate of ${avgFuelRatePercent.toFixed(2)}%` : ''}.`
+              : `No matching invoices were found across the ${childList.length} linked locations for ${targetParentName}.`,
+          invoiceSummary:
+            invoiceRows.length > 0
+              ? {
+                  title: `${targetParentName} — Multi-Site Billing Summary`,
+                  subtitle: `${invoiceRows.length} invoices across ${locationSummaries.length} linked locations`,
+                  serviceTotal: grandService,
+                  fuelTotal: grandFuel,
+                  avgFuelRatePercent,
+                  grandTotal,
+                  uniqueServices,
+                  locations: locationSummaries
+                }
+              : undefined,
+          chartType: 'table',
+          suggestedFollowUps: [
+            `Show open invoices for all child locations of ${targetParentName}`,
+            `Show paid invoices for all child locations of ${targetParentName}`,
+            'Export to CSV'
+          ],
+          rows: invoiceRows,
+          columns,
+          ...(invoiceRows.length === 0 && { searchDiagnostic: buildSearchDiagnostic(question, spec) })
+        });
+      }
+    }
+
     // 7. Resolve actual Firestore collection or collectionGroup
     let query: FirebaseFirestore.Query;
     if (spec.collection === 'buckethistory' || spec.collection === 'leadhistory') {
@@ -683,8 +1138,10 @@ export async function POST(request: NextRequest) {
     let hasInClause = false;
 
     for (const filter of spec.filters) {
-      if (isSubcollectionGroup && ['companyName', 'franchisee', 'leadId'].includes(filter.field)) {
-        // Parent-derived fields on subcollections must be filtered after parent enrichment
+      if (isSubcollectionGroup) {
+        // CollectionGroup queries require explicit COLLECTION_GROUP index exemptions per field in Firestore,
+        // and parent-derived fields (companyName, franchisee, leadId) are only available after parent enrichment.
+        // Evaluate subcollectionGroup filters in memory after fetching/enrichment to prevent FAILED_PRECONDITION errors.
         memoryFilters.push(filter);
         continue;
       }
@@ -798,36 +1255,147 @@ export async function POST(request: NextRequest) {
         ? Math.min(spec.limit || 50, 1000)
         : 3000;
 
-    let snap: FirebaseFirestore.QuerySnapshot;
-    try {
-      snap = await query.limit(fetchLimit).get();
-    } catch (err: any) {
-      // Fallback if a composite index is missing: run with primary filter and apply remaining in memory
-      console.warn('[Ask Query Fallback] Composite index error, falling back to in-memory filter:', err?.message);
-      let fallbackQuery: FirebaseFirestore.Query =
-        spec.collection === 'buckethistory' || spec.collection === 'leadhistory'
-          ? db.collectionGroup('bucket_history')
-          : isSubcollectionGroup
-          ? db.collectionGroup(spec.collection)
-          : spec.collection === 'campaigns'
-          ? db.collection('marketing_campaigns')
-          : spec.collection === 'checkins'
-          ? db.collection('visits')
-          : db.collection(spec.collection);
+    let directSubDocs: FirebaseFirestore.QueryDocumentSnapshot[] | null = null;
 
-      if (firestoreFilters.length > 0) {
-        const primary = firestoreFilters[0];
-        fallbackQuery = fallbackQuery.where(primary.field, primary.op as any, primary.value);
-        memoryFilters.push(...firestoreFilters.slice(1));
+    if (isSubcollectionGroup) {
+      const companyFilter = memoryFilters.find(
+        (f) => f.field === 'companyName' && (f.op === '==' || f.op === 'in')
+      );
+      const leadIdFilter = memoryFilters.find(
+        (f) => f.field === 'leadId' && (f.op === '==' || f.op === 'in')
+      );
+
+      if (companyFilter || leadIdFilter) {
+        const targetSubCol =
+          spec.collection === 'buckethistory' || spec.collection === 'leadhistory'
+            ? 'bucket_history'
+            : spec.collection;
+        const parentRefs: FirebaseFirestore.DocumentReference[] = [];
+        const seenParentPaths = new Set<string>();
+
+        const addParentRef = (ref: FirebaseFirestore.DocumentReference) => {
+          if (!seenParentPaths.has(ref.path)) {
+            seenParentPaths.add(ref.path);
+            parentRefs.push(ref);
+          }
+        };
+
+        if (leadIdFilter) {
+          const ids = Array.isArray(leadIdFilter.value)
+            ? leadIdFilter.value.map(String)
+            : [String(leadIdFilter.value)];
+          for (const id of ids) {
+            const cleanId = id.trim();
+            if (!cleanId) continue;
+            addParentRef(db.collection('companies').doc(cleanId));
+            addParentRef(db.collection('leads').doc(cleanId));
+          }
+        }
+
+        if (companyFilter) {
+          const names = (Array.isArray(companyFilter.value)
+            ? companyFilter.value
+            : [companyFilter.value]
+          )
+            .map((v) => String(v || '').trim())
+            .filter(Boolean);
+
+          for (const name of names) {
+            const [compSnap, leadSnap] = await Promise.all([
+              db.collection('companies').where('companyName', '==', name).get(),
+              db.collection('leads').where('companyName', '==', name).get()
+            ]);
+            compSnap.docs.forEach((d) => addParentRef(d.ref));
+            leadSnap.docs.forEach((d) => addParentRef(d.ref));
+
+            // Case-insensitive fallback if exact match found nothing
+            if (compSnap.empty && leadSnap.empty) {
+              const nameLower = name.toLowerCase();
+              const [allCompSnap, allLeadSnap] = await Promise.all([
+                db.collection('companies').select('companyName').get(),
+                db.collection('leads').select('companyName').get()
+              ]);
+              allCompSnap.docs.forEach((d) => {
+                const cn = String(d.data()?.companyName || '').trim().toLowerCase();
+                if (cn === nameLower) addParentRef(d.ref);
+              });
+              allLeadSnap.docs.forEach((d) => {
+                const cn = String(d.data()?.companyName || '').trim().toLowerCase();
+                if (cn === nameLower) addParentRef(d.ref);
+              });
+            }
+          }
+        }
+
+        if (parentRefs.length > 0) {
+          const collectedDocs: FirebaseFirestore.QueryDocumentSnapshot[] = [];
+          const SUB_BATCH = 20;
+          for (let i = 0; i < parentRefs.length; i += SUB_BATCH) {
+            const batch = parentRefs.slice(i, i + SUB_BATCH);
+            const snaps = await Promise.all(
+              batch.map((ref) =>
+                ref
+                  .collection(targetSubCol)
+                  .get()
+                  .catch(() => null)
+              )
+            );
+            for (const s of snaps) {
+              if (s && !s.empty) {
+                collectedDocs.push(...s.docs);
+              }
+            }
+          }
+          directSubDocs = collectedDocs;
+        } else {
+          directSubDocs = [];
+        }
       }
-      snap = await fallbackQuery.limit(2500).get();
     }
+
+    let snap: FirebaseFirestore.QuerySnapshot | null = null;
+    if (directSubDocs === null) {
+      try {
+        snap = await query.limit(fetchLimit).get();
+      } catch (err: any) {
+        // Fallback if a composite index or collectionGroup index exemption is missing
+        console.warn('[Ask Query Fallback] Index error, falling back to in-memory filter:', err?.message);
+        const buildFallbackBaseQuery = (): FirebaseFirestore.Query =>
+          spec.collection === 'buckethistory' || spec.collection === 'leadhistory'
+            ? db.collectionGroup('bucket_history')
+            : isSubcollectionGroup
+            ? db.collectionGroup(spec.collection)
+            : spec.collection === 'campaigns'
+            ? db.collection('marketing_campaigns')
+            : spec.collection === 'checkins'
+            ? db.collection('visits')
+            : db.collection(spec.collection);
+
+        let fallbackQuery = buildFallbackBaseQuery();
+        if (firestoreFilters.length > 0 && !isSubcollectionGroup) {
+          const primary = firestoreFilters[0];
+          fallbackQuery = fallbackQuery.where(primary.field, primary.op as any, primary.value);
+          memoryFilters.push(...firestoreFilters.slice(1));
+          try {
+            snap = await fallbackQuery.limit(2500).get();
+          } catch {
+            memoryFilters.push(primary);
+            snap = await buildFallbackBaseQuery().limit(2500).get();
+          }
+        } else {
+          memoryFilters.push(...firestoreFilters);
+          snap = await fallbackQuery.limit(2500).get();
+        }
+      }
+    }
+
+    const fetchedDocs = directSubDocs !== null ? directSubDocs : snap!.docs;
 
     let rows: any[];
     if (isSubcollectionGroup) {
-      rows = await enrichSubcollectionDocsWithParents(snap.docs, db);
+      rows = await enrichSubcollectionDocsWithParents(fetchedDocs, db);
     } else {
-      rows = snap.docs.map((doc) => {
+      rows = fetchedDocs.map((doc) => {
         const data = doc.data() || {};
         // Normalize dual status fields for leads & companies
         if (spec.collection === 'leads' || spec.collection === 'companies') {
@@ -1200,15 +1768,74 @@ export async function POST(request: NextRequest) {
 
     // Intent: LIST
     const limitVal = spec.limit ? Math.min(spec.limit, 1000) : 25;
-    const sliced = rows.slice(0, limitVal);
+    let sliced = rows.slice(0, limitVal);
+    let listHumanSummary = `${spec.humanSummary} — Showing ${sliced.length} result(s)`;
+    let listInsights =
+      spec.insights ||
+      `Retrieved ${sliced.length} record(s) from ${spec.collection}. Click any row to inspect the full profile.`;
+    let invoiceSummary: any = undefined;
+
+    if (spec.collection === 'invoices' && sliced.length > 0) {
+      sliced = sliced.map((row) => {
+        const breakdown = extractInvoiceChargeBreakdown(row, String(row.id || ''));
+        return {
+          ...row,
+          invoiceDocumentID: row.invoiceDocumentID || breakdown.invoiceNumber,
+          services: breakdown.services,
+          serviceRate: breakdown.serviceRate,
+          serviceAmount: breakdown.serviceAmount,
+          fuelSurchargeAmount: breakdown.fuelSurchargeAmount,
+          fuelSurchargePercent: breakdown.fuelSurchargePercent,
+          fuelSurchargePercentNum: breakdown.fuelSurchargePercentNum,
+          invoiceTotal: breakdown.invoiceTotal
+        };
+      });
+
+      const grandService = Number(sliced.reduce((s, r) => s + Number(r.serviceAmount || 0), 0).toFixed(2));
+      const grandFuel = Number(sliced.reduce((s, r) => s + Number(r.fuelSurchargeAmount || 0), 0).toFixed(2));
+      const grandTotal = Number(sliced.reduce((s, r) => s + Number(r.invoiceTotal || 0), 0).toFixed(2));
+      const fuelPctValues = sliced
+        .map((r) => r.fuelSurchargePercentNum)
+        .filter((v): v is number => typeof v === 'number' && !Number.isNaN(v));
+      const avgFuelRatePercent =
+        fuelPctValues.length > 0
+          ? Number((fuelPctValues.reduce((s, v) => s + v, 0) / fuelPctValues.length).toFixed(2))
+          : null;
+
+      const uniqueServices = Array.from(
+        new Set(
+          sliced
+            .flatMap((r) => String(r.services || '').split(','))
+            .map((s) => s.trim())
+            .filter((s) => s && s !== '—')
+        )
+      );
+
+      const companyFilter = spec.filters.find((f) => f.field === 'companyName');
+      const scopeLabel = companyFilter ? String(companyFilter.value) : 'Selected Invoices';
+      const formatMoney = (n: number) =>
+        `$${n.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+      listHumanSummary = `Showing ${sliced.length} invoice${sliced.length === 1 ? '' : 's'} for ${scopeLabel}.`;
+      listInsights = `${sliced.length} invoice${sliced.length === 1 ? '' : 's'} totaled ${formatMoney(grandTotal)}${avgFuelRatePercent !== null ? ` with an average fuel surcharge rate of ${avgFuelRatePercent.toFixed(2)}%` : ''}.`;
+      invoiceSummary = {
+        title: `${scopeLabel} — Billing Summary`,
+        subtitle: `${sliced.length} invoice${sliced.length === 1 ? '' : 's'}`,
+        serviceTotal: grandService,
+        fuelTotal: grandFuel,
+        avgFuelRatePercent,
+        grandTotal,
+        uniqueServices
+      };
+    }
+
     const columns = selectOrderedColumns(spec.collection, sliced);
 
     return NextResponse.json({
       spec,
-      humanSummary: `${spec.humanSummary} — Showing ${sliced.length} result(s)`,
-      insights:
-        spec.insights ||
-        `Retrieved ${sliced.length} record(s) from ${spec.collection}. Click any row to inspect the full profile.`,
+      humanSummary: listHumanSummary,
+      insights: listInsights,
+      ...(invoiceSummary ? { invoiceSummary } : {}),
       chartType: 'table',
       suggestedFollowUps: spec.suggestedFollowUps || [
         'Group these results by status',
