@@ -59,15 +59,11 @@ export async function PUT(request: Request, { params }: { params: Promise<{ inte
       }
 
       const db = adminApp.firestore();
-      let docRef = db.collection('operators').doc(internalId);
+      const docRef = db.collection('operators').doc(internalId);
       const docSnap = await docRef.get();
 
       if (!docSnap.exists) {
-        const querySnap = await db.collection('operators').where('internalId', '==', internalId).limit(1).get();
-        if (querySnap.empty) {
-          return NextResponse.json({ success: false, message: 'Operator not found' }, { status: 404 });
-        }
-        docRef = querySnap.docs[0].ref;
+        return NextResponse.json({ success: false, message: 'Operator not found' }, { status: 404 });
       }
 
       await docRef.update(updateData);

@@ -48,30 +48,6 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    // Fallback search by internalid / internalId
-    let querySnap = await db.collection('companies').where('internalid', '==', companyId).limit(1).get();
-    if (querySnap.empty && !isNaN(Number(companyId))) {
-      querySnap = await db.collection('companies').where('internalid', '==', Number(companyId)).limit(1).get();
-    }
-    if (querySnap.empty) {
-      querySnap = await db.collection('companies').where('internalId', '==', companyId).limit(1).get();
-    }
-
-    if (!querySnap.empty) {
-      const matchedDoc = querySnap.docs[0];
-      const data = matchedDoc.data();
-      return NextResponse.json({
-        success: true,
-        exists: true,
-        company: {
-          id: matchedDoc.id,
-          companyName: data?.companyName || data?.name || '',
-          internalid: data?.internalid || data?.internalId || '',
-          status: data?.status || ''
-        }
-      });
-    }
-
     return NextResponse.json({
       success: true,
       exists: false,

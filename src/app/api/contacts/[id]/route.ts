@@ -33,28 +33,6 @@ async function resolveParentRef(db: any, parentId: string, parentType: string = 
     return { parentRef: initialRef, parentSnap: initialSnap, parentCollection: initialCollection };
   }
 
-  // Fallback 1: Check alternate collection (e.g. if lead was converted to company)
-  const altCollection = initialCollection === 'leads' ? 'companies' : 'leads';
-  const altRef = db.collection(altCollection).doc(parentId);
-  const altSnap = await altRef.get();
-  if (altSnap.exists) {
-    return { parentRef: altRef, parentSnap: altSnap, parentCollection: altCollection };
-  }
-
-  // Fallback 2: Check by netsuiteId field in 'leads'
-  const leadNsSnap = await db.collection('leads').where('netsuiteId', '==', String(parentId)).limit(1).get();
-  if (!leadNsSnap.empty) {
-    const docSnap = leadNsSnap.docs[0];
-    return { parentRef: docSnap.ref, parentSnap: docSnap, parentCollection: 'leads' };
-  }
-
-  // Fallback 3: Check by netsuiteId field in 'companies'
-  const compNsSnap = await db.collection('companies').where('netsuiteId', '==', String(parentId)).limit(1).get();
-  if (!compNsSnap.empty) {
-    const docSnap = compNsSnap.docs[0];
-    return { parentRef: docSnap.ref, parentSnap: docSnap, parentCollection: 'companies' };
-  }
-
   return { parentRef: null, parentSnap: null, parentCollection: initialCollection };
 }
 

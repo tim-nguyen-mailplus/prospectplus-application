@@ -7,6 +7,7 @@ import { areSameServiceItem, deduplicateCompanyServices, resolveCanonicalService
 import { logActivityServer } from '@/services/firebase-server';
 import { logExternalApiRequest } from '@/lib/external-api-logger';
 import { guardAgainstRecentServiceChangeOverwrite } from '@/lib/netsuite-status-guard';
+import { recordServiceSnapshotServer } from '@/lib/service-snapshot-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -144,74 +145,24 @@ async function handleUpdateServices(
       ? 'merge'
       : defaultMode;
 
-  // Resolve company document ID (supports doc ID, internalid, internalId, prospectPlusId)
-  let companyDocId = rawCompanyId;
-  let companyRef = db.collection('companies').doc(companyDocId);
-  let companySnap = await companyRef.get();
+  // Strict lookup by companies document ID only
+  const companyDocId = String(rawCompanyId).trim();
+  const companyRef = db.collection('companies').doc(companyDocId);
+  const companySnap = await companyRef.get();
 
   if (!companySnap.exists) {
-    let querySnap = await db.collection('companies').where('internalid', '==', rawCompanyId).limit(1).get();
-    if (querySnap.empty && !isNaN(Number(rawCompanyId))) {
-      querySnap = await db.collection('companies').where('internalid', '==', Number(rawCompanyId)).limit(1).get();
-    }
-    if (querySnap.empty) {
-      querySnap = await db.collection('companies').where('internalId', '==', rawCompanyId).limit(1).get();
-    }
-    if (querySnap.empty) {
-      querySnap = await db.collection('companies').where('prospectPlusId', '==', rawCompanyId).limit(1).get();
-    }
-
-    if (!querySnap.empty) {
-      companyDocId = querySnap.docs[0].id;
-      companyRef = db.collection('companies').doc(companyDocId);
-      companySnap = querySnap.docs[0];
-    } else {
-      // Try searching leads collection if company doc is not found
-      let leadRef = db.collection('leads').doc(rawCompanyId);
-      let leadSnap = await leadRef.get();
-      if (!leadSnap.exists) {
-        let leadQuerySnap = await db.collection('leads').where('internalid', '==', rawCompanyId).limit(1).get();
-        if (leadQuerySnap.empty && !isNaN(Number(rawCompanyId))) {
-          leadQuerySnap = await db.collection('leads').where('internalid', '==', Number(rawCompanyId)).limit(1).get();
-        }
-        if (leadQuerySnap.empty) {
-          leadQuerySnap = await db.collection('leads').where('internalId', '==', rawCompanyId).limit(1).get();
-        }
-        if (!leadQuerySnap.empty) {
-          companyDocId = leadQuerySnap.docs[0].id;
-          companyRef = db.collection('companies').doc(companyDocId);
-          companySnap = await companyRef.get();
-          if (!companySnap.exists) {
-            // Document is in leads, use leads ref as target
-            companyRef = db.collection('leads').doc(companyDocId);
-            companySnap = leadQuerySnap.docs[0];
-          }
-        }
-      } else {
-        companyDocId = leadSnap.id;
-        companyRef = db.collection('companies').doc(companyDocId);
-        companySnap = await companyRef.get();
-        if (!companySnap.exists) {
-          companyRef = db.collection('leads').doc(companyDocId);
-          companySnap = leadSnap;
-        }
-      }
-
-      if (!companySnap.exists) {
-        await logExternalApiRequest({
-          req,
-          route: '/api/v1/companies/[id]/services',
-          companyId: rawCompanyId,
-          body,
-          statusCode: 404,
-          outcome: `Company document not found for ID: ${rawCompanyId}`,
-        });
-        return NextResponse.json(
-          { success: false, message: `Company document not found for ID: ${rawCompanyId}` },
-          { status: 404 }
-        );
-      }
-    }
+    await logExternalApiRequest({
+      req,
+      route: '/api/v1/companies/[id]/services',
+      companyId: companyDocId,
+      body,
+      statusCode: 404,
+      outcome: `Company document not found for ID: ${companyDocId}`,
+    });
+    return NextResponse.json(
+      { success: false, message: `Company document not found for ID: ${companyDocId}` },
+      { status: 404 }
+    );
   }
 
   const existingData = companySnap.data() || {};
@@ -326,9 +277,21 @@ async function handleUpdateServices(
   if (existingData?.customerStatus === 'Service Change Requested') {
     primaryUpdates.customerStatus = 'Signed';
   }
+  const targetCollection = companyRef.path.startsWith('leads/') ? 'leads' : 'companies';
+  await recordServiceSnapshotServer({
+    companyId: companyDocId,
+    collection: targetCollection,
+    source: 'External API',
+    route: '/api/companies/[id]/services',
+    method: req.method,
+    mode,
+    beforeDoc: existingData,
+    afterServices: finalServices,
+    afterMrr: calculatedMrr,
+  });
+
   await companyRef.update(primaryUpdates);
 
-  const targetCollection = companyRef.path.startsWith('leads/') ? 'leads' : 'companies';
   const serviceNames = finalServices.map((s: any) => s.name).filter(Boolean).join(', ');
   logActivityServer(companyDocId, targetCollection, {
     type: 'Update',

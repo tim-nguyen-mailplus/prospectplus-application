@@ -543,7 +543,7 @@ export async function GET(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const body = await request.json();
-    const { requestId, leadId: bodyLeadId, requestType: bodyRequestType, action, notes, requestedServices, effectiveDate, serviceChangeCategories, userDisplayName = 'Staff User' } = body;
+    const { requestId, leadId: bodyLeadId, prospectPlusId: bodyProspectPlusId, requestType: bodyRequestType, action, notes, requestedServices, effectiveDate, serviceChangeCategories, userDisplayName = 'Staff User' } = body;
 
     if (!requestId) {
       return NextResponse.json({ success: false, error: 'requestId is required' }, { status: 400 });
@@ -577,20 +577,47 @@ export async function PATCH(request: Request) {
     const nowIso = new Date().toISOString();
 
     if (action === 'cancel') {
-      const targetId = leadId || reqData.prospectPlusId || '';
+      const candidateIds = Array.from(
+        new Set(
+          [
+            leadId,
+            bodyLeadId,
+            reqData.prospectPlusId,
+            bodyProspectPlusId,
+            isDocFallback ? String(requestId).replace(/^doc-/, '') : '',
+          ]
+            .map((v) => (v ? String(v).trim() : ''))
+            .filter(Boolean)
+        )
+      );
+      const targetId = candidateIds[0] || '';
 
       if (isCancelRequestType) {
         // 1. Fetch company / lead docs and any matching cancellation docs in cs_requests / cancellations
-        const compRef = targetId ? db.collection('companies').doc(targetId) : null;
-        const leadRef = targetId ? db.collection('leads').doc(targetId) : null;
-        const [compSnap, leadSnap, pendingCsSnap, pendingCancelSnap, linkedCancelSnap] = await Promise.all([
-          compRef ? compRef.get() : Promise.resolve(null),
-          leadRef ? leadRef.get() : Promise.resolve(null),
-          targetId ? db.collection('cs_requests').where('leadId', '==', targetId).get() : Promise.resolve(null),
-          targetId ? db.collection('cancellations').where('leadId', '==', targetId).get() : Promise.resolve(null),
+        const [compSnaps, leadSnaps, csSnapList, cancelSnapList, linkedCancelSnap] = await Promise.all([
+          Promise.all(candidateIds.map((id) => db.collection('companies').doc(id).get())),
+          Promise.all(candidateIds.map((id) => db.collection('leads').doc(id).get())),
+          Promise.all(
+            candidateIds.flatMap((id) => [
+              db.collection('cs_requests').where('leadId', '==', id).get(),
+              db.collection('cs_requests').where('prospectPlusId', '==', id).get(),
+            ])
+          ),
+          Promise.all(
+            candidateIds.flatMap((id) => [
+              db.collection('cancellations').where('leadId', '==', id).get(),
+              db.collection('cancellations').where('prospectPlusId', '==', id).get(),
+            ])
+          ),
           !isDocFallback ? db.collection('cancellations').where('csRequestId', '==', requestId).get() : Promise.resolve(null),
         ]);
 
+        const existingDocSnaps = [
+          ...compSnaps.filter((s) => s.exists),
+          ...leadSnaps.filter((s) => s.exists),
+        ];
+        const compSnap = compSnaps.find((s) => s.exists) || null;
+        const leadSnap = leadSnaps.find((s) => s.exists) || null;
         const fallbackDocData = (compSnap?.exists ? compSnap.data() : null) || (leadSnap?.exists ? leadSnap.data() : null) || {};
 
         // 2. Capture full cancellation request details for Activity History before deleting
@@ -623,31 +650,36 @@ export async function PATCH(request: Request) {
         if (notes) detailLines.push(`Withdrawal Reason: ${notes}`);
         const actNote = detailLines.join('\n');
 
-        // 3. Delete the cancellation request doc(s) from cs_requests and cancellations
+        // 3. Delete the cancellation request doc(s) from cs_requests and cancellations (preserve historical 'Saved' records)
         const docsToDelete = new Map<string, FirebaseFirestore.DocumentReference>();
         if (reqSnap?.exists) {
           docsToDelete.set(`${reqRef.parent.id}/${reqRef.id}`, reqRef);
         }
-        for (const d of [
-          ...(pendingCsSnap?.docs || []),
-          ...(pendingCancelSnap?.docs || []),
+        const allMatchedDocs = [
+          ...csSnapList.flatMap((s) => s.docs),
+          ...cancelSnapList.flatMap((s) => s.docs),
           ...(linkedCancelSnap?.docs || []),
-        ]) {
+        ];
+        for (const d of allMatchedDocs) {
           const dData = d.data();
           const dType = dData.requestType || (d.ref.parent.id === 'cancellations' ? 'cancellation' : '');
-          const isPendingStatus = !dData.status || ['Pending', 'In Review', 'In Progress', 'Save Stage'].includes(dData.status);
-          if (d.id === requestId || dData.csRequestId === requestId || (dType === 'cancellation' && isPendingStatus)) {
+          const dStatus = String(dData.status || '').trim();
+          if (dStatus === 'Saved') continue;
+          if (d.id === requestId || dData.csRequestId === requestId || dType === 'cancellation') {
             docsToDelete.set(`${d.ref.parent.id}/${d.id}`, d.ref);
           }
         }
         await Promise.all(Array.from(docsToDelete.values()).map((ref) => ref.delete()));
 
         // 4. Delete all cancellation request fields on company / lead docs and normalize status
-        for (const snap of [compSnap, leadSnap]) {
-          if (snap && snap.exists) {
+        const updatedDocPaths = new Set<string>();
+        for (const snap of existingDocSnaps) {
+          if (snap && snap.exists && !updatedDocPaths.has(snap.ref.path)) {
+            updatedDocPaths.add(snap.ref.path);
             const docData = snap.data() || {};
             const docUpdates: Record<string, any> = {
               cancellationRequested: false,
+              cancellationReminderSent: false,
               cancellationReason: FieldValue.delete(),
               cancellationReasonId: FieldValue.delete(),
               cancellationTheme: FieldValue.delete(),
@@ -658,6 +690,7 @@ export async function PATCH(request: Request) {
               cancellationNotes: FieldValue.delete(),
               cancellationDate: FieldValue.delete(),
               cancellationdate: FieldValue.delete(),
+              trueServiceCancellationDate: FieldValue.delete(),
               cancellationType: FieldValue.delete(),
               cancelledByFranchisee: FieldValue.delete(),
               isFranchiseeCancelled: FieldValue.delete(),
@@ -672,7 +705,7 @@ export async function PATCH(request: Request) {
               docData.customerStatus !== 'Lost Customer' &&
               docData.status !== 'Lost Customer' &&
               docData.statusReason &&
-              docData.statusReason === docData.cancellationReason
+              (docData.statusReason === docData.cancellationReason || docData.statusReason === reqReason)
             ) {
               docUpdates.statusReason = FieldValue.delete();
             }
@@ -693,7 +726,7 @@ export async function PATCH(request: Request) {
         }
 
         // 5. Store withdrawal & deleted request details in Activity History
-        const activityTargetRef = compSnap?.exists ? compRef : (leadSnap?.exists ? leadRef : null);
+        const activityTargetRef = compSnap?.exists ? compSnap.ref : (leadSnap?.exists ? leadSnap.ref : null);
         if (activityTargetRef) {
           await activityTargetRef.collection('activity').add({
             type: 'Update',

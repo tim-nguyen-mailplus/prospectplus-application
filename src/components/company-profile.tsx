@@ -794,6 +794,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
         body: JSON.stringify({
           requestId: pendingCancellationRequest.requestId,
           leadId: company.id,
+          prospectPlusId: company.prospectPlusId || '',
           requestType: 'cancellation',
           action: 'cancel',
           userDisplayName: userProfile?.displayName || userProfile?.email || 'Staff User',
@@ -804,6 +805,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
         throw new Error(data.error || 'Failed to withdraw cancellation request');
       }
       setActiveCancellationRequest(null);
+      setProcessedCancellationRecord(null);
       setCompany(prev => ({
         ...prev,
         cancellationRequested: false,
@@ -817,6 +819,11 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
         cancellationNotes: undefined,
         cancellationDate: undefined,
         cancellationdate: undefined,
+        trueServiceCancellationDate: undefined,
+        cancellationProcessedAt: undefined,
+        cancellationProcessedBy: undefined,
+        serviceCancelledOnDate: undefined,
+        serviceCancelledBy: undefined,
         cancellationType: undefined,
         scheduledCancellation: undefined,
         customerStatus: prev.customerStatus === 'Cancellation Requested' ? 'Signed' : prev.customerStatus,

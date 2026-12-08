@@ -26,16 +26,11 @@ export async function GET(
       return NextResponse.json({ success: false, message: 'Missing internalId parameter.' }, { status: 400 });
     }
 
-    let docRef = db.collection('partner_locations').doc(internalId);
-    let docSnap = await docRef.get();
+    const docRef = db.collection('partner_locations').doc(internalId);
+    const docSnap = await docRef.get();
 
     if (!docSnap.exists) {
-      const qSnap = await db.collection('partner_locations').where('internalId', '==', internalId).limit(1).get();
-      if (!qSnap.empty) {
-        docSnap = qSnap.docs[0];
-      } else {
-        return NextResponse.json({ success: false, message: `Partner location "${internalId}" not found.` }, { status: 404 });
-      }
+      return NextResponse.json({ success: false, message: `Partner location "${internalId}" not found.` }, { status: 404 });
     }
 
     return NextResponse.json({
@@ -76,17 +71,11 @@ async function handleUpdate(
 
     const parsedData = UpdatePartnerLocationSchema.parse(rawBody);
 
-    let docRef = db.collection('partner_locations').doc(internalId);
-    let docSnap = await docRef.get();
+    const docRef = db.collection('partner_locations').doc(internalId);
+    const docSnap = await docRef.get();
 
     if (!docSnap.exists) {
-      const qSnap = await db.collection('partner_locations').where('internalId', '==', internalId).limit(1).get();
-      if (!qSnap.empty) {
-        docRef = qSnap.docs[0].ref;
-        docSnap = qSnap.docs[0];
-      } else {
-        return NextResponse.json({ success: false, message: `Partner location "${internalId}" not found.` }, { status: 404 });
-      }
+      return NextResponse.json({ success: false, message: `Partner location "${internalId}" not found.` }, { status: 404 });
     }
 
     const updatePayload: Record<string, any> = Object.fromEntries(
@@ -144,17 +133,11 @@ export async function DELETE(
       return NextResponse.json({ success: false, message: 'Missing internalId parameter.' }, { status: 400 });
     }
 
-    let docRef = db.collection('partner_locations').doc(internalId);
-    let docSnap = await docRef.get();
+    const docRef = db.collection('partner_locations').doc(internalId);
+    const docSnap = await docRef.get();
 
     if (!docSnap.exists) {
-      const qSnap = await db.collection('partner_locations').where('internalId', '==', internalId).limit(1).get();
-      if (!qSnap.empty) {
-        docRef = qSnap.docs[0].ref;
-        docSnap = qSnap.docs[0];
-      } else {
-        return NextResponse.json({ success: false, message: `Partner location "${internalId}" not found.` }, { status: 404 });
-      }
+      return NextResponse.json({ success: false, message: `Partner location "${internalId}" not found.` }, { status: 404 });
     }
 
     await docRef.delete();

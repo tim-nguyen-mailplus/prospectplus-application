@@ -22,31 +22,9 @@ export const dynamic = 'force-dynamic';
 const db = getFirestore(adminApp);
 
 async function resolveCompanyRecord(rawCompanyId: string) {
-  let companyDocId = rawCompanyId;
-  let collectionName: 'companies' | 'leads' = 'companies';
-  let companyDoc = await db.collection('companies').doc(companyDocId).get();
-
-  if (!companyDoc.exists) {
-    let querySnap = await db.collection('companies').where('internalid', '==', rawCompanyId).limit(1).get();
-    if (querySnap.empty && !isNaN(Number(rawCompanyId))) {
-      querySnap = await db.collection('companies').where('internalid', '==', Number(rawCompanyId)).limit(1).get();
-    }
-    if (querySnap.empty) {
-      querySnap = await db.collection('companies').where('internalId', '==', rawCompanyId).limit(1).get();
-    }
-    if (!querySnap.empty) {
-      companyDoc = querySnap.docs[0];
-      companyDocId = companyDoc.id;
-    } else {
-      const leadDoc = await db.collection('leads').doc(rawCompanyId).get();
-      if (leadDoc.exists) {
-        companyDoc = leadDoc;
-        companyDocId = leadDoc.id;
-        collectionName = 'leads';
-      }
-    }
-  }
-
+  const companyDocId = String(rawCompanyId).trim();
+  const collectionName = 'companies' as const;
+  const companyDoc = await db.collection(collectionName).doc(companyDocId).get();
   return { companyDoc, companyDocId, collectionName };
 }
 
@@ -54,33 +32,8 @@ async function resolveInvoiceDoc(
   invoicesRef: FirebaseFirestore.CollectionReference,
   rawInvoiceId: string
 ) {
-  let targetInvoiceDocId = rawInvoiceId;
-  let invoiceDoc = await invoicesRef.doc(targetInvoiceDocId).get();
-
-  if (!invoiceDoc.exists) {
-    const cleanTarget = rawInvoiceId.replace(/^#/, '').trim().toLowerCase();
-    const allSnap = await invoicesRef.get();
-    const matchedDoc = allSnap.docs.find((d) => {
-      const data = d.data() || {};
-      const candidates = [
-        d.id,
-        data.invoiceInternalID,
-        data.invoiceDocumentID,
-        data.documentId,
-        data.invoiceNum,
-        data.id,
-      ];
-      return candidates.some(
-        (c) => c != null && String(c).replace(/^#/, '').trim().toLowerCase() === cleanTarget
-      );
-    });
-
-    if (matchedDoc) {
-      targetInvoiceDocId = matchedDoc.id;
-      invoiceDoc = matchedDoc;
-    }
-  }
-
+  const targetInvoiceDocId = String(rawInvoiceId).trim();
+  const invoiceDoc = await invoicesRef.doc(targetInvoiceDocId).get();
   return { invoiceDoc, targetInvoiceDocId };
 }
 
@@ -714,47 +667,15 @@ export async function DELETE(
 
     let companyFound = false;
 
-    // Resolve company document ID if provided
+    // Strict lookup by companies document ID only
     if (rawCompanyId && rawCompanyId !== 'any') {
-      let resolvedCompanyId = rawCompanyId;
-      let compDoc = await db.collection('companies').doc(rawCompanyId).get();
-      if (!compDoc.exists) {
-        let querySnap = await db
-          .collection('companies')
-          .where('internalid', '==', rawCompanyId)
-          .limit(1)
-          .get();
-        if (querySnap.empty && !isNaN(Number(rawCompanyId))) {
-          querySnap = await db
-            .collection('companies')
-            .where('internalid', '==', Number(rawCompanyId))
-            .limit(1)
-            .get();
-        }
-        if (querySnap.empty) {
-          querySnap = await db
-            .collection('companies')
-            .where('internalId', '==', rawCompanyId)
-            .limit(1)
-            .get();
-        }
-        if (!querySnap.empty) {
-          resolvedCompanyId = querySnap.docs[0].id;
-          compDoc = querySnap.docs[0];
-        }
-      }
-
+      const resolvedCompanyId = String(rawCompanyId).trim();
+      const compDoc = await db.collection('companies').doc(resolvedCompanyId).get();
       if (compDoc.exists) {
         companyFound = true;
-      } else {
-        const leadDoc = await db.collection('leads').doc(resolvedCompanyId).get();
-        if (leadDoc.exists) {
-          companyFound = true;
-        }
       }
 
       await deleteFromSubcollection('companies', resolvedCompanyId);
-      await deleteFromSubcollection('leads', resolvedCompanyId);
 
       // Also check linked special account if this is a Secure Cash Parent account
       const linkedSpecialId = String(compDoc.data()?.linkedSpecialAccountId || '').trim();

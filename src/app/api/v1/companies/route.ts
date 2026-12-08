@@ -146,18 +146,12 @@ export async function POST(req: NextRequest) {
     const internalid = rawInternalId !== undefined ? String(rawInternalId).trim() : undefined;
     const entityId = (body.entityId || body.customerEntityId || '').trim();
 
-    // Check if target company doc already exists if internalid is provided
-    let targetDocId = body.id || internalid;
+    // Strict lookup by document ID only
+    const targetDocId = body.id || internalid;
     let existingDoc: FirebaseFirestore.DocumentSnapshot | null = null;
 
     if (targetDocId) {
       existingDoc = await db.collection('companies').doc(targetDocId).get();
-    } else if (internalid) {
-      const qSnap = await db.collection('companies').where('internalid', '==', internalid).limit(1).get();
-      if (!qSnap.empty) {
-        existingDoc = qSnap.docs[0];
-        targetDocId = existingDoc.id;
-      }
     }
 
     if (existingDoc && existingDoc.exists && body.allowUpsert !== true) {

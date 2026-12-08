@@ -11,6 +11,7 @@ import {
   isLocalMilePendingStatus,
   isProtectedFromLocalMilePending,
 } from '@/lib/netsuite-status-guard';
+import { recordServiceSnapshotServer } from '@/lib/service-snapshot-server';
 
 const db = getFirestore(adminApp);
 const API_KEY = process.env.PROSPECTPLUS_API_KEY;
@@ -201,6 +202,19 @@ export async function PATCH(
     }
 
     // Perform update
+    if (Array.isArray(updateData.services)) {
+      await recordServiceSnapshotServer({
+        companyId: leadId,
+        collection: 'leads',
+        source: 'NetSuite API',
+        route: '/api/leads/[id]',
+        method: req.method,
+        beforeDoc: existingData,
+        afterServices: updateData.services,
+        afterMrr: typeof updateData.mrr === 'number' ? updateData.mrr : undefined,
+      });
+    }
+
     await leadRef.update(updateData);
 
     // If lead is marked as Lost via API, deactivate customer/ShipMate access in MailPlus

@@ -17,6 +17,8 @@ import {
 } from '@/lib/netsuite-status-mismatch-alert';
 import { changeMailPlusCustomerCompanyNameOnServer } from '@/services/mailplus-customer-deactivation-server';
 import { logExternalApiRequest } from '@/lib/external-api-logger';
+import { recordServiceSnapshotServer } from '@/lib/service-snapshot-server';
+import { recordDocumentRevision } from '@/lib/document-revision-server';
 import type { Lead } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -249,6 +251,30 @@ async function handleUpdate(
           ...updatePayload,
           id: leadId
         });
+
+        await recordDocumentRevision({
+          collection: collectionName,
+          docId: leadId,
+          beforeData: lead,
+          updatePayload,
+          route: `/api/v1/companies/${cleanId}`,
+          method: req.method,
+          source: 'external_api',
+          actor: 'External API',
+        });
+
+        if (Array.isArray(updatePayload.services)) {
+          await recordServiceSnapshotServer({
+            companyId: leadId,
+            collection: collectionName,
+            source: 'External API',
+            route: '/api/v1/companies/[id]',
+            method: req.method,
+            beforeDoc: lead,
+            afterServices: updatePayload.services,
+            afterMrr: typeof updatePayload.mrr === 'number' ? updatePayload.mrr : undefined,
+          });
+        }
 
         await docRef.update(updatePayload);
 

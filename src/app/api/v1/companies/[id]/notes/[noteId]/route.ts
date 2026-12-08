@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { validateExternalApiKey } from '@/lib/external-api-auth';
-import { findLeadByIdOrInternalId } from '@/lib/lead-lookup';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,12 +25,14 @@ export async function PATCH(
       return NextResponse.json({ success: false, message: 'Missing parent id or noteId.' }, { status: 400 });
     }
 
-    const lookup = await findLeadByIdOrInternalId(rawId);
-    if (!lookup) {
-      return NextResponse.json({ success: false, message: `Company or Lead "${rawId}" not found.` }, { status: 404 });
+    const cleanId = String(rawId || '').trim();
+    const compSnap = await db.collection('companies').doc(cleanId).get();
+    if (!compSnap.exists) {
+      return NextResponse.json({ success: false, message: `Company "${cleanId}" not found.` }, { status: 404 });
     }
 
-    const { leadId, collectionName } = lookup;
+    const leadId = compSnap.id;
+    const collectionName = 'companies';
     const noteRef = db.collection(collectionName).doc(leadId).collection('notes').doc(noteId);
     const noteSnap = await noteRef.get();
 
@@ -94,12 +95,14 @@ export async function DELETE(
       return NextResponse.json({ success: false, message: 'Missing parent id or noteId.' }, { status: 400 });
     }
 
-    const lookup = await findLeadByIdOrInternalId(rawId);
-    if (!lookup) {
-      return NextResponse.json({ success: false, message: `Company or Lead "${rawId}" not found.` }, { status: 404 });
+    const cleanId = String(rawId || '').trim();
+    const compSnap = await db.collection('companies').doc(cleanId).get();
+    if (!compSnap.exists) {
+      return NextResponse.json({ success: false, message: `Company "${cleanId}" not found.` }, { status: 404 });
     }
 
-    const { leadId, collectionName } = lookup;
+    const leadId = compSnap.id;
+    const collectionName = 'companies';
     const noteRef = db.collection(collectionName).doc(leadId).collection('notes').doc(noteId);
     const noteSnap = await noteRef.get();
 

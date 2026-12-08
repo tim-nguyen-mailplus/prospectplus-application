@@ -36,28 +36,16 @@ export async function GET(
       );
     }
 
-    // Resolve company document ID (supports doc ID or internalid)
-    let companyDocId = rawCompanyId;
-    let companyDoc = await db.collection('companies').doc(companyDocId).get();
+    // Strict lookup by companies document ID only
+    const companyDocId = String(rawCompanyId).trim();
+    const companyDoc = await db.collection('companies').doc(companyDocId).get();
 
     if (!companyDoc.exists) {
-      let querySnap = await db.collection('companies').where('internalid', '==', rawCompanyId).limit(1).get();
-      if (querySnap.empty && !isNaN(Number(rawCompanyId))) {
-        querySnap = await db.collection('companies').where('internalid', '==', Number(rawCompanyId)).limit(1).get();
-      }
-      if (querySnap.empty) {
-        querySnap = await db.collection('companies').where('internalId', '==', rawCompanyId).limit(1).get();
-      }
-
-      if (!querySnap.empty) {
-        companyDocId = querySnap.docs[0].id;
-      } else {
-        return NextResponse.json({
-          success: true,
-          exists: false,
-          message: 'Company not found'
-        });
-      }
+      return NextResponse.json({
+        success: true,
+        exists: false,
+        message: 'Company not found'
+      });
     }
 
     const invoicesRef = db.collection('companies').doc(companyDocId).collection('invoices');
@@ -69,24 +57,6 @@ export async function GET(
         success: true,
         exists: true,
         invoice: { id: docDirect.id, ...docDirect.data() }
-      });
-    }
-
-    // 2. Query check by invoiceNum, invoiceDocumentID, or documentId
-    let qSnap = await invoicesRef.where('invoiceNum', '==', invoiceId).limit(1).get();
-    if (qSnap.empty) {
-      qSnap = await invoicesRef.where('invoiceDocumentID', '==', invoiceId).limit(1).get();
-    }
-    if (qSnap.empty) {
-      qSnap = await invoicesRef.where('documentId', '==', invoiceId).limit(1).get();
-    }
-
-    if (!qSnap.empty) {
-      const docMatch = qSnap.docs[0];
-      return NextResponse.json({
-        success: true,
-        exists: true,
-        invoice: { id: docMatch.id, ...docMatch.data() }
       });
     }
 

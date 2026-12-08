@@ -14,6 +14,7 @@ import { SpecialCustomerBanner } from '@/components/special-customer-banner'
 import { isSpecialCustomer, resolveSpecialCustomerInfo, getSpecialCustomerPrefix } from '@/lib/special-customer-utils'
 import { extractCancellationAttachments, getScheduledCancellationFinishInfo, isScheduledCancellationActive } from '@/lib/scheduled-cancellation-helper'
 import { RetentionHistoryCard } from '@/components/customer-success/retention-history-card'
+import { LeadHistoryTab } from '@/components/lead-history-tab'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, Legend } from 'recharts'
 import Link from 'next/link'
 import {
@@ -497,7 +498,6 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [selectedShipMateJob, setSelectedShipMateJob] = useState<any | null>(null);
   const [shipMateSearchQuery, setShipMateSearchQuery] = useState<string>('');
   const [shipMateStatusFilter, setShipMateStatusFilter] = useState<string>('all');
-  const [historyFilter, setHistoryFilter] = useState<'all' | 'notes' | 'calls' | 'activity' | 'emails' | 'bucket'>('all');
   const [fuelHistoryTimeline, setFuelHistoryTimeline] = useState<ResolvedMonthlyFuelSurcharge[]>([]);
   const [fuelHistoryLoading, setFuelHistoryLoading] = useState<boolean>(false);
   const [fuelHistoryError, setFuelHistoryError] = useState<string | null>(null);
@@ -934,6 +934,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         body: JSON.stringify({
           requestId: pendingCancellationRequest.requestId,
           leadId: lead.id,
+          prospectPlusId: (lead as any).prospectPlusId || '',
           requestType: 'cancellation',
           action: 'cancel',
           userDisplayName: userProfile?.displayName || userProfile?.email || 'Staff User',
@@ -944,6 +945,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         throw new Error(data.error || 'Failed to withdraw cancellation request');
       }
       setActiveCancellationRequest(null);
+      setProcessedCancellationRecord(null);
       setLead(prev => ({
         ...prev,
         cancellationRequested: false,
@@ -957,6 +959,11 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         cancellationNotes: undefined,
         cancellationDate: undefined,
         cancellationdate: undefined,
+        trueServiceCancellationDate: undefined,
+        cancellationProcessedAt: undefined,
+        cancellationProcessedBy: undefined,
+        serviceCancelledOnDate: undefined,
+        serviceCancelledBy: undefined,
         cancellationType: undefined,
         scheduledCancellation: undefined,
         customerStatus: prev.customerStatus === 'Cancellation Requested' ? 'Signed' : prev.customerStatus,
@@ -11816,446 +11823,38 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                   </Card>
                 )}
               </TabsContent>
-              <TabsContent value="history" className="flex flex-col gap-5 mt-0">
-                {/* Interactive History Filter Pill Bar */}
-                <div className="bg-white dark:bg-card p-2 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {[
-                      { id: 'all', label: 'All History', icon: History, count: sortedNotes.length + callHistory.length + pendingCalls.length + sortedActivities.length + sortedEmails.length + (lead.bucketHistory?.length || 0) },
-                      { id: 'notes', label: 'Notes', icon: ClipboardEdit, count: sortedNotes.length },
-                      { id: 'calls', label: 'Calls', icon: Phone, count: callHistory.length + pendingCalls.length },
-                      { id: 'activity', label: 'Activity', icon: ActivityIcon, count: sortedActivities.length },
-                      { id: 'emails', label: 'Emails', icon: Mail, count: sortedEmails.length },
-                      { id: 'bucket', label: 'Bucket Moves', icon: Move, count: lead.bucketHistory?.length || 0 },
-                    ].map((item) => {
-                      const IconComp = item.icon;
-                      const isActive = historyFilter === item.id;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => setHistoryFilter(item.id as any)}
-                          className={cn(
-                            "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer",
-                            isActive
-                              ? "bg-[#095c7b] text-white shadow-2xs"
-                              : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/80"
-                          )}
-                        >
-                          <IconComp className="w-3.5 h-3.5 shrink-0" />
-                          <span>{item.label}</span>
-                          <span className={cn(
-                            "px-1.5 py-0.2 rounded-full text-[10px] font-bold",
-                            isActive ? "bg-white/20 text-white" : "bg-slate-100 text-slate-600"
-                          )}>
-                            {item.count}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {(historyFilter === 'all' || historyFilter === 'notes') && (
-                  <Card className="border-slate-200/80 shadow-xs">
-                    <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between space-y-0">
-                      <CardTitle className="flex items-center gap-2 text-base font-bold text-slate-900">
-                        <ClipboardEdit className="w-4 h-4 text-[#095c7b]" />
-                        Notes
-                        <Badge variant="secondary" className="ml-1 bg-slate-100 text-slate-700 font-bold text-xs px-2 py-0">
-                          {sortedNotes.length}
-                        </Badge>
-                      </CardTitle>
-                      <Button variant="outline" size="sm" className="h-7 text-xs font-medium" onClick={() => setIsLogNoteOpen(true)}>
-                        <Plus className="w-3.5 h-3.5 mr-1" /> Add Note
-                      </Button>
-                    </CardHeader>
-                    <CardContent className="pt-5 space-y-3">
-                      {sortedNotes.map(note => (
-                        <div key={note.id} className="text-sm border-l-2 pl-4 py-1.5 border-[#095c7b]/40 bg-slate-50/50 rounded-r-lg pr-3 flex justify-between items-start group">
-                          <div className="space-y-1 pr-4 flex-1">
-                            <p className="whitespace-pre-wrap text-slate-800">{note.content}</p>
-                            <div className="flex flex-wrap items-center gap-2 mt-1">
-                              <p className="text-xs text-muted-foreground">
-                                {safeFormatDate(note.date, 'PPpp')} by <span className="font-medium text-slate-700">{note.author}</span>
-                              </p>
-                              {(note as any).enquiryId && (
-                                <Link
-                                  href={`/admin/accounts-enquiries?enquiryId=${encodeURIComponent(String((note as any).enquiryId))}`}
-                                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[#095c7b] hover:underline bg-sky-50 border border-sky-200 rounded px-1.5 py-0.5"
-                                >
-                                  <ExternalLink className="h-3 w-3" />
-                                  View Accounts Enquiry
-                                </Link>
-                              )}
-                            </div>
-                          </div>
-                          {note.author === user?.displayName && (
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-7 w-7 text-slate-400 hover:text-slate-900 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
-                              onClick={() => handleStartEditNote(note)}
-                            >
-                              <Edit className="h-3.5 w-3.5" />
-                              <span className="sr-only">Edit note</span>
-                            </Button>
-                          )}
-                        </div>
-                      ))}
-                      {sortedNotes.length === 0 && <p className="text-sm text-muted-foreground text-center py-4">No notes found.</p>}
-                    </CardContent>
-                  </Card>
-                )}
-
-                {(historyFilter === 'all' || historyFilter === 'calls') && (
-                  <Card className="border-slate-200/80 shadow-xs">
-                    <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between space-y-0">
-                      <CardTitle className="flex items-center gap-2 text-base font-bold text-slate-900">
-                        <Phone className="w-4 h-4 text-[#095c7b]" />
-                        Calls
-                      </CardTitle>
-                      <Badge variant="secondary" className="font-semibold text-xs bg-slate-100 text-slate-700 border border-slate-200 flex items-center gap-1.5">
-                        <span>{uniqueCallIdsCount} Unique Call{uniqueCallIdsCount === 1 ? '' : 's'} (with Call ID)</span>
-                        {pendingCalls.length > 0 && (
-                          <span className="text-purple-700 font-medium bg-purple-50 px-1.5 py-0.5 rounded border border-purple-200">
-                            • {pendingCalls.length} Pending Sync
-                          </span>
-                        )}
-                      </Badge>
-                    </CardHeader>
-                    <CardContent className="pt-5 space-y-4">
-                      {pendingCalls.map(pCall => {
-                        const isDialpad = pCall.telephonyProvider === 'dialpad' || pCall.notes?.toLowerCase().includes('dialpad');
-                        return (
-                          <div key={pCall.id} className="p-3 rounded-lg border border-purple-200 bg-purple-50/50 dark:bg-purple-950/20 dark:border-purple-800 space-y-2">
-                            <div className="flex justify-between items-start gap-4">
-                              <div>
-                                <div className="flex items-center gap-2">
-                                  <Badge variant="outline" className="bg-purple-100 text-purple-800 border-purple-300 font-semibold text-[11px]">
-                                    {isDialpad ? 'Dialpad Call Initiated (Pending Sync)' : 'AirCall Call Initiated (Pending Sync)'}
-                                  </Badge>
-                                </div>
-                                <p className="font-medium text-foreground text-sm mt-1">{cleanCallNotes(pCall.notes)}</p>
-                                <div className="flex items-center gap-2 text-xs text-muted-foreground mt-0.5">
-                                  {pCall.author && <span>Performed by: {pCall.author}</span>}
-                                  {pCall.phoneNumber && <span>• Number: {pCall.phoneNumber}</span>}
-                                </div>
-                              </div>
-                              <span className="text-xs text-muted-foreground shrink-0 text-right">
-                                {safeFormatDate(pCall.date, 'PPpp')}
-                              </span>
-                            </div>
-                            {isDialpad && (
-                              <div className="flex items-center gap-2 pt-1">
-                                <Button
-                                  size="sm"
-                                  className="h-8 px-3 text-xs bg-purple-600 hover:bg-purple-700 text-white font-semibold inline-flex items-center gap-1.5 shadow-sm"
-                                  onClick={() => handleSyncDialpadCall(pCall.id, pCall.phoneNumber || lead.customerPhone || (lead as any).phone)}
-                                  disabled={syncingDialpadActivityId === pCall.id}
-                                >
-                                  {syncingDialpadActivityId === pCall.id ? (
-                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                  ) : (
-                                    <RefreshCw className="w-3.5 h-3.5" />
-                                  )}
-                                  Sync Call ID from Dialpad
-                                </Button>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-
-                      {callHistory.map(call => {
-                        const isDialpadCall = call.telephonyProvider === 'dialpad' || call.notes?.toLowerCase().includes('dialpad');
-                        const recordingAssetUrl = call.recordingAssetUrl || call.recordingUrl || (call as any).recording || (!isDialpadCall && call.callId ? `https://assets.aircall.io/calls/${call.callId}/recording/info` : undefined);
-                        const callStatus = call.telephonyStatus || call.aircallStatus || (call as any).status;
-                        return (
-                          <div key={call.id} className="text-sm border-b pb-3 last:border-b-0 space-y-2">
-                            <div className="flex justify-between items-start gap-4">
-                              <div>
-                                <p className="font-medium text-foreground">{cleanCallNotes(call.notes)}</p>
-                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground mt-1">
-                                  <span>{isDialpadCall ? 'Dialpad' : 'AirCall'} ID: <code className="bg-muted px-1.5 py-0.5 rounded font-mono text-[10px]">{call.callId}</code></span>
-                                  <span>Duration: {call.duration || '0s'}</span>
-                                  {callStatus && (
-                                    <span className="capitalize font-normal text-muted-foreground">
-                                      Status: <span className="font-medium text-foreground">{callStatus}</span>
-                                    </span>
-                                  )}
-                                  {call.event && (
-                                    <span className="text-muted-foreground">
-                                      Event: <span className="font-medium text-foreground">{call.event}</span>
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-                              <span className="text-xs text-muted-foreground shrink-0 text-right">
-                                {safeFormatDate(call.date, 'PPpp')}
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-2 pt-2">
-                              {recordingAssetUrl && (
-                                <Button
-                                  asChild
-                                  variant="outline"
-                                  size="sm"
-                                  className="h-8 px-3 text-xs border-blue-200 text-blue-700 hover:bg-blue-50/50 hover:text-blue-800 font-semibold"
-                                >
-                                  <a
-                                    href={recordingAssetUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                  >
-                                    <ExternalLink className="mr-1.5 h-3.5 w-3.5" />
-                                    Recording Link
-                                  </a>
-                                </Button>
-                              )}
-                              {call.callId && (() => {
-                                const callTranscript = transcripts.find(t => t.callId === call.callId);
-                                return (
-                                  <>
-                                    {callTranscript ? (
-                                      <Button
-                                        variant="outline"
-                                        size="sm"
-                                        className="h-8 px-3 text-xs border-emerald-200 text-emerald-700 hover:bg-emerald-50/50 hover:text-emerald-800 font-semibold"
-                                        onClick={() => { setSelectedTranscript(callTranscript); setIsViewerOpen(true); }}
-                                      >
-                                        <FileText className="mr-1.5 h-3.5 w-3.5" />
-                                        View Transcript
-                                      </Button>
-                                    ) : (
-                                      <Button
-                                        variant="outline"
-                                        size="sm"
-                                        className="h-8 px-3 text-xs border-violet-200 text-violet-700 hover:bg-violet-50/50 hover:text-violet-800 font-semibold disabled:opacity-50"
-                                        onClick={() => handleGetTranscriptForCall(call)}
-                                        disabled={fetchingTranscriptId === call.callId}
-                                      >
-                                        {fetchingTranscriptId === call.callId ? (
-                                          <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                                        ) : (
-                                          <Download className="mr-1.5 h-3.5 w-3.5" />
-                                        )}
-                                        Fetch Transcript
-                                      </Button>
-                                    )}
-                                  </>
-                                );
-                              })()}
-                              {canManageCallLink(userProfile, call, {
-                                isSuperAdmin,
-                                authEmail: user?.email,
-                                authUid: user?.uid,
-                              }) && (
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-8 px-3 text-xs border-slate-200 text-slate-700 hover:bg-slate-50 font-semibold"
-                                    onClick={() =>
-                                      setReassignCallTarget({
-                                        activityId: call.id,
-                                        callId: call.callId,
-                                        sourceCollection: isSignedOrWonCompany(lead) ? 'companies' : 'leads',
-                                        sourceId: lead.id,
-                                        currentName: lead.companyName || 'Unknown',
-                                        duration: call.duration,
-                                        date: call.date,
-                                        notes: call.notes,
-                                      })
-                                    }
-                                  >
-                                    <Move className="mr-1.5 h-3.5 w-3.5" />
-                                    Unlink / Reassign
-                                  </Button>
-                                )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                      {callHistory.length === 0 && pendingCalls.length === 0 && (
-                        <p className="text-sm text-muted-foreground text-center py-4">No calls found.</p>
-                      )}
-                    </CardContent>
-                  </Card>
-                )}
-
-                {(historyFilter === 'all' || historyFilter === 'activity') && (
-                  <Card className="border-slate-200/80 shadow-xs">
-                    <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between space-y-0">
-                      <CardTitle className="flex items-center gap-2 text-base font-bold text-slate-900">
-                        <ActivityIcon className="w-4 h-4 text-[#095c7b]" />
-                        Activity Log
-                        <Badge variant="secondary" className="ml-1 bg-slate-100 text-slate-700 font-bold text-xs px-2 py-0">
-                          {sortedActivities.length}
-                        </Badge>
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent className="pt-5 space-y-2.5">
-                      {sortedActivities.map(a => {
-                        const isCall = a.type === 'Call' && a.callId;
-                        const isDialpadAct = a.telephonyProvider === 'dialpad' || a.notes?.toLowerCase().includes('dialpad');
-                        const recordingAssetUrl = a.recordingAssetUrl || a.recordingUrl || (a as any).recording || (!isDialpadAct && a.callId ? `https://assets.aircall.io/calls/${a.callId}/recording/info` : undefined);
-                        const isInitiated = a.type === 'Call' && !a.callId && (a.notes?.includes('Initiated call') || a.aircallStatus === 'initiated' || a.telephonyStatus === 'initiated');
-                        return (
-                          <div key={a.id} className="text-xs flex flex-col sm:flex-row sm:justify-between border-b pb-2 last:border-b-0 gap-1 sm:gap-4">
-                            <div className="flex flex-col gap-0.5">
-                              <span className="font-medium text-foreground">{a.type === 'Call' ? cleanCallNotes(a.notes) : a.notes}</span>
-                              <div className="flex flex-wrap items-center gap-x-2 text-[10px] text-muted-foreground mt-0.5">
-                                {a.author && <span>Performed by: {a.author}</span>}
-                                {isInitiated && (
-                                  <>
-                                    <span>•</span>
-                                    <span
-                                      className={`inline-flex items-center text-[9px] font-medium px-1.5 py-0.5 rounded border ${isDialpadAct ? 'bg-purple-50 text-purple-700 border-purple-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}
-                                      title={`Call initiated client-side; awaiting ${isDialpadAct ? 'Dialpad' : 'AirCall'} webhook completion to attach Call ID`}
-                                    >
-                                      Initiated via {isDialpadAct ? 'Dialpad' : 'AirCall'} (Pending Webhook Sync)
-                                    </span>
-                                    {isDialpadAct && (
-                                      <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        className="h-5 px-1.5 text-[10px] text-purple-700 hover:text-purple-800 hover:bg-purple-100/60 font-medium inline-flex items-center gap-1 ml-0.5"
-                                        onClick={() => handleSyncDialpadCall(a.id, a.phoneNumber || lead.customerPhone || (lead as any).phone)}
-                                        disabled={syncingDialpadActivityId === a.id}
-                                        title="Check Dialpad for concluded call details and sync Call ID"
-                                      >
-                                        {syncingDialpadActivityId === a.id ? (
-                                          <Loader2 className="w-2.5 h-2.5 animate-spin" />
-                                        ) : (
-                                          <RefreshCw className="w-2.5 h-2.5" />
-                                        )}
-                                        Sync Dialpad
-                                      </Button>
-                                    )}
-                                  </>
-                                )}
-                                {isCall && (
-                                  <>
-                                    <span>•</span>
-                                    <span>{isDialpadAct ? 'Dialpad' : 'AirCall'} ID: <code className="bg-muted px-1 rounded font-mono text-[9px]">{a.callId}</code></span>
-                                    {a.duration && (
-                                      <>
-                                        <span>•</span>
-                                        <span>Duration: {a.duration}</span>
-                                      </>
-                                    )}
-                                    {recordingAssetUrl && (
-                                      <>
-                                        <span>•</span>
-                                        <a
-                                          href={recordingAssetUrl}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          className="text-blue-600 hover:underline inline-flex items-center gap-0.5 font-medium"
-                                        >
-                                          <ExternalLink className="w-2.5 h-2.5" />
-                                          Recording Link
-                                        </a>
-                                      </>
-                                    )}
-                                  </>
-                                )}
-                              </div>
-                            </div>
-                            <span className="text-[10px] sm:text-xs text-muted-foreground shrink-0 self-start sm:self-center">
-                              {formatInTimezone(a.date, 'Australia/Sydney', 'PPpp')}
-                            </span>
-                          </div>
-                        );
-                      })}
-                      {sortedActivities.length === 0 && <p className="text-sm text-muted-foreground text-center py-4">No activity found.</p>}
-                    </CardContent>
-                  </Card>
-                )}
-
-                {(historyFilter === 'all' || historyFilter === 'emails') && (
-                  <Card className="border-slate-200/80 shadow-xs">
-                    <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between space-y-0">
-                      <CardTitle className="flex items-center gap-2 text-base font-bold text-slate-900">
-                        <Mail className="w-4 h-4 text-[#095c7b]" />
-                        Emails
-                        <Badge variant="secondary" className="ml-1 bg-slate-100 text-slate-700 font-bold text-xs px-2 py-0">
-                          {sortedEmails.length}
-                        </Badge>
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent className="pt-5 space-y-4">
-                      {sortedEmails.map(email => {
-                        const isReceived = email.status === 'received';
-                        return (
-                          <div key={email.id} className="text-sm border-b pb-3 last:border-b-0 flex flex-col sm:flex-row justify-between items-start gap-4">
-                            <div className="space-y-1">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <p className="font-semibold text-slate-800 dark:text-slate-100">{email.subject}</p>
-                                {isReceived ? (
-                                  <Badge variant="outline" className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border-emerald-300">
-                                    Inbound Reply
-                                  </Badge>
-                                ) : (
-                                  <Badge variant="outline" className="text-[10px] font-semibold text-blue-700 bg-blue-50 border-blue-200">
-                                    Outbound
-                                  </Badge>
-                                )}
-                                {(email as any).intent && (
-                                  <Badge variant="secondary" className="text-[10px] font-medium bg-slate-100 text-slate-700">
-                                    {(email as any).intent}
-                                  </Badge>
-                                )}
-                              </div>
-                              <p className="text-xs text-muted-foreground">
-                                {safeFormatDate(email.sentAt, 'PPpp')} {isReceived ? `from ${email.sender || 'Lead'}` : `to ${email.recipient}`}
-                              </p>
-                            </div>
-                            <div className="flex gap-2 shrink-0">
-                              <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => setPreviewEmail(email)}>Preview</Button>
-                              {!isFranchiseeRole(userProfile) && (
-                                <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => setForwardEmail(email)}>Forward</Button>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                      {sortedEmails.length === 0 && <p className="text-sm text-muted-foreground text-center py-4">No emails sent yet.</p>}
-                    </CardContent>
-                  </Card>
-                )}
-
-                {(historyFilter === 'all' || historyFilter === 'bucket') && (
-                  <Card className="border-slate-200/80 shadow-xs">
-                    <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between space-y-0">
-                      <CardTitle className="flex items-center gap-2 text-base font-bold text-slate-900">
-                        <Move className="w-4 h-4 text-[#095c7b]" />
-                        Bucket History
-                        <Badge variant="secondary" className="ml-1 bg-slate-100 text-slate-700 font-bold text-xs px-2 py-0">
-                          {lead.bucketHistory?.length || 0}
-                        </Badge>
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent className="pt-5 space-y-4">
-                      {lead.bucketHistory && lead.bucketHistory.length > 0 ? (
-                        <div className="space-y-3">
-                          {lead.bucketHistory.map((history) => (
-                            <div key={history.id} className="text-sm border-l-2 pl-4 py-1 border-primary/30">
-                              <p className="font-semibold text-slate-700">
-                                Moved from <span className="capitalize">{history.oldBucket.replace('_', ' ')}</span> to <span className="capitalize">{history.newBucket.replace('_', ' ')}</span>
-                              </p>
-                              <p className="text-xs text-muted-foreground mt-0.5">
-                                {safeFormatDate(history.date, 'PPpp')} by {history.author}
-                              </p>
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="text-sm text-muted-foreground text-center py-4">No bucket changes recorded.</p>
-                      )}
-                    </CardContent>
-                  </Card>
-                )}
+              <TabsContent value="history" className="mt-0">
+                <LeadHistoryTab
+                  lead={lead}
+                  sortedNotes={sortedNotes}
+                  callHistory={callHistory}
+                  pendingCalls={pendingCalls}
+                  sortedActivities={sortedActivities}
+                  sortedEmails={sortedEmails}
+                  transcripts={transcripts}
+                  fetchingTranscriptId={fetchingTranscriptId}
+                  syncingDialpadActivityId={syncingDialpadActivityId}
+                  userDisplayName={user?.displayName}
+                  userProfile={userProfile}
+                  isSuperAdmin={isSuperAdmin}
+                  authEmail={user?.email}
+                  authUid={user?.uid}
+                  cleanCallNotes={cleanCallNotes}
+                  canManageCallLink={canManageCallLink}
+                  isFranchiseeRole={isFranchiseeRole}
+                  isSignedOrWonCompany={isSignedOrWonCompany}
+                  onOpenLogNote={() => setIsLogNoteOpen(true)}
+                  onStartEditNote={handleStartEditNote}
+                  onSyncDialpadCall={handleSyncDialpadCall}
+                  onGetTranscriptForCall={handleGetTranscriptForCall}
+                  onSelectTranscript={(t) => {
+                    setSelectedTranscript(t);
+                    setIsViewerOpen(true);
+                  }}
+                  onSetReassignCallTarget={setReassignCallTarget}
+                  onPreviewEmail={setPreviewEmail}
+                  onForwardEmail={setForwardEmail}
+                />
               </TabsContent>
 
               <TabsContent value="invoices" className="flex flex-col gap-6 mt-0">

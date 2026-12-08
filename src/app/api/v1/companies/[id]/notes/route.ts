@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { validateExternalApiKey } from '@/lib/external-api-auth';
-import { findLeadByIdOrInternalId } from '@/lib/lead-lookup';
 import { syncRecordNoteToNetSuite } from '@/lib/netsuite-note-sync';
 
 export const dynamic = 'force-dynamic';
@@ -26,12 +25,14 @@ export async function GET(
       return NextResponse.json({ success: false, message: 'Missing company/lead ID.' }, { status: 400 });
     }
 
-    const lookup = await findLeadByIdOrInternalId(rawId);
-    if (!lookup) {
-      return NextResponse.json({ success: false, message: 'Company or Lead not found.' }, { status: 404 });
+    const cleanId = String(rawId || '').trim();
+    const compSnap = await db.collection('companies').doc(cleanId).get();
+    if (!compSnap.exists) {
+      return NextResponse.json({ success: false, message: 'Company not found.' }, { status: 404 });
     }
 
-    const { leadId, collectionName } = lookup;
+    const leadId = compSnap.id;
+    const collectionName = 'companies';
     const notesSnap = await db.collection(collectionName).doc(leadId).collection('notes').get();
 
     const notes = notesSnap.docs.map(doc => ({
@@ -84,12 +85,14 @@ export async function POST(
       return NextResponse.json({ success: false, message: '"content" is required for the note.' }, { status: 400 });
     }
 
-    const lookup = await findLeadByIdOrInternalId(rawId);
-    if (!lookup) {
-      return NextResponse.json({ success: false, message: `Company or Lead "${rawId}" not found.` }, { status: 404 });
+    const cleanId = String(rawId || '').trim();
+    const compSnap = await db.collection('companies').doc(cleanId).get();
+    if (!compSnap.exists) {
+      return NextResponse.json({ success: false, message: `Company "${cleanId}" not found.` }, { status: 404 });
     }
 
-    const { leadId, collectionName } = lookup;
+    const leadId = compSnap.id;
+    const collectionName = 'companies';
     const parentRef = db.collection(collectionName).doc(leadId);
 
     const nowISO = new Date().toISOString();
