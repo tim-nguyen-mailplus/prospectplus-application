@@ -45,7 +45,33 @@ export const ALLOWED_COLLECTIONS = [
   'lead_export_batches',
   'notes',
   'emails',
-  'transcripts'
+  'transcripts',
+  'accounts_enquiries',
+  'customer_credit_memos',
+  'customer_payments',
+  'franchisee_bills',
+  'franchisee_bill_credits',
+  'franchisee_commission_summaries',
+  'franchisee_invoicing_completions',
+  'invoice_rate_changes',
+  'surcharges_and_fees',
+  'debt_notes',
+  'debt_allocation_logs',
+  'surveys',
+  'survey_responses',
+  'exportRequests',
+  'company_identity_change_requests',
+  'run_schedules',
+  'training_sessions',
+  'invoice_templates',
+  'localMileJobs',
+  'shipMateJobs',
+  'staffNotes',
+  'scorecards',
+  'addresses',
+  'address_book',
+  'journey_states',
+  'creditMemos'
 ] as const;
 
 export const COLLECTION_FIELDS = {
@@ -294,6 +320,104 @@ export const COLLECTION_FIELDS = {
   ],
   transcripts: [
     'author', 'phoneNumber', 'callId', 'date', 'content', 'leadId', 'companyName'
+  ],
+  accounts_enquiries: [
+    'companyName', 'franchisee', 'contactName', 'contactEmail', 'enquiryType', 'channel',
+    'invoiceNumber', 'summary', 'monthlySpend', 'isHighValue500Plus',
+    'currentFuelSurchargeRate', 'offeredFuelSurchargeRate', 'discountPercentagePoints',
+    'status', 'owner', 'isStraightToSarah', 'offerDecision', 'accountManager', 'createdAt', 'updatedAt'
+  ],
+  customer_credit_memos: [
+    'creditMemoNumber', 'creditDate', 'creditMonth', 'invoiceDocumentNumber', 'companyName',
+    'franchiseeId', 'franchiseeName', 'amountExGst', 'gstAmount', 'amountIncGst',
+    'creditType', 'fuelSurchargePercent', 'source', 'memo', 'createdAt'
+  ],
+  customer_payments: [
+    'paymentNumber', 'paymentDate', 'paymentMonth', 'paymentMethod', 'amountPaid',
+    'companyName', 'customerName', 'franchiseeName', 'franchiseeId', 'invoiceNumber',
+    'invoiceDocumentNumber', 'status', 'createdAt'
+  ],
+  franchisee_bills: [
+    'billNumber', 'billDocumentNumber', 'linkedInvoiceDocumentId', 'customerName',
+    'franchiseeId', 'franchiseeName', 'billingMonth', 'billDate', 'dueDate',
+    'customerInvoiceSubtotalExGst', 'customerInvoiceTotalIncGst',
+    'billSubtotalExGst', 'billTotalIncGst', 'franchisorRetainedExGst',
+    'commissionRatePercent', 'status', 'customerInvoiceStatus', 'amountPaidExGst'
+  ],
+  franchisee_bill_credits: [
+    'creditNumber', 'creditDate', 'creditMonth', 'franchiseeId', 'franchiseeName',
+    'customerName', 'companyName', 'linkedCreditMemoNumber', 'amountExGst', 'amountIncGst', 'status', 'createdAt'
+  ],
+  franchisee_commission_summaries: [
+    'franchiseeId', 'franchiseeName', 'billingMonth', 'totalInvoicedExGst',
+    'totalCommissionExGst', 'totalRetainedExGst', 'billCount', 'status', 'updatedAt'
+  ],
+  franchisee_invoicing_completions: [
+    'franchiseeId', 'franchiseeName', 'billingMonth', 'status', 'completedAt',
+    'completedByName', 'invoiceCount', 'totalAmount', 'updatedAt'
+  ],
+  invoice_rate_changes: [
+    'companyName', 'companyId', 'invoiceNumber', 'serviceName', 'oldRate', 'newRate',
+    'changedBy', 'changedAt', 'reason'
+  ],
+  surcharges_and_fees: [
+    'name', 'type', 'rate', 'percent', 'effectiveFrom', 'effectiveTo', 'isActive', 'updatedAt'
+  ],
+  debt_notes: [
+    'companyName', 'leadId', 'author', 'note', 'content', 'outcome', 'followUpDate', 'createdAt', 'franchisee'
+  ],
+  debt_allocation_logs: [
+    'companyName', 'assignedTo', 'previousAssignee', 'allocatedBy', 'reason', 'createdAt'
+  ],
+  surveys: [
+    'title', 'type', 'recipientType', 'status', 'createdByName', 'createdAt', 'updatedAt'
+  ],
+  survey_responses: [
+    'surveyId', 'surveyTitle', 'recipientType', 'companyName', 'franchiseeName',
+    'score', 'npsCategory', 'feedback', 'submittedAt'
+  ],
+  exportRequests: [
+    'requestedByName', 'requestedByEmail', 'exportType', 'module', 'status',
+    'recordCount', 'reviewedByName', 'requestedAt', 'reviewedAt'
+  ],
+  company_identity_change_requests: [
+    'companyName', 'requestedName', 'abn', 'status', 'requestedByName', 'reviewedByName', 'createdAt'
+  ],
+  run_schedules: [
+    'franchiseeId', 'franchiseeName', 'runName', 'driverName', 'dayOfWeek', 'status', 'updatedAt'
+  ],
+  training_sessions: [
+    'title', 'trainerName', 'attendeeName', 'franchiseeName', 'status', 'scheduledDate', 'completedAt'
+  ],
+  invoice_templates: [
+    'companyName', 'leadId', 'franchisee', 'invoicingCycle', 'includeFuelSurcharge',
+    'fuelSurchargePercent', 'isActive', 'updatedAt', 'createdAt'
+  ],
+  localMileJobs: [
+    'jobId', 'companyName', 'leadId', 'franchisee', 'status', 'pickupSuburb',
+    'deliverySuburb', 'createdAt', 'scheduledDate'
+  ],
+  shipMateJobs: [
+    'jobId', 'companyName', 'leadId', 'franchisee', 'status', 'carrier',
+    'serviceName', 'trackingNumber', 'createdAt', 'scheduledDate'
+  ],
+  staffNotes: [
+    'author', 'content', 'timestamp', 'ticketId', 'companyName'
+  ],
+  scorecards: [
+    'score', 'totalScore', 'evaluator', 'agentName', 'callId', 'companyName', 'leadId', 'createdAt'
+  ],
+  addresses: [
+    'street', 'city', 'state', 'zip', 'country', 'addressType', 'companyName', 'leadId'
+  ],
+  address_book: [
+    'name', 'companyName', 'street', 'city', 'state', 'zip', 'phone', 'email', 'leadId'
+  ],
+  journey_states: [
+    'journeyId', 'journeyName', 'leadId', 'companyName', 'status', 'currentStep', 'updatedAt', 'createdAt'
+  ],
+  creditMemos: [
+    'creditMemoNumber', 'creditDate', 'amountExGst', 'amountIncGst', 'companyName', 'franchisee', 'invoiceNumber', 'createdAt'
   ]
 } as const;
 
@@ -376,6 +500,32 @@ export const COLLECTION_LABELS: Record<string, string> = {
   notes: 'Account Notes',
   emails: 'Sent & Logged Emails',
   transcripts: 'Call Transcripts',
+  accounts_enquiries: 'Accounts & Fuel Surcharge Enquiries',
+  customer_credit_memos: 'Customer Credit Memos',
+  customer_payments: 'Customer Invoice Payments',
+  franchisee_bills: 'Franchisee Payout Bills',
+  franchisee_bill_credits: 'Franchisee Bill Credits',
+  franchisee_commission_summaries: 'Franchisee Commission Summaries',
+  franchisee_invoicing_completions: 'Franchisee Invoicing Completions',
+  invoice_rate_changes: 'Invoice Rate Change Logs',
+  surcharges_and_fees: 'Surcharges & Fees Schedule',
+  debt_notes: 'Debt Collection Notes',
+  debt_allocation_logs: 'Debt Allocation Logs',
+  surveys: 'Customer & Franchisee Surveys',
+  survey_responses: 'Survey & NPS Responses',
+  exportRequests: 'Data Export Approval Requests',
+  company_identity_change_requests: 'Company Identity Change Requests',
+  run_schedules: 'Courier Run Schedules',
+  training_sessions: 'Training Sessions',
+  invoice_templates: 'Recurring Invoice Templates',
+  localMileJobs: 'LocalMile Job Bookings',
+  shipMateJobs: 'ShipMate Job Bookings',
+  staffNotes: 'Ticket Internal Staff Notes',
+  scorecards: 'Call & Sales Scorecards',
+  addresses: 'Customer & Lead Addresses',
+  address_book: 'Customer Address Book',
+  journey_states: 'Automation Journey States',
+  creditMemos: 'Account Credit Memos'
 };
 
 export const KNOWN_FIELD_ENUMS: Record<string, string[]> = {
@@ -472,13 +622,25 @@ export interface AskChatMessage {
       avgFuelRatePercent: number | null;
       grandTotal: number;
       uniqueServices?: string[];
+      anomalies?: string[];
+      periodComparison?: {
+        currentLabel: string;
+        previousLabel: string;
+        currentTotal: number;
+        previousTotal: number;
+        deltaPercent: number | null;
+      };
       locations?: Array<{
         name: string;
         invoiceCount: number;
+        servicesSummary?: string;
         serviceTotal: number;
         fuelTotal: number;
         avgFuelRatePercent: number | null;
         invoiceTotal: number;
+        prevInvoiceTotal?: number | null;
+        periodChangePercent?: number | null;
+        anomalies?: string[];
       }>;
     };
     suggestedFollowUps?: string[];

@@ -23,8 +23,15 @@ import {
   Search,
   Database,
   GraduationCap,
-  Play
+  Play,
+  AlertTriangle,
+  Mail,
+  TrendingUp,
+  TrendingDown,
+  Loader2,
+  X
 } from "lucide-react";
+import { useAuth } from "@/hooks/use-auth";
 import { getStatusColor } from "@/lib/status-colors";
 import { toast } from "sonner";
 import { AskChartView } from "@/components/ask/ask-chart-view";
@@ -36,10 +43,14 @@ import { AskSearchDiagnostic } from "@/lib/ask/query-spec";
 export interface InvoiceLocationSummary {
   name: string;
   invoiceCount: number;
+  servicesSummary?: string;
   serviceTotal: number;
   fuelTotal: number;
   avgFuelRatePercent: number | null;
   invoiceTotal: number;
+  prevInvoiceTotal?: number | null;
+  periodChangePercent?: number | null;
+  anomalies?: string[];
 }
 
 export interface InvoiceSummaryData {
@@ -50,6 +61,14 @@ export interface InvoiceSummaryData {
   avgFuelRatePercent: number | null;
   grandTotal: number;
   uniqueServices?: string[];
+  anomalies?: string[];
+  periodComparison?: {
+    currentLabel: string;
+    previousLabel: string;
+    currentTotal: number;
+    previousTotal: number;
+    deltaPercent: number | null;
+  };
   locations?: InvoiceLocationSummary[];
 }
 
@@ -167,6 +186,7 @@ export function ResultsView({
   onTeachAiClick,
   userName = "Prospect+ User"
 }: ResultsViewProps) {
+  const { user } = useAuth();
   const [viewMode, setViewMode] = useState<"chart" | "table">(
     intent === "aggregate" && chartType !== "table" ? "chart" : "table"
   );
@@ -174,6 +194,8 @@ export function ResultsView({
   const [selectedRecord, setSelectedRecord] = useState<any>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [taskModalOpen, setTaskModalOpen] = useState(false);
+  const [draftingEmail, setDraftingEmail] = useState(false);
+  const [emailDraft, setEmailDraft] = useState<{ subject: string; body: string } | null>(null);
   const [taskDefaultData, setTaskDefaultData] = useState<{
     leadId?: string;
     companyName?: string;
@@ -425,25 +447,183 @@ export function ResultsView({
                 </div>
                 <div className="rounded-lg border border-slate-200/80 bg-slate-50/60 px-3 py-2">
                   <div className="text-[11px] font-medium text-slate-500">Total Invoiced</div>
-                  <div className="text-sm font-semibold text-slate-900 tabular-nums mt-0.5">
-                    ${invoiceSummary.grandTotal.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  <div className="flex items-baseline gap-1.5 mt-0.5">
+                    <span className="text-sm font-semibold text-slate-900 tabular-nums">
+                      ${invoiceSummary.grandTotal.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
+                    {invoiceSummary.periodComparison?.deltaPercent !== null &&
+                      invoiceSummary.periodComparison?.deltaPercent !== undefined && (
+                        <span
+                          className={`inline-flex items-center gap-0.5 text-[10px] font-semibold tabular-nums ${
+                            invoiceSummary.periodComparison.deltaPercent >= 0
+                              ? "text-emerald-700"
+                              : "text-rose-700"
+                          }`}
+                          title={`Compared to ${invoiceSummary.periodComparison.previousLabel}: $${invoiceSummary.periodComparison.previousTotal.toLocaleString("en-AU", { minimumFractionDigits: 2 })}`}
+                        >
+                          {invoiceSummary.periodComparison.deltaPercent >= 0 ? (
+                            <TrendingUp className="h-2.5 w-2.5" aria-hidden="true" />
+                          ) : (
+                            <TrendingDown className="h-2.5 w-2.5" aria-hidden="true" />
+                          )}
+                          {invoiceSummary.periodComparison.deltaPercent > 0 ? "+" : ""}
+                          {invoiceSummary.periodComparison.deltaPercent.toFixed(1)}%
+                        </span>
+                      )}
                   </div>
                 </div>
               </div>
 
               {invoiceSummary.uniqueServices && invoiceSummary.uniqueServices.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] font-medium text-slate-500 mr-0.5">
-                    Services billed:
-                  </span>
-                  {invoiceSummary.uniqueServices.map((svc) => (
-                    <span
-                      key={svc}
-                      className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200/80"
-                    >
-                      {svc}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-medium text-slate-500 mr-0.5">
+                      Services billed:
                     </span>
-                  ))}
+                    {invoiceSummary.uniqueServices.map((svc) => (
+                      <span
+                        key={svc}
+                        className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200/80"
+                      >
+                        {svc}
+                      </span>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {invoiceSummary.locations && invoiceSummary.locations.length > 0 && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          const csv = Papa.unparse(
+                            invoiceSummary.locations!.map((loc) => ({
+                              Location: loc.name,
+                              Invoices: loc.invoiceCount,
+                              "Services & Rates": loc.servicesSummary || "—",
+                              "Service Charges ($)": loc.serviceTotal.toFixed(2),
+                              "Fuel Surcharge ($)": loc.fuelTotal.toFixed(2),
+                              "Avg Fuel Rate (%)":
+                                loc.avgFuelRatePercent !== null
+                                  ? `${loc.avgFuelRatePercent.toFixed(2)}%`
+                                  : "—",
+                              "Total Invoiced ($)": loc.invoiceTotal.toFixed(2),
+                              "Period Change (%)":
+                                loc.periodChangePercent !== null && loc.periodChangePercent !== undefined
+                                  ? `${loc.periodChangePercent}%`
+                                  : "—"
+                            }))
+                          );
+                          const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement("a");
+                          a.href = url;
+                          a.download = `location_billing_summary_${new Date().toISOString().slice(0, 10)}.csv`;
+                          a.click();
+                          URL.revokeObjectURL(url);
+                        }}
+                        className="h-7 px-2.5 text-[11px] bg-white hover:bg-slate-50 text-slate-700 border-slate-200 gap-1 font-medium cursor-pointer"
+                      >
+                        <Download className="h-3 w-3 text-slate-500" aria-hidden="true" />
+                        Summary CSV
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={draftingEmail || !user}
+                      onClick={async () => {
+                        if (!user) return;
+                        setDraftingEmail(true);
+                        try {
+                          const idToken = await user.getIdToken();
+                          const res = await fetch("/api/ask/assistant-action", {
+                            method: "POST",
+                            headers: {
+                              "Content-Type": "application/json",
+                              Authorization: `Bearer ${idToken}`
+                            },
+                            body: JSON.stringify({
+                              actionType: "draft_email",
+                              invoiceSummary
+                            })
+                          });
+                          const data = await res.json();
+                          if (!res.ok || data.error) {
+                            toast.error(data.error || "Could not generate email draft");
+                          } else {
+                            setEmailDraft({ subject: data.subject, body: data.body });
+                          }
+                        } catch {
+                          toast.error("Failed to connect to Gemini assistant");
+                        } finally {
+                          setDraftingEmail(false);
+                        }
+                      }}
+                      className="h-7 px-2.5 text-[11px] bg-[#095c7b] hover:bg-[#07475f] text-white gap-1 font-medium cursor-pointer"
+                    >
+                      {draftingEmail ? (
+                        <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Mail className="h-3 w-3" aria-hidden="true" />
+                      )}
+                      Draft Email
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {invoiceSummary.anomalies && invoiceSummary.anomalies.length > 0 && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] text-amber-900 space-y-1">
+                  <div className="flex items-center gap-1.5 font-semibold">
+                    <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0" aria-hidden="true" />
+                    Rate &amp; Fuel Surcharge Notices
+                  </div>
+                  <ul className="list-disc pl-4 space-y-0.5 text-amber-800">
+                    {invoiceSummary.anomalies.slice(0, 4).map((note, idx) => (
+                      <li key={idx}>{note}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {emailDraft && (
+                <div className="rounded-lg border border-[#095c7b]/25 bg-slate-50/80 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-[#095c7b]">
+                      <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                      Gemini Email Draft
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          navigator.clipboard.writeText(`Subject: ${emailDraft.subject}\n\n${emailDraft.body}`);
+                          toast.success("Email draft copied to clipboard");
+                        }}
+                        className="h-6 px-2 text-[11px] bg-white border-slate-200 gap-1 cursor-pointer"
+                      >
+                        <Copy className="h-3 w-3" aria-hidden="true" />
+                        Copy
+                      </Button>
+                      <button
+                        type="button"
+                        onClick={() => setEmailDraft(null)}
+                        aria-label="Dismiss email draft"
+                        className="p-1 text-slate-400 hover:text-slate-700 rounded cursor-pointer"
+                      >
+                        <X className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="text-[11px] font-semibold text-slate-800">
+                    Subject: {emailDraft.subject}
+                  </div>
+                  <pre className="text-[11px] text-slate-700 whitespace-pre-wrap font-sans leading-relaxed bg-white border border-slate-200 rounded-md p-2.5 max-h-52 overflow-y-auto">
+                    {emailDraft.body}
+                  </pre>
                 </div>
               )}
 
@@ -454,8 +634,9 @@ export function ResultsView({
                       <thead>
                         <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
                           <th className="text-left font-semibold px-3 py-2">Location</th>
-                          <th className="text-right font-semibold px-2.5 py-2">Invoices</th>
-                          <th className="text-right font-semibold px-2.5 py-2">Services</th>
+                          <th className="text-left font-semibold px-2.5 py-2">Services &amp; Rate</th>
+                          <th className="text-right font-semibold px-2.5 py-2">Inv</th>
+                          <th className="text-right font-semibold px-2.5 py-2">Services ($)</th>
                           <th className="text-right font-semibold px-2.5 py-2">Fuel ($)</th>
                           <th className="text-right font-semibold px-2.5 py-2">Avg Fuel %</th>
                           <th className="text-right font-semibold px-3 py-2">Total</th>
@@ -464,7 +645,22 @@ export function ResultsView({
                       <tbody className="divide-y divide-slate-100">
                         {invoiceSummary.locations.map((loc) => (
                           <tr key={loc.name} className="hover:bg-slate-50/60 transition-colors">
-                            <td className="px-3 py-2 font-medium text-slate-800">{loc.name}</td>
+                            <td className="px-3 py-2 font-medium text-slate-800">
+                              <div>{loc.name}</div>
+                              {loc.periodChangePercent !== null && loc.periodChangePercent !== undefined && (
+                                <span
+                                  className={`text-[10px] font-medium tabular-nums ${
+                                    loc.periodChangePercent >= 0 ? "text-emerald-700" : "text-rose-700"
+                                  }`}
+                                >
+                                  {loc.periodChangePercent > 0 ? "+" : ""}
+                                  {loc.periodChangePercent.toFixed(1)}% vs prior period
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-2.5 py-2 text-slate-600 text-[11px] max-w-[200px] truncate" title={loc.servicesSummary || ""}>
+                              {loc.servicesSummary || "—"}
+                            </td>
                             <td className="px-2.5 py-2 text-right text-slate-600 tabular-nums">
                               {loc.invoiceCount}
                             </td>

@@ -139,6 +139,35 @@ COLLECTIONS AND ALLOW-LISTED FIELDS:
     - routes: userName, userId, name, scheduledDate, status, totalDistance, totalDuration, createdAt.
     - daily_area_logs: userName, userId, area, date, startTime, createdAt.
 
+25. accounts_enquiries, customer_credit_memos, customer_payments, surcharges_and_fees, invoice_rate_changes:
+    - accounts_enquiries: companyName, franchisee, contactName, enquiryType, channel, invoiceNumber, monthlySpend (number), currentFuelSurchargeRate (number), offeredFuelSurchargeRate (number), discountPercentagePoints (number), status, owner, isStraightToSarah (boolean), offerDecision, accountManager, createdAt.
+    - customer_credit_memos: creditMemoNumber, creditDate, creditMonth, invoiceDocumentNumber, companyName, franchiseeName, amountExGst (number), gstAmount (number), amountIncGst (number), creditType ('Full'|'Partial'), fuelSurchargePercent (number), source, memo.
+    - customer_payments: paymentNumber, paymentDate, paymentMonth, paymentMethod, amountPaid (number), companyName, customerName, franchiseeName, invoiceDocumentNumber, status.
+    - surcharges_and_fees: name, type, rate (number), percent (number), effectiveFrom, effectiveTo, isActive (boolean).
+    - invoice_rate_changes: companyName, invoiceNumber, serviceName, oldRate (number), newRate (number), changedBy, changedAt, reason.
+
+26. franchisee_bills, franchisee_bill_credits, franchisee_commission_summaries, franchisee_invoicing_completions:
+    - franchisee_bills: billNumber, billDocumentNumber, linkedInvoiceDocumentId, customerName, franchiseeName, billingMonth ('YYYY-MM'), billDate, dueDate, customerInvoiceTotalIncGst (number), billSubtotalExGst (number), billTotalIncGst (number), franchisorRetainedExGst (number), commissionRatePercent (number), status, customerInvoiceStatus, amountPaidExGst (number).
+    - franchisee_bill_credits: creditNumber, creditDate, creditMonth, franchiseeName, customerName, companyName, linkedCreditMemoNumber, amountExGst (number), amountIncGst (number), status.
+    - franchisee_commission_summaries: franchiseeName, billingMonth, totalInvoicedExGst (number), totalCommissionExGst (number), totalRetainedExGst (number), billCount (number), status.
+    - franchisee_invoicing_completions: franchiseeName, billingMonth, status, completedAt, completedByName, invoiceCount (number), totalAmount (number).
+
+27. debt_notes, debt_allocation_logs, surveys, survey_responses, exportRequests, company_identity_change_requests, run_schedules, training_sessions:
+    - debt_notes (collectionGroup): companyName, leadId, author, note, outcome, followUpDate, createdAt, franchisee.
+    - debt_allocation_logs: companyName, assignedTo, previousAssignee, allocatedBy, reason, createdAt.
+    - surveys & survey_responses: surveys (title, type, recipientType, status, createdByName, createdAt); survey_responses (surveyTitle, recipientType, companyName, franchiseeName, score, npsCategory, feedback, submittedAt).
+    - exportRequests & company_identity_change_requests: exportRequests (requestedByName, exportType, module, status, recordCount, requestedAt, reviewedByName); company_identity_change_requests (companyName, requestedName, abn, status, requestedByName, createdAt).
+    - run_schedules & training_sessions: run_schedules (franchiseeName, runName, driverName, dayOfWeek, status); training_sessions (title, trainerName, attendeeName, franchiseeName, status, scheduledDate).
+
+28. Additional Subcollections (collectionGroup queries — all support companyName / leadId lookup):
+    - invoice_templates (under companies/leads): companyName, leadId, franchisee, invoicingCycle, includeFuelSurcharge (boolean), fuelSurchargePercent (number), isActive (boolean), updatedAt.
+    - localMileJobs & shipMateJobs (under companies/leads): localMileJobs (jobId, companyName, franchisee, status, pickupSuburb, deliverySuburb, createdAt, scheduledDate); shipMateJobs (jobId, companyName, franchisee, status, carrier, serviceName, trackingNumber, createdAt, scheduledDate).
+    - staffNotes (under tickets): author, content, timestamp, ticketId.
+    - scorecards (under leads/companies): score, totalScore, evaluator, agentName, callId, companyName, leadId, createdAt.
+    - addresses & address_book (under companies/leads): street, city, state, zip, addressType, name, phone, email, companyName, leadId.
+    - journey_states (under journeys): journeyId, journeyName, leadId, companyName, status, currentStep, updatedAt.
+    - creditMemos (under companies): creditMemoNumber, creditDate, amountExGst (number), amountIncGst (number), companyName, franchisee, invoiceNumber.
+
 HOW TO RESOLVE "MY" QUERIES (e.g. "Show my hot leads", "My appointments", "My tasks"):
 - Check the User Context below (UID, Display Name, Email, Active Role, Franchisee).
 - If Franchisee role and Franchisee territory is present: filter by franchisee == userProfile.franchisee.
@@ -162,10 +191,11 @@ NUMERIC AGGREGATIONS (SUM / AVERAGE / COUNT) & ACCOUNT MANAGER PIPELINE BREAKDOW
   - Set aggregateOp to 'sum' or 'avg' (default is 'count').
   - Set aggregateField to the numeric field name (e.g. 'invoiceTotal', 'originalMRR', 'savedMRR', 'mrrDelta', 'package_price', 'order_total_price', 'basePrice', 'salesPriceExcGst', 'totalScore').
 - MULTI-SITE / CHILD LOCATION INVOICES, SERVICE RATES & FUEL SURCHARGES:
-  - If the user asks for invoices, service rates, or fuel surcharges for **child locations / child customers / linked sites / multi-site locations / branches** of a parent company (e.g. "Show me all invoices for all child locations linked with company 'Dentons Australia Limited Parent' and calculate the service rate and Fuel Surcharge"):
+  - Common MailPlus shorthand: "FS" = Fuel Surcharge, "child customer" / "child site" / "branch" = multi-site child location, "AM" = Account Manager, "SC" = Secure Cash, "Inv" = Invoices.
+  - If the user asks for invoices, service rates, or fuel surcharges (FS) for **child locations / child customers / linked sites / multi-site locations / branches** of a parent company (e.g. "Based on the invoices for the last 3 months for all child customer linked with company 'Dentons Australia Limited Parent', calculate the service rate and FS charged for each of the child customer"):
     - Set collection to 'invoices', intent to 'list', chartType to 'table', and aggregateOp to 'multisite_child_invoices'.
     - Put the parent company name in filters as { field: 'companyName', op: '==', value: '<Parent Company Name>' } (plus any invoiceStatus/dateRange filters if requested).
-    - The backend will automatically resolve all linked child companies/leads under that parent, fetch each child's invoices, and calculate the service rate and fuel surcharge per child location.
+    - The backend will automatically resolve all linked child companies/leads under that parent, fetch each child's invoices, calculate the service rate and fuel surcharge per child location, flag rate/FS anomalies, and compare against the previous period when a dateRange is given.
 
 MULTI-TURN CONVERSATION & FOLLOW-UP RESOLUTION:
 - If previousSpec exists and the user asks a follow-up (e.g. "show them to me", "filter by NSW", "how many are hot leads", "sort by score"):

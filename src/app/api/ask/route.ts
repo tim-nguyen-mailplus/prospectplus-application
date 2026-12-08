@@ -36,7 +36,17 @@ const SUBCOLLECTION_GROUPS = new Set([
   'leadhistory',
   'notes',
   'emails',
-  'transcripts'
+  'transcripts',
+  'debt_notes',
+  'invoice_templates',
+  'localMileJobs',
+  'shipMateJobs',
+  'staffNotes',
+  'scorecards',
+  'addresses',
+  'address_book',
+  'journey_states',
+  'creditMemos'
 ]);
 
 const FIELD_ALIASES: Record<string, Record<string, string>> = {
@@ -155,6 +165,84 @@ const PRIORITY_COLUMNS: Record<string, string[]> = {
   ],
   operators: [
     'givenNames', 'surname', 'operatorStatus', 'employment', 'contactPhone', 'contactEmail', 'mainFranchiseeId'
+  ],
+  accounts_enquiries: [
+    'companyName', 'enquiryType', 'status', 'owner', 'monthlySpend', 'currentFuelSurchargeRate', 'offeredFuelSurchargeRate', 'franchisee', 'createdAt'
+  ],
+  customer_credit_memos: [
+    'creditMemoNumber', 'creditDate', 'companyName', 'invoiceDocumentNumber', 'amountIncGst', 'creditType', 'franchiseeName'
+  ],
+  customer_payments: [
+    'paymentNumber', 'paymentDate', 'companyName', 'invoiceDocumentNumber', 'amountPaid', 'paymentMethod', 'franchiseeName'
+  ],
+  franchisee_bills: [
+    'billNumber', 'billingMonth', 'franchiseeName', 'customerName', 'billTotalIncGst', 'franchisorRetainedExGst', 'status'
+  ],
+  franchisee_bill_credits: [
+    'creditNumber', 'creditDate', 'franchiseeName', 'customerName', 'amountIncGst', 'status'
+  ],
+  franchisee_commission_summaries: [
+    'billingMonth', 'franchiseeName', 'totalInvoicedExGst', 'totalCommissionExGst', 'totalRetainedExGst', 'billCount', 'status'
+  ],
+  franchisee_invoicing_completions: [
+    'billingMonth', 'franchiseeName', 'status', 'invoiceCount', 'totalAmount', 'completedAt', 'completedByName'
+  ],
+  invoice_rate_changes: [
+    'companyName', 'invoiceNumber', 'serviceName', 'oldRate', 'newRate', 'changedBy', 'changedAt'
+  ],
+  surcharges_and_fees: [
+    'name', 'type', 'rate', 'percent', 'effectiveFrom', 'effectiveTo', 'isActive'
+  ],
+  debt_notes: [
+    'companyName', 'author', 'outcome', 'note', 'followUpDate', 'createdAt', 'franchisee'
+  ],
+  debt_allocation_logs: [
+    'companyName', 'assignedTo', 'previousAssignee', 'allocatedBy', 'reason', 'createdAt'
+  ],
+  surveys: [
+    'title', 'type', 'recipientType', 'status', 'createdByName', 'createdAt'
+  ],
+  survey_responses: [
+    'surveyTitle', 'recipientType', 'companyName', 'franchiseeName', 'score', 'npsCategory', 'submittedAt'
+  ],
+  exportRequests: [
+    'requestedByName', 'exportType', 'module', 'status', 'recordCount', 'requestedAt', 'reviewedByName'
+  ],
+  company_identity_change_requests: [
+    'companyName', 'requestedName', 'abn', 'status', 'requestedByName', 'createdAt'
+  ],
+  run_schedules: [
+    'franchiseeName', 'runName', 'driverName', 'dayOfWeek', 'status'
+  ],
+  training_sessions: [
+    'title', 'trainerName', 'attendeeName', 'franchiseeName', 'status', 'scheduledDate'
+  ],
+  invoice_templates: [
+    'companyName', 'franchisee', 'invoicingCycle', 'includeFuelSurcharge', 'fuelSurchargePercent', 'isActive', 'updatedAt'
+  ],
+  localMileJobs: [
+    'jobId', 'companyName', 'status', 'pickupSuburb', 'deliverySuburb', 'franchisee', 'createdAt'
+  ],
+  shipMateJobs: [
+    'jobId', 'companyName', 'status', 'carrier', 'serviceName', 'trackingNumber', 'franchisee', 'createdAt'
+  ],
+  staffNotes: [
+    'author', 'content', 'timestamp', 'ticketId'
+  ],
+  scorecards: [
+    'companyName', 'agentName', 'score', 'totalScore', 'evaluator', 'createdAt'
+  ],
+  addresses: [
+    'companyName', 'street', 'city', 'state', 'zip', 'addressType'
+  ],
+  address_book: [
+    'companyName', 'name', 'street', 'city', 'state', 'zip', 'phone'
+  ],
+  journey_states: [
+    'journeyName', 'companyName', 'status', 'currentStep', 'updatedAt'
+  ],
+  creditMemos: [
+    'creditMemoNumber', 'creditDate', 'companyName', 'invoiceNumber', 'amountIncGst', 'franchisee'
   ]
 };
 
@@ -733,6 +821,21 @@ export async function POST(request: NextRequest) {
         spec.filters.push({ field: 'linkedFranchiseeName', op: franOp, value: franValue });
       } else if (
         [
+          'customer_credit_memos',
+          'customer_payments',
+          'franchisee_bills',
+          'franchisee_bill_credits',
+          'franchisee_commission_summaries',
+          'franchisee_invoicing_completions',
+          'survey_responses',
+          'run_schedules',
+          'training_sessions'
+        ].includes(spec.collection)
+      ) {
+        spec.filters = spec.filters.filter((f) => f.field !== 'franchiseeName');
+        spec.filters.push({ field: 'franchiseeName', op: franOp, value: franValue });
+      } else if (
+        [
           'leads',
           'companies',
           'users',
@@ -740,7 +843,8 @@ export async function POST(request: NextRequest) {
           'visitnotes',
           'visits',
           'cancellations',
-          'cs_requests'
+          'cs_requests',
+          'accounts_enquiries'
         ].includes(spec.collection)
       ) {
         spec.filters = spec.filters.filter((f) => f.field !== 'franchisee');
@@ -909,6 +1013,13 @@ export async function POST(request: NextRequest) {
           : null;
         const fromDateObj = dateBounds?.from ? new Date(dateBounds.from) : null;
         const toDateObj = dateBounds?.to ? new Date(dateBounds.to) : null;
+        let prevFromDateObj: Date | null = null;
+        let prevToDateObj: Date | null = null;
+        if (fromDateObj && toDateObj && toDateObj > fromDateObj) {
+          const spanMs = toDateObj.getTime() - fromDateObj.getTime();
+          prevToDateObj = new Date(fromDateObj.getTime() - 1);
+          prevFromDateObj = new Date(prevToDateObj.getTime() - spanMs);
+        }
 
         const childList = Array.from(childMap.values());
         const invoiceRows: any[] = [];
@@ -921,7 +1032,11 @@ export async function POST(request: NextRequest) {
             fuelTotal: number;
             fuelPctSum: number;
             fuelPctCount: number;
+            fuelPcts: number[];
+            serviceRateSignatures: Set<string>;
+            serviceRateLabels: Set<string>;
             invoiceTotal: number;
+            prevInvoiceTotal: number;
           }
         >();
 
@@ -950,7 +1065,11 @@ export async function POST(request: NextRequest) {
                   fuelTotal: 0,
                   fuelPctSum: 0,
                   fuelPctCount: 0,
-                  invoiceTotal: 0
+                  fuelPcts: [],
+                  serviceRateSignatures: new Set<string>(),
+                  serviceRateLabels: new Set<string>(),
+                  invoiceTotal: 0,
+                  prevInvoiceTotal: 0
                 });
               }
 
@@ -983,23 +1102,43 @@ export async function POST(request: NextRequest) {
                 }
                 if (!matchesExtra) continue;
 
-                // Apply optional dateRange
+                // Apply optional dateRange (and track previous period if dateRange is active)
+                const st = childStats.get(child.companyName)!;
                 if (fromDateObj || toDateObj) {
                   const parsed = parseDateString(invDateRaw);
                   if (!parsed) continue;
-                  if (fromDateObj && parsed < fromDateObj) continue;
-                  if (toDateObj && parsed > toDateObj) continue;
+                  const inCurrent =
+                    (!fromDateObj || parsed >= fromDateObj) &&
+                    (!toDateObj || parsed <= toDateObj);
+                  if (!inCurrent) {
+                    if (
+                      prevFromDateObj &&
+                      prevToDateObj &&
+                      parsed >= prevFromDateObj &&
+                      parsed <= prevToDateObj
+                    ) {
+                      const prevBreakdown = extractInvoiceChargeBreakdown(inv, invDoc.id);
+                      st.prevInvoiceTotal += prevBreakdown.invoiceTotal;
+                    }
+                    continue;
+                  }
                 }
 
                 const breakdown = extractInvoiceChargeBreakdown(inv, invDoc.id);
 
-                const st = childStats.get(child.companyName)!;
                 st.invoiceCount += 1;
                 st.serviceTotal += breakdown.serviceAmount;
                 st.fuelTotal += breakdown.fuelSurchargeAmount;
                 if (breakdown.fuelSurchargePercentNum !== null) {
                   st.fuelPctSum += breakdown.fuelSurchargePercentNum;
                   st.fuelPctCount += 1;
+                  st.fuelPcts.push(breakdown.fuelSurchargePercentNum);
+                }
+                if (breakdown.services !== '—') {
+                  const sig = `${breakdown.services} (${breakdown.serviceRate})`;
+                  st.serviceRateSignatures.add(sig);
+                  // Store concise label (service + unit rate without qty multiplier if uniform, or full)
+                  st.serviceRateLabels.add(`${breakdown.services}: ${breakdown.serviceRate}`);
                 }
                 st.invoiceTotal += breakdown.invoiceTotal;
 
@@ -1051,18 +1190,77 @@ export async function POST(request: NextRequest) {
           )
         );
 
+        const globalAnomalies: string[] = [];
         const locationSummaries = Array.from(childStats.entries())
           .filter(([, st]) => st.invoiceCount > 0)
-          .map(([name, st]) => ({
-            name,
-            invoiceCount: st.invoiceCount,
-            serviceTotal: Number(st.serviceTotal.toFixed(2)),
-            fuelTotal: Number(st.fuelTotal.toFixed(2)),
-            avgFuelRatePercent:
-              st.fuelPctCount > 0 ? Number((st.fuelPctSum / st.fuelPctCount).toFixed(2)) : null,
-            invoiceTotal: Number(st.invoiceTotal.toFixed(2))
-          }))
+          .map(([name, st]) => {
+            const locAvgFuel =
+              st.fuelPctCount > 0 ? Number((st.fuelPctSum / st.fuelPctCount).toFixed(2)) : null;
+            const locAnomalies: string[] = [];
+
+            if (st.fuelPcts.length > 1) {
+              const minFs = Math.min(...st.fuelPcts);
+              const maxFs = Math.max(...st.fuelPcts);
+              if (maxFs - minFs > 0.5) {
+                const msg = `Fuel rate varied (${minFs.toFixed(2)}%–${maxFs.toFixed(2)}%)`;
+                locAnomalies.push(msg);
+                globalAnomalies.push(`${name}: ${msg}`);
+              }
+            }
+            if (
+              locAvgFuel !== null &&
+              avgFuelRatePercent !== null &&
+              Math.abs(locAvgFuel - avgFuelRatePercent) > 1.5
+            ) {
+              const msg = `Avg fuel rate (${locAvgFuel.toFixed(2)}%) differs from group avg (${avgFuelRatePercent.toFixed(2)}%)`;
+              locAnomalies.push(msg);
+              globalAnomalies.push(`${name}: ${msg}`);
+            }
+            if (st.serviceRateSignatures.size > 1) {
+              const msg = `${st.serviceRateSignatures.size} distinct service/rate combinations billed`;
+              locAnomalies.push(msg);
+            }
+
+            const prevTotal =
+              prevFromDateObj && prevToDateObj ? Number(st.prevInvoiceTotal.toFixed(2)) : null;
+            const periodChangePercent =
+              prevTotal !== null && prevTotal > 0
+                ? Number((((st.invoiceTotal - prevTotal) / prevTotal) * 100).toFixed(1))
+                : null;
+
+            return {
+              name,
+              invoiceCount: st.invoiceCount,
+              servicesSummary: Array.from(st.serviceRateLabels).slice(0, 2).join('; ') || '—',
+              serviceTotal: Number(st.serviceTotal.toFixed(2)),
+              fuelTotal: Number(st.fuelTotal.toFixed(2)),
+              avgFuelRatePercent: locAvgFuel,
+              invoiceTotal: Number(st.invoiceTotal.toFixed(2)),
+              prevInvoiceTotal: prevTotal,
+              periodChangePercent,
+              ...(locAnomalies.length > 0 ? { anomalies: locAnomalies } : {})
+            };
+          })
           .sort((a, b) => b.invoiceTotal - a.invoiceTotal);
+
+        const prevGrandTotal =
+          prevFromDateObj && prevToDateObj
+            ? Number(
+                Array.from(childStats.values())
+                  .reduce((s, st) => s + st.prevInvoiceTotal, 0)
+                  .toFixed(2)
+              )
+            : null;
+        const periodComparison =
+          prevGrandTotal !== null && prevGrandTotal > 0
+            ? {
+                currentLabel: spec.dateRange?.from?.replace(/_/g, ' ') || 'Current period',
+                previousLabel: 'Previous equivalent period',
+                currentTotal: grandTotal,
+                previousTotal: prevGrandTotal,
+                deltaPercent: Number((((grandTotal - prevGrandTotal) / prevGrandTotal) * 100).toFixed(1))
+              }
+            : undefined;
 
         const columns = [
           'childLocation',
@@ -1101,6 +1299,8 @@ export async function POST(request: NextRequest) {
                   avgFuelRatePercent,
                   grandTotal,
                   uniqueServices,
+                  ...(globalAnomalies.length > 0 ? { anomalies: globalAnomalies } : {}),
+                  ...(periodComparison ? { periodComparison } : {}),
                   locations: locationSummaries
                 }
               : undefined,

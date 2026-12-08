@@ -7,6 +7,7 @@ import { AskSidebar } from "@/components/ask/ask-sidebar";
 import { AskTrainingDialog } from "@/components/ask/ask-training-dialog";
 import { ResultsView } from "@/components/ask/results-view";
 import { TerminologyPanel } from "@/components/ask/terminology-panel";
+import { AskQueryCoach, LiveQueryHintBar } from "@/components/ask/ask-query-coach";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -35,6 +36,7 @@ import { toast } from "sonner";
 import { usePermissions } from "@/hooks/use-permissions";
 import { AskChatMessage, AskChatSession, UserAiTrainingConfig } from "@/lib/ask/query-spec";
 import { AccessDenied } from "@/components/access-denied";
+import { PageHeader } from "@/components/ui/page-header";
 
 const LAUNCHPAD_CATEGORIES = [
   {
@@ -72,14 +74,25 @@ const LAUNCHPAD_CATEGORIES = [
     ]
   },
   {
-    title: "Invoices & Catalog",
+    title: "Invoices & Multi-Site Billing",
     collection: "invoices",
     icon: Receipt,
-    description: "Analyze customer billing totals, invoice statuses, and service rates",
+    description: "Analyze customer invoices, service rates, fuel surcharges (FS), and child sites",
     queries: [
-      "Show invoices from last month",
-      "Count invoices by invoiceStatus",
+      "Count invoices by invoiceStatus for this year",
+      "Show invoices from last 3 months",
       "Show active services"
+    ]
+  },
+  {
+    title: "Franchisee Payouts & Territories",
+    collection: "franchisee_bills",
+    icon: MapPin,
+    description: "Track franchisee bills, commissions, territories, and credit memos",
+    queries: [
+      "Count franchisee_bills by status",
+      "Show franchisees with mpExpressActivated",
+      "Show customer_credit_memos from last month"
     ]
   },
   {
@@ -91,17 +104,6 @@ const LAUNCHPAD_CATEGORIES = [
       "Count tickets by enquiryType",
       "Show open tickets with high priority",
       "Show packages delivered today"
-    ]
-  },
-  {
-    title: "Territories & Franchise Ops",
-    collection: "franchisees",
-    icon: MapPin,
-    description: "Explore franchisee territories, presales, and bucket movements",
-    queries: [
-      "Show franchisees with mpExpressActivated",
-      "Show franchise_prospects by status",
-      "Show bucket history this week"
     ]
   }
 ];
@@ -134,6 +136,8 @@ export function AskClient() {
   const [loading, setLoading] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [schemaGuideOpen, setSchemaGuideOpen] = useState(false);
+  const [coachOpen, setCoachOpen] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   // User Training & Dialogs
   const [trainingOpen, setTrainingOpen] = useState(false);
@@ -229,7 +233,7 @@ export function AskClient() {
       id: "welcome",
       sender: "bot",
       timestamp: new Date().toISOString(),
-      text: "Welcome to Ask Prospect+ AI Database Intelligence. Ask natural-language questions across 34 live collections including leads, companies, LPO+ network, CS requests, invoices, packages, tickets, and franchisee territories."
+      text: "Welcome to Ask Prospect+. Ask natural-language questions across 51 live collections including leads, companies, multi-site invoices, service rates, fuel surcharges, LPO+, CS requests, and franchisee territories."
     };
 
     setActiveChatId(newId);
@@ -428,92 +432,94 @@ export function AskClient() {
   const isFreshConversation = messages.length <= 1;
 
   return (
-    <div className="flex h-[calc(100vh-65px)] overflow-hidden bg-[#d0dfcd] text-foreground">
-      {/* 1. Left Multi-Chat Sidebar */}
-      <AskSidebar
-        chats={chats}
-        activeChatId={activeChatId}
-        onSelectChat={selectChat}
-        onNewChat={startNewChat}
-        onDeleteChat={handleDeleteChat}
-        onRenameChat={handleRenameChat}
-        onOpenTraining={() => openTrainingModal("instructions")}
-        bookmarks={trainingConfig?.bookmarkedQueries || []}
-        onSelectBookmark={(query) => handleAsk(query)}
-        isCollapsed={sidebarCollapsed}
-        onToggleCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}
-      />
+    <div className="min-h-[calc(100vh-65px)] bg-[#d0dfcd] text-foreground px-4 sm:px-6 lg:px-8 py-5 flex flex-col gap-5">
+      <div className="max-w-[1600px] w-full mx-auto flex flex-col gap-5 flex-1 min-h-0">
+        {/* Standard Application PageHeader */}
+        <PageHeader
+          title="Ask Prospect+"
+          description="Ask questions in plain English across 60 live CRM, billing, and operations collections."
+          actions={
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleMorningBriefing}
+                className="text-xs h-9 bg-white border-slate-200/90 text-amber-900 hover:bg-amber-50 gap-1.5 font-medium shadow-2xs cursor-pointer"
+              >
+                <Flame className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
+                <span className="hidden sm:inline">Weekly Pipeline Briefing</span>
+                <span className="sm:hidden">Briefing</span>
+              </Button>
 
-      {/* 2. Main Conversational Chat Workbench on MailPlus Light Sage Green (#d0dfcd) Canvas */}
-      <div className="flex-1 flex flex-col h-full overflow-hidden bg-[#d0dfcd]">
-        {/* Workspace Top Bar (Crisp White Card Header) */}
-        <header className="h-14 border-b border-slate-200/90 bg-white px-4 flex items-center justify-between shrink-0 shadow-2xs">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-lg bg-[#095c7b] text-white shadow-2xs">
-              <Sparkles className="h-4 w-4" aria-hidden="true" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-base font-bold text-[#1A3D33] font-serif leading-tight">
-                  Ask Prospect+
-                </h1>
-                <Badge
-                  variant="outline"
-                  className="text-[10px] font-mono bg-[#095c7b]/8 text-[#095c7b] border-[#095c7b]/25 px-1.5 py-0 h-4"
-                >
-                  34 Collections
-                </Badge>
-              </div>
-              <span className="text-[11px] text-slate-500">
-                Natural-Language CRM Database & Analytics Workbench
-              </span>
-            </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => openTrainingModal("instructions")}
+                className="text-xs h-9 gap-1.5 bg-white border-slate-200/90 text-slate-700 hover:bg-slate-50 font-medium shadow-2xs cursor-pointer"
+              >
+                <GraduationCap className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
+                <span className="hidden sm:inline">Teach AI</span>
+              </Button>
+
+              <Button
+                type="button"
+                variant={coachOpen ? "default" : "outline"}
+                size="sm"
+                onClick={() => setCoachOpen(!coachOpen)}
+                className={`text-xs h-9 gap-1.5 font-medium shadow-2xs cursor-pointer ${
+                  coachOpen
+                    ? "bg-[#095c7b] hover:bg-[#07475f] text-white"
+                    : "bg-white border-slate-200/90 text-slate-700 hover:bg-slate-50"
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">How to Ask</span>
+              </Button>
+
+              <Button
+                type="button"
+                variant={schemaGuideOpen ? "default" : "outline"}
+                size="sm"
+                onClick={() => setSchemaGuideOpen(!schemaGuideOpen)}
+                className={`text-xs h-9 gap-1.5 font-medium shadow-2xs cursor-pointer ${
+                  schemaGuideOpen
+                    ? "bg-[#095c7b] hover:bg-[#07475f] text-white"
+                    : "bg-white border-slate-200/90 text-slate-700 hover:bg-slate-50"
+                }`}
+              >
+                <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden md:inline">Schema & Prompts</span>
+              </Button>
+            </>
+          }
+        />
+
+        {/* Natural-Flowing Page Workspace on #d0dfcd Canvas */}
+        <div className="flex-1 flex flex-col lg:flex-row items-start gap-5">
+          {/* 1. Left Multi-Chat Sidebar */}
+          <div className="w-full lg:w-auto lg:sticky lg:top-4 lg:max-h-[calc(100vh-110px)] rounded-2xl border border-slate-200/90 bg-white shadow-2xs overflow-hidden flex shrink-0">
+            <AskSidebar
+              chats={chats}
+              activeChatId={activeChatId}
+              onSelectChat={selectChat}
+              onNewChat={startNewChat}
+              onDeleteChat={handleDeleteChat}
+              onRenameChat={handleRenameChat}
+              onOpenTraining={() => openTrainingModal("instructions")}
+              bookmarks={trainingConfig?.bookmarkedQueries || []}
+              onSelectBookmark={(query) => handleAsk(query)}
+              isCollapsed={sidebarCollapsed}
+              onToggleCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}
+            />
           </div>
 
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={handleMorningBriefing}
-              className="text-xs h-8 bg-amber-50/80 border-amber-200 text-amber-900 hover:bg-amber-100 gap-1.5 font-semibold cursor-pointer"
-            >
-              <Flame className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
-              <span className="hidden sm:inline">Weekly Pipeline Briefing</span>
-              <span className="sm:hidden">Briefing</span>
-            </Button>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => openTrainingModal("instructions")}
-              className="text-xs h-8 gap-1.5 bg-white border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
-            >
-              <GraduationCap className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
-              <span className="hidden sm:inline">Teach AI</span>
-            </Button>
-
-            <Button
-              type="button"
-              variant={schemaGuideOpen ? "default" : "outline"}
-              size="sm"
-              onClick={() => setSchemaGuideOpen(!schemaGuideOpen)}
-              className={`text-xs h-8 gap-1.5 cursor-pointer ${
-                schemaGuideOpen
-                  ? "bg-[#095c7b] hover:bg-[#07475f] text-white"
-                  : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
-              }`}
-            >
-              <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="hidden md:inline">Schema & Prompts</span>
-            </Button>
-          </div>
-        </header>
-
-        {/* Message Stream + Launchpad */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 flex flex-col gap-5">
-          {messages.map((msg, msgIdx) => {
+          {/* 2. Main Conversational Stream Directly on #d0dfcd Canvas */}
+          <div className="flex-1 min-w-0 w-full flex flex-col gap-5">
+            {/* Message Stream + Launchpad */}
+            <div className="flex flex-col gap-5">
+              {!isFreshConversation && messages.map((msg, msgIdx) => {
             // Find the user question that preceded this bot message for "Correct AI"
             const precedingUserQuestion =
               msg.sender === "bot" && msgIdx > 0 && messages[msgIdx - 1]?.sender === "user"
@@ -622,11 +628,27 @@ export function AskClient() {
             );
           })}
 
+          {(isFreshConversation || coachOpen) && !loading && (
+            <div className="max-w-5xl mx-auto w-full flex flex-col gap-3 pt-1">
+              <AskQueryCoach
+                onSelectTemplate={(template, autoRun) => {
+                  setCoachOpen(false);
+                  if (autoRun) {
+                    handleAsk(template);
+                  } else {
+                    setQuestion(template);
+                    setTimeout(() => inputRef.current?.focus(), 0);
+                  }
+                }}
+              />
+            </div>
+          )}
+
           {/* Database Intelligence Launchpad on New Conversations */}
           {isFreshConversation && !loading && (
             <div className="max-w-5xl mx-auto w-full flex flex-col gap-3 pt-1">
               <div className="flex items-center justify-between px-1">
-                <span className="text-xs font-bold uppercase tracking-wider text-[#1A3D33] flex items-center gap-1.5">
+                <span className="text-xs font-semibold text-[#1A3D33] flex items-center gap-1.5">
                   <Database className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
                   Explore Trained Database Collections
                 </span>
@@ -635,7 +657,7 @@ export function AskClient() {
                   onClick={() => setSchemaGuideOpen(true)}
                   className="text-xs font-semibold text-[#095c7b] hover:underline flex items-center gap-1 cursor-pointer"
                 >
-                  View all 34 collections & enums &rarr;
+                  View all 60 collections & enums &rarr;
                 </button>
               </div>
 
@@ -703,14 +725,11 @@ export function AskClient() {
           <div ref={messagesEndRef} />
         </div>
 
-        {/* Bottom Input Area (Crisp White Card Dock) */}
-        <div className="border-t border-slate-200/90 bg-white px-4 py-3 shrink-0 shadow-md">
-          <div className="max-w-5xl mx-auto w-full flex flex-col gap-2.5">
+        {/* Sticky Bottom Input Dock */}
+        <div className="sticky bottom-3 z-20 rounded-2xl border border-slate-200/90 bg-white px-4 py-3 shadow-md">
+          <div className="max-w-5xl mx-auto w-full flex flex-col gap-2">
             {/* Quick Starter Pills */}
             <div className="flex flex-wrap items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mr-1 shrink-0">
-                Quick Queries:
-              </span>
               {QUICK_STARTERS.map((chip, idx) => {
                 const ChipIcon = chip.Icon;
                 return (
@@ -727,10 +746,20 @@ export function AskClient() {
               })}
             </div>
 
+            {/* Live Phrasing Hints */}
+            <LiveQueryHintBar
+              draft={question}
+              onApplyHint={(addition) => {
+                setQuestion((prev) => `${prev.trimEnd()}${addition}`);
+                setTimeout(() => inputRef.current?.focus(), 0);
+              }}
+            />
+
             {/* Input Box */}
             <div className="flex items-center gap-2">
               <div className="relative flex-1">
                 <Input
+                  ref={inputRef}
                   value={question}
                   onChange={(e) => setQuestion(e.target.value)}
                   placeholder="Ask anything about leads, LPO+, CS requests, invoices, packages, tickets, or territories..."
@@ -790,11 +819,15 @@ export function AskClient() {
 
       {/* 3. Right Collapsible Schema & Prompt Guide */}
       {schemaGuideOpen && (
-        <TerminologyPanel
-          onSelectExample={(q) => handleAsk(q)}
-          onClose={() => setSchemaGuideOpen(false)}
-        />
+        <div className="w-full lg:w-auto lg:sticky lg:top-4 lg:max-h-[calc(100vh-110px)] rounded-2xl border border-slate-200/90 bg-white shadow-2xs overflow-hidden flex shrink-0">
+          <TerminologyPanel
+            onSelectExample={(q) => handleAsk(q)}
+            onClose={() => setSchemaGuideOpen(false)}
+          />
+        </div>
       )}
+    </div>
+  </div>
 
       {/* Teach AI Dialog */}
       <AskTrainingDialog

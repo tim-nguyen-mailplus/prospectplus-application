@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
+import { usePathname } from "next/navigation";
 import { useAuth } from "@/hooks/use-auth";
-import { Sparkles, X, Send, Info, GraduationCap, HelpCircle } from "lucide-react";
+import { Sparkles, X, Send, Info, GraduationCap, HelpCircle, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ResultsView } from "@/components/ask/results-view";
@@ -22,6 +23,7 @@ interface Message {
 }
 
 export function AskChatbot() {
+  const pathname = usePathname();
   const { user, userProfile, isSuperAdmin } = useAuth();
   const [isOpen, setIsOpen] = useState(false);
   const [question, setQuestion] = useState("");
@@ -35,7 +37,7 @@ export function AskChatbot() {
     {
       id: "welcome",
       sender: "bot",
-      text: "Hello! I am your Ask Prospect+ AI database assistant. Ask me about leads, LPO+ network, CS requests, invoices, services, products, tickets, or franchisee territories."
+      text: "Hi! Ask me about leads, multi-site child invoices, service rates, fuel surcharges, LPO+, CS requests, or franchisee territories."
     }
   ]);
 
@@ -48,7 +50,7 @@ export function AskChatbot() {
   }, [messages, isOpen]);
 
   const isAllowed = !!user && canAccessAskProspectPlus(userProfile, isSuperAdmin);
-  if (!isAllowed) return null;
+  if (!isAllowed || pathname?.startsWith("/ask")) return null;
 
   const openTrainer = (qText: string = "", failedSpec: any = null) => {
     setTrainingPrefillQuestion(qText);
@@ -177,6 +179,20 @@ export function AskChatbot() {
             </div>
           </div>
           <div className="flex items-center gap-1">
+            {messages.length > 1 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMessages((prev) => prev.slice(0, 1));
+                  setShowGuide(false);
+                }}
+                title="Start a new conversation"
+                aria-label="Start a new conversation"
+                className="text-white/90 hover:text-white transition p-1.5 rounded-lg hover:bg-white/10 cursor-pointer"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setShowGuide((prev) => !prev)}
@@ -227,9 +243,9 @@ export function AskChatbot() {
               >
                 {msg.text && (
                   <div
-                    className={`group/msg relative max-w-[85%] p-3 rounded-2xl text-sm leading-relaxed shadow-xs transition-all ${
+                    className={`group/msg relative max-w-[85%] p-3 rounded-2xl text-sm leading-relaxed transition-all ${
                       msg.sender === "user"
-                        ? "bg-gradient-to-r from-[#095c7b] to-[#103d39] text-white rounded-br-none"
+                        ? "bg-[#095c7b] text-white rounded-br-none shadow-2xs"
                         : "bg-white border border-slate-200 text-slate-800 rounded-bl-none shadow-2xs"
                     }`}
                   >
@@ -341,8 +357,8 @@ export function AskChatbot() {
               <Send className="h-4 w-4" aria-hidden="true" />
             </Button>
           </div>
-          <div className="text-[10px] text-center text-slate-400 mt-1.5 font-medium">
-            34 collections & role-based security rules active
+          <div className="text-[11px] text-center text-slate-500 mt-1.5">
+            60 CRM collections &amp; role-based security active &bull; Press Enter to send
           </div>
         </div>
       </div>
