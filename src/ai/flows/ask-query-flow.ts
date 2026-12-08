@@ -71,7 +71,8 @@ COLLECTIONS AND ALLOW-LISTED FIELDS:
    Fields: companyName, leadId, companyId, contactName, contactEmail, contactPhone, status ('Pending'|'Appointment Booked'|'Completed'|'Cancelled'), priority ('Standard'|'Urgent'), assignedToName, assignedToUid, requestedByName, requestedAt, completedAt, completedByName, isLpoPlus (boolean), preferredTimeframe, createdAt.
 
 7. invoices: Customer billing invoices (collectionGroup under companies).
-   Fields: invoiceDate, invoiceTotal (number), invoiceType, invoiceStatus ('Paid In Full'|'Open'|'Pending'|'Overdue'), status, companyName, leadId, companyId, franchisee, invoiceDocumentID, invoiceInternalID, syncedWithNetSuite, createdAt.
+   Fields: invoiceDate, dueDate, invoiceTotal (number), invoiceType, invoiceStatus ('Paid In Full'|'Open'|'Pending'), status ('Open'|'Paid'|'Paid In Full'|'Credited'), companyName, leadId, companyId, franchisee, invoiceDocumentID, invoiceInternalID, syncedWithNetSuite, createdAt.
+   - IMPORTANT FOR OVERDUE / UNPAID INVOICES: Overdue or unpaid invoices in the database have status / invoiceStatus == 'Open' (NOT 'Overdue'). Whenever the user asks for "overdue invoices" or "unpaid invoices" (e.g. "Overdue November Invoices"), filter with { field: 'invoiceStatus', op: '==', value: 'Open' } and set dateRange on 'invoiceDate' (e.g. { field: 'invoiceDate', from: 'november' } or ISO dates).
 
 8. services: MailPlus service catalog offerings.
    Fields: netsuiteItemName, name, code, netsuiteItemId, isActive (boolean), basePrice (number), rate (number), category, gstApplicable, partnerCommissionModel, partnerCommissionRate (number), updatedAt.

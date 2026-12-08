@@ -921,6 +921,36 @@ export function getSydneyDateBoundaries(
         };
       }
 
+      // Named month support: e.g. "november", "nov", "november_2026", "nov_2026"
+      const MONTH_INDEX: Record<string, number> = {
+        jan: 0, january: 0,
+        feb: 1, february: 1,
+        mar: 2, march: 2,
+        apr: 3, april: 3,
+        may: 4,
+        jun: 5, june: 5,
+        jul: 6, july: 6,
+        aug: 7, august: 7,
+        sep: 8, sept: 8, september: 8,
+        oct: 9, october: 9,
+        nov: 10, november: 10,
+        dec: 11, december: 11
+      };
+      const monthMatch = normalized.match(/^([a-z]+?)(?:_(\d{4}))?$/);
+      if (monthMatch && monthMatch[1] in MONTH_INDEX) {
+        const monthIdx = MONTH_INDEX[monthMatch[1]];
+        let targetYear = monthMatch[2] ? parseInt(monthMatch[2], 10) : now.getFullYear();
+        if (!monthMatch[2] && monthIdx > now.getMonth()) {
+          targetYear -= 1;
+        }
+        const firstDay = new Date(targetYear, monthIdx, 1);
+        const lastDay = new Date(targetYear, monthIdx + 1, 0);
+        return {
+          from: startOfDay(firstDay).toISOString(),
+          to: endOfDay(lastDay).toISOString()
+        };
+      }
+
       const result: { from?: string; to?: string } = {};
       if (fromInput) {
         const parsedFrom = new Date(fromInput);

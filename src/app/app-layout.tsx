@@ -282,7 +282,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       if (path === '/appointment-reporting' || path === '/appointments/reporting') return 'analytics-reports';
       return 'ops-history';
     }
-    if (path.startsWith('/sales-snapshot') || path.startsWith('/reports') || path.startsWith('/revenue-analysis') || path.startsWith('/appointment-reporting') || path.startsWith('/outbound-dialer-performance') || path.startsWith('/inbound-reporting') || path.startsWith('/posthog-analytics') || path.startsWith('/marketing-analytics') || path.startsWith('/multisite-reporting') || path.startsWith('/admin/lifecycle-dashboard') || path.startsWith('/admin/franchisee-invoicing') || path.startsWith('/account-manager/reports') || path.startsWith('/customer-success/reporting') || path.startsWith('/customer-success/cancellation-reporting') || path.startsWith('/field-activity-report') || path.startsWith('/admin/deployments')) {
+    if (path.startsWith('/report-builder') || path.startsWith('/sales-snapshot') || path.startsWith('/reports') || path.startsWith('/revenue-analysis') || path.startsWith('/appointment-reporting') || path.startsWith('/outbound-dialer-performance') || path.startsWith('/inbound-reporting') || path.startsWith('/posthog-analytics') || path.startsWith('/marketing-analytics') || path.startsWith('/multisite-reporting') || path.startsWith('/admin/lifecycle-dashboard') || path.startsWith('/admin/franchisee-invoicing') || path.startsWith('/account-manager/reports') || path.startsWith('/customer-success/reporting') || path.startsWith('/customer-success/cancellation-reporting') || path.startsWith('/field-activity-report') || path.startsWith('/admin/deployments')) {
       return 'analytics-reports';
     }
     if (path.startsWith('/franchisee/leave-register') || path.startsWith('/franchisee/leave-coverage')) {
@@ -651,6 +651,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/check-ins': { label: 'Check-ins', category: 'Operations & History', icon: CheckSquare, href: '/check-ins' },
 
     // Analytics & Reports
+    '/report-builder': { label: 'Report Builder', category: 'Analytics & Reports', icon: ListFilter, href: '/report-builder' },
     '/sales-snapshot': { label: 'Sales Snapshot', category: 'Analytics & Reports', icon: Layers, href: '/sales-snapshot' },
     '/reports': { label: 'Outbound Reporting', category: 'Analytics & Reports', icon: BarChart2, href: '/reports' },
     '/appointment-reporting': { label: 'Appointment Reporting', category: 'Analytics & Reports', icon: CalendarCheck, href: '/appointment-reporting' },
@@ -1169,7 +1170,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     canViewTickets ||
     canViewScans ||
     canViewAccountManagerPipeline ||
-    canAccessAccountsEnquiriesReport;
+    canAccessAccountsEnquiriesReport ||
+    canView('reportBuilder');
 
   const activeNavGroupId = getActiveGroupForPath(pathname);
 
@@ -1384,6 +1386,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       case 'analytics-reports': {
         if (!canViewAnalyticsReportsGroup) return [];
         const items: Array<{ href: string; label: string; icon: React.ElementType }> = [];
+        if (canView('reportBuilder')) {
+          items.push({ href: '/report-builder', label: 'Report Builder', icon: ListFilter });
+        }
         if ((canViewReporting || isFranchiseeRole) && userProfile?.activeRole !== 'user' && userProfile?.activeRole?.toLowerCase() !== 'user' && userProfile?.activeRole !== 'Outbound Admin') {
           items.push({ href: '/sales-snapshot', label: 'Sales Snapshot', icon: Layers });
         }

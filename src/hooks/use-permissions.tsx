@@ -59,6 +59,13 @@ export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
   accountManagerPipeline: ['Sales Manager', 'Account Managers', 'Account Manager', 'Marketing Specialist'],
   customerSuccessPipeline: ['Customer Success', 'Marketing Manager'],
   reporting: ['Field Sales', 'Field Sales Admin', 'Account Managers', 'Account Manager', 'account managers', 'Sales Manager', 'user', 'Outbound Admin', 'Marketing Specialist'],
+  reportBuilder: [
+    'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'account managers',
+    'Customer Service', 'Customer Success', 'Dashback', 'Data Admin', 'Debt Management',
+    'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance', 'Finance Manager',
+    'Franchisee', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager', 'user',
+  ],
   appointmentReporting: ['admin', 'superadmin', 'super user', 'Sales Manager', 'Outbound Admin', 'Marketing Specialist'],
   missedCallsReport: ['admin', 'superadmin', 'super user', 'Data Admin', 'Sales Manager', 'Outbound Admin', 'Marketing Specialist'],
   fieldActivityReport: ['Field Sales', 'Field Sales Admin', 'Lead Gen Admin', 'Dashback', 'Sales Manager'],

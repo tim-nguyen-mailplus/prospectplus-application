@@ -445,6 +445,7 @@ export const DEFAULT_MENU_CATALOG: DefaultMenuCatalogItem[] = [
   { id: '/check-ins', defaultLabel: 'Check-ins', defaultHref: '/check-ins', defaultGroup: 'ops-history', iconName: 'CheckSquare', featureId: 'checkIns' },
 
   // Analytics & Reports
+  { id: '/report-builder', defaultLabel: 'Report Builder', defaultHref: '/report-builder', defaultGroup: 'analytics-reports', iconName: 'ListFilter', featureId: 'reportBuilder' },
   { id: '/sales-snapshot', defaultLabel: 'Sales Snapshot', defaultHref: '/sales-snapshot', defaultGroup: 'analytics-reports', iconName: 'Layers', featureId: 'salesSnapshot' },
   { id: '/reports', defaultLabel: 'Outbound Reporting', defaultHref: '/reports', defaultGroup: 'analytics-reports', iconName: 'BarChart2', featureId: 'reporting' },
   { id: '/outbound-dialer-performance', defaultLabel: 'Outbound Dialer Performance', defaultHref: '/outbound-dialer-performance', defaultGroup: 'analytics-reports', iconName: 'Users', featureId: 'outboundDialerPerformance' },

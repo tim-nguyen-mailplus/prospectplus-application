@@ -236,6 +236,33 @@ service cloud.firestore {
     match /logins/{loginId} {
       allow read, write: if isAuthenticated();
     }
+
+    // Saved Reports (Report Builder)
+    match /saved_reports/{reportId} {
+      allow read: if isAuthenticated() && (
+        isAdmin() ||
+        resource.data.ownerUid == request.auth.uid ||
+        ('audience' in resource.data && resource.data.audience is map && (
+          ('visibility' in resource.data.audience && resource.data.audience.visibility == 'public') ||
+          ('userIds' in resource.data.audience && resource.data.audience.userIds is list && request.auth.uid in resource.data.audience.userIds) ||
+          ('roles' in resource.data.audience && resource.data.audience.roles is list && (
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in resource.data.audience.roles ||
+            ('activeRole' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.activeRole in resource.data.audience.roles)
+          ))
+        ))
+      );
+      allow create: if isAuthenticated() &&
+        request.resource.data.ownerUid is string &&
+        request.resource.data.ownerUid == request.auth.uid;
+      allow update: if isAuthenticated() &&
+        (resource.data.ownerUid == request.auth.uid || isAdmin()) &&
+        (request.resource.data.ownerUid == resource.data.ownerUid || isAdmin());
+      allow delete: if isAuthenticated() && (
+        resource.data.ownerUid == request.auth.uid ||
+        isAdmin()
+      );
+    }
   }
 }
 

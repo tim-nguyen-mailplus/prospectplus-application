@@ -1393,6 +1393,9 @@ export async function POST(request: NextRequest) {
         if ((f.field === 'status' || f.field === 'customerStatus') && actual === undefined) {
           actual = row.customerStatus ?? row.status;
         }
+        if ((f.field === 'invoiceStatus' || f.field === 'status') && spec.collection === 'invoices') {
+          actual = row.invoiceStatus ?? row.status;
+        }
         const target = f.value;
         switch (f.op) {
           case '==':
@@ -1556,7 +1559,11 @@ export async function POST(request: NextRequest) {
     let snap: FirebaseFirestore.QuerySnapshot | null = null;
     if (directSubDocs === null) {
       try {
-        snap = await query.limit(fetchLimit).get();
+        const orderedQuery =
+          spec.collection === 'invoices' && firestoreFilters.length === 0
+            ? query.orderBy('invoiceDate', 'desc')
+            : query;
+        snap = await orderedQuery.limit(fetchLimit).get();
       } catch (err: any) {
         // Fallback if a composite index or collectionGroup index exemption is missing
         console.warn('[Ask Query Fallback] Index error, falling back to in-memory filter:', err?.message);
