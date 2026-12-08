@@ -9,6 +9,8 @@ import { reactivateLocalMileCompany } from '@/services/localmile-company-service
 import { sendFieldSalesOutcomeToNetSuite } from '@/services/netsuite-field-sales-proxy';
 import { processLpoCancellationCascade } from '@/services/lpo-cancellation-cascade-server';
 import { syncCsOutcomeToAccountsEnquiry } from '@/lib/accounts-enquiry-server';
+import { applyCsFuelSurchargeUpdate } from '@/lib/cs-fuel-surcharge-server';
+import { sendCsFuelSurchargeItEmail } from '@/lib/cs-fuel-surcharge-it-email';
 import { CLEAR_CANCELLATION_FIELDS } from '@/lib/scheduled-cancellation-helper';
 import { RETENTION_STRATEGIES } from '@/lib/types';
 
@@ -39,6 +41,7 @@ const ManageCancellationSchema = z.object({
   saveStrategy: z.string().optional().nullable(),
   savedDate: z.string().optional().nullable(),
   processCommission: z.boolean().optional(),
+  newFuelSurchargeRate: z.number().min(0).max(100).optional().nullable(),
   userDisplayName: z.string().optional(),
   userEmail: z.string().optional(),
   callerUid: z.string().optional().nullable(),
@@ -450,6 +453,10 @@ export async function POST(req: NextRequest) {
       const strategy = data.saveStrategy || RETENTION_STRATEGIES[0];
       const savedDateStr = normalizeYmd(data.savedDate) || todayStr;
       const commissionFlag = Boolean(data.processCommission);
+      const parsedFuelRate =
+        typeof data.newFuelSurchargeRate === 'number' && !Number.isNaN(data.newFuelSurchargeRate)
+          ? data.newFuelSurchargeRate
+          : undefined;
       const notesVal = data.notes || '';
 
       const reqUpdates: Record<string, any> = {
@@ -458,6 +465,7 @@ export async function POST(req: NextRequest) {
         savedDate: savedDateStr,
         processCommission: commissionFlag,
         isEligibleForCommission: commissionFlag,
+        ...(parsedFuelRate !== undefined ? { newFuelSurchargeRate: parsedFuelRate } : {}),
         notes: notesVal,
         processedBy: actor,
         processedAt: nowIso,
@@ -483,10 +491,42 @@ export async function POST(req: NextRequest) {
         `Cancellation Reverted — Customer Marked as Saved by ${actor}.\n` +
         `Save Strategy: ${strategy} | Saved Date: ${savedDateStr}` +
         (commissionFlag ? ' | Commission: Eligible' : '') +
+        (parsedFuelRate !== undefined ? ` | New Fuel Surcharge Rate: ${parsedFuelRate}%` : '') +
         (notesVal ? `\nNotes: ${notesVal}` : '');
 
       await runReactivationIfNeeded();
       await applyToCompanyAndLead(saveUpdates, actNote);
+
+      if (parsedFuelRate !== undefined) {
+        try {
+          await applyCsFuelSurchargeUpdate({
+            leadId,
+            csRequestId: csRequestDocs[0]?.id,
+            requestType: 'cancellation',
+            newFuelSurchargeRate: parsedFuelRate,
+            effectiveDate: savedDateStr,
+            reason: notesVal || strategy,
+            actorName: actor,
+            actorEmail: data.userEmail || '',
+          });
+        } catch (fuelErr: any) {
+          warnings.push(`Fuel surcharge update warning: ${fuelErr?.message || 'Unknown error'}`);
+        }
+
+        const origin = req.headers.get('origin') || req.headers.get('referer') || 'https://prospect.mailplus.com.au';
+        await sendCsFuelSurchargeItEmail({
+          leadId,
+          companyName: existingDocData.companyName || 'Customer',
+          newFuelSurchargeRate: parsedFuelRate,
+          effectiveDate: savedDateStr,
+          requestType: 'cancellation',
+          saveStrategy: strategy,
+          confirmedByName: actor,
+          confirmedByEmail: data.userEmail || '',
+          notes: notesVal || undefined,
+          baseUrl: origin.replace(/\/$/, ''),
+        }).catch(() => {});
+      }
 
       await syncCsOutcomeToAccountsEnquiry({
         leadId,
@@ -495,6 +535,7 @@ export async function POST(req: NextRequest) {
         outcome: 'saved',
         actor,
         notes: notesVal || `Reverted from Cancelled to Saved (${strategy})`,
+        ...(parsedFuelRate !== undefined ? { finalSurchargeRate: parsedFuelRate } : {}),
       }).catch(() => {});
 
       return NextResponse.json({

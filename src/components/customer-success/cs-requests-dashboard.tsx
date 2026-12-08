@@ -195,7 +195,7 @@ export const normalizeInitialServices = (services: ServiceSelection[]): ServiceS
 };
 
 export default function CSRequestsDashboard() {
-  const { userProfile } = useAuth();
+  const { user, userProfile } = useAuth();
   const { toast } = useToast();
   const exportAccess = useExportAccess('account_management_customer_success', 'Customer Success Requests');
   const [requests, setRequests] = useState<CSRequest[]>([]);
@@ -393,6 +393,96 @@ export default function CSRequestsDashboard() {
   const [processMode, setProcessMode] = useState<'save' | 'cancel'>('save');
   const [cancelNotes, setCancelNotes] = useState('');
   const [newFuelSurchargeRate, setNewFuelSurchargeRate] = useState<string>('');
+  const [currentFuelSurchargeLabel, setCurrentFuelSurchargeLabel] = useState<string | null>(null);
+
+  const parseOptionalFuelSurchargeRate = (): { valid: boolean; rate?: number } => {
+    const trimmed = newFuelSurchargeRate.trim();
+    if (trimmed === '') return { valid: true, rate: undefined };
+    const numericRate = Number(trimmed);
+    if (Number.isNaN(numericRate) || numericRate < 0 || numericRate > 100) {
+      toast({
+        variant: 'destructive',
+        title: 'Invalid Fuel Surcharge Rate',
+        description: 'Please enter a valid percentage between 0 and 100 for the new fuel surcharge rate.',
+      });
+      return { valid: false };
+    }
+    return { valid: true, rate: numericRate };
+  };
+
+  const applyFuelSurchargeAndNotifyIt = async (params: {
+    req: CSRequest;
+    rate: number;
+    effectiveDate: string;
+    requestType: 'cancellation' | 'change_of_service';
+    saveStrategy?: string;
+    notes?: string;
+    userDisplayName: string;
+  }) => {
+    const { req, rate, effectiveDate, requestType, saveStrategy, notes, userDisplayName } = params;
+    try {
+      const idToken = user ? await user.getIdToken() : '';
+      const applyRes = await fetch('/api/cs-requests/apply-fuel-surcharge', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+        },
+        body: JSON.stringify({
+          leadId: req.leadId,
+          csRequestId: req.id,
+          requestType,
+          newFuelSurchargeRate: rate,
+          effectiveDate,
+          reason: notes || saveStrategy,
+          actorName: userDisplayName,
+          actorEmail: userProfile?.email || '',
+        }),
+      });
+      const applyData = await applyRes.json().catch(() => null);
+      if (!applyRes.ok || !applyData?.success) {
+        console.warn('[CS Requests] Failed to apply fuel surcharge update:', applyData?.error);
+        toast({
+          title: 'Fuel Surcharge Sync Warning',
+          description: `Request processed, but updating the fuel surcharge on the company profile failed: ${applyData?.error || 'Unknown error'}`,
+          variant: 'destructive',
+        });
+      }
+    } catch (applyErr) {
+      console.error('[CS Requests] Error applying fuel surcharge update:', applyErr);
+    }
+
+    fetch('/api/notifications/email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        type: 'cs_fuel_surcharge_update_it',
+        payload: {
+          leadId: req.leadId,
+          companyName: req.companyName,
+          newFuelSurchargeRate: rate,
+          effectiveDate,
+          requestType,
+          saveStrategy,
+          confirmedByName: userDisplayName,
+          confirmedByEmail: userProfile?.email || '',
+          notes,
+        },
+      }),
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        if (data && !data.success) {
+          console.warn('[CS Requests] IT Fuel Surcharge email failed:', data.reason || data.error);
+          toast({
+            title: 'IT Notification Warning',
+            description: `Request processed, but IT fuel surcharge email failed: ${data.reason || 'Unknown error'}`,
+            variant: 'destructive',
+          });
+        }
+      })
+      .catch((itEmailErr) => console.error('[CS Requests] Error sending IT fuel surcharge email:', itEmailErr));
+  };
 
   // Offline Acceptance & SCF Upload States for Retention (when electronic SCF is not sent)
   const [retentionAcceptanceMode, setRetentionAcceptanceMode] = useState<'offline_upload' | 'electronic_scf'>('offline_upload');
@@ -488,6 +578,12 @@ export default function CSRequestsDashboard() {
       const processedAt = new Date().toISOString();
       const targetLeadId = String(selectedRequest.leadId || '');
       const targetNsId = String(selectedRequest.netsuiteId || '');
+      const parsedFuel = parseOptionalFuelSurchargeRate();
+      const parsedFuelSurchargeRate = parsedFuel.valid ? parsedFuel.rate : undefined;
+      const resellNotes = [
+        cancelNotes ? `Resell / Quote issued. Strategy: ${cancelSaveStrategy}. Notes: ${cancelNotes}` : 'Resell / Quote issued to customer',
+        parsedFuelSurchargeRate !== undefined ? `[Agreed Fuel Surcharge Rate]: ${parsedFuelSurchargeRate}%` : '',
+      ].filter(Boolean).join('\n');
 
       // Update selected and any duplicate matching cs_requests documents
       try {
@@ -507,7 +603,8 @@ export default function CSRequestsDashboard() {
           await updateDoc(csDoc.ref, {
             status: 'Saved',
             saveStrategy: cancelSaveStrategy,
-            notes: cancelNotes ? `Resell / Quote issued. Strategy: ${cancelSaveStrategy}. Notes: ${cancelNotes}` : 'Resell / Quote issued to customer',
+            ...(parsedFuelSurchargeRate !== undefined ? { newFuelSurchargeRate: parsedFuelSurchargeRate } : {}),
+            notes: resellNotes,
             attachments: proofAttachments,
             processedBy: userDisplayName,
             processedAt,
@@ -521,11 +618,37 @@ export default function CSRequestsDashboard() {
       await syncMirroredCancellation(selectedRequest, {
         status: 'Saved',
         saveStrategy: cancelSaveStrategy,
-        notes: cancelNotes ? `Resell / Quote issued. Strategy: ${cancelSaveStrategy}. Notes: ${cancelNotes}` : 'Resell / Quote issued to customer',
+        ...(parsedFuelSurchargeRate !== undefined ? { newFuelSurchargeRate: parsedFuelSurchargeRate } : {}),
+        notes: resellNotes,
         attachments: proofAttachments,
         processedBy: userDisplayName,
         processedAt
       });
+
+      if (parsedFuelSurchargeRate !== undefined) {
+        fetch('/api/accounts-enquiries/sync-cs-outcome', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            leadId: selectedRequest.leadId,
+            csRequestDocId: selectedRequest.id,
+            outcome: 'saved',
+            actor: userDisplayName,
+            notes: resellNotes || undefined,
+            finalSurchargeRate: parsedFuelSurchargeRate,
+          }),
+        }).catch(() => {});
+
+        await applyFuelSurchargeAndNotifyIt({
+          req: selectedRequest,
+          rate: parsedFuelSurchargeRate,
+          effectiveDate: retentionEffectiveDate || cancelSavedDate || processedAt.substring(0, 10),
+          requestType: 'cancellation',
+          saveStrategy: cancelSaveStrategy,
+          notes: cancelNotes || undefined,
+          userDisplayName,
+        });
+      }
 
       const saveCompRef = doc(firestore, 'companies', selectedRequest.leadId);
       const saveLeadRef = doc(firestore, 'leads', selectedRequest.leadId);
@@ -1079,6 +1202,7 @@ export default function CSRequestsDashboard() {
     setTrueCancellationDate(req.trueServiceCancellationDate?.substring(0, 10) || req.cancellationDate?.substring(0, 10) || new Date().toISOString().substring(0, 10));
     setCancelNotes(req.notes || '');
     setNewFuelSurchargeRate('');
+    setCurrentFuelSurchargeLabel(null);
     setProcessMode('save');
 
     // Offline Acceptance & SCF defaults
@@ -1105,18 +1229,32 @@ export default function CSRequestsDashboard() {
     });
 
     if (req.leadId) {
-      // If services empty on request, fetch current services from company
-      if ((!req.requestedServices || req.requestedServices.length === 0) && (!req.originalServices || req.originalServices.length === 0)) {
-        getDoc(doc(firestore, 'companies', req.leadId))
-          .then(snap => {
-            if (snap.exists()) {
-              const data = snap.data();
-              if (data.services && data.services.length > 0) {
-                setEditServices(normalizeInitialServices(data.services));
-              }
+      // Fetch current company profile for services (if empty) & current fuel surcharge rate
+      getDoc(doc(firestore, 'companies', req.leadId))
+        .then(async (compSnap) => {
+          const snap = compSnap.exists() ? compSnap : await getDoc(doc(firestore, 'leads', req.leadId));
+          if (snap.exists()) {
+            const data = snap.data();
+            if (
+              (!req.requestedServices || req.requestedServices.length === 0) &&
+              (!req.originalServices || req.originalServices.length === 0) &&
+              data.services &&
+              data.services.length > 0
+            ) {
+              setEditServices(normalizeInitialServices(data.services));
             }
-          }).catch(() => { });
-      }
+            const rawVal = data.serviceFuelSurchargeValue;
+            const flag = data.serviceFuelSurcharge;
+            if (flag === 'No' || rawVal === 0 || rawVal === '0') {
+              setCurrentFuelSurchargeLabel('0% (Exempt)');
+            } else if (rawVal !== undefined && rawVal !== null && rawVal !== '' && !Number.isNaN(Number(rawVal))) {
+              setCurrentFuelSurchargeLabel(`${Number(rawVal)}%`);
+            } else if (flag === 'Yes') {
+              setCurrentFuelSurchargeLabel('Standard');
+            }
+          }
+        })
+        .catch(() => { });
 
       setLoadingRecipients(true);
       fetch(`/api/cs-requests?action=recipients&leadId=${req.leadId}`)
@@ -1428,6 +1566,16 @@ export default function CSRequestsDashboard() {
       const isFutureDated = targetEffectiveDate > todayStr;
 
       if (newStatus === 'Completed' || newStatus === 'Service Change Processed') {
+        const parsedFuel = parseOptionalFuelSurchargeRate();
+        if (!parsedFuel.valid) {
+          setSubmitting(false);
+          return;
+        }
+        const parsedFuelSurchargeRate = parsedFuel.rate;
+        const fuelNoteSuffix = parsedFuelSurchargeRate !== undefined
+          ? `\n[Agreed Fuel Surcharge Rate]: ${parsedFuelSurchargeRate}% (Applied to P+ & NetSuite; IT notified)`
+          : '';
+
         const compRef = doc(firestore, 'companies', selectedRequest.leadId);
         const leadRef = doc(firestore, 'leads', selectedRequest.leadId);
         const [compSnap, leadSnap] = await Promise.all([
@@ -1499,7 +1647,8 @@ export default function CSRequestsDashboard() {
             serviceFrequencyChanged: changeAnalysis.freqChanged,
             serviceAdded: changeAnalysis.added,
             serviceDeleted: changeAnalysis.deleted,
-            notes: serviceChangeNotes ? `${selectedRequest.notes || ''}\n[Scheduled for ${targetEffectiveDate}]: ${serviceChangeNotes}` : (selectedRequest.notes || ''),
+            ...(parsedFuelSurchargeRate !== undefined ? { newFuelSurchargeRate: parsedFuelSurchargeRate } : {}),
+            notes: `${serviceChangeNotes ? `${selectedRequest.notes || ''}\n[Scheduled for ${targetEffectiveDate}]: ${serviceChangeNotes}` : (selectedRequest.notes || '')}${fuelNoteSuffix}`.trim(),
             processedBy: userDisplayName,
             processedAt,
           });
@@ -1516,14 +1665,28 @@ export default function CSRequestsDashboard() {
               newMrr: calculatedNewMRR,
               serviceChangeSummary: `Scheduled for ${targetEffectiveDate}: MRR $${effectiveBaselineMRR.toFixed(2)} -> $${calculatedNewMRR.toFixed(2)}`,
               notes: serviceChangeNotes || undefined,
+              ...(parsedFuelSurchargeRate !== undefined
+                ? { finalSurchargeRate: parsedFuelSurchargeRate }
+                : {}),
             }),
           }).catch(() => {});
+
+          if (parsedFuelSurchargeRate !== undefined) {
+            await applyFuelSurchargeAndNotifyIt({
+              req: selectedRequest,
+              rate: parsedFuelSurchargeRate,
+              effectiveDate: targetEffectiveDate,
+              requestType: 'change_of_service',
+              notes: serviceChangeNotes || undefined,
+              userDisplayName,
+            });
+          }
 
           // Log activity
           await logActivity(selectedRequest.leadId, {
             type: 'Update',
             date: processedAt,
-            notes: `Change of Service Request processed by ${userDisplayName}.\nType: ${selectedCancellationType}${processCommission ? ' | Commission: Yes (Tracked)' : ''}\nEffective Date: ${targetEffectiveDate} (Future Scheduled Transition).\nCurrent services and MRR ($${effectiveBaselineMRR.toFixed(2)}/mo) remain active today.\nRates will automatically transition on ${targetEffectiveDate} to new MRR: $${calculatedNewMRR.toFixed(2)} (${deltaFormatted}/mo).`,
+            notes: `Change of Service Request processed by ${userDisplayName}.\nType: ${selectedCancellationType}${processCommission ? ' | Commission: Yes (Tracked)' : ''}\nEffective Date: ${targetEffectiveDate} (Future Scheduled Transition).\nCurrent services and MRR ($${effectiveBaselineMRR.toFixed(2)}/mo) remain active today.\nRates will automatically transition on ${targetEffectiveDate} to new MRR: $${calculatedNewMRR.toFixed(2)} (${deltaFormatted}/mo).${parsedFuelSurchargeRate !== undefined ? `\nNew Fuel Surcharge Rate: ${parsedFuelSurchargeRate}% (Applied to P+ & NetSuite; IT notified).` : ''}`,
             author: userDisplayName,
           }, compSnap.exists() ? 'companies' : 'leads');
 
@@ -1532,7 +1695,7 @@ export default function CSRequestsDashboard() {
 
           toast({
             title: 'Service Change Scheduled for Future',
-            description: `Rates and MRR ($${calculatedNewMRR.toFixed(2)}/mo) will take effect automatically on ${targetEffectiveDate}. Current MRR ($${effectiveBaselineMRR.toFixed(2)}/mo) remains active until then.${sendNotificationEmail && sanitizedTo ? ` Notification sent to ${sanitizedTo}.` : ''}`,
+            description: `Rates and MRR ($${calculatedNewMRR.toFixed(2)}/mo) will take effect automatically on ${targetEffectiveDate}. Current MRR ($${effectiveBaselineMRR.toFixed(2)}/mo) remains active until then.${sendNotificationEmail && sanitizedTo ? ` Notification sent to ${sanitizedTo}.` : ''}${parsedFuelSurchargeRate !== undefined ? ` Fuel surcharge updated to ${parsedFuelSurchargeRate}%.` : ''}`,
           });
 
           if (sendNotificationEmail && sanitizedTo) {
@@ -1627,7 +1790,8 @@ export default function CSRequestsDashboard() {
             serviceFrequencyChanged: changeAnalysis.freqChanged,
             serviceAdded: changeAnalysis.added,
             serviceDeleted: changeAnalysis.deleted,
-            notes: serviceChangeNotes ? `${selectedRequest.notes || ''}\n[Resolution]: ${serviceChangeNotes}` : (selectedRequest.notes || ''),
+            ...(parsedFuelSurchargeRate !== undefined ? { newFuelSurchargeRate: parsedFuelSurchargeRate } : {}),
+            notes: `${serviceChangeNotes ? `${selectedRequest.notes || ''}\n[Resolution]: ${serviceChangeNotes}` : (selectedRequest.notes || '')}${fuelNoteSuffix}`.trim(),
             processedBy: userDisplayName,
             processedAt,
           });
@@ -1644,14 +1808,28 @@ export default function CSRequestsDashboard() {
               newMrr: calculatedNewMRR,
               serviceChangeSummary: `Effective ${targetEffectiveDate}: MRR $${effectiveBaselineMRR.toFixed(2)} -> $${calculatedNewMRR.toFixed(2)}`,
               notes: serviceChangeNotes || undefined,
+              ...(parsedFuelSurchargeRate !== undefined
+                ? { finalSurchargeRate: parsedFuelSurchargeRate }
+                : {}),
             }),
           }).catch(() => {});
+
+          if (parsedFuelSurchargeRate !== undefined) {
+            await applyFuelSurchargeAndNotifyIt({
+              req: selectedRequest,
+              rate: parsedFuelSurchargeRate,
+              effectiveDate: targetEffectiveDate,
+              requestType: 'change_of_service',
+              notes: serviceChangeNotes || undefined,
+              userDisplayName,
+            });
+          }
 
           // Log activity
           await logActivity(selectedRequest.leadId, {
             type: 'Update',
             date: processedAt,
-            notes: `Change of Service Request completed by ${userDisplayName}.\nType: ${selectedCancellationType}${processCommission ? ' | Commission: Yes (Tracked)' : ''}\nEffective Date: ${targetEffectiveDate} (${targetEffectiveDate < todayStr ? 'Back-Dated' : 'Today'} - Applied Immediately).\nMRR updated: $${effectiveBaselineMRR.toFixed(2)} → $${calculatedNewMRR.toFixed(2)} (${deltaFormatted}/mo).\nActive services count: ${editServices.length}`,
+            notes: `Change of Service Request completed by ${userDisplayName}.\nType: ${selectedCancellationType}${processCommission ? ' | Commission: Yes (Tracked)' : ''}\nEffective Date: ${targetEffectiveDate} (${targetEffectiveDate < todayStr ? 'Back-Dated' : 'Today'} - Applied Immediately).\nMRR updated: $${effectiveBaselineMRR.toFixed(2)} → $${calculatedNewMRR.toFixed(2)} (${deltaFormatted}/mo).\nActive services count: ${editServices.length}${parsedFuelSurchargeRate !== undefined ? `\nNew Fuel Surcharge Rate: ${parsedFuelSurchargeRate}% (Applied to P+ & NetSuite; IT notified).` : ''}`,
             author: userDisplayName,
           }, compSnap.exists() ? 'companies' : 'leads');
 
@@ -1660,7 +1838,7 @@ export default function CSRequestsDashboard() {
 
           toast({
             title: 'Service Change Processed',
-            description: `Services and MRR ($${calculatedNewMRR.toFixed(2)}/mo) updated immediately (Effective: ${targetEffectiveDate}).${sendNotificationEmail && sanitizedTo ? ` Notification sent to ${sanitizedTo}.` : ''}`,
+            description: `Services and MRR ($${calculatedNewMRR.toFixed(2)}/mo) updated immediately (Effective: ${targetEffectiveDate}).${sendNotificationEmail && sanitizedTo ? ` Notification sent to ${sanitizedTo}.` : ''}${parsedFuelSurchargeRate !== undefined ? ` Fuel surcharge updated to ${parsedFuelSurchargeRate}%.` : ''}`,
           });
 
           // Trigger automated Service Change Email Notification if enabled
@@ -1785,21 +1963,12 @@ export default function CSRequestsDashboard() {
       const processedAt = cancelSavedDate ? new Date(`${cancelSavedDate}T12:00:00`).toISOString() : new Date().toISOString();
 
       if (processMode === 'save') {
-        const trimmedFuelRate = newFuelSurchargeRate.trim();
-        let parsedFuelSurchargeRate: number | undefined;
-        if (trimmedFuelRate !== '') {
-          const numericRate = Number(trimmedFuelRate);
-          if (isNaN(numericRate) || numericRate < 0) {
-            toast({
-              variant: 'destructive',
-              title: 'Invalid Fuel Surcharge Rate',
-              description: 'Please enter a valid non-negative percentage for the new fuel surcharge rate.',
-            });
-            setSubmitting(false);
-            return;
-          }
-          parsedFuelSurchargeRate = numericRate;
+        const parsedFuel = parseOptionalFuelSurchargeRate();
+        if (!parsedFuel.valid) {
+          setSubmitting(false);
+          return;
         }
+        const parsedFuelSurchargeRate = parsedFuel.rate;
 
         if (['Change Frequency & Update Price', 'Keep Frequency & Update Price', 'Remove Specific Service Item'].includes(cancelSaveStrategy)) {
           if (retentionAcceptanceMode === 'electronic_scf') {
@@ -2068,37 +2237,17 @@ export default function CSRequestsDashboard() {
             .catch(emailErr => console.error("[CS Requests] Error sending franchisee save email:", emailErr));
         }
 
-        // Notify MailPlus IT if a new fuel surcharge rate was agreed upon
+        // Apply fuel surcharge rate to ProspectPlus & NetSuite and notify MailPlus IT
         if (parsedFuelSurchargeRate !== undefined) {
-          fetch('/api/notifications/email', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              type: 'cs_fuel_surcharge_update_it',
-              payload: {
-                leadId: selectedRequest.leadId,
-                companyName: selectedRequest.companyName,
-                newFuelSurchargeRate: parsedFuelSurchargeRate,
-                effectiveDate: retentionEffectiveDate || effectiveSavedDate,
-                saveStrategy: cancelSaveStrategy,
-                confirmedByName: userDisplayName,
-                confirmedByEmail: userProfile?.email || '',
-                notes: cancelNotes || retentionExcerptNotes || undefined,
-              }
-            })
-          })
-            .then(res => res.json())
-            .then(data => {
-              if (data && !data.success) {
-                console.warn('[CS Requests] IT Fuel Surcharge email failed:', data.reason || data.error);
-                toast({
-                  title: 'IT Notification Warning',
-                  description: `Customer saved, but IT fuel surcharge email failed: ${data.reason || 'Unknown error'}`,
-                  variant: 'destructive',
-                });
-              }
-            })
-            .catch(itEmailErr => console.error('[CS Requests] Error sending IT fuel surcharge email:', itEmailErr));
+          await applyFuelSurchargeAndNotifyIt({
+            req: selectedRequest,
+            rate: parsedFuelSurchargeRate,
+            effectiveDate: retentionEffectiveDate || effectiveSavedDate,
+            requestType: 'cancellation',
+            saveStrategy: cancelSaveStrategy,
+            notes: cancelNotes || retentionExcerptNotes || undefined,
+            userDisplayName,
+          });
         }
 
         toast({
@@ -4106,6 +4255,43 @@ export default function CSRequestsDashboard() {
                     )}
                   </div>
 
+                  {/* Agreed New Fuel Surcharge Rate (%) */}
+                  <div className="p-3 rounded-xl border border-sky-200 bg-sky-50/60 space-y-1.5">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="space-y-0.5">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <Label htmlFor="service-change-fuel-surcharge-rate" className="text-xs font-bold text-slate-800 block">
+                            New Fuel Surcharge Rate (%) <span className="text-slate-500 font-normal">(Optional)</span>
+                          </Label>
+                          {currentFuelSurchargeLabel && (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white border border-sky-200 text-sky-900">
+                              Current: {currentFuelSurchargeLabel}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-600 leading-snug">
+                          If a new service fuel surcharge rate was agreed upon, enter it here. Processing will update the rate in ProspectPlus &amp; NetSuite, record history, and email <span className="font-semibold text-[#095c7b]">mailplusit@mailplus.com.au</span>.
+                        </p>
+                      </div>
+                      <div className="relative w-full sm:w-36 shrink-0">
+                        <Input
+                          id="service-change-fuel-surcharge-rate"
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          max="100"
+                          placeholder="e.g. 12.5"
+                          value={newFuelSurchargeRate}
+                          onChange={(e) => setNewFuelSurchargeRate(e.target.value)}
+                          className="h-9 pr-7 text-xs font-semibold bg-white text-right"
+                        />
+                        <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-500 pointer-events-none">
+                          %
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
                   <div>
                     <Label className="text-xs font-semibold text-slate-700 mb-1 block">Resolution Notes</Label>
                     <Textarea
@@ -4250,11 +4436,18 @@ export default function CSRequestsDashboard() {
                       <div className="p-3 rounded-xl border border-sky-200 bg-sky-50/60 space-y-1.5">
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                           <div className="space-y-0.5">
-                            <Label htmlFor="new-fuel-surcharge-rate" className="text-xs font-bold text-slate-800 block">
-                              New Fuel Surcharge Rate (%) <span className="text-slate-500 font-normal">(Optional)</span>
-                            </Label>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <Label htmlFor="new-fuel-surcharge-rate" className="text-xs font-bold text-slate-800 block">
+                                New Fuel Surcharge Rate (%) <span className="text-slate-500 font-normal">(Optional)</span>
+                              </Label>
+                              {currentFuelSurchargeLabel && (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white border border-sky-200 text-sky-900">
+                                  Current: {currentFuelSurchargeLabel}
+                                </span>
+                              )}
+                            </div>
                             <p className="text-[11px] text-slate-600 leading-snug">
-                              If saved with a new service fuel surcharge rate, enter it here. Saving will email <span className="font-semibold text-[#095c7b]">mailplusit@mailplus.com.au</span> (CC&apos;ing you) to update the company profile in P+.
+                              If saved with a new service fuel surcharge rate, enter it here. Saving will update the rate in ProspectPlus &amp; NetSuite, record history, and email <span className="font-semibold text-[#095c7b]">mailplusit@mailplus.com.au</span> (CC&apos;ing you).
                             </p>
                           </div>
                           <div className="relative w-full sm:w-36 shrink-0">
@@ -4263,6 +4456,7 @@ export default function CSRequestsDashboard() {
                               type="number"
                               step="0.01"
                               min="0"
+                              max="100"
                               placeholder="e.g. 12.5"
                               value={newFuelSurchargeRate}
                               onChange={(e) => setNewFuelSurchargeRate(e.target.value)}

@@ -7,6 +7,7 @@ export interface CsFuelSurchargeItEmailParams {
   newFuelSurchargeRate: number;
   effectiveDate?: string;
   saveStrategy?: string;
+  requestType?: 'cancellation' | 'change_of_service';
   confirmedByName?: string;
   confirmedByEmail?: string;
   notes?: string;
@@ -35,6 +36,7 @@ export async function sendCsFuelSurchargeItEmail(params: CsFuelSurchargeItEmailP
       newFuelSurchargeRate,
       effectiveDate,
       saveStrategy,
+      requestType,
       confirmedByName,
       confirmedByEmail,
       notes,
@@ -59,7 +61,14 @@ export async function sendCsFuelSurchargeItEmail(params: CsFuelSurchargeItEmailP
     const safeConfirmedBy = escapeHtml(confirmedByName || confirmedByEmail || 'Customer Success');
     const safeConfirmedEmail = escapeHtml(confirmedByEmail || '');
     const safeEffectiveDate = escapeHtml(effectiveDate || 'Immediate');
-    const safeStrategy = escapeHtml(saveStrategy || 'Customer Saved');
+    const isServiceChange = requestType === 'change_of_service';
+    const safeStrategy = escapeHtml(
+      saveStrategy || (isServiceChange ? 'Service Change Request' : 'Customer Saved')
+    );
+    const introBody = isServiceChange
+      ? `<strong>${safeCompany}</strong> has had a Service Change Request processed with a new service fuel surcharge rate. The rate has been updated in ProspectPlus &amp; NetSuite; please confirm/verify the fuel surcharge rate on their company profile in ProspectPlus.`
+      : `<strong>${safeCompany}</strong> has been saved during the CS Request process by agreeing on a new service fuel surcharge rate. The rate has been updated in ProspectPlus &amp; NetSuite; please confirm/verify the fuel surcharge rate on their company profile in ProspectPlus.`;
+    const strategyRowLabel = isServiceChange ? 'Service Change' : 'Retention Strategy';
     const safeNotes = notes ? escapeHtml(notes).replace(/\n/g, '<br />') : '';
 
     const subject = `Action Required: Update Fuel Surcharge Rate (${rateDisplay}) – ${companyName || 'Customer'}`;
@@ -105,7 +114,7 @@ export async function sendCsFuelSurchargeItEmail(params: CsFuelSurchargeItEmailP
               </h2>
               <p style="margin: 0 0 20px; font-size: 14px; color: #334155; line-height: 1.6;">
                 Hi MailPlus IT Team,<br /><br />
-                <strong>${safeCompany}</strong> has been saved during the CS Request process by agreeing on a new service fuel surcharge rate. Please update the new fuel surcharge rate on their company profile in ProspectPlus.
+                ${introBody}
               </p>
 
               <!-- Summary Card -->
@@ -126,7 +135,7 @@ export async function sendCsFuelSurchargeItEmail(params: CsFuelSurchargeItEmailP
                         <td style="padding: 6px 0; font-size: 13px; font-weight: 600; color: #0f172a;">${safeEffectiveDate}</td>
                       </tr>
                       <tr>
-                        <td style="padding: 6px 0; font-size: 13px; color: #64748b; vertical-align: top;">Retention Strategy</td>
+                        <td style="padding: 6px 0; font-size: 13px; color: #64748b; vertical-align: top;">${strategyRowLabel}</td>
                         <td style="padding: 6px 0; font-size: 13px; font-weight: 600; color: #0f172a;">${safeStrategy}</td>
                       </tr>
                       <tr>

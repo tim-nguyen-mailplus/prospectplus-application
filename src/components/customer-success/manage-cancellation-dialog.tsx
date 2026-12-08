@@ -113,6 +113,7 @@ export function ManageCancellationDialog({
   const [saveStrategy, setSaveStrategy] = useState<string>(RETENTION_STRATEGIES[0]);
   const [savedDate, setSavedDate] = useState('');
   const [processCommission, setProcessCommission] = useState(false);
+  const [newFuelSurchargeRate, setNewFuelSurchargeRate] = useState('');
 
   // Optional notification email (unchecked by default to prevent accidental duplicate emails)
   const [sendNotificationEmail, setSendNotificationEmail] = useState(false);
@@ -133,6 +134,7 @@ export function ManageCancellationDialog({
     setSaveStrategy(initialSaveStrategy || RETENTION_STRATEGIES[0]);
     setSavedDate(today);
     setProcessCommission(Boolean(initialProcessCommission));
+    setNewFuelSurchargeRate('');
     setSendNotificationEmail(false);
 
     if (!propThemes || propThemes.length === 0) {
@@ -242,6 +244,20 @@ export function ManageCancellationDialog({
       return;
     }
 
+    let parsedFuelSurchargeRate: number | undefined;
+    if (mode === 'mark_saved' && newFuelSurchargeRate.trim() !== '') {
+      const numericRate = Number(newFuelSurchargeRate.trim());
+      if (Number.isNaN(numericRate) || numericRate < 0 || numericRate > 100) {
+        toast({
+          variant: 'destructive',
+          title: 'Invalid Fuel Surcharge Rate',
+          description: 'Please enter a valid percentage between 0 and 100.',
+        });
+        return;
+      }
+      parsedFuelSurchargeRate = numericRate;
+    }
+
     setSubmitting(true);
     try {
       const mergedThemes = getMergedCancellationHierarchy(themes);
@@ -285,6 +301,7 @@ export function ManageCancellationDialog({
           saveStrategy: mode === 'mark_saved' ? saveStrategy : undefined,
           savedDate: mode === 'mark_saved' ? savedDate : undefined,
           processCommission: mode === 'mark_saved' ? processCommission : undefined,
+          newFuelSurchargeRate: mode === 'mark_saved' ? parsedFuelSurchargeRate : undefined,
           userDisplayName,
           userEmail,
           callerUid: user?.uid || null,
@@ -521,6 +538,34 @@ export function ManageCancellationDialog({
                   disabled={submitting}
                   className="focus-visible:ring-2 focus-visible:ring-[#095c7b]"
                 />
+              </div>
+
+              <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="space-y-0.5">
+                  <Label htmlFor="manage-fuel-surcharge-rate" className="text-xs font-bold text-slate-800 block">
+                    New Fuel Surcharge Rate (%) <span className="text-slate-500 font-normal">(Optional)</span>
+                  </Label>
+                  <p className="text-[11px] text-slate-600 leading-snug">
+                    If saved with a new fuel surcharge rate, enter it here to update ProspectPlus &amp; NetSuite and notify MailPlus IT.
+                  </p>
+                </div>
+                <div className="relative w-full sm:w-32 shrink-0">
+                  <Input
+                    id="manage-fuel-surcharge-rate"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="100"
+                    placeholder="e.g. 12.5"
+                    value={newFuelSurchargeRate}
+                    onChange={(e) => setNewFuelSurchargeRate(e.target.value)}
+                    disabled={submitting}
+                    className="h-9 pr-7 text-xs font-semibold bg-white text-right focus-visible:ring-2 focus-visible:ring-[#095c7b]"
+                  />
+                  <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-500 pointer-events-none">
+                    %
+                  </span>
+                </div>
               </div>
             </div>
           ) : (

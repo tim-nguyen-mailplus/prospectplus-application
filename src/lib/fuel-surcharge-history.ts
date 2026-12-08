@@ -21,6 +21,7 @@ export interface CustomerFuelSurchargeHistoryEntry {
   source:
     | 'profile_edit'
     | 'accounts_enquiry'
+    | 'cs_request'
     | 'debt_concession'
     | 'invoice_backfill'
     | 'company_initial'
