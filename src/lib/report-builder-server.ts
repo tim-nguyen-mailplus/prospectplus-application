@@ -1,7 +1,12 @@
 import { getFirestore } from 'firebase-admin/firestore';
 import { adminApp } from '@/lib/firebase-admin';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
-import { executeReportPipeline, serializeReportToCsv } from '@/lib/report-builder-engine';
+import {
+  evaluateCriteriaGroup,
+  evaluateCriteriaRule,
+  executeReportPipeline,
+  serializeReportToCsv,
+} from '@/lib/report-builder-engine';
 import {
   canRoleAccessCollection,
   canUserAccessCollection,
@@ -11,14 +16,17 @@ import {
 import type {
   AudienceRoleOption,
   AudienceUserOption,
+  CriteriaGroup,
   ReportAudience,
+  ReportCollectionSchema,
   ReportRunResult,
   RuntimeFilterValue,
   SavedReportDefinition,
 } from '@/lib/report-builder-types';
 
 const db = getFirestore(adminApp);
-const MAX_RAW_DOCS = 2000;
+const BATCH_SIZE = 2000;
+const DEFAULT_MAX_SCAN_DOCS = 25000;
 
 /**
  * Fallback role access matrix for the 11 curated Report Builder collections,
@@ -309,12 +317,74 @@ export async function listAccessibleSavedReports(
   return results;
 }
 
+function collectGroupFieldKeys(group: CriteriaGroup, out: Set<string>) {
+  for (const item of group?.items || []) {
+    if (item.kind === 'group') {
+      collectGroupFieldKeys(item, out);
+    } else if (item.field) {
+      out.add(item.field);
+    }
+  }
+}
+
+function collectReferencedFieldPaths(
+  definition: SavedReportDefinition,
+  schema: ReportCollectionSchema,
+  runtimeFilters: RuntimeFilterValue[],
+  franchiseeField?: string
+): string[] {
+  const keys = new Set<string>();
+  if (franchiseeField) keys.add(franchiseeField);
+  collectGroupFieldKeys(definition.criteria, keys);
+
+  for (const col of definition.columns || []) {
+    if (col.isFormula && col.formulaExpression) {
+      const matches = col.formulaExpression.matchAll(/\{([a-zA-Z0-9_.]+)\}/g);
+      for (const m of matches) {
+        if (m[1]) keys.add(m[1]);
+      }
+    } else if (col.field) {
+      keys.add(col.field);
+    }
+  }
+
+  for (const hl of definition.highlighting || []) {
+    if (hl.field) keys.add(hl.field);
+  }
+  for (const af of definition.availableFilters || []) {
+    if (af.field) keys.add(af.field);
+  }
+  for (const rf of runtimeFilters || []) {
+    if (rf.field) keys.add(rf.field);
+  }
+
+  // If no columns were explicitly chosen yet, include the first 5 default schema fields
+  if ((definition.columns || []).length === 0) {
+    for (const f of schema.fields.slice(0, 5)) {
+      keys.add(f.key);
+    }
+  }
+
+  const paths = new Set<string>();
+  for (const key of keys) {
+    const def = schema.fields.find((f) => f.key === key);
+    paths.add(def?.path || key);
+  }
+  return Array.from(paths).filter(Boolean);
+}
+
 export async function runSavedReportOnServer(params: {
   definition: SavedReportDefinition;
   ctx: ServerAccessContext;
   runtimeFilters?: RuntimeFilterValue[];
+  maxScanDocs?: number;
 }): Promise<ReportRunResult> {
-  const { definition, ctx, runtimeFilters = [] } = params;
+  const {
+    definition,
+    ctx,
+    runtimeFilters = [],
+    maxScanDocs = DEFAULT_MAX_SCAN_DOCS,
+  } = params;
   const schema = getCollectionSchema(definition.collectionKey);
   if (!schema) {
     throw new Error(`Unsupported collection: ${definition.collectionKey}`);
@@ -336,26 +406,133 @@ export async function runSavedReportOnServer(params: {
     ? db.collectionGroup(schema.firestoreCollection)
     : db.collection(schema.firestoreCollection);
 
-  // Automatic Franchisee data scoping
+  // 1. Automatic Franchisee data scoping
+  let hasWhereClause = false;
   if (ctx.isFranchisee && schema.franchiseeField && ctx.franchiseeName) {
     query = query.where(schema.franchiseeField, '==', ctx.franchiseeName);
+    hasWhereClause = true;
   }
 
-  // Fetch up to MAX_RAW_DOCS + 1 to detect truncation cleanly without composite index errors
-  const snap = await query.limit(MAX_RAW_DOCS + 1).get();
-  const truncated = snap.docs.length > MAX_RAW_DOCS;
-  const docs = snap.docs.slice(0, MAX_RAW_DOCS).map((d) => ({
-    id: d.id,
-    ...d.data(),
-  }));
+  // 2. Safe single-field Criteria pushdown (only when not already scoped by Franchisee,
+  //    avoiding composite index errors and Timestamp-vs-ISO date format mismatches)
+  if (!hasWhereClause && definition.criteria?.logic === 'AND') {
+    const pushableRule = definition.criteria.items.find((item) => {
+      if (item.kind !== 'rule') return false;
+      if (item.operator !== 'equals' && item.operator !== 'in') return false;
+      if (item.value === undefined || item.value === '') return false;
+      const fieldDef = schema.fields.find((f) => f.key === item.field);
+      if (!fieldDef?.queryable || fieldDef.type === 'date') return false;
+      return true;
+    });
 
-  return executeReportPipeline({
-    docs,
+    if (pushableRule && pushableRule.kind === 'rule') {
+      const fieldDef = schema.fields.find((f) => f.key === pushableRule.field)!;
+      const firestorePath = fieldDef.path || fieldDef.key;
+      if (pushableRule.operator === 'equals') {
+        const val =
+          fieldDef.type === 'number' || fieldDef.type === 'currency'
+            ? Number(pushableRule.value)
+            : fieldDef.type === 'boolean'
+              ? pushableRule.value === true || String(pushableRule.value).toLowerCase() === 'true'
+              : String(pushableRule.value);
+        if (fieldDef.type !== 'string') {
+          // Only push down exact non-case-folded types (number/boolean); strings are case-insensitive in engine
+          query = query.where(firestorePath, '==', val);
+        }
+      } else if (pushableRule.operator === 'in' && fieldDef.type !== 'string') {
+        const list = Array.isArray(pushableRule.value)
+          ? pushableRule.value.slice(0, 30)
+          : String(pushableRule.value)
+              .split(',')
+              .map((v) => v.trim())
+              .filter(Boolean)
+              .slice(0, 30);
+        if (list.length > 0) {
+          query = query.where(firestorePath, 'in', list);
+        }
+      }
+    }
+  }
+
+  // 3. Field projection (.select) to minimize payload size during batch scans
+  const selectedPaths = collectReferencedFieldPaths(
+    definition,
+    schema,
+    runtimeFilters,
+    ctx.isFranchisee ? schema.franchiseeField : undefined
+  );
+  if (selectedPaths.length > 0) {
+    query = query.select(...selectedPaths);
+  }
+
+  // 4. Cursor-paginated batch scan with streaming per-batch filtering
+  const matchedDocs: Array<Record<string, any> & { id: string }> = [];
+  let totalScanned = 0;
+  let truncated = false;
+  let lastDoc: FirebaseFirestore.QueryDocumentSnapshot | null = null;
+  const now = new Date();
+
+  while (totalScanned < maxScanDocs) {
+    const remaining = maxScanDocs - totalScanned;
+    const batchLimit = Math.min(BATCH_SIZE, remaining);
+    let batchQuery = query.limit(batchLimit);
+    if (lastDoc) {
+      batchQuery = batchQuery.startAfter(lastDoc);
+    }
+
+    const snap = await batchQuery.get();
+    if (snap.empty) break;
+
+    totalScanned += snap.docs.length;
+    for (const d of snap.docs) {
+      const docObj = { id: d.id, ...d.data() };
+      if (!evaluateCriteriaGroup(docObj, definition.criteria, schema, now)) {
+        continue;
+      }
+      let runtimeMatch = true;
+      for (const rf of runtimeFilters) {
+        if (
+          rf.operator !== 'is_empty' &&
+          rf.operator !== 'is_not_empty' &&
+          (rf.value === undefined ||
+            rf.value === '' ||
+            (Array.isArray(rf.value) && rf.value.length === 0))
+        ) {
+          continue;
+        }
+        if (!evaluateCriteriaRule(docObj, rf, schema, now)) {
+          runtimeMatch = false;
+          break;
+        }
+      }
+      if (runtimeMatch) {
+        matchedDocs.push(docObj);
+      }
+    }
+
+    lastDoc = snap.docs[snap.docs.length - 1];
+    if (snap.docs.length < batchLimit) {
+      break; // Reached end of collection
+    }
+    if (totalScanned >= maxScanDocs) {
+      truncated = true;
+      break;
+    }
+  }
+
+  const result = executeReportPipeline({
+    docs: matchedDocs,
     definition,
     schema,
     runtimeFilters,
     truncated,
+    now,
   });
+
+  return {
+    ...result,
+    rawDocsScanned: totalScanned,
+  };
 }
 
 function isScheduleDueNow(report: SavedReportDefinition, now: Date): boolean {
@@ -514,7 +691,11 @@ export async function dispatchScheduledReportsCron(now: Date = new Date()): Prom
         ownerDoc.exists ? ownerDoc.data() || {} : {}
       );
 
-      const result = await runSavedReportOnServer({ definition: report, ctx: ownerCtx });
+      const result = await runSavedReportOnServer({
+        definition: report,
+        ctx: ownerCtx,
+        maxScanDocs: 50000,
+      });
       const csvContent = serializeReportToCsv(result.columns, result.rows);
       const filename = `${report.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.csv`;
 

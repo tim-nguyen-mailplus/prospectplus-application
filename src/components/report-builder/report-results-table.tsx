@@ -230,7 +230,7 @@ export function ReportResultsTable({
         <div className="px-5 py-2.5 bg-amber-50 border-b border-amber-200 flex items-center gap-2 text-xs text-amber-900">
           <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
           <span>
-            Results scanned the first 2,000 records for performance. Add narrower Criteria filters for exact full-dataset totals.
+            Results reached the {result.rawDocsScanned.toLocaleString()}-record scan ceiling. Add narrower Criteria filters for exact full-dataset totals.
           </span>
         </div>
       )}

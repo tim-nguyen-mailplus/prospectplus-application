@@ -52,6 +52,7 @@ export async function POST(req: NextRequest) {
       definition,
       ctx,
       runtimeFilters,
+      maxScanDocs: 50000,
     });
 
     const csv = serializeReportToCsv(result.columns, result.rows);
