@@ -11,9 +11,11 @@ import {
   Lock,
   Plus,
   Search,
+  Sparkles,
   Trash2,
   Users,
 } from 'lucide-react';
+import { REPORT_STARTER_TEMPLATES } from '@/lib/report-builder-templates';
 import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -121,6 +123,11 @@ export function ReportLibraryClient() {
     [collections]
   );
 
+  const accessibleTemplates = useMemo(
+    () => REPORT_STARTER_TEMPLATES.filter((t) => collectionMap.has(t.collectionKey)),
+    [collectionMap]
+  );
+
   const filteredReports = useMemo(() => {
     const q = appliedFilters.search.trim().toLowerCase();
     return reports.filter((r) => {
@@ -158,6 +165,43 @@ export function ReportLibraryClient() {
             </Button>
           }
         />
+
+        {/* Quick-Start Templates Strip */}
+        {accessibleTemplates.length > 0 && (
+          <div className="rounded-xl border border-slate-200 bg-white shadow-sm p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-[#095c7b]" />
+                <h2 className="text-sm font-semibold text-slate-900">Quick-Start Templates</h2>
+              </div>
+              <span className="text-xs text-slate-500">
+                Filtered to collections you have access to
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {accessibleTemplates.map((tpl) => (
+                <button
+                  key={tpl.key}
+                  type="button"
+                  onClick={() => router.push(`/report-builder/new?template=${tpl.key}`)}
+                  className="text-left rounded-lg border border-slate-200 bg-slate-50/60 hover:bg-white hover:border-[#095c7b] p-3.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b]"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-900 truncate">
+                      {tpl.title}
+                    </span>
+                    <Badge variant="secondary" className="text-[10px] bg-white border border-slate-200 text-slate-600 shrink-0">
+                      {tpl.badge}
+                    </Badge>
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-1.5 line-clamp-2">
+                    {tpl.description}
+                  </p>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Segmented Library Tabs + Staged Filter Bar */}
         <div className="rounded-xl border border-slate-200 bg-white shadow-sm p-4 space-y-4">

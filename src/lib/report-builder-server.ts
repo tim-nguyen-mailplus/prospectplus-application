@@ -5,6 +5,7 @@ import {
   evaluateCriteriaGroup,
   evaluateCriteriaRule,
   executeReportPipeline,
+  getFieldValue,
   serializeReportToCsv,
 } from '@/lib/report-builder-engine';
 import {
@@ -19,6 +20,8 @@ import type {
   CriteriaGroup,
   ReportAudience,
   ReportCollectionSchema,
+  ReportFieldSchema,
+  ReportFieldType,
   ReportRunResult,
   RuntimeFilterValue,
   SavedReportDefinition,
@@ -317,6 +320,133 @@ export async function listAccessibleSavedReports(
   return results;
 }
 
+function formatDiscoveredLabel(path: string): string {
+  return path
+    .split('.')
+    .map((segment) =>
+      segment
+        .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+        .replace(/[_-]+/g, ' ')
+        .replace(/\b\w/g, (c) => c.toUpperCase())
+        .trim()
+    )
+    .join(' → ');
+}
+
+function inferDiscoveredFieldType(key: string, val: unknown): ReportFieldType | null {
+  if (val === null || val === undefined) return null;
+  if (typeof val === 'boolean') return 'boolean';
+  if (typeof val === 'number') {
+    if (/mrr|amount|total|price|balance|value|cost|fee|subtotal|tax/i.test(key)) {
+      return 'currency';
+    }
+    return 'number';
+  }
+  if (Array.isArray(val)) return 'array';
+  if (val instanceof Date) return 'date';
+  if (typeof val === 'object') {
+    const anyVal = val as any;
+    if (typeof anyVal.toDate === 'function' || typeof anyVal.seconds === 'number') {
+      return 'date';
+    }
+    return null; // Plain object handled by recursion
+  }
+  if (typeof val === 'string') {
+    if (/^\d{4}-\d{2}-\d{2}(T|\s|$)/.test(val) && !Number.isNaN(Date.parse(val))) {
+      return 'date';
+    }
+    return 'string';
+  }
+  return 'string';
+}
+
+function collectDiscoveredPaths(
+  obj: Record<string, any>,
+  prefix: string,
+  depth: number,
+  discovered: Map<string, ReportFieldType>
+) {
+  if (!obj || typeof obj !== 'object' || depth > 2) return;
+  for (const [k, v] of Object.entries(obj)) {
+    if (!k || k.startsWith('_')) continue;
+    const fullPath = prefix ? `${prefix}.${k}` : k;
+    const inferred = inferDiscoveredFieldType(k, v);
+    if (inferred) {
+      if (!discovered.has(fullPath)) {
+        discovered.set(fullPath, inferred);
+      }
+    } else if (v && typeof v === 'object' && !Array.isArray(v)) {
+      // Recurse into nested plain objects (e.g., address.suburb, billing.status)
+      collectDiscoveredPaths(v, fullPath, depth + 1, discovered);
+    }
+  }
+}
+
+/**
+ * Samples up to 25 recent documents from the target collection and merges
+ * all discovered top-level and nested dot-path fields into the curated schema.
+ */
+export async function discoverCollectionSchemaForUser(params: {
+  collectionKey: string;
+  ctx: ServerAccessContext;
+}): Promise<ReportCollectionSchema> {
+  const { collectionKey, ctx } = params;
+  const schema = getCollectionSchema(collectionKey);
+  if (!schema) {
+    throw new Error(`Unsupported collection: ${collectionKey}`);
+  }
+
+  if (
+    !canUserAccessCollection({
+      uid: ctx.uid,
+      roles: ctx.roles,
+      userOverride: ctx.userOverride,
+      roleAccessMatrix: ctx.roleAccessMatrix,
+      collectionKey,
+    })
+  ) {
+    throw new Error(`Forbidden: You do not have access to ${schema.label}`);
+  }
+
+  let query: FirebaseFirestore.Query = schema.isCollectionGroup
+    ? db.collectionGroup(schema.firestoreCollection)
+    : db.collection(schema.firestoreCollection);
+
+  if (ctx.isFranchisee && schema.franchiseeField && ctx.franchiseeName) {
+    query = query.where(schema.franchiseeField, '==', ctx.franchiseeName);
+  }
+
+  const snap = await query.limit(50).get();
+  const discovered = new Map<string, ReportFieldType>();
+  for (const docSnap of snap.docs) {
+    collectDiscoveredPaths(docSnap.data() || {}, '', 0, discovered);
+  }
+
+  const existingKeys = new Set(schema.fields.map((f) => f.key));
+  const existingPaths = new Set(schema.fields.map((f) => f.path || f.key));
+
+  const extraFields: ReportFieldSchema[] = [];
+  for (const [path, type] of discovered.entries()) {
+    if (existingKeys.has(path) || existingPaths.has(path)) continue;
+    extraFields.push({
+      key: path,
+      label: formatDiscoveredLabel(path),
+      type,
+      path,
+      queryable: true,
+    });
+  }
+
+  extraFields.sort((a, b) =>
+    a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' })
+  );
+
+  return {
+    ...schema,
+    fields: [...schema.fields, ...extraFields],
+  };
+}
+
 function collectGroupFieldKeys(group: CriteriaGroup, out: Set<string>) {
   for (const item of group?.items || []) {
     if (item.kind === 'group') {
@@ -369,6 +499,9 @@ function collectReferencedFieldPaths(
   for (const key of keys) {
     const def = schema.fields.find((f) => f.key === key);
     paths.add(def?.path || key);
+    for (const fb of def?.fallbackPaths || []) {
+      paths.add(fb);
+    }
   }
   return Array.from(paths).filter(Boolean);
 }
@@ -467,6 +600,11 @@ export async function runSavedReportOnServer(params: {
 
   // 4. Cursor-paginated batch scan with streaming per-batch filtering
   const matchedDocs: Array<Record<string, any> & { id: string }> = [];
+  const filterOptionSets = new Map<string, Set<string>>();
+  for (const af of definition.availableFilters || []) {
+    if (af.field) filterOptionSets.set(af.field, new Set<string>());
+  }
+
   let totalScanned = 0;
   let truncated = false;
   let lastDoc: FirebaseFirestore.QueryDocumentSnapshot | null = null;
@@ -489,6 +627,16 @@ export async function runSavedReportOnServer(params: {
       if (!evaluateCriteriaGroup(docObj, definition.criteria, schema, now)) {
         continue;
       }
+
+      // Collect distinct values BEFORE runtimeFilters so dropdowns keep all valid options
+      for (const [fieldKey, set] of filterOptionSets.entries()) {
+        if (set.size >= 500) continue;
+        const val = getFieldValue(docObj, fieldKey, schema);
+        if (val !== null && val !== undefined && val !== '' && !Array.isArray(val)) {
+          set.add(String(val));
+        }
+      }
+
       let runtimeMatch = true;
       for (const rf of runtimeFilters) {
         if (
@@ -520,6 +668,13 @@ export async function runSavedReportOnServer(params: {
     }
   }
 
+  const filterOptions: Record<string, string[]> = {};
+  for (const [fieldKey, set] of filterOptionSets.entries()) {
+    filterOptions[fieldKey] = Array.from(set).sort((a, b) =>
+      a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
+    );
+  }
+
   const result = executeReportPipeline({
     docs: matchedDocs,
     definition,
@@ -532,6 +687,7 @@ export async function runSavedReportOnServer(params: {
   return {
     ...result,
     rawDocsScanned: totalScanned,
+    filterOptions,
   };
 }
 

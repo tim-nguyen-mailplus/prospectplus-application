@@ -34,6 +34,8 @@ export interface ReportFieldSchema {
   type: ReportFieldType;
   /** Optional dot-path if nested inside document, defaults to key */
   path?: string;
+  /** Optional fallback paths checked in order if primary path is empty/missing */
+  fallbackPaths?: string[];
   /** Whether this field can be pushed down to Firestore where() */
   queryable?: boolean;
   /** Optional known enum values for quick selection */
@@ -102,11 +104,14 @@ export interface HighlightingRule {
   bold?: boolean;
 }
 
+export type RuntimeFilterControlType = 'auto' | 'text' | 'dropdown' | 'multi_dropdown';
+
 export interface AvailableFilter {
   id: string;
   field: string;
   label?: string;
   defaultOperator?: CriteriaOperator;
+  controlType?: RuntimeFilterControlType;
 }
 
 export type AudienceVisibility = 'private' | 'shared' | 'public';
@@ -160,6 +165,8 @@ export interface RuntimeFilterValue {
   valueTo?: string | number;
 }
 
+export type ReportExportMode = 'csv_compact' | 'csv_exploded' | 'xlsx_multisheet';
+
 export interface ReportOutputRow {
   rowId: string;
   cells: Record<string, unknown>;
@@ -185,6 +192,7 @@ export interface ReportRunResult {
   truncated: boolean;
   executionMs: number;
   isGrouped: boolean;
+  filterOptions?: Record<string, string[]>;
 }
 
 export interface AudienceRoleOption {

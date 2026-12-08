@@ -59,8 +59,9 @@ const INITIAL_HISTORY_FILTERS: HistoryTabFilters = {
 };
 
 const PAGE_SIZE_OPTIONS = [
-  { value: 15, label: '15' },
-  { value: 30, label: '30' },
+  { value: 5, label: '5' },
+  { value: 10, label: '10' },
+  { value: 25, label: '25' },
   { value: 50, label: '50' },
   { value: 0, label: 'All' },
 ];
@@ -218,7 +219,7 @@ function classifyActivity(activity: Activity): {
   };
 }
 
-function useSectionPagination<T>(items: T[], resetKey: unknown, defaultPageSize = 15) {
+function useSectionPagination<T>(items: T[], resetKey: unknown, defaultPageSize = 5) {
   const [page, setPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(defaultPageSize);
 
@@ -256,7 +257,7 @@ function HistoryRowsPerPageSelector({
   pageSize: number;
   onPageSizeChange: (size: number) => void;
 }) {
-  if (totalItems <= 15) return null;
+  if (totalItems <= 5) return null;
   return (
     <div className="flex items-center gap-2 text-xs text-slate-600">
       <span className="text-slate-500 hidden sm:inline">Rows:</span>

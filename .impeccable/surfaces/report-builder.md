@@ -34,3 +34,12 @@
 - **Empty States:** First-run Library teaches "Create your first Saved Report" with 3 one-click starter templates (e.g., *Active Companies by Franchisee*, *Overdue Invoices*, *Open CS Requests*); Builder Results shows clear prompt "Configure Criteria & Columns, then click Run Preview".
 - **Loading & Error:** Skeleton rows during query execution; inline validation banners for invalid formula syntax, missing required fields, or ineligible share targets; graceful truncation banner when server query hits safety cap (e.g., 2,000 raw docs before aggregation).
 - **Accessibility:** Explicit `<Label htmlFor>` on all inputs, `focus-visible:ring-2 focus-visible:ring-[#095c7b]`, keyboard-accessible row reordering (↑/↓ buttons + drag handle), `150–250ms` state-only transitions.
+
+
+## Direction contract
+- **THESIS:** Replace cramped single-stack dropdown forms with a Guided 3-Step Saved Search Studio featuring a NetSuite-style Dual-Pane Field Shuttle (live-discovered fields on left, drag-and-drop/keyboard-ordered columns on right) and a KPI-backed Results Studio.
+- **OWN-WORLD:** MailPlus sage green (`#d0dfcd`) page canvas, crisp white (`#ffffff`) elevated step cards, Brand Navy (`#095c7b`) active step indicators and primary CTAs, `#1A3D33` PageHeader typography, `tabular-nums` alignment on all financial/count metrics, and semantic Emerald/Amber/Rose row highlights.
+- **STORY:** Users immediately see what data sources they can query, filter records in Step 1, shuttle any discovered field into ordered/aggregated columns in Step 2, and share/schedule/run with live KPI totals in Step 3.
+- **FIRST VIEWPORT:** `<PageHeader />` with primary `Run Preview` and `Save Report` actions, followed by the 3-step studio bar and the active step's crisp white workbench card.
+- **FORM:** Guided 3-Step Studio with Dual-Pane Field Shuttle (candidate 5 on the grounded list; `seed:1cde57028fff2de4`).
+- **FINISH:** unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance.

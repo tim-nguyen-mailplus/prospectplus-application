@@ -13,23 +13,35 @@ import type {
   SavedReportDefinition,
 } from './report-builder-types';
 
-/**
- * Resolves a dot-path or direct key from a Firestore document object,
- * normalizing Firestore Timestamps to ISO strings.
- */
-export function getFieldValue(doc: Record<string, any>, fieldKey: string, schema?: ReportCollectionSchema): unknown {
-  const fieldDef = schema?.fields.find((f) => f.key === fieldKey);
-  const path = fieldDef?.path || fieldKey;
+function resolvePath(doc: Record<string, any>, path: string): unknown {
   const parts = path.split('.');
   let current: any = doc;
   for (const part of parts) {
     if (current == null || typeof current !== 'object') {
-      current = undefined;
-      break;
+      return undefined;
     }
     current = current[part];
   }
   return normalizeValue(current);
+}
+
+/**
+ * Resolves a dot-path or direct key (plus any schema fallbackPaths) from a
+ * Firestore document object, normalizing Firestore Timestamps to ISO strings.
+ */
+export function getFieldValue(doc: Record<string, any>, fieldKey: string, schema?: ReportCollectionSchema): unknown {
+  const fieldDef = schema?.fields.find((f) => f.key === fieldKey);
+  const candidatePaths = [
+    fieldDef?.path || fieldKey,
+    ...(fieldDef?.fallbackPaths || []),
+  ];
+  for (const p of candidatePaths) {
+    const val = resolvePath(doc, p);
+    if (val !== undefined && val !== null && val !== '') {
+      return val;
+    }
+  }
+  return resolvePath(doc, candidatePaths[0]);
 }
 
 export function normalizeValue(val: unknown): unknown {
@@ -502,7 +514,18 @@ function resolveColumnType(col: ResultColumn, schema?: ReportCollectionSchema): 
 function resolveColumnLabel(col: ResultColumn, schema?: ReportCollectionSchema): string {
   if (col.customLabel?.trim()) return col.customLabel.trim();
   if (col.isFormula) return 'Formula';
-  const baseLabel = schema?.fields.find((f) => f.key === col.field)?.label || col.field;
+  const baseLabel =
+    schema?.fields.find((f) => f.key === col.field)?.label ||
+    col.field
+      .split('.')
+      .map((seg) =>
+        seg
+          .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+          .replace(/[_-]+/g, ' ')
+          .replace(/\b\w/g, (c) => c.toUpperCase())
+          .trim()
+      )
+      .join(' → ');
   if (col.summaryType && col.summaryType !== 'none' && col.summaryType !== 'group') {
     const prefix = col.summaryType.charAt(0).toUpperCase() + col.summaryType.slice(1);
     return `${prefix} of ${baseLabel}`;
@@ -693,9 +716,47 @@ export function executeReportPipeline(params: {
   };
 }
 
+function formatObjectSummaryForCsv(item: Record<string, any>): string {
+  const title =
+    item.name ||
+    item.serviceName ||
+    item.title ||
+    item.label ||
+    item.contactName ||
+    item.email ||
+    item.id;
+  const parts: string[] = [];
+  if (title) parts.push(String(title));
+  if (item.rate !== undefined && item.rate !== null) {
+    parts.push(`$${Number(item.rate).toFixed(2)}`);
+  }
+  if (Array.isArray(item.frequency) && item.frequency.length > 0) {
+    parts.push(item.frequency.join('/'));
+  } else if (typeof item.frequency === 'string' && item.frequency) {
+    parts.push(item.frequency);
+  }
+  if (parts.length > 0) return parts.join(' - ');
+  return Object.entries(item)
+    .filter(([, v]) => v !== null && v !== undefined && v !== '')
+    .slice(0, 4)
+    .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join('/') : String(v)}`)
+    .join(', ');
+}
+
 function escapeCsvCell(val: unknown): string {
   if (val == null) return '';
-  const str = Array.isArray(val) ? val.join('; ') : String(val);
+  let str: string;
+  if (Array.isArray(val)) {
+    str = val
+      .map((item) =>
+        item && typeof item === 'object' ? formatObjectSummaryForCsv(item) : String(item ?? '')
+      )
+      .join('; ');
+  } else if (typeof val === 'object') {
+    str = formatObjectSummaryForCsv(val as Record<string, any>);
+  } else {
+    str = String(val);
+  }
   if (/[",\n\r]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }
@@ -711,4 +772,183 @@ export function serializeReportToCsv(
     columns.map((c) => escapeCsvCell(row.cells[c.id])).join(',')
   );
   return [header, ...lines].join('\r\n');
+}
+
+function formatSubFieldLabel(key: string): string {
+  return key
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .trim();
+}
+
+function extractArrayObjectColumns(
+  columns: ReportRunResult['columns'],
+  rows: ReportOutputRow[]
+): Map<string, string[]> {
+  const map = new Map<string, string[]>();
+  for (const col of columns) {
+    const keys = new Set<string>();
+    let hasObjectArray = false;
+    for (const row of rows) {
+      const val = row.cells[col.id];
+      if (Array.isArray(val)) {
+        for (const item of val) {
+          if (item && typeof item === 'object' && !Array.isArray(item)) {
+            hasObjectArray = true;
+            for (const [k, v] of Object.entries(item)) {
+              if (k !== 'id' && v !== undefined && v !== null && v !== '') {
+                keys.add(k);
+              }
+            }
+          }
+        }
+      }
+    }
+    if (hasObjectArray && keys.size > 0) {
+      map.set(col.id, Array.from(keys));
+    }
+  }
+  return map;
+}
+
+/**
+ * Unwinds array-of-objects columns (e.g. `services`) into 1 row per item with
+ * dedicated typed sub-columns (`Services → Name`, `Services → Rate`, etc.),
+ * repeating parent columns on each row (NetSuite line-level export style).
+ */
+export function serializeReportToExplodedCsv(
+  columns: ReportRunResult['columns'],
+  rows: ReportOutputRow[]
+): string {
+  const arrayColMap = extractArrayObjectColumns(columns, rows);
+  if (arrayColMap.size === 0) {
+    return serializeReportToCsv(columns, rows);
+  }
+
+  // Use the first array-of-objects column as the primary unwind target
+  const [primaryColId, subKeys] = Array.from(arrayColMap.entries())[0];
+
+  const expandedHeaders: string[] = [];
+  for (const col of columns) {
+    if (col.id === primaryColId) {
+      for (const sk of subKeys) {
+        expandedHeaders.push(`${col.label} → ${formatSubFieldLabel(sk)}`);
+      }
+    } else {
+      expandedHeaders.push(col.label);
+    }
+  }
+
+  const lines: string[] = [expandedHeaders.map((h) => escapeCsvCell(h)).join(',')];
+
+  for (const row of rows) {
+    const rawVal = row.cells[primaryColId];
+    const objItems = Array.isArray(rawVal)
+      ? rawVal.filter((i): i is Record<string, any> => Boolean(i && typeof i === 'object'))
+      : [];
+
+    const itemsToEmit = objItems.length > 0 ? objItems : [null];
+    for (const item of itemsToEmit) {
+      const rowCells: unknown[] = [];
+      for (const col of columns) {
+        if (col.id === primaryColId) {
+          for (const sk of subKeys) {
+            const subVal = item ? item[sk] : '';
+            rowCells.push(Array.isArray(subVal) ? subVal.join(', ') : (subVal ?? ''));
+          }
+        } else {
+          rowCells.push(row.cells[col.id]);
+        }
+      }
+      lines.push(rowCells.map((v) => escapeCsvCell(v)).join(','));
+    }
+  }
+
+  return lines.join('\r\n');
+}
+
+function formatCellForSheet(val: unknown): string | number | boolean {
+  if (val == null) return '';
+  if (typeof val === 'number' || typeof val === 'boolean') return val;
+  if (Array.isArray(val)) {
+    return val
+      .map((item) =>
+        item && typeof item === 'object' ? formatObjectSummaryForCsv(item) : String(item ?? '')
+      )
+      .join('; ');
+  }
+  if (typeof val === 'object') {
+    return formatObjectSummaryForCsv(val as Record<string, any>);
+  }
+  return String(val);
+}
+
+/**
+ * Builds structured sheet data for a multi-sheet Excel (.xlsx) workbook:
+ *  - Sheet 1 ("Summary"): 1 row per record
+ *  - Detail sheets: 1 normalized sheet per array-of-objects column, linked by
+ *    the first 2 identifying scalar columns (e.g. Prospect Plus Id, Company Name).
+ */
+export function buildMultiSheetWorkbookData(
+  columns: ReportRunResult['columns'],
+  rows: ReportOutputRow[]
+): {
+  summarySheet: { name: string; rows: Array<Array<string | number | boolean>> };
+  detailSheets: Array<{ name: string; rows: Array<Array<string | number | boolean>> }>;
+} {
+  const summaryHeaders = columns.map((c) => c.label);
+  const summaryBody = rows.map((row) =>
+    columns.map((c) => formatCellForSheet(row.cells[c.id]))
+  );
+
+  const arrayColMap = extractArrayObjectColumns(columns, rows);
+  const idCols = columns.filter((c) => !arrayColMap.has(c.id)).slice(0, 2);
+
+  const detailSheets: Array<{ name: string; rows: Array<Array<string | number | boolean>> }> = [];
+  const usedNames = new Set<string>(['Summary']);
+
+  for (const [colId, subKeys] of arrayColMap.entries()) {
+    const colDef = columns.find((c) => c.id === colId)!;
+    const baseName = colDef.label.replace(/[\\/?*[\]:]/g, '').trim().slice(0, 28) || 'Details';
+    let sheetName = baseName;
+    let counter = 2;
+    while (usedNames.has(sheetName)) {
+      sheetName = `${baseName.slice(0, 25)}_${counter++}`;
+    }
+    usedNames.add(sheetName);
+
+    const headers = [
+      ...idCols.map((c) => c.label),
+      ...subKeys.map((sk) => formatSubFieldLabel(sk)),
+    ];
+    const sheetRows: Array<Array<string | number | boolean>> = [headers];
+
+    for (const row of rows) {
+      const rawVal = row.cells[colId];
+      if (!Array.isArray(rawVal)) continue;
+      for (const item of rawVal) {
+        if (!item || typeof item !== 'object') continue;
+        const idVals = idCols.map((c) => formatCellForSheet(row.cells[c.id]));
+        const subVals = subKeys.map((sk) => {
+          const v = (item as Record<string, any>)[sk];
+          if (v == null) return '';
+          if (typeof v === 'number' || typeof v === 'boolean') return v;
+          if (Array.isArray(v)) return v.join(', ');
+          return String(v);
+        });
+        sheetRows.push([...idVals, ...subVals]);
+      }
+    }
+
+    detailSheets.push({ name: sheetName, rows: sheetRows });
+  }
+
+  return {
+    summarySheet: {
+      name: 'Summary',
+      rows: [summaryHeaders, ...summaryBody],
+    },
+    detailSheets,
+  };
 }

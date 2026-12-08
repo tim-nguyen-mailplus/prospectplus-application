@@ -1,10 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildMultiSheetWorkbookData,
   evaluateCriteriaGroup,
   evaluateFormulaColumn,
   executeReportPipeline,
   serializeReportToCsv,
+  serializeReportToExplodedCsv,
 } from './report-builder-engine';
 import {
   canRoleAccessCollection,
@@ -163,5 +165,36 @@ describe('Report Builder Engine', () => {
     const csv = serializeReportToCsv(result.columns, result.rows);
     assert.ok(csv.includes('State,Accounts,Total MRR'));
     assert.ok(csv.includes('NSW,2,1600'));
+  });
+
+  it('exports array-of-objects as exploded CSV rows and multi-sheet workbook data', () => {
+    const cols = [
+      { id: 'c_comp', key: 'companyName', label: 'Company Name', type: 'string' as const, summaryType: 'none' as const },
+      { id: 'c_svc', key: 'services', label: 'Services', type: 'array' as const, summaryType: 'none' as const },
+    ];
+    const rows = [
+      {
+        rowId: '1',
+        cells: {
+          c_comp: 'Acme Logistics',
+          c_svc: [
+            { name: 'MP Express', rate: 18.5, frequency: ['Mon', 'Wed'] },
+            { name: 'StarTrack', rate: 45, frequency: 'Adhoc' },
+          ],
+        },
+      },
+    ];
+
+    const exploded = serializeReportToExplodedCsv(cols, rows);
+    assert.ok(exploded.includes('Company Name,Services → Name,Services → Rate,Services → Frequency'));
+    assert.ok(exploded.includes('Acme Logistics,MP Express,18.5,"Mon, Wed"'));
+    assert.ok(exploded.includes('Acme Logistics,StarTrack,45,Adhoc'));
+
+    const wb = buildMultiSheetWorkbookData(cols, rows);
+    assert.equal(wb.summarySheet.name, 'Summary');
+    assert.equal(wb.summarySheet.rows.length, 2);
+    assert.equal(wb.detailSheets.length, 1);
+    assert.equal(wb.detailSheets[0].name, 'Services');
+    assert.equal(wb.detailSheets[0].rows.length, 3); // header + 2 services
   });
 });

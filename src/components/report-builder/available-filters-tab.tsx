@@ -11,7 +11,15 @@ import type {
   AvailableFilter,
   CriteriaOperator,
   ReportCollectionSchema,
+  RuntimeFilterControlType,
 } from '@/lib/report-builder-types';
+
+const CONTROL_TYPE_OPTIONS: Array<{ value: RuntimeFilterControlType; label: string }> = [
+  { value: 'auto', label: 'Auto (Dropdown for Franchisee/Enums)' },
+  { value: 'text', label: 'Text Input' },
+  { value: 'dropdown', label: 'Searchable Dropdown' },
+  { value: 'multi_dropdown', label: 'Multi-Select Dropdown' },
+];
 
 interface AvailableFiltersTabProps {
   schema?: ReportCollectionSchema;
@@ -43,6 +51,7 @@ export function AvailableFiltersTab({
         field: unused.key,
         label: unused.label,
         defaultOperator: getOperatorsForFieldType(unused.type)[0]?.value || 'equals',
+        controlType: 'auto',
       },
     ]);
   };
@@ -63,7 +72,7 @@ export function AvailableFiltersTab({
         <div>
           <p className="text-sm font-medium text-slate-800">Runtime Available Filters</p>
           <p className="text-xs text-slate-500">
-            Expose up to 6 quick-filter controls above the Results table so viewers can slice the report before clicking Apply Filters.
+            Expose up to 6 quick-filter controls above the Results table so shared viewers can slice the report dynamically. Choose Text Input, Searchable Dropdown, or Multi-Select Dropdown per filter.
           </p>
         </div>
         <Button
@@ -72,7 +81,7 @@ export function AvailableFiltersTab({
           size="sm"
           disabled={disabled || fields.length === 0 || filters.length >= 6}
           onClick={addFilter}
-          className="h-8 text-xs border-slate-200"
+          className="h-8 text-xs border-slate-200 cursor-pointer"
         >
           <Plus className="h-3.5 w-3.5 mr-1" />
           Add Available Filter
@@ -93,7 +102,7 @@ export function AvailableFiltersTab({
                 key={af.id}
                 className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end rounded-lg border border-slate-200 bg-white p-3"
               >
-                <div className="md:col-span-4 space-y-1">
+                <div className="md:col-span-3 space-y-1">
                   <Label htmlFor={`${af.id}-field`} className="text-xs font-semibold text-slate-700">
                     Field
                   </Label>
@@ -114,7 +123,7 @@ export function AvailableFiltersTab({
                   />
                 </div>
 
-                <div className="md:col-span-4 space-y-1">
+                <div className="md:col-span-3 space-y-1">
                   <Label htmlFor={`${af.id}-label`} className="text-xs font-semibold text-slate-700">
                     Filter Label
                   </Label>
@@ -128,13 +137,37 @@ export function AvailableFiltersTab({
                 </div>
 
                 <div className="md:col-span-3 space-y-1">
+                  <Label htmlFor={`${af.id}-ctrl`} className="text-xs font-semibold text-slate-700">
+                    Control Type
+                  </Label>
+                  <SearchableSelect
+                    id={`${af.id}-ctrl`}
+                    value={af.controlType || 'auto'}
+                    disabled={disabled}
+                    options={CONTROL_TYPE_OPTIONS}
+                    onValueChange={(v) => {
+                      const nextCtrl = v as RuntimeFilterControlType;
+                      updateFilter(idx, {
+                        controlType: nextCtrl,
+                        defaultOperator:
+                          nextCtrl === 'multi_dropdown'
+                            ? 'in'
+                            : nextCtrl === 'dropdown'
+                              ? 'equals'
+                              : af.defaultOperator,
+                      });
+                    }}
+                  />
+                </div>
+
+                <div className="md:col-span-2 space-y-1">
                   <Label htmlFor={`${af.id}-op`} className="text-xs font-semibold text-slate-700">
-                    Default Operator
+                    Operator
                   </Label>
                   <SearchableSelect
                     id={`${af.id}-op`}
                     value={af.defaultOperator || operators[0]?.value || 'equals'}
-                    disabled={disabled}
+                    disabled={disabled || af.controlType === 'multi_dropdown'}
                     options={operators.map((o) => ({ value: o.value, label: o.label }))}
                     onValueChange={(v) =>
                       updateFilter(idx, { defaultOperator: v as CriteriaOperator })
@@ -150,7 +183,7 @@ export function AvailableFiltersTab({
                     disabled={disabled}
                     onClick={() => removeFilter(idx)}
                     aria-label="Remove available filter"
-                    className="h-9 px-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                    className="h-9 px-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
                   >
                     <Trash2 className="h-4 w-4" />
                   </Button>
