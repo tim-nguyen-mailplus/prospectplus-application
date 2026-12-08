@@ -540,6 +540,85 @@ export const onCompanyCreated = functions
     if (Object.keys(updates).length > 0) {
       await snap.ref.update(updates);
     }
+
+    // Sync newly created company document to MailPlus / RTA API v2
+    const companyId = context.params.companyId;
+    try {
+      const serializeFirestoreValue = (val: unknown): unknown => {
+        if (val === null || val === undefined) return val;
+        if (val instanceof Date) return val.toISOString();
+        if (typeof val === 'object') {
+          const obj = val as Record<string, unknown>;
+          if (typeof obj.toDate === 'function') {
+            const converted = (obj as { toDate: () => Date }).toDate();
+            return converted instanceof Date ? converted.toISOString() : converted;
+          }
+          if (
+            typeof obj._seconds === 'number' &&
+            (typeof obj._nanoseconds === 'number' || obj._nanoseconds === undefined) &&
+            Object.keys(obj).every((k) => k === '_seconds' || k === '_nanoseconds')
+          ) {
+            const ms = obj._seconds * 1000 + Math.floor((obj._nanoseconds ?? 0) / 1_000_000);
+            return new Date(ms).toISOString();
+          }
+          if (Array.isArray(val)) {
+            return val.map((item) => serializeFirestoreValue(item));
+          }
+          const result: Record<string, unknown> = {};
+          for (const [k, nested] of Object.entries(obj)) {
+            if (nested !== undefined) {
+              result[k] = serializeFirestoreValue(nested);
+            }
+          }
+          return result;
+        }
+        return val;
+      };
+
+      const fullData = { ...data, ...updates };
+      const parsedDocId = /^\d+$/.test(companyId) && Number.isSafeInteger(Number(companyId))
+        ? Number(companyId)
+        : companyId;
+
+      const payloadObject: Record<string, unknown> = {
+        'Document ID': parsedDocId,
+      };
+
+      for (const [key, val] of Object.entries(fullData)) {
+        if (key === 'Document ID' || val === undefined) continue;
+        payloadObject[key] = serializeFirestoreValue(val);
+      }
+
+      const apiKey =
+        process.env.GENERAL_API_KEY ||
+        process.env.RTA_GENERAL_API_KEY ||
+        process.env.MAILPLUS_GENERAL_API_KEY ||
+        '708aa067-d67d-73e6-8967-66786247f5d7';
+
+      const response = await fetch('https://app.mailplus.com.au/api/v2/companies', {
+        method: 'POST',
+        headers: {
+          'GENERAL-API-KEY': apiKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify([payloadObject]),
+      });
+
+      const responseText = await response.text().catch(() => '');
+      if (!response.ok) {
+        functions.logger.error(
+          `Failed to sync new company ${companyId} to MailPlus API v2 (HTTP ${response.status}): ${responseText.slice(0, 500)}`
+        );
+      } else {
+        functions.logger.info(
+          `Synced new company ${companyId} to MailPlus API v2. Status: ${response.status}`,
+          responseText ? responseText.slice(0, 300) : ''
+        );
+      }
+    } catch (apiErr) {
+      functions.logger.error(`Failed to sync new company ${companyId} to MailPlus API v2:`, apiErr);
+    }
+
     return null;
   });
 

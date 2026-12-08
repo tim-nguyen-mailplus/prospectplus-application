@@ -5,6 +5,7 @@ import type { ServiceSelection } from '@/lib/types';
 import { calculateMonthlyValue } from '@/lib/mrr';
 import { areSameServiceItem, deduplicateCompanyServices, resolveCanonicalServiceIdentity } from '@/lib/invoice-services-catalog';
 import { logActivityServer } from '@/services/firebase-server';
+import { logExternalApiRequest } from '@/lib/external-api-logger';
 
 export const dynamic = 'force-dynamic';
 
@@ -196,6 +197,14 @@ async function handleUpdateServices(
       }
 
       if (!companySnap.exists) {
+        await logExternalApiRequest({
+          req,
+          route: '/api/v1/companies/[id]/services',
+          companyId: rawCompanyId,
+          body,
+          statusCode: 404,
+          outcome: `Company document not found for ID: ${rawCompanyId}`,
+        });
         return NextResponse.json(
           { success: false, message: `Company document not found for ID: ${rawCompanyId}` },
           { status: 404 }
@@ -353,6 +362,15 @@ async function handleUpdateServices(
   } catch (actErr) {
     console.error('Failed to write activity log for service update:', actErr);
   }
+
+  await logExternalApiRequest({
+    req,
+    route: '/api/v1/companies/[id]/services',
+    companyId: companyDocId,
+    body,
+    statusCode: 200,
+    outcome: `Services updated (${mode}, ${finalServices.length} service(s)).`,
+  });
 
   return NextResponse.json({
     success: true,

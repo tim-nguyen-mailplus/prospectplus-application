@@ -5,6 +5,7 @@ import { validateExternalApiKey } from '@/lib/external-api-auth';
 import { generateRandomAlphanumeric } from '@/lib/prospect-plus-id';
 import { generateSearchKeywords } from '@/lib/search/search-utils';
 import { changeMailPlusCustomerCompanyNameOnServer } from '@/services/mailplus-customer-deactivation-server';
+import { logExternalApiRequest } from '@/lib/external-api-logger';
 import type { ServiceSelection } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -122,14 +123,22 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, message: 'Unauthorized. Valid API key required.' }, { status: 401 });
   }
 
+  let body: any = null;
   try {
-    const body = await req.json().catch(() => null);
+    body = await req.json().catch(() => null);
     if (!body || typeof body !== 'object') {
       return NextResponse.json({ success: false, message: 'Invalid or empty JSON body payload.' }, { status: 400 });
     }
 
     const companyName = (body.companyName || body.name || '').trim();
     if (!companyName) {
+      await logExternalApiRequest({
+        req,
+        route: '/api/v1/companies',
+        body,
+        statusCode: 400,
+        outcome: 'companyName is required.',
+      });
       return NextResponse.json({ success: false, message: 'companyName is required.' }, { status: 400 });
     }
 
@@ -152,6 +161,14 @@ export async function POST(req: NextRequest) {
     }
 
     if (existingDoc && existingDoc.exists && body.allowUpsert !== true) {
+      await logExternalApiRequest({
+        req,
+        route: '/api/v1/companies',
+        companyId: targetDocId,
+        body,
+        statusCode: 409,
+        outcome: `Company "${targetDocId}" already exists (allowUpsert !== true).`,
+      });
       return NextResponse.json({
         success: false,
         message: `Company with ID or internalid "${targetDocId}" already exists. Set "allowUpsert": true or call PATCH to update.`,
@@ -320,6 +337,15 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    await logExternalApiRequest({
+      req,
+      route: '/api/v1/companies',
+      companyId: finalDocId,
+      body,
+      statusCode: 201,
+      outcome: 'Company created successfully.',
+    });
+
     return NextResponse.json({
       success: true,
       id: finalDocId,
@@ -330,6 +356,13 @@ export async function POST(req: NextRequest) {
 
   } catch (error: any) {
     console.error('[API /api/v1/companies POST] error:', error);
+    await logExternalApiRequest({
+      req,
+      route: '/api/v1/companies',
+      body,
+      statusCode: 500,
+      outcome: error?.message || 'Internal Server Error',
+    });
     return NextResponse.json({ success: false, message: error.message || 'Internal Server Error' }, { status: 500 });
   }
 }

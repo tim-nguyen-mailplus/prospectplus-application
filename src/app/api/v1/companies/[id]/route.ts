@@ -15,6 +15,7 @@ import {
   notifyMissingCompanyOnExternalApi,
 } from '@/lib/netsuite-status-mismatch-alert';
 import { changeMailPlusCustomerCompanyNameOnServer } from '@/services/mailplus-customer-deactivation-server';
+import { logExternalApiRequest } from '@/lib/external-api-logger';
 import type { Lead } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -91,15 +92,17 @@ async function handleUpdate(
     return NextResponse.json({ success: false, message: 'Unauthorized. Valid API key required.' }, { status: 401 });
   }
 
+  let cleanId = '';
+  let body: any = null;
   try {
     const resolvedParams = await params;
-    const cleanId = String(resolvedParams.id || '').trim();
+    cleanId = String(resolvedParams.id || '').trim();
 
     if (!cleanId) {
       return NextResponse.json({ success: false, message: 'Missing company ID.' }, { status: 400 });
     }
 
-    const body = await req.json().catch(() => null);
+    body = await req.json().catch(() => null);
     if (!body || typeof body !== 'object') {
       return NextResponse.json({ success: false, message: 'Invalid or empty JSON body payload.' }, { status: 400 });
     }
@@ -113,6 +116,14 @@ async function handleUpdate(
         method: req.method,
         endpoint: `/api/v1/companies/${cleanId}`,
         payload: body,
+      });
+      await logExternalApiRequest({
+        req,
+        route: '/api/v1/companies/[id]',
+        companyId: cleanId,
+        body,
+        statusCode: 404,
+        outcome: `Company "${cleanId}" not found.`,
       });
       return NextResponse.json({ success: false, message: `Company "${cleanId}" not found.` }, { status: 404 });
     }
@@ -134,6 +145,14 @@ async function handleUpdate(
         existingEntityId,
         incomingEntityId,
         payload: body,
+      });
+      await logExternalApiRequest({
+        req,
+        route: '/api/v1/companies/[id]',
+        companyId: docSnap.id,
+        body,
+        statusCode: 409,
+        outcome: `Customer ID (entityId) mismatch: existing "${existingEntityId}" vs incoming "${incomingEntityId}".`,
       });
       return NextResponse.json(
         {
@@ -243,6 +262,15 @@ async function handleUpdate(
 
     const updatedTargets = matches.map((m) => ({ id: m.leadId, collection: m.collectionName }));
 
+    await logExternalApiRequest({
+      req,
+      route: '/api/v1/companies/[id]',
+      companyId: matches[0].leadId,
+      body,
+      statusCode: 200,
+      outcome: 'Company updated successfully.',
+    });
+
     return NextResponse.json({
       success: true,
       id: matches[0].leadId,
@@ -253,6 +281,14 @@ async function handleUpdate(
 
   } catch (error: any) {
     console.error('[API /api/v1/companies/[id] UPDATE] error:', error);
+    await logExternalApiRequest({
+      req,
+      route: '/api/v1/companies/[id]',
+      companyId: cleanId || null,
+      body,
+      statusCode: 500,
+      outcome: error?.message || 'Internal Server Error',
+    });
     return NextResponse.json({ success: false, message: error.message || 'Internal Server Error' }, { status: 500 });
   }
 }
