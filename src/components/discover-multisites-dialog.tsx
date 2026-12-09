@@ -17,7 +17,7 @@ import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
 import type { MapLead, Lead, Address } from '@/lib/types';
-import { discoverCompanyBranches, findCompanyWebsite } from '@/ai/flows/discover-multisite-branches-flow';
+import { invokeAiFlow } from '@/lib/ai-client';
 import { createChildSiteLead, findFranchiseeForAddress } from '@/services/firebase';
 import { firestore } from '@/lib/firebase';
 import { doc, updateDoc, collection, getDocs, getDoc, setDoc, query, where } from 'firebase/firestore';
@@ -200,7 +200,7 @@ export function DiscoverMultiSitesDialog({
     }
     setIsFindingWebsite(true);
     try {
-      const res = await findCompanyWebsite(targetName, companyEmail);
+      const res = await invokeAiFlow('findCompanyWebsite', { companyName: targetName, companyEmail });
       if (res.success && res.websiteUrl) {
         setWebsiteUrlInput(res.websiteUrl);
         const detailMsg = res.specificPageUrl ? ` (Location page: ${res.specificPageUrl})` : '';
@@ -538,7 +538,7 @@ export function DiscoverMultiSitesDialog({
 
     // CHANNEL 1: AI & Web Scraper + Hunter.io
     try {
-      const aiResult = await discoverCompanyBranches({
+      const aiResult = await invokeAiFlow('discoverCompanyBranches', {
         companyName: coreName,
         websiteUrl,
       });
@@ -551,7 +551,7 @@ export function DiscoverMultiSitesDialog({
           setWebsiteUrlInput(aiResult.data.websiteUrl);
         }
 
-        aiResult.data.branches.forEach((b, idx) => {
+        aiResult.data.branches.forEach((b: any, idx: number) => {
           const match = matchLocationToDatabase({
             name: b.name || `${coreName} - ${b.suburb}`,
             formattedAddress: b.fullAddress,

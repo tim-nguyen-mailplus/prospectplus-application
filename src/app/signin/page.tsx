@@ -245,10 +245,14 @@ function SignInContent() {
       const init2FAChallenge = async () => {
         setIsAutoInit2FA(true);
         try {
+          const idToken = await user.getIdToken();
           const res = await fetch('/api/auth/2fa/send', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ uid: user.uid, email: user.email, action: 'init_challenge' }),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({ action: 'init_challenge' }),
           });
           const data = await res.json();
           if (cancelled) return;
@@ -465,10 +469,17 @@ function SignInContent() {
     setMfaMethod('totp');
     setIsVerifying2FA(true);
     try {
+      if (!user) {
+        throw new Error('Authentication session expired. Please sign in again.');
+      }
+      const idToken = await user.getIdToken();
       const res = await fetch('/api/auth/2fa/send', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ uid: mfaUid, email: email || user?.email, method: 'totp' }),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ method: 'totp' }),
       });
       const data = await res.json();
       if (data.success) {
@@ -519,9 +530,9 @@ function SignInContent() {
           ? 'email'
           : 'sms';
       await verify2FACode(
-        mfaUid, 
-        trimmed, 
-        mfaStage === 'totp_setup' ? mfaSecret : undefined,
+        mfaUid,
+        trimmed,
+        undefined,
         activeMethod
       );
 

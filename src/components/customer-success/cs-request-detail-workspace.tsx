@@ -1,4 +1,5 @@
 "use client";
+import { authFetch } from '@/lib/auth-fetch';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
@@ -383,7 +384,7 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
       console.error('[CsRequestDetailWorkspace] Fuel surcharge apply error:', err);
     }
 
-    fetch('/api/notifications/email', {
+    authFetch('/api/notifications/email', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -447,7 +448,7 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
     }).catch(() => {});
 
     if (rate !== undefined) {
-      fetch('/api/accounts-enquiries/sync-cs-outcome', {
+      authFetch('/api/accounts-enquiries/sync-cs-outcome', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -570,7 +571,7 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
           processedAt,
         });
 
-        fetch('/api/accounts-enquiries/sync-cs-outcome', {
+        authFetch('/api/accounts-enquiries/sync-cs-outcome', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -610,7 +611,7 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
         const sanitizedTo = emailTo.split(',').map((e) => e.trim()).filter(Boolean).join(', ');
         const sanitizedCc = emailCc.split(',').map((e) => e.trim()).filter(Boolean).join(', ');
         if (sendNotificationEmail && sanitizedTo) {
-          fetch('/api/notifications/email', {
+          authFetch('/api/notifications/email', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -759,7 +760,7 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
         await updateDoc(doc(firestore, reqDoc._sourceCollection || 'cs_requests', reqDoc.id), savePayload);
         await syncMirroredCancellation(savePayload);
 
-        fetch('/api/accounts-enquiries/sync-cs-outcome', {
+        authFetch('/api/accounts-enquiries/sync-cs-outcome', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -799,7 +800,7 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
         const sanitizedTo = emailTo.split(',').map((e) => e.trim()).filter(Boolean).join(', ');
         const sanitizedCc = emailCc.split(',').map((e) => e.trim()).filter(Boolean).join(', ');
         if (sendNotificationEmail && sanitizedTo) {
-          fetch('/api/notifications/email', {
+          authFetch('/api/notifications/email', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -857,7 +858,7 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
           ]);
         }
 
-        fetch('/api/accounts-enquiries/sync-cs-outcome', {
+        authFetch('/api/accounts-enquiries/sync-cs-outcome', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -872,7 +873,7 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
         const sanitizedTo = emailTo.split(',').map((e) => e.trim()).filter(Boolean).join(', ');
         const sanitizedCc = emailCc.split(',').map((e) => e.trim()).filter(Boolean).join(', ');
         if (sendNotificationEmail && sanitizedTo) {
-          fetch('/api/notifications/email', {
+          authFetch('/api/notifications/email', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { requireUser } from '@/lib/api-auth';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
@@ -8,6 +9,9 @@ import fs from 'fs';
 const db = getFirestore(adminApp);
 
 export async function POST(req: Request) {
+  const authResult = await requireUser(req, { disallowedRoles: ['user'] });
+  if (authResult.errorResponse) return authResult.errorResponse;
+
   try {
     const body = await req.json();
     const {
@@ -51,7 +55,7 @@ export async function POST(req: Request) {
     const finalSubject = subject || `MailPlus Franchise Opportunity - Information Brochure${territoryText}`;
 
     // Prepare attachments array for dispatcher
-    const emailAttachments: Array<{ name: string; url: string }> = [];
+    const emailAttachments: Array<{ name: string; url?: string; contentBase64?: string; contentType?: string }> = [];
     const logAttachments: Array<{ name: string; url?: string; size?: number }> = [];
 
     // Step 1: Franchise Brochure PDF attachment
@@ -59,13 +63,14 @@ export async function POST(req: Request) {
       const brochurePath = path.join(process.cwd(), 'Zee sales process', 'Franchise  Brochure.pdf');
       let brochureSize = 0;
       if (fs.existsSync(brochurePath)) {
-        const stat = fs.statSync(brochurePath);
-        brochureSize = stat.size;
+        const brochureBuf = fs.readFileSync(brochurePath);
+        brochureSize = brochureBuf.length;
+        emailAttachments.push({
+          name: 'MailPlus Franchise Information Brochure.pdf',
+          contentBase64: brochureBuf.toString('base64'),
+          contentType: 'application/pdf',
+        });
       }
-      emailAttachments.push({
-        name: 'MailPlus Franchise Information Brochure.pdf',
-        url: brochurePath,
-      });
       logAttachments.push({
         name: 'MailPlus Franchise Information Brochure.pdf',
         url: 'local://Zee sales process/Franchise Brochure.pdf',

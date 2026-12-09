@@ -1,5 +1,3 @@
-
-'use server'
 /**
  * @fileOverview A Genkit tool for fetching leads from Firebase.
  */

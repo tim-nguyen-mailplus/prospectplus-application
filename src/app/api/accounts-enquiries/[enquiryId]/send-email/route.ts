@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sendEnquiryTemplateEmail } from '@/lib/accounts-enquiry-server';
+import { requireUser } from '@/lib/api-auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -7,6 +8,9 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ enquiryId: string }> }
 ) {
+  const authResult = await requireUser(req, { disallowedRoles: ['user'] });
+  if (authResult.errorResponse) return authResult.errorResponse;
+
   try {
     const { enquiryId } = await context.params;
     const body = await req.json();

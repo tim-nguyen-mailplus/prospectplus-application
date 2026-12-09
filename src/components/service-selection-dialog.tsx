@@ -76,6 +76,7 @@ import { encryptLeadId } from '@/lib/localmile-security';
 import { isContactEmpty } from '@/lib/contact-utils';
 import { normalizeFrequencyDays } from '@/lib/australian-state-holidays';
 import { ServiceFrequencySelector } from './service-frequency-selector';
+import { authFetch } from '@/lib/auth-fetch';
 
 interface Template {
   id: string;
@@ -1125,7 +1126,7 @@ export function ServiceSelectionDialog({
 
           let rawProducts: any[] = [];
           try {
-            const res = await fetch('/api/admin/products');
+            const res = await authFetch('/api/admin/products');
             if (res.ok) {
               const data = await res.json();
               if (Array.isArray(data.products)) {
@@ -1617,7 +1618,7 @@ export function ServiceSelectionDialog({
     const requestedByEmail = user?.email || userProfile?.email || '';
 
     try {
-      const res = await fetch('/api/notifications/email', {
+      const res = await authFetch('/api/notifications/email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1670,7 +1671,7 @@ export function ServiceSelectionDialog({
       const finalSubject = resolvePlaceholders(emailPreviewData.subject);
 
       if (mode === 'Quote' || mode === 'Resell') {
-        const res = await fetch('/api/scf/send-quote', {
+        const res = await authFetch('/api/scf/send-quote', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -1722,7 +1723,7 @@ export function ServiceSelectionDialog({
         });
         toast({ title: 'Success!', description: selectedChildLeadIds.size > 0 ? `${actionLabel} sent for active lead and ${selectedChildLeadIds.size} child account(s).` : `The ${actionLabel.toLowerCase()} email has been sent.` });
       } else if (mode === 'Signup' || mode === 'Resend SCF' || mode === 'Confirm Signup') {
-        const response = await fetch('/api/campaigns/send-custom-email', {
+        const response = await authFetch('/api/campaigns/send-custom-email', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

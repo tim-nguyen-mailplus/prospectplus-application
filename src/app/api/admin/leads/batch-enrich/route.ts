@@ -1,13 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
-import { SUPER_ADMIN_UIDS } from '@/lib/constants';
+import { requireAdminOrSuperAdmin } from '@/lib/api-auth';
 import { enrichLeadAction } from '@/ai/flows/enrich-lead-flow';
 
 export async function POST(req: NextRequest) {
+  const { errorResponse } = await requireAdminOrSuperAdmin(req);
+  if (errorResponse) return errorResponse;
+
   try {
     const body = await req.json();
-    const { leadIds, requestorUid, maxConcurrency = 3 } = body;
+    const { leadIds, maxConcurrency = 3 } = body;
 
     if (!leadIds || !Array.isArray(leadIds) || leadIds.length === 0) {
       return NextResponse.json(
@@ -17,40 +20,6 @@ export async function POST(req: NextRequest) {
     }
 
     const db = getFirestore(adminApp);
-
-    // Strict Authorization Check: Only Super Admins and Admin roles
-    let isAuthorized = false;
-
-    if (requestorUid) {
-      if (SUPER_ADMIN_UIDS.includes(requestorUid)) {
-        isAuthorized = true;
-      } else {
-        const userDoc = await db.collection('users').doc(requestorUid).get();
-        if (userDoc.exists) {
-          const uData = userDoc.data() || {};
-          const role = String(uData.role || uData.activeRole || uData.defaultRole || '').trim().toLowerCase();
-          const assignedRoles = Array.isArray(uData.assignedRoles)
-            ? uData.assignedRoles.map((r: any) => String(r).trim().toLowerCase())
-            : [];
-          const allowedRoles = ['admin', 'super_admin', 'super admin', 'super user', 'superadmin'];
-
-          if (
-            uData.isSuperAdmin === true ||
-            allowedRoles.includes(role) ||
-            assignedRoles.some((r) => allowedRoles.includes(r))
-          ) {
-            isAuthorized = true;
-          }
-        }
-      }
-    }
-
-    if (!isAuthorized) {
-      return NextResponse.json(
-        { success: false, error: 'Unauthorized. Batch enrichment is restricted to Admins and Super Admins.' },
-        { status: 403 }
-      );
-    }
 
     // Process in controlled concurrency chunks
     const results: Array<{ leadId: string; success: boolean; error?: string }> = [];

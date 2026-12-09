@@ -56,6 +56,7 @@ import { AccessDenied } from '@/components/access-denied';
 import { CreateUserDialog } from '@/components/admin/create-user-dialog';
 import { encodeProspectToken } from '@/lib/presale-token';
 import { differenceInCalendarDays, parseISO, addDays, format } from 'date-fns';
+import { authFetch } from '@/lib/auth-fetch';
 
 function getInitialFyColumns(): KeyFactSheetHistoryColumn[] {
   const now = new Date();
@@ -1804,7 +1805,7 @@ export default function FranchiseProspectDetailClient() {
     if (stepType === 'eoi') setSendingEOIEmail(true);
 
     try {
-      const res = await fetch('/api/franchise-prospects/send-step-email', {
+      const res = await authFetch('/api/franchise-prospects/send-step-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

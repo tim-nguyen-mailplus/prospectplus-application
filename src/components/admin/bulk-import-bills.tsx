@@ -3,6 +3,7 @@
 import React, { useState, useRef, useMemo } from 'react';
 import Papa from 'papaparse';
 import { useAuth } from '@/hooks/use-auth';
+import { authFetch } from '@/lib/auth-fetch';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -264,12 +265,11 @@ export function BulkImportBills() {
       const MAX_ATTEMPTS = 2;
       for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
         try {
-          const response = await fetch('/api/admin/bills/bulk-import', {
+          const response = await authFetch('/api/admin/bills/bulk-import', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               bills: fb.items,
-              requestorUid: userProfile?.uid
             })
           });
 
@@ -523,14 +523,13 @@ export function BulkImportBills() {
               if (abortControllerRef.current) break;
 
               try {
-                const response = await fetch('/api/admin/bills/bulk-import', {
+                const response = await authFetch('/api/admin/bills/bulk-import', {
                   method: 'POST',
                   headers: {
                     'Content-Type': 'application/json'
                   },
                   body: JSON.stringify({
                     bills: currentBatchBills,
-                    requestorUid: userProfile?.uid
                   })
                 });
 

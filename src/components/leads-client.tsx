@@ -2,6 +2,7 @@
 "use client"
 
 import { useExportAccess } from '@/hooks/use-export-access'
+import { authFetch } from '@/lib/auth-fetch'
 import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog'
 
 import {
@@ -609,7 +610,7 @@ export default function LeadsClientPage({
 
     const checkActiveJob = async () => {
       try {
-        const res = await fetch('/api/admin/leads/batch-enrich/job?active=true');
+        const res = await authFetch('/api/admin/leads/batch-enrich/job?active=true');
         if (!res.ok) return;
         const data = await res.json();
         if (isMounted) {
@@ -1767,7 +1768,7 @@ export default function LeadsClientPage({
         }
       });
 
-      const response = await fetch('/api/admin/leads/batch-enrich/job', {
+      const response = await authFetch('/api/admin/leads/batch-enrich/job', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1777,7 +1778,6 @@ export default function LeadsClientPage({
           leadAssignments: leadAssignmentsMap,
           assignedDialers: assignedDialersList,
           isInbound: appliedFilters.bucket === 'inbound',
-          requestorUid: userProfile?.uid || user?.uid,
         }),
       });
 

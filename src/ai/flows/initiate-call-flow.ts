@@ -1,6 +1,3 @@
-
-'use server';
-
 /**
  * @fileOverview A Genkit flow for initiating a call via the AirCall API.
  */

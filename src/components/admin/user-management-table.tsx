@@ -1,3 +1,4 @@
+import { authFetch } from '@/lib/auth-fetch';
 
 'use client';
 
@@ -88,19 +89,6 @@ export function UserManagementTable({
   const effectiveFranchisee2FAEnabled = typeof propFranchisee2FAEnabled === 'boolean'
     ? propFranchisee2FAEnabled
     : internalFranchisee2FAEnabled;
-
-  useEffect(() => {
-    if (typeof propFranchisee2FAEnabled !== 'boolean') {
-      fetch('/api/admin/settings/security')
-        .then(res => res.json())
-        .then(data => {
-          if (data.success && typeof data.franchisee2FAEnabled === 'boolean') {
-            setInternalFranchisee2FAEnabled(data.franchisee2FAEnabled);
-          }
-        })
-        .catch(() => { });
-    }
-  }, [propFranchisee2FAEnabled]);
 
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [approvalRequests, setApprovalRequests] = useState<AdminApprovalRequest[]>([]);
@@ -220,6 +208,25 @@ export function UserManagementTable({
 
   const { toast } = useToast();
   const { sendPasswordReset, userProfile, isSuperAdmin, isRealAdmin, impersonateFranchisee, impersonateUser, user } = useAuth();
+
+  useEffect(() => {
+    if (typeof propFranchisee2FAEnabled !== 'boolean' && user) {
+      let cancelled = false;
+      user.getIdToken().then((idToken) =>
+        fetch('/api/admin/settings/security', {
+          headers: { Authorization: `Bearer ${idToken}` },
+        })
+      )
+        .then(res => res.json())
+        .then(data => {
+          if (!cancelled && data.success && typeof data.franchisee2FAEnabled === 'boolean') {
+            setInternalFranchisee2FAEnabled(data.franchisee2FAEnabled);
+          }
+        })
+        .catch(() => { });
+      return () => { cancelled = true; };
+    }
+  }, [propFranchisee2FAEnabled, user]);
 
   const getUserInitials = (name?: string | null, email?: string | null) => {
     const source = (name || email || 'U').trim();
@@ -468,7 +475,7 @@ export function UserManagementTable({
     setIsResetting2FA(targetUser.uid);
     try {
       const headers = await getAuthHeaders();
-      const res = await fetch('/api/admin/users/reset-2fa', {
+      const res = await authFetch('/api/admin/users/reset-2fa', {
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -502,7 +509,7 @@ export function UserManagementTable({
     setIsResendingVerification(targetUser.uid);
     try {
       const headers = await getAuthHeaders();
-      const res = await fetch('/api/admin/users/email-verification', {
+      const res = await authFetch('/api/admin/users/email-verification', {
         method: 'POST',
         headers,
         body: JSON.stringify({ action: 'resend', email: targetUser.email }),
@@ -524,7 +531,7 @@ export function UserManagementTable({
     setIsManualVerifying(targetUser.uid);
     try {
       const headers = await getAuthHeaders();
-      const res = await fetch('/api/admin/users/email-verification', {
+      const res = await authFetch('/api/admin/users/email-verification', {
         method: 'POST',
         headers,
         body: JSON.stringify({ action: 'manual-verify', uid: targetUser.uid }),
@@ -549,7 +556,7 @@ export function UserManagementTable({
     try {
       const targetEmails = users.filter(u => selectedUserIds.includes(u.uid) && u.email).map(u => u.email as string);
       const headers = await getAuthHeaders();
-      const res = await fetch('/api/admin/users/email-verification', {
+      const res = await authFetch('/api/admin/users/email-verification', {
         method: 'POST',
         headers,
         body: JSON.stringify({ action: 'bulk-resend', emails: targetEmails }),
@@ -572,7 +579,7 @@ export function UserManagementTable({
     setIsBulkVerifying(true);
     try {
       const headers = await getAuthHeaders();
-      const res = await fetch('/api/admin/users/email-verification', {
+      const res = await authFetch('/api/admin/users/email-verification', {
         method: 'POST',
         headers,
         body: JSON.stringify({ action: 'bulk-verify', uids: selectedUserIds }),
@@ -660,7 +667,7 @@ export function UserManagementTable({
     setIsGenerating2FALink(targetUser.uid);
     try {
       const headers = await getAuthHeaders();
-      const res = await fetch('/api/admin/franchisees/generate-link', {
+      const res = await authFetch('/api/admin/franchisees/generate-link', {
         method: 'POST',
         headers,
         body: JSON.stringify({ uid: targetUser.uid }),
@@ -690,7 +697,7 @@ export function UserManagementTable({
     setIsSending2FALink(targetUser.uid);
     try {
       const headers = await getAuthHeaders();
-      const res = await fetch('/api/admin/franchisees/send-contact-update-links', {
+      const res = await authFetch('/api/admin/franchisees/send-contact-update-links', {
         method: 'POST',
         headers,
         body: JSON.stringify({ targetUid: targetUser.uid }),
@@ -730,7 +737,7 @@ export function UserManagementTable({
       const headers = await getAuthHeaders();
       let sentCount = 0;
       for (const f of selectedFrans) {
-        const res = await fetch('/api/admin/franchisees/send-contact-update-links', {
+        const res = await authFetch('/api/admin/franchisees/send-contact-update-links', {
           method: 'POST',
           headers,
           body: JSON.stringify({ targetUid: f.uid }),
@@ -843,7 +850,7 @@ export function UserManagementTable({
     setIsSendingReset(email);
     try {
       const headers = await getAuthHeaders();
-      const response = await fetch('/api/admin/users/send-password-reset', {
+      const response = await authFetch('/api/admin/users/send-password-reset', {
         method: 'POST',
         headers,
         body: JSON.stringify({ email }),
@@ -885,7 +892,7 @@ export function UserManagementTable({
     setIsDirectResetting(true);
     try {
       const headers = await getAuthHeaders();
-      const response = await fetch('/api/admin/users/reset-password-direct', {
+      const response = await authFetch('/api/admin/users/reset-password-direct', {
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -1110,7 +1117,7 @@ export function UserManagementTable({
       const currentLoginEmail = (userToEdit.email || '').trim().toLowerCase();
       if (trimmedNewLoginEmail && trimmedNewLoginEmail !== currentLoginEmail) {
         const headers = await getAuthHeaders();
-        const emailRes = await fetch('/api/admin/users/update-email', {
+        const emailRes = await authFetch('/api/admin/users/update-email', {
           method: 'POST',
           headers,
           body: JSON.stringify({

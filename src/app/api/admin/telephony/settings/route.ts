@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAdminOrSuperAdmin } from '@/lib/api-auth';
 import { getTelephonySettingsServer, updateTelephonySettingsServer } from '@/services/telephony-server';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const { errorResponse } = await requireAdminOrSuperAdmin(req);
+  if (errorResponse) return errorResponse;
   try {
     const settings = await getTelephonySettingsServer();
     // Return sanitized settings (mask sensitive token lengths if needed)
@@ -27,9 +30,12 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const { user, errorResponse } = await requireAdminOrSuperAdmin(req);
+  if (errorResponse) return errorResponse;
+
   try {
     const body = await req.json();
-    const { activeProvider, aircall, dialpad, updatedBy } = body;
+    const { activeProvider, aircall, dialpad } = body;
 
     if (activeProvider && !['aircall', 'dialpad'].includes(activeProvider)) {
       return NextResponse.json({ success: false, error: 'Invalid provider. Must be "aircall" or "dialpad"' }, { status: 400 });
@@ -41,7 +47,7 @@ export async function POST(req: NextRequest) {
         aircall,
         dialpad,
       },
-      updatedBy || 'superadmin'
+      user.email || user.uid
     );
 
     return NextResponse.json({ success: true, settings: updated });

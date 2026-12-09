@@ -31,7 +31,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { Dialog, DialogTrigger, DialogContent, DialogTitle, DialogDescription, DialogHeader } from '@/components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
-import { analyzeCheckin, type CheckinAnalysis } from '@/ai/flows/analyze-checkin-flow';
+import type { CheckinAnalysis } from '@/ai/flows/analyze-checkin-flow';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 
 

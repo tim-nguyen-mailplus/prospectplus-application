@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-import { SUPER_ADMIN_UIDS } from '@/lib/constants';
+import { requireUser } from '@/lib/api-auth';
+import { EXCLUDED_ACCOUNTING_UIDS } from '@/lib/lead-permissions';
 import {
   invalidateAccountingOverviewCache,
   resolveFranchiseeData,
@@ -31,49 +32,40 @@ const INVOICE_PURGE_PATCH = {
   lastAccountingSyncAt: FieldValue.delete(),
 };
 
+const ALLOWED_PURGE_ROLES = [
+  'admin',
+  'superadmin',
+  'super_admin',
+  'super admin',
+  'super user',
+  'finance',
+  'debt management',
+  'finance manager',
+];
+
 /**
  * Validates whether the requestor has authorization to run the bill purge operation.
  */
-async function isAuthorizedRequest(req: NextRequest, requestorUid?: string): Promise<boolean> {
+async function isAuthorizedRequest(req: NextRequest): Promise<boolean> {
   const apiKeyHeader = req.headers.get('x-api-key');
-  const { searchParams } = new URL(req.url);
-  const apiKeyQuery = searchParams.get('api_key');
-  const providedKey = apiKeyHeader || apiKeyQuery;
   const validKey = process.env.PROSPECTPLUS_API_KEY || process.env.NETSUITE_API_KEY;
 
-  if (validKey && providedKey && providedKey === validKey) {
+  if (validKey && apiKeyHeader && apiKeyHeader === validKey) {
     return true;
   }
 
-  if (!requestorUid) return false;
-  if (SUPER_ADMIN_UIDS.includes(requestorUid)) return true;
-
-  try {
-    const userDoc = await db.collection('users').doc(requestorUid).get();
-    if (!userDoc.exists) return false;
-
-    const uData = userDoc.data() || {};
-    if (uData.isSuperAdmin === true || uData.superAdmin === true) return true;
-
-    const role = String(uData.role || uData.activeRole || uData.defaultRole || '').trim().toLowerCase();
-    const assignedRoles = Array.isArray(uData.assignedRoles)
-      ? uData.assignedRoles.map((r: any) => String(r).trim().toLowerCase())
-      : [];
-
-    const allowedRoles = ['admin', 'superadmin', 'super_admin', 'super admin', 'finance', 'debt management', 'finance manager'];
-    return allowedRoles.includes(role) || assignedRoles.some((r) => allowedRoles.includes(r));
-  } catch (error) {
-    console.error('[Purge Auto-Cascade] Authorization verification error:', error);
-    return false;
-  }
+  const authResult = await requireUser(req, { allowedRoles: ALLOWED_PURGE_ROLES });
+  if (authResult.errorResponse || !authResult.user) return false;
+  if (EXCLUDED_ACCOUNTING_UIDS.includes(authResult.user.uid)) return false;
+  return true;
 }
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
-    const { requestorUid, dryRun = true, batchLimit = 5000 } = body;
+    const { dryRun = true, batchLimit = 5000 } = body;
 
-    const authorized = await isAuthorizedRequest(req, requestorUid);
+    const authorized = await isAuthorizedRequest(req);
     if (!authorized) {
       return NextResponse.json(
         { success: false, error: 'Unauthorized: Admin or Finance role required to purge automated-cascade bills.' },

@@ -1,6 +1,3 @@
-
-'use server';
-
 /**
  * @fileOverview A Genkit flow for fetching all call transcripts for a given AirCall user ID.
  */

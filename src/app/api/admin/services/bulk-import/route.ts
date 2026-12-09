@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-import { SUPER_ADMIN_UIDS } from '@/lib/constants';
-import { EXCLUDED_ACCOUNTING_UIDS } from '@/lib/lead-permissions';
+import { requireCatalogEdit } from '@/lib/catalog-auth';
 import { isSurchargeOrFeeLineItem } from '@/lib/surcharges-fees-types';
 import { isNonCustomerLineItem } from '@/lib/non-customer-items-types';
 
@@ -65,9 +64,12 @@ function resolveGstApplicable(gstApplicable: any, taxCode?: any): string | null 
 }
 
 export async function POST(req: NextRequest) {
+  const { errorResponse } = await requireCatalogEdit(req);
+  if (errorResponse) return errorResponse;
+
   try {
     const body = await req.json();
-    const { services, requestorUid, importMode: rawImportMode } = body;
+    const { services, importMode: rawImportMode } = body;
     const importMode: 'upsert_match' | 'create_only' | 'replace_all' =
       rawImportMode === 'create_only' || rawImportMode === 'replace_all'
         ? rawImportMode
@@ -81,52 +83,6 @@ export async function POST(req: NextRequest) {
     }
 
     const db = getFirestore(adminApp);
-
-    // Strict Authorization Check: Only Super Admins, Admins, and Finance Managers can upload services
-    let isAuthorized = false;
-
-    if (requestorUid && !EXCLUDED_ACCOUNTING_UIDS.includes(requestorUid)) {
-      if (SUPER_ADMIN_UIDS.includes(requestorUid)) {
-        isAuthorized = true;
-      } else {
-        const userDoc = await db.collection('users').doc(requestorUid).get();
-        if (userDoc.exists) {
-          const uData = userDoc.data() || {};
-          const emailLower = String(uData.email || '').trim().toLowerCase();
-          if (emailLower !== 'aleyna.harnett@mailplus.com.au') {
-            const role = String(uData.activeRole || uData.defaultRole || uData.role || '').trim().toLowerCase();
-            const assignedRoles = Array.isArray(uData.assignedRoles)
-              ? uData.assignedRoles.map((r: any) => String(r).trim().toLowerCase())
-              : [];
-
-            const allowedRoles = [
-              'admin',
-              'super_admin',
-              'super admin',
-              'super user',
-              'superadmin',
-              'finance manager',
-              'finanace manager'
-            ];
-
-            if (
-              uData.isSuperAdmin === true ||
-              allowedRoles.includes(role) ||
-              assignedRoles.some((r) => allowedRoles.includes(r))
-            ) {
-              isAuthorized = true;
-            }
-          }
-        }
-      }
-    }
-
-    if (!isAuthorized) {
-      return NextResponse.json(
-        { success: false, message: 'Unauthorized: Only Super Admins, Admins, and Finance Managers can upload services.' },
-        { status: 403 }
-      );
-    }
 
     const batchSize = 400;
     const errors: any[] = [];

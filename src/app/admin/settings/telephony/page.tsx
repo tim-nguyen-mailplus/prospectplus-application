@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { PageHeader } from '@/components/ui/page-header';
 import { useAuth } from '@/hooks/use-auth';
+import { authFetch } from '@/lib/auth-fetch';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -44,7 +45,7 @@ export default function TelephonySettingsPage() {
   const fetchSettings = async () => {
     try {
       setLoadingSettings(true);
-      const res = await fetch('/api/admin/telephony/settings');
+      const res = await authFetch('/api/admin/telephony/settings');
       const data = await res.json();
       if (data.success) {
         setSettings(data.settings);
@@ -90,7 +91,7 @@ export default function TelephonySettingsPage() {
     if (!settings || settings.activeProvider === newProvider) return;
     try {
       setSwitchingProvider(true);
-      const res = await fetch('/api/admin/telephony/settings', {
+      const res = await authFetch('/api/admin/telephony/settings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -117,7 +118,7 @@ export default function TelephonySettingsPage() {
     else setTestingAirCall(true);
 
     try {
-      const res = await fetch('/api/admin/telephony/test-connection', {
+      const res = await authFetch('/api/admin/telephony/test-connection', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ provider }),
@@ -139,7 +140,7 @@ export default function TelephonySettingsPage() {
   const handleProvisionDialpadWebhook = async () => {
     try {
       setProvisioningWebhook(true);
-      const res = await fetch('/api/admin/telephony/provision-dialpad-webhook', {
+      const res = await authFetch('/api/admin/telephony/provision-dialpad-webhook', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

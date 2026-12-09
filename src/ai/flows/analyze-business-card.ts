@@ -1,5 +1,3 @@
-
-'use server';
 /**
  * @fileOverview An AI flow to analyze a business card image and extract information.
  */

@@ -48,8 +48,7 @@ const ALLOWED_ROLES = [
 ];
 
 async function verifyCaller(
-  req: NextRequest,
-  fallbackUid?: string
+  req: NextRequest
 ): Promise<{ authorized: boolean; uid: string; name: string }> {
   const db = getFirestore(adminApp);
   let uid = '';
@@ -65,10 +64,6 @@ async function verifyCaller(
         return { authorized: false, uid: '', name: '' };
       }
     }
-  }
-
-  if (!uid && fallbackUid) {
-    uid = String(fallbackUid).trim();
   }
 
   if (!uid) {
@@ -147,12 +142,11 @@ async function findByCustomerIdentifier(
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { rows, requestorUid } = body as {
+    const { rows } = body as {
       rows?: ImportRowInput[];
-      requestorUid?: string;
     };
 
-    const caller = await verifyCaller(req, requestorUid);
+    const caller = await verifyCaller(req);
     if (!caller.authorized) {
       return NextResponse.json(
         {

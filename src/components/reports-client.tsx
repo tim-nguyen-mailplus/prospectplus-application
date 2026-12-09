@@ -4,6 +4,7 @@
 import { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
+import { authFetch } from '@/lib/auth-fetch';
 import { useExportAccess } from '@/hooks/use-export-access';
 import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { usePerformance } from '@/hooks/use-performance';
@@ -638,7 +639,7 @@ export default function ReportsClientPage({
                 }
                 const controller = new AbortController();
                 const timeoutId = setTimeout(() => controller.abort(), 35000);
-                const apiRes = await fetch(`/api/admin/outbound-reporting?${queryParams.toString()}`, {
+                const apiRes = await authFetch(`/api/admin/outbound-reporting?${queryParams.toString()}`, {
                     signal: controller.signal
                 });
                 clearTimeout(timeoutId);

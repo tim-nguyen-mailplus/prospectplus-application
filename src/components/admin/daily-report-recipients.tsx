@@ -9,6 +9,7 @@ import { useToast } from '@/hooks/use-toast';
 import { Loader } from '@/components/ui/loader';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Trash2, Plus, Mail, Send, Calendar, Clock } from 'lucide-react';
+import { authFetch } from '@/lib/auth-fetch';
 
 interface ReportConfig {
   id: string;
@@ -365,7 +366,7 @@ export function DailyReportRecipients() {
 
     setTesting(true);
     try {
-      const response = await fetch(activeReport.testEndpoint, {
+      const response = await authFetch(activeReport.testEndpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

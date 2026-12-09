@@ -1,9 +1,13 @@
 import { NextResponse } from 'next/server';
+import { requireCronOrAdmin } from '@/lib/api-auth';
 import { runDailyCallAudit } from '@/lib/daily-call-audit/audit-runner';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
+  const { errorResponse } = await requireCronOrAdmin(request);
+  if (errorResponse) return errorResponse;
+
   try {
     const body = await request.json().catch(() => ({}));
     const { date, recipients, skipEmail, fromAddress } = body;

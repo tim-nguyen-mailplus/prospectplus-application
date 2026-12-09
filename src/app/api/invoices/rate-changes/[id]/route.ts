@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireUser } from '@/lib/api-auth';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import { canAccessInvoiceRateChanges } from '@/lib/lead-permissions';
@@ -35,6 +36,9 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const authResult = await requireUser(req, { disallowedRoles: ['user'] });
+  if (authResult.errorResponse) return authResult.errorResponse;
+
   try {
     const { id: rateChangeId } = await params;
     const body = await req.json();

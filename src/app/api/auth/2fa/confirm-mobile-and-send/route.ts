@@ -1,18 +1,23 @@
+import crypto from 'crypto';
 import { NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
+import { verifyFirebaseCaller } from '@/lib/api-auth';
 import { sendSms } from '@/services/sms-service';
 import { 
   compareAustralianMobiles, 
   formatAustralianMobileInternational, 
-  maskMobileNumberWithLastDigits,
-  extractLastDigits
+  maskMobileNumberWithLastDigits
 } from '@/lib/phone-utils';
 
 const db = getFirestore(adminApp);
 
 export async function POST(request: Request) {
   try {
+    const caller = await verifyFirebaseCaller(request);
+    if (caller.errorResponse) return caller.errorResponse;
+    const uid = caller.uid;
+
     let body: any;
     try {
       body = await request.json();
@@ -23,11 +28,11 @@ export async function POST(request: Request) {
       );
     }
 
-    const { uid, mobileNumber } = body || {};
+    const { mobileNumber } = body || {};
 
-    if (!uid || !mobileNumber) {
+    if (!mobileNumber) {
       return NextResponse.json(
-        { success: false, message: 'Missing user ID or mobile number.' },
+        { success: false, message: 'Missing mobile number.' },
         { status: 400 }
       );
     }
@@ -59,15 +64,13 @@ export async function POST(request: Request) {
 
     // 2. Compare user entered mobile with stored mobile across all 3 scenarios (+61, 61, 04)
     const isMatch = compareAustralianMobiles(mobileNumber, storedMobile);
-    const lastDigits = extractLastDigits(storedMobile, 4);
 
     if (!isMatch) {
       return NextResponse.json(
         {
           success: false,
           code: 'MOBILE_MISMATCH',
-          message: `The mobile number entered does not match the registered mobile on file (ending in ...${lastDigits}). Please try again or select Google Authenticator.`,
-          hint: `...${lastDigits}`,
+          message: 'The mobile number entered does not match the registered mobile on file. Please try again or select Google Authenticator.',
         },
         { status: 400 }
       );
@@ -92,7 +95,7 @@ export async function POST(request: Request) {
     }
 
     // 4. Generate 6-digit OTP code & 5-minute expiry
-    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+    const otpCode = crypto.randomInt(100000, 1000000).toString();
     const expiresAt = Date.now() + 5 * 60 * 1000;
 
     const formattedIntlPhone = formatAustralianMobileInternational(storedMobile);

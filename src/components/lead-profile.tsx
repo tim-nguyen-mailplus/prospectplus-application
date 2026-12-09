@@ -123,9 +123,7 @@ import { setHours, setMinutes } from 'date-fns'
 import { RequestAssignmentDialog } from '@/components/request-assignment-dialog'
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react'
 import type { Lead, Contact, Activity, Note, Transcript, Task, DiscoveryData, Appointment, Address, LeadStatus, VisitNote, CompanyInsight, UserProfile, Invoice } from '@/lib/types'
-import { prospectWebsiteTool } from '@/ai/flows/prospect-website-tool'
-import { generateNextBestAction } from '@/ai/flows/next-best-action'
-import { gatherCompanyInsights } from '@/ai/flows/gather-company-insights'
+import { invokeAiFlow } from '@/lib/ai-client';
 import { initiateOutboundCall, resolveUserTelephonyProvider, buildInitiatedCallActivity } from '@/lib/telephony'
 import { MobileCallQrButton } from '@/components/telephony/mobile-call-qr-button'
 import { logActivity, updateLeadAvatar, updateLeadStatus, updateLeadDialerRep, getLeadFromFirebase, addTaskToLead, updateTaskInLead, snoozeTaskInLead, clearTaskSnoozeInLead, updateTaskCompletion, deleteTaskFromLead, updateLeadDiscoveryData, logCallActivity, deleteLead, getLastNote, getLastActivity, updateLeadFieldSales, updateLeadDetails, updateLeadServices, updateContactInLead, updateLeadNextBestAction, deleteContactFromLead, getScfRecords, updateScfStatus, updateScfPdfUrl, logBucketChange, addCompanyInsight, getAllUsers, setupMultiFranchiseeArchitecture, getSiblingLeads, ensureLeadFranchiseeId, deleteAdditionalAddress, updateNoteActivity, mergeMultipleLeads, dismissDuplicateWarning, getOperatorsForFranchisee, getCompanyFromFirebase, getServices, isLostLeadStatus, getPendingItemsForLead, resolvePendingItemsForLead, getAllFranchisees, safeGetStatus } from '@/services/firebase'
@@ -156,7 +154,6 @@ import { VisualIframeEditor } from '@/components/ui/visual-iframe-editor'
 import { EditLeadForm } from '@/components/edit-lead-form'
 import { Loader } from '@/components/ui/loader'
 import { LeadNurtureCard } from '@/components/marketing/lead-nurture-card'
-import { getCallTranscriptByCallId } from '@/ai/flows/get-call-transcript-flow'
 import { TranscriptViewer } from '@/components/transcript-viewer'
 import { MapModal } from '@/components/map-modal'
 import { useAuth } from '@/hooks/use-auth'
@@ -267,6 +264,7 @@ import { MoveToNurtureDialog } from '@/components/marketing/move-to-nurture-dial
 import { ManageCancellationDialog, type ManageCancellationMode } from '@/components/customer-success/manage-cancellation-dialog'
 import { canAssignToAm } from '@/lib/leave-utils'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { authFetch } from '@/lib/auth-fetch';
 
 interface LeadProfileProps {
   initialLead: Lead;
@@ -1213,7 +1211,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     const provider = isDialpad ? 'dialpad' : 'aircall';
     setFetchingTranscriptId(call.callId);
     try {
-      const result = await getCallTranscriptByCallId({
+      const result = await invokeAiFlow('getCallTranscriptByCallId', {
         callId: String(call.callId),
         leadId: lead.id,
         leadAuthor: authorName,
@@ -1822,7 +1820,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const handleGenerateNextBestAction = async () => {
     setNextBestActionLoading(true);
     try {
-      const result = await generateNextBestAction({
+      const result = await invokeAiFlow('generateNextBestAction', {
         leadId: lead.id,
         leadProfile: lead.profile || '',
         activities: JSON.stringify(lead.activity?.slice(0, 5) || []),
@@ -3273,7 +3271,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
 
           let rawProducts: any[] = [];
           try {
-            const res = await fetch('/api/admin/products');
+            const res = await authFetch('/api/admin/products');
             if (res.ok) {
               const data = await res.json();
               if (Array.isArray(data.products)) {
@@ -3543,7 +3541,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     }
     setIsForwarding(true);
     try {
-      const response = await fetch('/api/campaigns/send-custom-email', {
+      const response = await authFetch('/api/campaigns/send-custom-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -5188,7 +5186,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     if (!lead || !lead.websiteUrl) return;
     setIsProspecting(true);
     try {
-      const result = await prospectWebsiteTool({ leadId: lead.id, websiteUrl: lead.websiteUrl });
+      const result = await invokeAiFlow('prospectWebsiteTool', { leadId: lead.id, websiteUrl: lead.websiteUrl });
       if (result.logoUrl) {
         await updateLeadAvatar(lead.id, result.logoUrl);
         setLead(prev => ({ ...prev!, avatarUrl: result.logoUrl! }));
@@ -5212,7 +5210,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     if (!lead || !lead.websiteUrl) return;
     setIsAnalyzingWebsite(true);
     try {
-      const response = await gatherCompanyInsights({ websiteUrl: lead.websiteUrl });
+      const response = await invokeAiFlow('gatherCompanyInsights', { websiteUrl: lead.websiteUrl });
       if (!response.success || !response.data) {
         throw new Error(response.error || "Failed to scan website.");
       }

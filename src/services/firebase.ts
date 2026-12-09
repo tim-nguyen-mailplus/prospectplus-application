@@ -8,7 +8,7 @@ import { getAuth } from 'firebase/auth';
 import { getSydneyISOString, getInvoiceLineItems } from '@/lib/utils';
 import type { Lead, LeadStatus, Address, TaggedAddress, Contact, Activity, EmailRecord, Note, Transcript, TranscriptAnalysis, UserProfile, Task, DiscoveryData, Appointment, AppointmentStatus, Review, ReviewCategory, Invoice, SavedRoute, StorableRoute, ServiceSelection, CheckinQuestion, VisitNote, Upsell, DailyDeployment, FieldSalesSchedule, MapLead, CompanyInsight, LeadTerritoryAudit } from '@/lib/types';
 import { collection, addDoc, doc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, query, where, limit, collectionGroup, orderBy, writeBatch, startAfter, documentId, Query, FieldPath, increment, deleteField, arrayUnion, arrayRemove, onSnapshot, serverTimestamp } from 'firebase/firestore';
-import { prospectWebsiteTool as aiProspectWebsiteTool } from '@/ai/flows/prospect-website-tool';
+import { invokeAiFlow } from '@/lib/ai-client';
 import { sendNewLeadToNetSuite, sendCompanyCustomerUpdateToNetSuite, sendContactToNetSuite } from './netsuite';
 import { rekeyLeadToNetSuite } from './rekey-lead';
 import { calculateCheckinScore } from '@/lib/checkin-scoring';
@@ -3839,7 +3839,7 @@ async function createNewLead(data: any): Promise<any> {
 }
 
 async function prospectWebsiteTool(input: { leadId: string; websiteUrl: string }): Promise<any> {
-    return await aiProspectWebsiteTool(input);
+    return await invokeAiFlow('prospectWebsiteTool', input);
 }
 
 async function checkForDuplicateLead(name: string, web?: string, email?: string, addr?: Address): Promise<string | null> {
@@ -4862,6 +4862,7 @@ async function getAllFranchisees(forceRefresh = false): Promise<import('@/lib/ty
 }
 
 import { operatorMatchesFranchisee } from '@/lib/operator-franchisee-utils';
+import { authFetch } from '@/lib/auth-fetch';
 
 async function getOperatorsForFranchisee(
     franchiseeId: string | number,
@@ -5644,7 +5645,7 @@ async function duplicateLeadToCompanies(
                 const converterEmail = options?.authorEmail || currentUser?.email || leadData?.convertedByEmail || '';
                 const converterName = options?.author || currentUser?.displayName || leadData?.convertedBy || '';
 
-                await fetch('/api/notifications/email', {
+                await authFetch('/api/notifications/email', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({

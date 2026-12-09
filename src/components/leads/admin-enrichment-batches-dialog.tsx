@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { authFetch } from '@/lib/auth-fetch';
 import {
   Dialog,
   DialogContent,
@@ -65,7 +66,7 @@ export function AdminEnrichmentBatchesDialog({
     else setIsRefreshing(true);
 
     try {
-      const res = await fetch('/api/admin/leads/batch-enrich/job?list=true');
+      const res = await authFetch('/api/admin/leads/batch-enrich/job?list=true');
       if (!res.ok) return;
       const data = await res.json();
       if (data.success && Array.isArray(data.jobs)) {

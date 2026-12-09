@@ -84,6 +84,7 @@ interface Campaign {
 }
 
 import { useAuth } from '@/hooks/use-auth';
+import { authFetch } from '@/lib/auth-fetch';
 
 export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: () => void }) {
   const exportAccess = useExportAccess('marketing_scans', 'Marketing Campaigns');
@@ -719,7 +720,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
       // with a unique encrypted token based on testEmailTo.
       let htmlToSend = testEmailBody;
 
-      const res = await fetch('/api/campaigns/send-custom-email', {
+      const res = await authFetch('/api/campaigns/send-custom-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

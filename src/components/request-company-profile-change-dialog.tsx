@@ -31,6 +31,7 @@ import {
   Link as LinkIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { authFetch } from '@/lib/auth-fetch';
 
 export type ProfileChangeSection =
   | 'Company Details'
@@ -168,7 +169,7 @@ export function RequestCompanyProfileChangeDialog({
 
     setIsSubmitting(true);
     try {
-      const res = await fetch('/api/notifications/email', {
+      const res = await authFetch('/api/notifications/email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

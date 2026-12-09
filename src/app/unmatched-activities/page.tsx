@@ -24,10 +24,8 @@ import { firestore } from '@/lib/firebase'
 import { collection, getDocs, orderBy, query, doc, deleteDoc, writeBatch } from 'firebase/firestore'
 import { Button } from '@/components/ui/button'
 import { Phone, Calendar, Clock, FileText, DownloadCloud, Link as LinkIcon, AlertCircle, Hash, X } from 'lucide-react'
-import { getUserCallTranscripts } from '@/ai/flows/get-user-call-transcripts-flow'
 import { useToast } from '@/hooks/use-toast'
 import { logActivity } from '@/services/firebase'
-import { getLeadsTool } from '@/ai/flows/get-leads-tool'
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select'
 import {
   Dialog,

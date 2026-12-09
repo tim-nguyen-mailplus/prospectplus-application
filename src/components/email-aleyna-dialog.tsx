@@ -32,6 +32,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { authFetch } from '@/lib/auth-fetch';
 
 export type AleynaRequestType = 'general' | 'edit_lead' | 'edit_site' | 'delete_lead';
 export type LeadEditSection = 'Lead Details' | 'Site Address' | 'Contacts';
@@ -143,7 +144,7 @@ export function EmailAleynaDialog({
         userProfile?.email ||
         'User';
 
-      const emailRes = await fetch('/api/notifications/email', {
+      const emailRes = await authFetch('/api/notifications/email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

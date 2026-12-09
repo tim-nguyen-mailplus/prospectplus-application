@@ -15,6 +15,7 @@ import { collection, doc, setDoc, serverTimestamp } from "firebase/firestore";
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { getAllUsers } from "@/services/firebase";
 import { SUPER_ADMIN_UIDS } from "@/lib/constants";
+import { authFetch } from '@/lib/auth-fetch';
 
 function CreateAppTicketForm() {
   const { user, userProfile, loading } = useAuth();
@@ -192,7 +193,7 @@ function CreateAppTicketForm() {
 </div>
           `;
 
-          fetch("/api/campaigns/send-custom-email", {
+          authFetch("/api/campaigns/send-custom-email", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({

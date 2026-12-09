@@ -4,9 +4,128 @@ import { getFirestore } from 'firebase-admin/firestore';
 
 const db = getFirestore(adminApp);
 
-interface EmailAttachment {
+export interface EmailAttachment {
   name: string;
-  url: string;
+  url?: string;
+  contentBase64?: string;
+  contentType?: string;
+}
+
+const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024; // 15 MB decoded cap
+const ATTACHMENT_FETCH_TIMEOUT_MS = 10_000;
+const ALLOWED_ATTACHMENT_HOSTS = new Set([
+  'firebasestorage.googleapis.com',
+  'storage.googleapis.com',
+  'lh3.googleusercontent.com',
+  'prospect.mailplus.com.au',
+  'prospectplus.com.au',
+]);
+
+function isDisallowedHostname(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) {
+    return true;
+  }
+  // Reject IPv4 literals (including private, loopback, link-local, metadata 169.254.169.254)
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) {
+    return true;
+  }
+  // Reject IPv6 literals
+  if (host.includes(':')) {
+    return true;
+  }
+  return false;
+}
+
+async function resolveSafeAttachmentBytes(
+  att: EmailAttachment
+): Promise<{ filename: string; contentBase64: string; contentType?: string } | null> {
+  const filename = (att?.name || 'attachment').trim() || 'attachment';
+
+  if (typeof att?.contentBase64 === 'string' && att.contentBase64.length > 0) {
+    const cleanB64 = att.contentBase64.replace(/\s+/g, '');
+    const estimatedBytes = Math.floor((cleanB64.length * 3) / 4);
+    if (estimatedBytes > MAX_ATTACHMENT_BYTES) {
+      console.warn(`[Email Dispatcher] Attachment ${filename} exceeds ${MAX_ATTACHMENT_BYTES} byte limit.`);
+      return null;
+    }
+    return { filename, contentBase64: cleanB64, contentType: att.contentType };
+  }
+
+  const rawUrl = typeof att?.url === 'string' ? att.url.trim() : '';
+  if (!rawUrl) return null;
+
+  if (rawUrl.startsWith('data:')) {
+    const commaIdx = rawUrl.indexOf(',');
+    if (commaIdx === -1) return null;
+    const meta = rawUrl.slice(5, commaIdx);
+    const payload = rawUrl.slice(commaIdx + 1);
+    const isBase64 = /;base64/i.test(meta);
+    const buf = isBase64
+      ? Buffer.from(payload, 'base64')
+      : Buffer.from(decodeURIComponent(payload), 'utf8');
+    if (buf.length === 0 || buf.length > MAX_ATTACHMENT_BYTES) {
+      console.warn(`[Email Dispatcher] Data URI attachment ${filename} invalid or exceeds size limit.`);
+      return null;
+    }
+    const contentType = meta.split(';')[0] || att.contentType;
+    return { filename, contentBase64: buf.toString('base64'), contentType };
+  }
+
+  // Block local filesystem paths and non-HTTPS schemes
+  if (rawUrl.startsWith('/') || rawUrl.startsWith('file://')) {
+    console.warn(`[Email Dispatcher] Rejected local path attachment for ${filename}. Pass contentBase64 from trusted server callers.`);
+    return null;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    console.warn(`[Email Dispatcher] Rejected invalid attachment URL for ${filename}.`);
+    return null;
+  }
+
+  if (parsed.protocol !== 'https:') {
+    console.warn(`[Email Dispatcher] Rejected non-HTTPS attachment URL for ${filename}.`);
+    return null;
+  }
+
+  const hostname = parsed.hostname.toLowerCase();
+  if (isDisallowedHostname(hostname) || !ALLOWED_ATTACHMENT_HOSTS.has(hostname)) {
+    console.warn(`[Email Dispatcher] Rejected untrusted attachment host "${hostname}" for ${filename}.`);
+    return null;
+  }
+
+  try {
+    const fetchRes = await fetch(parsed.toString(), {
+      method: 'GET',
+      redirect: 'error',
+      signal: AbortSignal.timeout(ATTACHMENT_FETCH_TIMEOUT_MS),
+    });
+    if (!fetchRes.ok) {
+      console.warn(`[Email Dispatcher] Attachment fetch failed (${fetchRes.status}) for ${filename}.`);
+      return null;
+    }
+    const contentLengthHeader = fetchRes.headers.get('content-length');
+    if (contentLengthHeader && Number(contentLengthHeader) > MAX_ATTACHMENT_BYTES) {
+      console.warn(`[Email Dispatcher] Attachment ${filename} Content-Length exceeds size limit.`);
+      return null;
+    }
+    const arrayBuffer = await fetchRes.arrayBuffer();
+    if (arrayBuffer.byteLength === 0 || arrayBuffer.byteLength > MAX_ATTACHMENT_BYTES) {
+      console.warn(`[Email Dispatcher] Attachment ${filename} body exceeds size limit.`);
+      return null;
+    }
+    return {
+      filename,
+      contentBase64: Buffer.from(arrayBuffer).toString('base64'),
+      contentType: fetchRes.headers.get('content-type') || att.contentType,
+    };
+  } catch (err) {
+    console.error(`[Email Dispatcher] Failed to fetch attachment ${filename}:`, err);
+    return null;
+  }
 }
 
 interface EmailDispatchOptions {
@@ -487,12 +606,19 @@ export async function sendPhysicalEmail({ to, subject, html, customFrom, cc, bcc
         }
       });
 
-      const smtpAttachments = (attachments || []).map(att => {
-        if (att.url.startsWith('file://')) {
-          return { filename: att.name, path: att.url.replace('file://', '') };
+      const smtpAttachments: Array<{ filename: string; content: Buffer; contentType?: string }> = [];
+      if (attachments && attachments.length > 0) {
+        for (const att of attachments) {
+          const resolved = await resolveSafeAttachmentBytes(att);
+          if (resolved) {
+            smtpAttachments.push({
+              filename: resolved.filename,
+              content: Buffer.from(resolved.contentBase64, 'base64'),
+              ...(resolved.contentType ? { contentType: resolved.contentType } : {}),
+            });
+          }
         }
-        return { filename: att.name, path: att.url };
-      });
+      }
 
       const activeCustomFrom = effectiveCustomFrom || customFrom;
       const fromHeader = activeCustomFrom ? activeCustomFrom : `"${config.senderName || 'MailPlus Outbound'}" <${finalSender}>`;
@@ -547,33 +673,13 @@ export async function sendPhysicalEmail({ to, subject, html, customFrom, cc, bcc
       const graphAttachments = [];
       if (attachments && attachments.length > 0) {
         for (const att of attachments) {
-          try {
-            let base64Content = '';
-            if (att.url.startsWith('data:')) {
-              const parts = att.url.split(',');
-              base64Content = parts.length > 1 ? parts[1] : parts[0];
-            } else if (att.url.startsWith('/') || att.url.startsWith('file://')) {
-              const filePath = att.url.replace(/^file:\/\//, '');
-              const fs = await import('fs');
-              const buffer = fs.readFileSync(filePath);
-              base64Content = buffer.toString('base64');
-            } else {
-              const fetchRes = await fetch(att.url);
-              if (fetchRes.ok) {
-                const buffer = await fetchRes.arrayBuffer();
-                base64Content = Buffer.from(buffer).toString('base64');
-              }
-            }
-
-            if (base64Content) {
-              graphAttachments.push({
-                '@odata.type': '#microsoft.graph.fileAttachment',
-                name: att.name,
-                contentBytes: base64Content
-              });
-            }
-          } catch (e) {
-            console.error(`[Email Dispatcher] Failed to fetch attachment ${att.name} from URL ${att.url}:`, e);
+          const resolved = await resolveSafeAttachmentBytes(att);
+          if (resolved) {
+            graphAttachments.push({
+              '@odata.type': '#microsoft.graph.fileAttachment',
+              name: resolved.filename,
+              contentBytes: resolved.contentBase64,
+            });
           }
         }
       }

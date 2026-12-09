@@ -17,22 +17,20 @@ const db = getFirestore(adminApp);
 /**
  * Validates request authorization and returns user franchisee context if applicable.
  */
-async function authorizeUser(req: NextRequest, explicitUid?: string) {
-  // 1. API Key bypass
+async function authorizeUser(req: NextRequest) {
+  // 1. API Key header check
   const apiKeyHeader = req.headers.get('x-api-key');
-  const { searchParams } = new URL(req.url);
-  const apiKeyQuery = searchParams.get('api_key');
   const validKey = process.env.PROSPECTPLUS_API_KEY || process.env.NETSUITE_API_KEY;
 
-  if (validKey && (apiKeyHeader === validKey || apiKeyQuery === validKey)) {
+  if (validKey && apiKeyHeader && apiKeyHeader === validKey) {
     return { authorized: true, isApiKey: true, uid: undefined as string | undefined, isFranchisee: false, franchiseeNames: new Set<string>(), franchiseeIds: new Set<string>() };
   }
 
   // 2. Bearer Token Verification
-  let uid = explicitUid;
-  const authHeader = req.headers.get('Authorization');
+  let uid: string | undefined;
+  const authHeader = req.headers.get('Authorization') || req.headers.get('authorization');
   if (authHeader && authHeader.startsWith('Bearer ')) {
-    const idToken = authHeader.substring(7);
+    const idToken = authHeader.substring(7).trim();
     try {
       const decoded = await getAuth(adminApp).verifyIdToken(idToken);
       uid = decoded.uid;
@@ -147,8 +145,7 @@ export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
 
-    const explicitUid = searchParams.get('requestorUid') || undefined;
-    const authContext = await authorizeUser(req, explicitUid);
+    const authContext = await authorizeUser(req);
 
     if (!authContext.authorized) {
       return NextResponse.json(
@@ -178,7 +175,7 @@ export async function GET(req: NextRequest) {
       if (!(authContext as any).isApiKey) {
         const exportCheck = await verifyAndConsumeServerExport({
           domain: 'tickets',
-          uid: (authContext as any).uid || explicitUid,
+          uid: (authContext as any).uid,
           exportRequestId: searchParams.get('exportRequestId'),
         });
         if (!exportCheck.allowed) {
@@ -212,9 +209,8 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
-    const explicitUid = body.requestorUid;
 
-    const authContext = await authorizeUser(req, explicitUid);
+    const authContext = await authorizeUser(req);
 
     if (!authContext.authorized) {
       return NextResponse.json(
@@ -244,7 +240,7 @@ export async function POST(req: NextRequest) {
       if (!(authContext as any).isApiKey) {
         const exportCheck = await verifyAndConsumeServerExport({
           domain: 'tickets',
-          uid: (authContext as any).uid || explicitUid,
+          uid: (authContext as any).uid,
           exportRequestId: body.exportRequestId,
         });
         if (!exportCheck.allowed) {

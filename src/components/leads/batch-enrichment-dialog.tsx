@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { authFetch } from '@/lib/auth-fetch';
 import {
   Dialog,
   DialogContent,
@@ -159,7 +160,7 @@ export function BatchEnrichmentDialog({
     if (!jobId) return;
 
     try {
-      const res = await fetch(`/api/admin/leads/batch-enrich/job?jobId=${encodeURIComponent(jobId)}`);
+      const res = await authFetch(`/api/admin/leads/batch-enrich/job?jobId=${encodeURIComponent(jobId)}`);
       if (!res.ok) return;
 
       const data = await res.json();
@@ -216,13 +217,12 @@ export function BatchEnrichmentDialog({
     if (!jobId) return;
     setIsActionPending(true);
     try {
-      const res = await fetch('/api/admin/leads/batch-enrich/job', {
+      const res = await authFetch('/api/admin/leads/batch-enrich/job', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action,
           jobId,
-          requestorUid,
         }),
       });
       const data = await res.json();

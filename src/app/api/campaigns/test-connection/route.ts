@@ -1,7 +1,11 @@
 import { NextResponse } from 'next/server';
 import { verifyPhysicalConnection } from '@/lib/email-dispatcher';
+import { requireAdminOrSuperAdmin } from '@/lib/api-auth';
 
 export async function POST(request: Request) {
+  const authResult = await requireAdminOrSuperAdmin(request);
+  if (authResult.errorResponse) return authResult.errorResponse;
+
   try {
     const body = await request.json();
     const result = await verifyPhysicalConnection(body);

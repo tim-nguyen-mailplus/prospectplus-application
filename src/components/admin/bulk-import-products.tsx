@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
+import { authFetch } from '@/lib/auth-fetch';
 import { Loader2, Sparkles, Download } from 'lucide-react';
 
 interface BulkImportProductsProps {
@@ -60,10 +61,10 @@ export function BulkImportProducts({ onSuccess }: BulkImportProductsProps = {}) 
     setIsImporting(true);
     toast({ title: 'Importing Default Catalog...', description: 'Syncing MPProductNonInventoryItemNewPricingPricePlansResults771.csv to Firestore...' });
     try {
-      const apiRes = await fetch('/api/admin/products/bulk-import', {
+      const apiRes = await authFetch('/api/admin/products/bulk-import', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ useBundledCsv: true, requestorUid: user?.uid }),
+        body: JSON.stringify({ useBundledCsv: true }),
       });
       const data = await apiRes.json();
       if (apiRes.ok && data.success) {
@@ -109,10 +110,10 @@ export function BulkImportProducts({ onSuccess }: BulkImportProductsProps = {}) 
 
           let data: any = null;
           try {
-            const apiRes = await fetch('/api/admin/products/bulk-import', {
+            const apiRes = await authFetch('/api/admin/products/bulk-import', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ products, requestorUid: user?.uid }),
+              body: JSON.stringify({ products }),
             });
             if (apiRes.ok) {
               data = await apiRes.json();

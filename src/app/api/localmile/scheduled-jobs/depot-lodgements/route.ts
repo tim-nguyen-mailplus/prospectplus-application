@@ -2,10 +2,14 @@ import { NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
+import { requireCronOrAdmin } from '@/lib/api-auth';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
+  const authResult = await requireCronOrAdmin(request);
+  if (authResult.errorResponse) return authResult.errorResponse;
+
   try {
     const db = getFirestore(adminApp);
     

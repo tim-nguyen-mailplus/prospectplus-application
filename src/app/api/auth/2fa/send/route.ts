@@ -1,6 +1,8 @@
+import crypto from 'crypto';
 import { NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
+import { verifyFirebaseCaller } from '@/lib/api-auth';
 import { sendSms } from '@/services/sms-service';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
 import { generateSecret, generateURI } from 'otplib';
@@ -26,24 +28,19 @@ function maskEmailAddress(rawEmail: string): string {
 
 export async function POST(request: Request) {
   try {
-    let body: any;
+    const caller = await verifyFirebaseCaller(request);
+    if (caller.errorResponse) return caller.errorResponse;
+    const uid = caller.uid;
+    const email = caller.email;
+
+    let body: any = {};
     try {
       body = await request.json();
     } catch {
-      return NextResponse.json(
-        { success: false, message: 'Invalid JSON request payload.' },
-        { status: 400 }
-      );
+      body = {};
     }
 
-    const { uid, email, method: requestedMethod, action } = body || {};
-
-    if (!uid) {
-      return NextResponse.json(
-        { success: false, message: 'Missing user identifier.' },
-        { status: 400 }
-      );
-    }
+    const { method: requestedMethod, action } = body || {};
 
     // 1. Fetch user doc
     const userDocRef = db.collection('users').doc(uid);
@@ -218,7 +215,7 @@ export async function POST(request: Request) {
         }
       }
 
-      const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+      const otpCode = crypto.randomInt(100000, 1000000).toString();
       const expiresAt = Date.now() + 5 * 60 * 1000;
       const recipientName = `${userData.firstName || ''} ${userData.lastName || ''}`.trim() || userData.displayName || targetEmail;
 
@@ -432,7 +429,7 @@ export async function POST(request: Request) {
     }
 
     // Generate secure 6-digit OTP code
-    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+    const otpCode = crypto.randomInt(100000, 1000000).toString();
     const expiresAt = Date.now() + 5 * 60 * 1000;
 
     const formattedIntlPhone = formatAustralianMobileInternational(mobileNumber);

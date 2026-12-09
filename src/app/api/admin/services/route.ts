@@ -1,82 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-import { SUPER_ADMIN_UIDS } from '@/lib/constants';
-import { EXCLUDED_ACCOUNTING_UIDS } from '@/lib/lead-permissions';
+import { requireCatalogRead, requireCatalogEdit } from '@/lib/catalog-auth';
 import { ServiceLineItemDoc, CommissionModelType } from '@/lib/services-types';
 import { resolveServiceAccountingCodes } from '@/lib/accounting-types';
 
-async function checkCatalogViewAuth(requestorUid?: string): Promise<boolean> {
-  if (!requestorUid) return false;
-  if (EXCLUDED_ACCOUNTING_UIDS.includes(requestorUid)) return false;
-  if (SUPER_ADMIN_UIDS.includes(requestorUid)) return true;
-
-  const db = getFirestore(adminApp);
-  const userDoc = await db.collection('users').doc(requestorUid).get();
-  if (!userDoc.exists) return false;
-
-  const uData = userDoc.data() || {};
-  if (uData.isSuperAdmin === true) return true;
-
-  const emailLower = String(uData.email || '').trim().toLowerCase();
-  if (emailLower === 'aleyna.harnett@mailplus.com.au') return false;
-
-  const role = String(uData.activeRole || uData.defaultRole || uData.role || '').trim().toLowerCase();
-  const assignedRoles = Array.isArray(uData.assignedRoles)
-    ? uData.assignedRoles.map((r: any) => String(r).trim().toLowerCase())
-    : [];
-
-  const allowedRoles = [
-    'admin',
-    'super_admin',
-    'super admin',
-    'superadmin',
-    'super user',
-    'finance',
-    'debt management',
-    'finance manager',
-    'finanace manager'
-  ];
-
-  return allowedRoles.includes(role) || assignedRoles.some((r) => allowedRoles.includes(r));
-}
-
-async function checkCatalogEditAuth(requestorUid?: string): Promise<boolean> {
-  if (!requestorUid) return false;
-  if (EXCLUDED_ACCOUNTING_UIDS.includes(requestorUid)) return false;
-  if (SUPER_ADMIN_UIDS.includes(requestorUid)) return true;
-
-  const db = getFirestore(adminApp);
-  const userDoc = await db.collection('users').doc(requestorUid).get();
-  if (!userDoc.exists) return false;
-
-  const uData = userDoc.data() || {};
-  if (uData.isSuperAdmin === true) return true;
-
-  const emailLower = String(uData.email || '').trim().toLowerCase();
-  if (emailLower === 'aleyna.harnett@mailplus.com.au') return false;
-
-  const role = String(uData.activeRole || uData.defaultRole || uData.role || '').trim().toLowerCase();
-  const assignedRoles = Array.isArray(uData.assignedRoles)
-    ? uData.assignedRoles.map((r: any) => String(r).trim().toLowerCase())
-    : [];
-
-  // Strictly exclude 'finance' - only Admins, SuperAdmins, and Finance Managers can edit/create/delete
-  const allowedEditRoles = [
-    'admin',
-    'super_admin',
-    'super admin',
-    'superadmin',
-    'super user',
-    'finance manager',
-    'finanace manager'
-  ];
-
-  return allowedEditRoles.includes(role) || assignedRoles.some((r) => allowedEditRoles.includes(r));
-}
-
 // GET: Fetch all services (with option to include inactive)
 export async function GET(req: NextRequest) {
+  const { errorResponse } = await requireCatalogRead(req);
+  if (errorResponse) return errorResponse;
+
   try {
     const { searchParams } = new URL(req.url);
     const includeInactive = searchParams.get('includeInactive') === 'true';
@@ -147,17 +80,12 @@ export async function GET(req: NextRequest) {
 
 // POST: Create a new Service or Extra line item
 export async function POST(req: NextRequest) {
+  const { user, errorResponse } = await requireCatalogEdit(req);
+  if (errorResponse) return errorResponse;
+
   try {
     const body = await req.json();
-    const { requestorUid, service } = body;
-
-    const isAuthorized = await checkCatalogEditAuth(requestorUid);
-    if (!isAuthorized) {
-      return NextResponse.json(
-        { success: false, message: 'Unauthorized: Only Admins and Finance Managers can create or edit services.' },
-        { status: 403 }
-      );
-    }
+    const { service } = body;
 
     if (!service || (!service.code && !service.netsuiteItemName)) {
       return NextResponse.json(
@@ -203,7 +131,7 @@ export async function POST(req: NextRequest) {
       franchiseeCommissions: service.franchiseeCommissions || {},
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
-      updatedBy: requestorUid || 'admin',
+      updatedBy: user.uid,
     };
 
     await db.collection('services').doc(docId).set(serviceDoc, { merge: true });

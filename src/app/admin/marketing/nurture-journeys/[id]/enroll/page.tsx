@@ -17,6 +17,7 @@ import { FullScreenLoader } from '@/components/ui/loader';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { replaceTemplatePlaceholders, extractUserMobile, extractUserName, extractUserAircallNumber } from '@/lib/template-replacer';
+import { authFetch } from '@/lib/auth-fetch';
 
 export default function EnrollLeadsPage() {
   const { userProfile } = useAuth();
@@ -476,7 +477,7 @@ export default function EnrollLeadsPage() {
       bodyHtml = testBanner + bodyHtml;
 
       // Dispatch test email via API
-      const res = await fetch('/api/campaigns/send-custom-email', {
+      const res = await authFetch('/api/campaigns/send-custom-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

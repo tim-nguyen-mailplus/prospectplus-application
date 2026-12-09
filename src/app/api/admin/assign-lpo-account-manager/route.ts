@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAdminOrSuperAdmin } from '@/lib/api-auth';
 import { assignKerryONeillToLpoBucket } from '@/services/lpo-account-manager-service';
 
 export async function GET(req: NextRequest) {
+  const { errorResponse } = await requireAdminOrSuperAdmin(req);
+  if (errorResponse) return errorResponse;
   try {
     const result = await assignKerryONeillToLpoBucket();
     return NextResponse.json(result);
@@ -15,6 +18,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const { errorResponse } = await requireAdminOrSuperAdmin(req);
+  if (errorResponse) return errorResponse;
   try {
     const result = await assignKerryONeillToLpoBucket();
     return NextResponse.json(result);

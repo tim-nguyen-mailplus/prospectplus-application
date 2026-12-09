@@ -11,6 +11,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { Loader } from '@/components/ui/loader';
 import { TrendingUp } from 'lucide-react';
+import { authFetch } from '@/lib/auth-fetch';
 
 interface NotifyUpsellDialogProps {
   company: Lead | null;
@@ -65,7 +66,7 @@ export function NotifyUpsellDialog({ company, isOpen, onOpenChange }: NotifyUpse
       }
 
       // 1. Send Email to AM
-      const res = await fetch('/api/notifications/email', {
+      const res = await authFetch('/api/notifications/email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

@@ -1,4 +1,5 @@
 'use client';
+import { authFetch } from '@/lib/auth-fetch';
 
 import { useState, useEffect } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
@@ -182,7 +183,7 @@ export function OutlookSettings() {
         payload.password = password;
       }
 
-      const res = await fetch('/api/campaigns/test-connection', {
+      const res = await authFetch('/api/campaigns/test-connection', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)

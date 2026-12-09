@@ -368,6 +368,51 @@ export function checkRateLimit(
  * 3. Validates roles and permissions
  * 4. Applies sliding-window rate limiting if actionKey is supplied
  */
+/**
+ * Cryptographically verifies a Firebase Bearer ID token without enforcing role restrictions
+ * or applying x-impersonate-uid. Intended for auth/2FA lifecycle endpoints where the caller
+ * must act strictly on their own Firebase Auth identity.
+ */
+export async function verifyFirebaseCaller(
+  request: Request
+): Promise<{ uid: string; email?: string; decodedToken: DecodedIdToken; errorResponse?: undefined } | { uid?: undefined; errorResponse: NextResponse }> {
+  const authHeader = request.headers.get('Authorization') || request.headers.get('authorization');
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return {
+      errorResponse: NextResponse.json(
+        {
+          success: false,
+          error: 'Unauthorized',
+          message: 'Missing or malformed Authorization header. Bearer ID token required.',
+        },
+        { status: 401 }
+      ),
+    };
+  }
+
+  const idToken = authHeader.substring(7).trim();
+  try {
+    const decodedToken = await getAuth(adminApp).verifyIdToken(idToken);
+    return {
+      uid: decodedToken.uid,
+      email: decodedToken.email,
+      decodedToken,
+    };
+  } catch (authErr: any) {
+    console.error('[API Auth] Firebase verifyIdToken failed:', authErr?.message || authErr);
+    return {
+      errorResponse: NextResponse.json(
+        {
+          success: false,
+          error: 'Unauthorized',
+          message: 'Invalid or expired Firebase authentication token.',
+        },
+        { status: 401 }
+      ),
+    };
+  }
+}
+
 export async function requireUser(
   request: Request,
   options?: RequireUserOptions

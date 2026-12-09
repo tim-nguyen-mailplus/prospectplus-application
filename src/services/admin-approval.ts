@@ -2,6 +2,7 @@ import { firestore } from '@/lib/firebase';
 import { collection, doc, setDoc, updateDoc, getDoc, getDocs, query, orderBy, arrayUnion, arrayRemove } from 'firebase/firestore';
 import type { AdminApprovalRequest, UserProfile, UserRole } from '@/lib/types';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
+import { authFetch } from '@/lib/auth-fetch';
 
 export const ORIGINAL_ADMIN_UID = 'ncyhwLtOG1W7TZ43PkYCcObeCAf2';
 export const SUPER_ADMIN_REQUIRING_APPROVAL_UID = 'a543AEr3TcaHyj4c1Gh0fJoQ6UB2';
@@ -20,8 +21,13 @@ export async function createAdminApprovalRequest(params: {
 
   const requestId = doc(collection(firestore, 'adminApprovalRequests')).id;
   const now = new Date().toISOString();
+  const approvalToken =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+  const expiresAt = Date.now() + 48 * 60 * 60 * 1000;
 
-  const requestData: AdminApprovalRequest = {
+  const requestData: AdminApprovalRequest & { approvalToken: string; expiresAt: number } = {
     id: requestId,
     userId: targetUserId,
     userEmail: targetUserEmail,
@@ -31,6 +37,8 @@ export async function createAdminApprovalRequest(params: {
     requestedByName,
     status: 'pending',
     createdAt: now,
+    approvalToken,
+    expiresAt,
   };
 
   // Save approval request in Firestore
@@ -53,10 +61,10 @@ export async function createAdminApprovalRequest(params: {
     console.error('Error fetching Original Admin email:', err);
   }
 
-  // Construct approval link
+  // Construct authenticated UI confirmation links with single-use token
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://prospectplus.com.au';
-  const approveUrl = `${origin}/api/admin/admin-approval?action=approve&requestId=${requestId}`;
-  const rejectUrl = `${origin}/api/admin/admin-approval?action=reject&requestId=${requestId}`;
+  const approveUrl = `${origin}/admin/settings?approvalRequestId=${encodeURIComponent(requestId)}&approvalAction=approve&token=${encodeURIComponent(approvalToken)}`;
+  const rejectUrl = `${origin}/admin/settings?approvalRequestId=${encodeURIComponent(requestId)}&approvalAction=reject&token=${encodeURIComponent(approvalToken)}`;
   const userSettingsUrl = `${origin}/admin/settings`;
 
   const emailHtml = `
@@ -145,7 +153,7 @@ export async function createAdminApprovalRequest(params: {
   `;
 
   try {
-    await fetch('/api/campaigns/send-custom-email', {
+    await authFetch('/api/campaigns/send-custom-email', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

@@ -1,6 +1,3 @@
-
-'use server';
-
 /**
  * @fileOverview A Genkit flow for scoring a cold call based on a scorecard.
  */

@@ -6,8 +6,12 @@ import { sendLeadSignupItNotificationEmail } from '@/lib/signup-it-email';
 import { sendCsFuelSurchargeItEmail } from '@/lib/cs-fuel-surcharge-it-email';
 import { sendResellBillingItEmail } from '@/lib/resell-it-email';
 import { sendCompanyProfileServiceChangeItEmail } from '@/lib/company-service-change-email';
+import { requireUser } from '@/lib/api-auth';
 
 export async function POST(request: Request) {
+  const authResult = await requireUser(request, { disallowedRoles: ['user'] });
+  if (authResult.errorResponse) return authResult.errorResponse;
+
   try {
     const body = await request.json();
     const { type, payload } = body;

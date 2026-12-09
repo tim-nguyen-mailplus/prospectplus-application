@@ -1,5 +1,3 @@
-'use server';
-
 /**
  * @fileOverview Genkit flow for analyzing debt collection calls and transcripts,
  * extracting payment commitments (amount, date), outcomes, disputes, and synthesizing

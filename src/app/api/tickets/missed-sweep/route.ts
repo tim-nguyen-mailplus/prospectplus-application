@@ -2,10 +2,14 @@ import { NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
+import { requireCronOrAdmin } from '@/lib/api-auth';
 
 const db = getFirestore(adminApp);
 
 export async function POST(request: Request) {
+  const authResult = await requireCronOrAdmin(request);
+  if (authResult.errorResponse) return authResult.errorResponse;
+
   try {
     const body = await request.json();
     const { ticketId, userDisplayName } = body;

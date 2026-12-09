@@ -23,6 +23,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { encodeProspectToken } from '@/lib/presale-token';
 import { useStagedFilters } from '@/hooks/use-staged-filters';
 import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
+import { authFetch } from '@/lib/auth-fetch';
 
 const TERRITORY_OPTIONS = [
   { group: 'NSW', items: ['Arncliffe, NSW', 'Hunter Valley, NSW', 'Macquarie Park, NSW', 'Mascot, NSW', 'Newcastle, NSW', 'Northern Beaches, NSW', 'Waterloo, NSW'] },
@@ -254,7 +255,7 @@ export default function FranchiseProspectsClient() {
         createdByUid: userProfile?.uid || 'system',
       };
 
-      const res = await fetch('/api/franchise-prospects/create', {
+      const res = await authFetch('/api/franchise-prospects/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -373,7 +374,7 @@ export default function FranchiseProspectsClient() {
         senderName: userProfile?.displayName || userProfile?.email || 'MailPlus Operations',
       };
 
-      const res = await fetch('/api/franchise-prospects/send-email', {
+      const res = await authFetch('/api/franchise-prospects/send-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),

@@ -1,5 +1,3 @@
-
-'use server';
 /**
  * @fileOverview A Genkit tool for prospecting a website for contacts using Hunter.io.
  */

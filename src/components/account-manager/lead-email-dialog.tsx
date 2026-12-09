@@ -25,6 +25,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { VisualIframeEditor } from '@/components/ui/visual-iframe-editor';
 import { encryptLeadId } from '@/lib/localmile-security';
 import { OpenTrackingTips } from '@/components/ui/open-tracking-tips';
+import { authFetch } from '@/lib/auth-fetch';
 
 interface LeadEmailDialogProps {
   isOpen: boolean;
@@ -143,7 +144,7 @@ export function LeadEmailDialog({ isOpen, onClose, lead, onEmailSent }: LeadEmai
 
     setIsSending(true);
     try {
-      const response = await fetch('/api/campaigns/send-custom-email', {
+      const response = await authFetch('/api/campaigns/send-custom-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

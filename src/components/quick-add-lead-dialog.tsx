@@ -43,7 +43,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { analyzeBusinessCard } from '@/ai/flows/analyze-business-card';
+import { invokeAiFlow } from '@/lib/ai-client';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 import { Card, CardContent } from '@/components/ui/card';
 
@@ -217,7 +217,7 @@ export function QuickAddLeadDialog({ isOpen, onOpenChange }: QuickAddLeadDialogP
   const handleAnalyze = (front: string | null, back: string | null) => {
     resetCameraState();
     setIsAnalyzing(true);
-    analyzeBusinessCard({ frontImageDataUri: front || undefined, backImageDataUri: back || undefined })
+    invokeAiFlow('analyzeBusinessCard', { frontImageDataUri: front || undefined, backImageDataUri: back || undefined })
       .then(result => {
         if (result.companyName) {
             let fullSearchQuery = result.companyName;

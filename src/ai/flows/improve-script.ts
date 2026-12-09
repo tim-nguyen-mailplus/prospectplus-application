@@ -1,6 +1,3 @@
-
-'use server';
-
 /**
  * @fileOverview A flow for improving a user-provided sales script.
  *

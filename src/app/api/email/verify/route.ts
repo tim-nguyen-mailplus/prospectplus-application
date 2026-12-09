@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireUser } from '@/lib/api-auth';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import { EmailVerificationResult, EmailVerificationStatus } from '@/lib/types';
@@ -158,6 +159,9 @@ async function verifyEmailFallback(normalizedEmail: string): Promise<EmailVerifi
 }
 
 export async function POST(req: NextRequest) {
+  const authResult = await requireUser(req, { disallowedRoles: ['user'] });
+  if (authResult.errorResponse) return authResult.errorResponse;
+
   try {
     const body = await req.json();
     const { emails, leadId, companyId, contactId, forceRefresh = false } = body;

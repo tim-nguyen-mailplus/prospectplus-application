@@ -58,6 +58,7 @@ import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { firestore as db, storage } from "@/lib/firebase";
 import { getAllUsers, createNotification } from "@/services/firebase";
 import { SUPER_ADMIN_UIDS } from "@/lib/constants";
+import { authFetch } from '@/lib/auth-fetch';
 
 interface AppTicket {
   id: string;
@@ -324,7 +325,7 @@ export default function AdminAppTicketsPage() {
 </div>
           `;
 
-          fetch("/api/campaigns/send-custom-email", {
+          authFetch("/api/campaigns/send-custom-email", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -414,7 +415,7 @@ export default function AdminAppTicketsPage() {
 </div>
         `;
 
-          const response = await fetch('/api/campaigns/send-custom-email', {
+          const response = await authFetch('/api/campaigns/send-custom-email', {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',

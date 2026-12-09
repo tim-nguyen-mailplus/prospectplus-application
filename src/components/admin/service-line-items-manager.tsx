@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import { PageHeader } from '@/components/ui/page-header';
 import { useExportAccess } from '@/hooks/use-export-access';
+import { authFetch } from '@/lib/auth-fetch';
 import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { 
   Plus, 
@@ -192,7 +193,7 @@ export function ServiceLineItemsManager() {
 
     try {
       // 1. Fetch Services
-      const res = await fetch('/api/admin/services?includeInactive=true');
+      const res = await authFetch('/api/admin/services?includeInactive=true');
       if (res.ok) {
         const data = await res.json();
         if (data.services) {
@@ -396,11 +397,10 @@ export function ServiceLineItemsManager() {
     setSavingService(true);
     try {
       if (modalMode === 'create') {
-        const res = await fetch('/api/admin/services', {
+        const res = await authFetch('/api/admin/services', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            requestorUid: user?.uid,
             service: selectedService
           })
         });
@@ -411,11 +411,10 @@ export function ServiceLineItemsManager() {
         toast({ title: 'Service Created', description: `Successfully created ${selectedService.code}.` });
       } else {
         const serviceId = selectedService.id || selectedService.code;
-        const res = await fetch(`/api/admin/services/${serviceId}`, {
+        const res = await authFetch(`/api/admin/services/${serviceId}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            requestorUid: user?.uid,
             updates: selectedService
           })
         });
@@ -451,7 +450,7 @@ export function ServiceLineItemsManager() {
       return;
     }
     try {
-      const res = await fetch(`/api/admin/services/${service.id}?requestorUid=${user?.uid}`, {
+      const res = await authFetch(`/api/admin/services/${service.id}`, {
         method: 'DELETE',
       });
       const data = await res.json();
@@ -576,11 +575,10 @@ export function ServiceLineItemsManager() {
 
     setSavingMatrix(true);
     try {
-      const res = await fetch(`/api/admin/services/${matrixTargetService.id}`, {
+      const res = await authFetch(`/api/admin/services/${matrixTargetService.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          requestorUid: user?.uid,
           updates: {
             franchiseeCommissions: matrixOverrides
           }

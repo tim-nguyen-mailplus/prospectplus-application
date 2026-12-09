@@ -1,5 +1,3 @@
-'use server';
-
 import { ai } from '@/ai/genkit';
 import { z } from 'genkit';
 import { ALLOWED_COLLECTIONS, COLLECTION_FIELDS, KNOWN_FIELD_ENUMS } from '@/lib/ask/query-spec';

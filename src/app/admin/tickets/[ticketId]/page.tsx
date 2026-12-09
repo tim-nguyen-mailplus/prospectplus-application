@@ -89,6 +89,7 @@ import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { getAllUsers } from "@/services/firebase";
 import { toast } from "sonner";
 import { VisualIframeEditor } from "@/components/ui/visual-iframe-editor";
+import { authFetch } from '@/lib/auth-fetch';
 
 const parseCommContent = (content: string) => {
   if (!content) return { subject: "", body: "" };
@@ -1325,7 +1326,7 @@ export default function TicketDetailsPage() {
                 }
               }
 
-              await fetch("/api/campaigns/send-custom-email", {
+              await authFetch("/api/campaigns/send-custom-email", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
@@ -1360,7 +1361,7 @@ export default function TicketDetailsPage() {
       // Automated notification for LIT (Lost in Transit) status
       if (newStatus === "Lost in Transit") {
         try {
-          await fetch("/api/notifications/email", {
+          await authFetch("/api/notifications/email", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -1722,7 +1723,7 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
       }));
 
       // Attempt to invoke direct mail sender endpoint
-      const response = await fetch("/api/campaigns/send-custom-email", {
+      const response = await authFetch("/api/campaigns/send-custom-email", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1763,7 +1764,7 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
   const handleSendMissedSweep = async () => {
     setIsSendingMissedSweep(true);
     try {
-      const res = await fetch("/api/tickets/missed-sweep", {
+      const res = await authFetch("/api/tickets/missed-sweep", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

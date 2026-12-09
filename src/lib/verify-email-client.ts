@@ -1,4 +1,5 @@
 import { EmailVerificationResult } from '@/lib/types';
+import { authFetch } from '@/lib/auth-fetch';
 
 interface VerifyEmailsParams {
   emails: string[];
@@ -24,7 +25,7 @@ export async function verifyEmailsClient({
     return [];
   }
 
-  const response = await fetch('/api/email/verify', {
+  const response = await authFetch('/api/email/verify', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({

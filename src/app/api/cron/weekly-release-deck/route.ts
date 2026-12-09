@@ -178,7 +178,11 @@ export async function GET(request: Request) {
 </html>`;
 
     const attachments = fs.existsSync(deckPath)
-      ? [{ name: attachmentName, url: `file://${deckPath}` }]
+      ? [{
+          name: attachmentName,
+          contentBase64: fs.readFileSync(deckPath).toString('base64'),
+          contentType: 'text/html',
+        }]
       : [{ name: attachmentName, url: liveDeckUrl }];
 
     const result = await sendPhysicalEmail({

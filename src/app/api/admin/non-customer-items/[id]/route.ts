@@ -1,47 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-import { SUPER_ADMIN_UIDS } from '@/lib/constants';
-import { EXCLUDED_ACCOUNTING_UIDS } from '@/lib/lead-permissions';
+import { requireCatalogRead, requireCatalogEdit } from '@/lib/catalog-auth';
 import { DEFAULT_CHART_OF_ACCOUNTS, GLAccountType } from '@/lib/accounting-types';
 
-async function checkCatalogEditAuth(requestorUid?: string): Promise<boolean> {
-  if (!requestorUid) return false;
-  if (EXCLUDED_ACCOUNTING_UIDS.includes(requestorUid)) return false;
-  if (SUPER_ADMIN_UIDS.includes(requestorUid)) return true;
-
-  const db = getFirestore(adminApp);
-  const userDoc = await db.collection('users').doc(requestorUid).get();
-  if (!userDoc.exists) return false;
-
-  const uData = userDoc.data() || {};
-  if (uData.isSuperAdmin === true) return true;
-
-  const emailLower = String(uData.email || '').trim().toLowerCase();
-  if (emailLower === 'aleyna.harnett@mailplus.com.au') return false;
-
-  const role = String(uData.activeRole || uData.defaultRole || uData.role || '').trim().toLowerCase();
-  const assignedRoles = Array.isArray(uData.assignedRoles)
-    ? uData.assignedRoles.map((r: any) => String(r).trim().toLowerCase())
-    : [];
-
-  const allowedEditRoles = [
-    'admin',
-    'super_admin',
-    'super admin',
-    'superadmin',
-    'super user',
-    'finance manager',
-    'finanace manager',
-  ];
-
-  return allowedEditRoles.includes(role) || assignedRoles.some((r) => allowedEditRoles.includes(r));
-}
-
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const { errorResponse } = await requireCatalogRead(req);
+  if (errorResponse) return errorResponse;
+
   try {
     const { id } = await params;
     const db = getFirestore(adminApp);
@@ -62,17 +31,13 @@ export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const { user, errorResponse } = await requireCatalogEdit(req);
+  if (errorResponse) return errorResponse;
+
   try {
     const { id } = await params;
     const body = await req.json();
-    const { requestorUid, ...updates } = body;
-
-    if (!(await checkCatalogEditAuth(requestorUid))) {
-      return NextResponse.json(
-        { error: 'Unauthorized: Only Admins and Finance Managers can update non-customer items.' },
-        { status: 403 }
-      );
-    }
+    const { ...updates } = body;
 
     const db = getFirestore(adminApp);
     const docRef = db.collection('non_customer_items').doc(id);
@@ -85,7 +50,7 @@ export async function PATCH(
       commissionModel: 'No Franchisee Commission',
       commissionRate: 0,
       updatedAt: FieldValue.serverTimestamp(),
-      updatedBy: requestorUid,
+      updatedBy: user.uid,
     };
 
     if (updates.name !== undefined) cleanUpdates.name = String(updates.name).trim();
@@ -137,17 +102,11 @@ export async function DELETE(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const { errorResponse } = await requireCatalogEdit(req);
+  if (errorResponse) return errorResponse;
+
   try {
     const { id } = await params;
-    const { searchParams } = new URL(req.url);
-    const requestorUid = searchParams.get('requestorUid') || undefined;
-
-    if (!(await checkCatalogEditAuth(requestorUid))) {
-      return NextResponse.json(
-        { error: 'Unauthorized: Only Admins and Finance Managers can delete non-customer items.' },
-        { status: 403 }
-      );
-    }
 
     const db = getFirestore(adminApp);
     await db.collection('non_customer_items').doc(id).delete();

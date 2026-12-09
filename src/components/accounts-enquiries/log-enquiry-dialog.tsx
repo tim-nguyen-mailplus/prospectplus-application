@@ -1,4 +1,5 @@
 'use client';
+import { authFetch } from '@/lib/auth-fetch';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -284,7 +285,7 @@ export function LogEnquiryDialog({
 
   useEffect(() => {
     if (!open) return;
-    fetch('/api/accounts-enquiries/types')
+    authFetch('/api/accounts-enquiries/types')
       .then((r) => r.json())
       .then((d) => {
         if (d.success && Array.isArray(d.types)) {
@@ -302,7 +303,7 @@ export function LogEnquiryDialog({
       })
       .catch(() => { });
 
-    fetch('/api/accounts-enquiries/cs-users')
+    authFetch('/api/accounts-enquiries/cs-users')
       .then((r) => r.json())
       .then((d) => {
         if (d.success && Array.isArray(d.users) && d.users.length > 0) {
@@ -314,7 +315,7 @@ export function LogEnquiryDialog({
       .catch(() => { });
 
     setLoadingTemplates(true);
-    fetch('/api/accounts-enquiries/templates')
+    authFetch('/api/accounts-enquiries/templates')
       .then((r) => r.json())
       .then((d) => {
         if (d.success && Array.isArray(d.templates)) {
@@ -485,7 +486,7 @@ export function LogEnquiryDialog({
     if (netsuiteId) params.set('netsuiteId', netsuiteId);
     if (companyName) params.set('companyName', companyName);
 
-    fetch(`/api/accounts-enquiries/customer-contacts?${params.toString()}`)
+    authFetch(`/api/accounts-enquiries/customer-contacts?${params.toString()}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (cancelled || !data?.success) return;
@@ -539,7 +540,7 @@ export function LogEnquiryDialog({
     if (netsuiteId) params.set('netsuiteId', netsuiteId);
     if (companyName) params.set('companyName', companyName);
 
-    fetch(`/api/accounts-enquiries/customer-invoices?${params.toString()}`)
+    authFetch(`/api/accounts-enquiries/customer-invoices?${params.toString()}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (cancelled || !data?.success) return;
@@ -665,7 +666,7 @@ export function LogEnquiryDialog({
     setSearchError(null);
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch(
+        const res = await authFetch(
           `/api/accounts-enquiries/customer-search?q=${encodeURIComponent(q)}`,
           { signal: controller.signal }
         );
@@ -908,7 +909,7 @@ export function LogEnquiryDialog({
     setSavingNewContact(true);
     try {
       const actor = userProfile?.displayName || user?.email || 'accounts@mailplus.com.au';
-      const res = await fetch('/api/accounts-enquiries/customer-contacts', {
+      const res = await authFetch('/api/accounts-enquiries/customer-contacts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

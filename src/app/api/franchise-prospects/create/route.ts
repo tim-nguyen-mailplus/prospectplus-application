@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { requireUser } from '@/lib/api-auth';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
@@ -8,6 +9,9 @@ import fs from 'fs';
 const db = getFirestore(adminApp);
 
 export async function POST(req: Request) {
+  const authResult = await requireUser(req, { disallowedRoles: ['user'] });
+  if (authResult.errorResponse) return authResult.errorResponse;
+
   try {
     const body = await req.json();
     const {
@@ -83,15 +87,16 @@ export async function POST(req: Request) {
     if (sendBrochureImmediately && cleanEmail) {
       try {
         const brochurePath = path.join(process.cwd(), 'Zee sales process', 'Franchise  Brochure.pdf');
-        const attachments: Array<{ name: string; url: string }> = [];
+        const attachments: Array<{ name: string; contentBase64?: string; contentType?: string; url?: string }> = [];
         let brochureSize = 0;
 
         if (fs.existsSync(brochurePath)) {
-          const stat = fs.statSync(brochurePath);
-          brochureSize = stat.size;
+          const brochureBuf = fs.readFileSync(brochurePath);
+          brochureSize = brochureBuf.length;
           attachments.push({
             name: 'MailPlus Franchise Information Brochure.pdf',
-            url: brochurePath,
+            contentBase64: brochureBuf.toString('base64'),
+            contentType: 'application/pdf',
           });
         }
 

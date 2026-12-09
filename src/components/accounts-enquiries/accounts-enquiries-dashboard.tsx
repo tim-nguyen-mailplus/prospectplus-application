@@ -1,4 +1,5 @@
 'use client';
+import { authFetch } from '@/lib/auth-fetch';
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -126,7 +127,7 @@ export function AccountsEnquiriesDashboard() {
 
   useEffect(() => {
     loadEnquiries();
-    fetch('/api/accounts-enquiries/types')
+    authFetch('/api/accounts-enquiries/types')
       .then((r) => r.json())
       .then((d) => {
         if (d.success && Array.isArray(d.types)) {

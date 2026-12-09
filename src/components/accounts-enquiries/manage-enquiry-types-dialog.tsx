@@ -22,6 +22,7 @@ import {
   AccountsEnquiryTypeDefaultTrack,
 } from '@/lib/accounts-enquiry-types';
 import { Check, Loader2, Pencil, Plus, Tag, X } from 'lucide-react';
+import { authFetch } from '@/lib/auth-fetch';
 
 interface ManageEnquiryTypesDialogProps {
   open: boolean;
@@ -58,7 +59,7 @@ export function ManageEnquiryTypesDialog({
   const fetchTypes = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/accounts-enquiries/types?includeInactive=true');
+      const res = await authFetch('/api/accounts-enquiries/types?includeInactive=true');
       const data = await res.json();
       if (data.success && Array.isArray(data.types)) {
         setTypes(data.types);
@@ -87,7 +88,7 @@ export function ManageEnquiryTypesDialog({
     if (!newLabel.trim()) return;
     setSaving(true);
     try {
-      const res = await fetch('/api/accounts-enquiries/types', {
+      const res = await authFetch('/api/accounts-enquiries/types', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -118,7 +119,7 @@ export function ManageEnquiryTypesDialog({
     if (!editLabel.trim()) return;
     setSaving(true);
     try {
-      const res = await fetch(`/api/accounts-enquiries/types/${typeId}`, {
+      const res = await authFetch(`/api/accounts-enquiries/types/${typeId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -146,7 +147,7 @@ export function ManageEnquiryTypesDialog({
 
   const handleToggleActive = async (item: AccountsEnquiryTypeConfig, active: boolean) => {
     try {
-      const res = await fetch(`/api/accounts-enquiries/types/${item.id}`, {
+      const res = await authFetch(`/api/accounts-enquiries/types/${item.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ active }),

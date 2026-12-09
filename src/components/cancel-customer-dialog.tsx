@@ -30,6 +30,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
 import type { Lead } from '@/lib/types';
 import { Paperclip, ExternalLink, Trash2, Plus, Building2 } from 'lucide-react';
+import { authFetch } from '@/lib/auth-fetch';
 
 export interface CancelCustomerDialogProps {
   isOpen: boolean;
@@ -537,7 +538,7 @@ export function CancelCustomerDialog({
         await addDoc(collection(firestore, 'cs_requests'), cancelPayload);
 
         // Trigger automated Franchisee Email Notification (Direct Cancellation)
-        fetch('/api/notifications/email', {
+        authFetch('/api/notifications/email', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -561,7 +562,7 @@ export function CancelCustomerDialog({
 
         // Trigger email notification to CS Team (only for same-day / backdated; future ones are emailed at 6:00 PM the day before via scheduled job)
         if (!isFutureCancellation) {
-          fetch('/api/notifications/email', {
+          authFetch('/api/notifications/email', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -752,7 +753,7 @@ export function CancelCustomerDialog({
         await addDoc(collection(firestore, 'cs_requests'), cancelReqPayload);
 
         // Trigger email notification
-        fetch('/api/notifications/email', {
+        authFetch('/api/notifications/email', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

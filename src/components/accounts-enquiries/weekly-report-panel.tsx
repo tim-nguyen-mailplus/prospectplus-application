@@ -1,4 +1,5 @@
 'use client';
+import { authFetch } from '@/lib/auth-fetch';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -152,7 +153,7 @@ export function WeeklyReportPanel() {
     try {
       const startIso = new Date(`${s}T00:00:00.000Z`).toISOString();
       const endIso = new Date(`${e}T23:59:59.999Z`).toISOString();
-      const res = await fetch(
+      const res = await authFetch(
         `/api/accounts-enquiries/weekly-report?start=${encodeURIComponent(startIso)}&end=${encodeURIComponent(endIso)}`
       );
       const data = await res.json();
@@ -199,7 +200,7 @@ export function WeeklyReportPanel() {
   const handleSendReport = async () => {
     setSending(true);
     try {
-      const res = await fetch('/api/accounts-enquiries/weekly-report', {
+      const res = await authFetch('/api/accounts-enquiries/weekly-report', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -363,7 +364,7 @@ export function WeeklyReportPanel() {
   }, [typeConfigs]);
 
   useEffect(() => {
-    fetch('/api/accounts-enquiries/types')
+    authFetch('/api/accounts-enquiries/types')
       .then((r) => r.json())
       .then((d) => {
         if (d.success && Array.isArray(d.types)) {

@@ -10,7 +10,7 @@ import { Button } from './ui/button';
 import { Loader } from './ui/loader';
 import { Sparkles, Bot, ThumbsUp, ThumbsDown, CheckSquare, List, StickyNote, Download } from 'lucide-react';
 import { formatTranscriptAsText, triggerFileDownload } from '@/lib/transcript-export';
-import { analyzeTranscript } from '@/ai/flows/analyze-transcript-flow';
+import { invokeAiFlow } from '@/lib/ai-client';
 import { useToast } from '@/hooks/use-toast';
 import { Badge } from './ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
@@ -133,7 +133,7 @@ export function TranscriptViewer({ transcript, leadId, leadName, onAnalysisCompl
     const handleAnalyzeTranscript = async () => {
         setIsAnalyzing(true);
         try {
-            const result = await analyzeTranscript({
+            const result = await invokeAiFlow('analyzeTranscript', {
                 leadId,
                 transcriptId: transcript.id,
                 transcriptContent: formattedTranscriptForAnalysis

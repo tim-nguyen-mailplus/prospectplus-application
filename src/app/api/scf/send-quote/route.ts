@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { requireUser } from '@/lib/api-auth';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
@@ -23,6 +24,9 @@ async function logEmailToLead(leadId: string, recipient: string, subject: string
 }
 
 export async function POST(request: Request) {
+  const authResult = await requireUser(request, { disallowedRoles: ['user'] });
+  if (authResult.errorResponse) return authResult.errorResponse;
+
   try {
     const body = await request.json();
     const { leadId, contactId, scfUrl, scfId, startDate, services, customHtml, customSubject, customTo, cc, bcc, customFrom, isTemplate, notifyOnOpen, notifyUserId, notifyUserEmail, trackingCategory } = body;

@@ -197,7 +197,6 @@ export function BulkImportDebtAssignments() {
         headers,
         body: JSON.stringify({
           rows: parsedRows,
-          requestorUid: user?.uid,
         }),
       });
 

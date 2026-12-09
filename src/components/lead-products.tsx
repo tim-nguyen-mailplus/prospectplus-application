@@ -20,6 +20,7 @@ import { ProductQuoteDialog } from './product-quote-dialog';
 import { Lead } from '@/lib/types';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
+import { authFetch } from '@/lib/auth-fetch';
 import { isFranchiseeRole } from '@/lib/lead-permissions';
 
 interface LeadProductsProps {
@@ -57,7 +58,7 @@ export function LeadProducts({ lead, onSendQuote }: LeadProductsProps) {
       try {
         let fetchedProducts: any[] = [];
         try {
-          const res = await fetch('/api/admin/products');
+          const res = await authFetch('/api/admin/products');
           if (res.ok) {
             const data = await res.json();
             if (Array.isArray(data.products)) {

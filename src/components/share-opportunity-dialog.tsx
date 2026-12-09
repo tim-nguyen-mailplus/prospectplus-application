@@ -1,4 +1,5 @@
 'use client';
+import { authFetch } from '@/lib/auth-fetch';
 
 import React, { useState, useEffect } from 'react';
 import { Lead } from '@/lib/types';
@@ -219,7 +220,7 @@ export function ShareOpportunityDialog({
     setIsSending(true);
 
     try {
-      const res = await fetch('/api/lpo-opportunities/share-email', {
+      const res = await authFetch('/api/lpo-opportunities/share-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

@@ -44,8 +44,7 @@ import { getLeadCampaigns, LeadCampaign } from '@/services/lead-campaigns';
 import { addContactToLead, createNewLead, checkForDuplicateLead, updateVisitNote, logActivity, getAllUsers, getAllFranchisees } from '@/services/firebase';
 import { getDoc, doc, updateDoc } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
-import { prospectWebsiteTool } from '@/ai/flows/prospect-website-tool';
-import { analyzeBusinessCard } from '@/ai/flows/analyze-business-card';
+import { invokeAiFlow } from '@/lib/ai-client';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Loader, FullScreenLoader } from './ui/loader';
 import { Building, Mail, Phone, Globe, Tag, User, Briefcase, MapPin, Sparkles, Search, Info, StickyNote, Mic, MicOff, Camera, CheckCircle, AlertTriangle, ShieldCheck } from 'lucide-react';
@@ -57,6 +56,7 @@ import Image from 'next/image';
 import { Label } from '@/components/ui/label';
 import { useGoogleMapsScript } from '@/hooks/use-google-maps';
 import { canAssignToAm } from '@/lib/leave-utils';
+import { authFetch } from '@/lib/auth-fetch';
 
 const abnRegex = /^\d{11}$/;
 
@@ -248,7 +248,7 @@ export function NewLeadForm() {
       description: 'AI is extracting business and contact details.',
     });
 
-    analyzeBusinessCard({ frontImageDataUri: frontImg || undefined, backImageDataUri: backImg || undefined })
+    invokeAiFlow('analyzeBusinessCard', { frontImageDataUri: frontImg || undefined, backImageDataUri: backImg || undefined })
       .then(result => {
         if (result.companyName) {
           form.setValue('companyName', result.companyName);
@@ -685,7 +685,7 @@ export function NewLeadForm() {
     setIsProspecting(true);
     try {
       const tempLeadId = 'new-lead-prospecting';
-      const result = await prospectWebsiteTool({ leadId: tempLeadId, websiteUrl: url });
+      const result = await invokeAiFlow('prospectWebsiteTool', { leadId: tempLeadId, websiteUrl: url });
       
       if (result.contacts && result.contacts.length > 0) {
         const primaryContact = result.contacts[0];
@@ -1112,7 +1112,7 @@ export function NewLeadForm() {
             const fName = selectedFranchiseeObj?.name || userProfile?.displayName || userProfile?.franchisee || 'Franchisee';
 
             if (isPriority) {
-                fetch('/api/notifications/email', {
+                authFetch('/api/notifications/email', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -1131,7 +1131,7 @@ export function NewLeadForm() {
             }
 
             if (franchiseeNotice?.status === 'out_of_territory') {
-                fetch('/api/notifications/email', {
+                authFetch('/api/notifications/email', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({

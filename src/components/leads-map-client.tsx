@@ -34,7 +34,6 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { SearchableSelect, SearchableSelectItem } from '@/components/ui/searchable-select';
 import { buildFranchiseeLookup, buildFranchiseeFilterOptions, resolveFranchiseeDisplayName } from '@/lib/franchisee-resolver';
-import { prospectWebsiteTool as aiProspectWebsiteTool } from '@/ai/flows/prospect-website-tool';
 import { cn } from '@/lib/utils';
 import { useGoogleMapsScript } from '@/hooks/use-google-maps';
 import { Textarea } from './ui/textarea';

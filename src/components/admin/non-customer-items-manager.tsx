@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '@/hooks/use-auth';
+import { authFetch } from '@/lib/auth-fetch';
 import { NonCustomerItemDoc } from '@/lib/non-customer-items-types';
 import { DEFAULT_CHART_OF_ACCOUNTS } from '@/lib/accounting-types';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -76,7 +77,7 @@ export function NonCustomerItemsManager() {
   const fetchItems = async () => {
     try {
       setLoading(true);
-      const res = await fetch('/api/admin/non-customer-items?includeInactive=true');
+      const res = await authFetch('/api/admin/non-customer-items?includeInactive=true');
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to load non-customer items');
       setItems(data.items || []);
@@ -148,7 +149,6 @@ export function NonCustomerItemsManager() {
     setSaving(true);
     try {
       const payload = {
-        requestorUid: user?.uid,
         name: formName.trim(),
         netsuiteItemName: formName.trim(),
         netsuiteAccountCode: formNsAccountCode.trim(),
@@ -166,7 +166,7 @@ export function NonCustomerItemsManager() {
         : '/api/admin/non-customer-items';
       const method = editingItem ? 'PATCH' : 'POST';
 
-      const res = await fetch(url, {
+      const res = await authFetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -193,11 +193,10 @@ export function NonCustomerItemsManager() {
 
   const handleToggleActive = async (item: NonCustomerItemDoc) => {
     try {
-      const res = await fetch(`/api/admin/non-customer-items/${item.id}`, {
+      const res = await authFetch(`/api/admin/non-customer-items/${item.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          requestorUid: user?.uid,
           isActive: !item.isActive,
         }),
       });

@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
+import { requireUser } from '@/lib/api-auth';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
+  const authResult = await requireUser(req, { disallowedRoles: ['user'] });
+  if (authResult.errorResponse) return authResult.errorResponse;
+
   try {
     const body = await req.json();
     const {

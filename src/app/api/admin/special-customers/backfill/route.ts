@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAdminOrSuperAdmin } from '@/lib/api-auth';
 import { backfillSpecialCustomerLinks } from '@/services/special-customer-backfill-service';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
+  const { errorResponse } = await requireAdminOrSuperAdmin(req);
+  if (errorResponse) return errorResponse;
+
   try {
     const summary = await backfillSpecialCustomerLinks({ dryRun: true });
     return NextResponse.json({
@@ -17,6 +21,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const { errorResponse } = await requireAdminOrSuperAdmin(req);
+  if (errorResponse) return errorResponse;
+
   try {
     const body = await req.json().catch(() => ({}));
     const dryRun = body?.dryRun ?? false;

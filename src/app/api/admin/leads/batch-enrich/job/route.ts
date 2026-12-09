@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-import { SUPER_ADMIN_UIDS } from '@/lib/constants';
+import { requireAdminOrSuperAdmin } from '@/lib/api-auth';
 import { enrichLeadAction } from '@/ai/flows/enrich-lead-flow';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
 
@@ -462,40 +462,14 @@ async function startJobWorker(jobId: string) {
   }
 }
 
-/**
- * Verify Admin Authorization
- */
-async function checkAdminAuth(requestorUid: string | undefined): Promise<boolean> {
-  if (!requestorUid) return false;
-  if (SUPER_ADMIN_UIDS.includes(requestorUid)) return true;
-
-  const db = getFirestore(adminApp);
-  const userDoc = await db.collection('users').doc(requestorUid).get();
-  if (!userDoc.exists) return false;
-
-  const uData = userDoc.data() || {};
-  const role = String(uData.role || uData.activeRole || uData.defaultRole || '').trim().toLowerCase();
-  const assignedRoles = Array.isArray(uData.assignedRoles)
-    ? uData.assignedRoles.map((r: any) => String(r).trim().toLowerCase())
-    : [];
-  const allowedRoles = ['admin', 'super_admin', 'super admin', 'super user', 'superadmin'];
-
-  return (
-    uData.isSuperAdmin === true ||
-    allowedRoles.includes(role) ||
-    assignedRoles.some((r) => allowedRoles.includes(r))
-  );
-}
-
 export async function POST(req: NextRequest) {
+  const { user, errorResponse } = await requireAdminOrSuperAdmin(req);
+  if (errorResponse) return errorResponse;
+
   try {
     const body = await req.json();
-    const { action, jobId, leadIds, leadNames, requestorUid, assignedDialers, leadAssignments, isInbound } = body;
-
-    const isAuthorized = await checkAdminAuth(requestorUid);
-    if (!isAuthorized) {
-      return NextResponse.json({ success: false, error: 'Unauthorized.' }, { status: 403 });
-    }
+    const { action, jobId, leadIds, leadNames, assignedDialers, leadAssignments, isInbound } = body;
+    const requestorUid = user.uid;
 
     const db = getFirestore(adminApp);
 
@@ -505,21 +479,10 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ success: false, error: 'No leadIds provided.' }, { status: 400 });
       }
 
-      // Fetch requestor user details to save with the job
-      let requestorName = 'Team Member';
-      let requestorEmail = '';
-      if (requestorUid) {
-        try {
-          const uDoc = await db.collection('users').doc(requestorUid).get();
-          if (uDoc.exists) {
-            const u = uDoc.data() || {};
-            requestorName = u.displayName || `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.name || 'Team Member';
-            requestorEmail = u.email || u.workEmail || '';
-          }
-        } catch (e) {
-          console.warn('Could not resolve requestor user details:', e);
-        }
-      }
+      const u = user.userProfile || {};
+      const requestorName =
+        u.displayName || `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.name || 'Team Member';
+      const requestorEmail = user.email || u.email || u.workEmail || '';
 
       const newJobRef = db.collection('enrichment_jobs').doc();
       const newJobId = newJobRef.id;
@@ -601,6 +564,9 @@ export async function POST(req: NextRequest) {
 }
 
 export async function GET(req: NextRequest) {
+  const { errorResponse } = await requireAdminOrSuperAdmin(req);
+  if (errorResponse) return errorResponse;
+
   try {
     const { searchParams } = new URL(req.url);
     const jobId = searchParams.get('jobId');

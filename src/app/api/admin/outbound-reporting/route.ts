@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
+import { requireUser } from '@/lib/api-auth';
 import { isManualActivity } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
@@ -64,6 +65,9 @@ function sanitizeString(val: any, maxLength?: number): string {
 }
 
 export async function GET(req: NextRequest) {
+  const { errorResponse } = await requireUser(req, { disallowedRoles: ['user', 'franchisee'] });
+  if (errorResponse) return errorResponse;
+
   try {
     const { searchParams } = new URL(req.url);
     const startDateParam = searchParams.get('startDate');

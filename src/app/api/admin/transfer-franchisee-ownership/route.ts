@@ -1,9 +1,13 @@
 import { NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
+import { requireAdminOrSuperAdmin } from '@/lib/api-auth';
 import * as admin from 'firebase-admin';
 
 export async function POST(request: Request) {
   try {
+    const authResult = await requireAdminOrSuperAdmin(request);
+    if (authResult.errorResponse) return authResult.errorResponse;
+
     const body = await request.json();
     const { franchiseeId, newOwnerEmail, newOwnerName, oldOwnerPersonalEmail } = body;
 
@@ -126,6 +130,17 @@ export async function POST(request: Request) {
       mainContact: newOwnerName || franData.mainContact || franchiseeName,
       ownershipHistory: updatedHistory,
       updatedAt: nowStr,
+    });
+
+    await db.collection('audit_logs').add({
+      action: 'TRANSFER_FRANCHISEE_OWNERSHIP',
+      performedByUid: authResult.user.uid,
+      performedByEmail: authResult.user.email || null,
+      franchiseeId: String(franchiseeId),
+      oldOwnerUid: currentOwnerUid || null,
+      newOwnerUid,
+      newOwnerEmail,
+      createdAt: nowStr,
     });
 
     return NextResponse.json({

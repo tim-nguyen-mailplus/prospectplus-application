@@ -64,6 +64,7 @@ import {
 } from '@/services/firebase';
 import { Loader } from '@/components/ui/loader';
 import { endOfMonth, format, parse, subMonths } from 'date-fns';
+import { authFetch } from '@/lib/auth-fetch';
 
 export type UninvoicedDisposition = 'no_services' | 'cancel' | '';
 
@@ -221,7 +222,7 @@ export function CompleteMonthlyInvoicingDialog({
 
     if (franchiseeName && billingMonth) {
       const controller = new AbortController();
-      fetch(
+      authFetch(
         `/api/invoices/notify-missing-companies?franchiseeName=${encodeURIComponent(
           franchiseeName
         )}&billingMonth=${encodeURIComponent(billingMonth)}`,
@@ -543,7 +544,7 @@ export function CompleteMonthlyInvoicingDialog({
 
     setIsSendingToIt(true);
     try {
-      const response = await fetch('/api/invoices/notify-missing-companies', {
+      const response = await authFetch('/api/invoices/notify-missing-companies', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

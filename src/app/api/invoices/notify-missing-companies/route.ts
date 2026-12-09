@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { requireUser } from '@/lib/api-auth';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { z } from 'zod';
@@ -34,6 +35,9 @@ function escapeHtml(raw: string): string {
 }
 
 export async function GET(request: Request) {
+  const authResult = await requireUser(request, { disallowedRoles: ['user'] });
+  if (authResult.errorResponse) return authResult.errorResponse;
+
   try {
     const { searchParams } = new URL(request.url);
     const franchiseeName = (searchParams.get('franchiseeName') || '').trim();
@@ -93,6 +97,9 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const authResult = await requireUser(request, { disallowedRoles: ['user'] });
+  if (authResult.errorResponse) return authResult.errorResponse;
+
   try {
     const body = await request.json();
     const parsed = NotifyMissingCompaniesSchema.safeParse(body);

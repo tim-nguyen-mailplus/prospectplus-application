@@ -1,4 +1,5 @@
 "use client";
+import { authFetch } from '@/lib/auth-fetch';
 
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
@@ -200,7 +201,7 @@ export default function FranchiseeLeadsClientPage() {
 
     try {
       setSendingAmEmail(true);
-      const res = await fetch('/api/email/contact-am', {
+      const res = await authFetch('/api/email/contact-am', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

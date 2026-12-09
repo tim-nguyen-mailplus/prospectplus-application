@@ -33,7 +33,8 @@ import {
 } from '@/components/ui/select';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useToast } from '@/hooks/use-toast';
-import { scoreColdCall, ScorecardAnalysis } from '@/ai/flows/score-cold-call';
+import type { ScorecardAnalysis } from '@/ai/flows/score-cold-call';
+import { invokeAiFlow } from '@/lib/ai-client';
 import { addScorecard } from '@/services/firebase';
 import type { Lead } from '@/lib/types';
 import { Loader } from './ui/loader';
@@ -118,7 +119,7 @@ export function ColdCallScorecardDialog({
       const savedScorecard = await addScorecard(lead.id, newScorecardData);
 
       // 2. Call the AI scoring flow
-      const analysisResult = await scoreColdCall({
+      const analysisResult = await invokeAiFlow<ScorecardAnalysis>('scoreColdCall', {
         ...values,
         leadId: lead.id,
         scorecardId: savedScorecard.id,

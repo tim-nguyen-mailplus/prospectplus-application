@@ -1,77 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-import { SUPER_ADMIN_UIDS } from '@/lib/constants';
-import { EXCLUDED_ACCOUNTING_UIDS } from '@/lib/lead-permissions';
-
-async function checkCatalogViewAuth(requestorUid?: string): Promise<boolean> {
-  if (!requestorUid) return false;
-  if (EXCLUDED_ACCOUNTING_UIDS.includes(requestorUid)) return false;
-  if (SUPER_ADMIN_UIDS.includes(requestorUid)) return true;
-
-  const db = getFirestore(adminApp);
-  const userDoc = await db.collection('users').doc(requestorUid).get();
-  if (!userDoc.exists) return false;
-
-  const uData = userDoc.data() || {};
-  if (uData.isSuperAdmin === true) return true;
-
-  const emailLower = String(uData.email || '').trim().toLowerCase();
-  if (emailLower === 'aleyna.harnett@mailplus.com.au') return false;
-
-  const role = String(uData.activeRole || uData.defaultRole || uData.role || '').trim().toLowerCase();
-  const assignedRoles = Array.isArray(uData.assignedRoles)
-    ? uData.assignedRoles.map((r: any) => String(r).trim().toLowerCase())
-    : [];
-
-  const allowedRoles = [
-    'admin',
-    'super_admin',
-    'super admin',
-    'super user',
-    'superadmin',
-    'finance',
-    'debt management',
-    'finance manager',
-    'finanace manager'
-  ];
-
-  return allowedRoles.includes(role) || assignedRoles.some((r) => allowedRoles.includes(r));
-}
-
-async function checkCatalogEditAuth(requestorUid?: string): Promise<boolean> {
-  if (!requestorUid) return false;
-  if (EXCLUDED_ACCOUNTING_UIDS.includes(requestorUid)) return false;
-  if (SUPER_ADMIN_UIDS.includes(requestorUid)) return true;
-
-  const db = getFirestore(adminApp);
-  const userDoc = await db.collection('users').doc(requestorUid).get();
-  if (!userDoc.exists) return false;
-
-  const uData = userDoc.data() || {};
-  if (uData.isSuperAdmin === true) return true;
-
-  const emailLower = String(uData.email || '').trim().toLowerCase();
-  if (emailLower === 'aleyna.harnett@mailplus.com.au') return false;
-
-  const role = String(uData.activeRole || uData.defaultRole || uData.role || '').trim().toLowerCase();
-  const assignedRoles = Array.isArray(uData.assignedRoles)
-    ? uData.assignedRoles.map((r: any) => String(r).trim().toLowerCase())
-    : [];
-
-  // Strictly exclude 'finance' - only Admins, SuperAdmins, and Finance Managers can edit/delete
-  const allowedEditRoles = [
-    'admin',
-    'super_admin',
-    'super admin',
-    'super user',
-    'superadmin',
-    'finance manager',
-    'finanace manager'
-  ];
-
-  return allowedEditRoles.includes(role) || assignedRoles.some((r) => allowedEditRoles.includes(r));
-}
+import { requireCatalogRead, requireCatalogEdit } from '@/lib/catalog-auth';
 
 function parseNumber(val: any): number | undefined {
   if (val === undefined || val === null || val === '') return undefined;
@@ -84,6 +14,9 @@ export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const { errorResponse } = await requireCatalogRead(req);
+  if (errorResponse) return errorResponse;
+
   try {
     const { id } = await params;
     const db = getFirestore(adminApp);
@@ -117,18 +50,13 @@ export async function PUT(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const { user, errorResponse } = await requireCatalogEdit(req);
+  if (errorResponse) return errorResponse;
+
   try {
     const { id } = await params;
     const body = await req.json();
-    const { requestorUid, updates } = body;
-
-    const isAuthorized = await checkCatalogEditAuth(requestorUid);
-    if (!isAuthorized) {
-      return NextResponse.json(
-        { success: false, message: 'Unauthorized: Only Admins and Finance Managers can edit products.' },
-        { status: 403 }
-      );
-    }
+    const { updates } = body;
 
     if (!updates || typeof updates !== 'object') {
       return NextResponse.json(
@@ -149,7 +77,7 @@ export async function PUT(
       ...updates,
       updatedAt: FieldValue.serverTimestamp(),
       lastUpdatedAt: FieldValue.serverTimestamp(),
-      updatedBy: requestorUid || 'admin',
+      updatedBy: user.uid,
     };
 
     if (updates.salesPriceIncGst !== undefined) {
@@ -197,19 +125,13 @@ export async function DELETE(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const { user, errorResponse } = await requireCatalogEdit(req);
+  if (errorResponse) return errorResponse;
+
   try {
     const { id } = await params;
     const { searchParams } = new URL(req.url);
-    const requestorUid = searchParams.get('requestorUid') || undefined;
     const permanent = searchParams.get('permanent') === 'true';
-
-    const isAuthorized = await checkCatalogEditAuth(requestorUid);
-    if (!isAuthorized) {
-      return NextResponse.json(
-        { success: false, message: 'Unauthorized: Only Admins and Finance Managers can edit products.' },
-        { status: 403 }
-      );
-    }
 
     const db = getFirestore(adminApp);
     const docRef = db.collection('products').doc(id);
@@ -228,7 +150,7 @@ export async function DELETE(
         isActive: !currentActive,
         updatedAt: FieldValue.serverTimestamp(),
         lastUpdatedAt: FieldValue.serverTimestamp(),
-        updatedBy: requestorUid || 'admin',
+        updatedBy: user.uid,
       });
       return NextResponse.json({
         success: true,

@@ -1,5 +1,3 @@
-
-'use server';
 /**
  * @fileOverview An AI flow to analyze a recorded sales check-in conversation.
  */

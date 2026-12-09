@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-import { SUPER_ADMIN_UIDS } from '@/lib/constants';
+import { requireUser } from '@/lib/api-auth';
 import { EXCLUDED_ACCOUNTING_UIDS } from '@/lib/lead-permissions';
 import { GroupedBillImportPayload, cleanInvoiceNumber } from '@/lib/bill-import-helper';
 import { invalidateAccountingOverviewCache } from '@/lib/accounting-server';
@@ -11,63 +11,41 @@ export const maxDuration = 60;
 
 const db = getFirestore(adminApp);
 
+const ALLOWED_BILL_IMPORT_ROLES = [
+  'admin',
+  'superadmin',
+  'super_admin',
+  'super admin',
+  'super user',
+  'finance',
+  'debt management',
+  'finance manager',
+  'operations manager',
+  'operations',
+  'sales manager',
+];
+
 /**
  * Validates whether the requestor has authorization to import franchisee bills.
  */
-async function isAuthorizedRequest(req: NextRequest, requestorUid?: string): Promise<boolean> {
-  // 1. API Key Check
+async function isAuthorizedRequest(req: NextRequest): Promise<boolean> {
   const apiKeyHeader = req.headers.get('x-api-key');
-  const { searchParams } = new URL(req.url);
-  const apiKeyQuery = searchParams.get('api_key');
-  const providedKey = apiKeyHeader || apiKeyQuery;
   const validKey = process.env.PROSPECTPLUS_API_KEY || process.env.NETSUITE_API_KEY;
 
-  if (validKey && providedKey && providedKey === validKey) {
+  if (validKey && apiKeyHeader && apiKeyHeader === validKey) {
     return true;
   }
 
-  // 2. Requestor UID Check
-  if (!requestorUid) return false;
-  if (EXCLUDED_ACCOUNTING_UIDS.includes(requestorUid)) return false;
-  if (SUPER_ADMIN_UIDS.includes(requestorUid)) return true;
-
-  try {
-    const userDoc = await db.collection('users').doc(requestorUid).get();
-    if (!userDoc.exists) return false;
-
-    const uData = userDoc.data() || {};
-    if (uData.isSuperAdmin === true || uData.superAdmin === true) return true;
-
-    const role = String(uData.role || uData.activeRole || uData.defaultRole || '').trim().toLowerCase();
-    const assignedRoles = Array.isArray(uData.assignedRoles)
-      ? uData.assignedRoles.map((r: any) => String(r).trim().toLowerCase())
-      : [];
-
-    const allowedRoles = [
-      'admin',
-      'superadmin',
-      'super_admin',
-      'super admin',
-      'super user',
-      'finance',
-      'debt management',
-      'finance manager',
-      'operations manager',
-      'operations',
-      'sales manager'
-    ];
-
-    return allowedRoles.includes(role) || assignedRoles.some((r) => allowedRoles.includes(r));
-  } catch (error) {
-    console.error('[Bills Bulk Import] Failed to verify user authorization:', error);
-    return false;
-  }
+  const authResult = await requireUser(req, { allowedRoles: ALLOWED_BILL_IMPORT_ROLES });
+  if (authResult.errorResponse || !authResult.user) return false;
+  if (EXCLUDED_ACCOUNTING_UIDS.includes(authResult.user.uid)) return false;
+  return true;
 }
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { bills, requestorUid } = body;
+    const { bills } = body;
 
     if (!bills || !Array.isArray(bills)) {
       return NextResponse.json(
@@ -76,7 +54,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const authorized = await isAuthorizedRequest(req, requestorUid);
+    const authorized = await isAuthorizedRequest(req);
     if (!authorized) {
       return NextResponse.json(
         { success: false, message: 'Unauthorized: Admin or Finance role required to import bills.' },

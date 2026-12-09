@@ -113,8 +113,8 @@ import { useAuth } from '@/hooks/use-auth';
 import { initiateOutboundCall, buildInitiatedCallActivity, resolveUserTelephonyProvider } from '@/lib/telephony';
 import { MobileCallQrButton } from '@/components/telephony/mobile-call-qr-button';
 import { logActivity } from '@/services/firebase';
-import { getCallTranscriptByCallId } from '@/ai/flows/get-call-transcript-flow';
-import { analyzeDebtCall, AnalyzeDebtCallOutput } from '@/ai/flows/analyze-debt-call-flow';
+import type { AnalyzeDebtCallOutput } from '@/ai/flows/analyze-debt-call-flow';
+import { invokeAiFlow } from '@/lib/ai-client';
 import { TranscriptViewer } from '@/components/transcript-viewer';
 import {
   Dialog,
@@ -594,7 +594,7 @@ export function DebtActionWorkbench({
     setFetchingTranscriptId(callId);
     try {
       const provider = resolveUserTelephonyProvider(userProfile);
-      const res = await getCallTranscriptByCallId({
+      const res = await invokeAiFlow('getCallTranscriptByCallId', {
         callId,
         leadId: account.companyId,
         leadAuthor: currentUser?.name || user?.displayName || 'Debt Collector',
@@ -649,7 +649,7 @@ export function DebtActionWorkbench({
 
     setIsAnalyzingAI(true);
     try {
-      const res = await analyzeDebtCall({
+      const res = await invokeAiFlow<{ success: boolean; data?: AnalyzeDebtCallOutput; error?: string }>('analyzeDebtCall', {
         sourceType,
         content: text,
         companyName: account.companyName,

@@ -54,6 +54,7 @@ import { ServiceSelectionDialog } from '@/components/service-selection-dialog';
 import { fetch3MonthAvgInvoiceMRR } from '@/lib/cancellation-invoice-helper';
 
 import { useToast } from '@/hooks/use-toast';
+import { authFetch } from '@/lib/auth-fetch';
 
 const DAYS_OF_WEEK: ('Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri')[] = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
 const COMMON_SERVICES = [
@@ -773,7 +774,7 @@ export default function CancellationDashboard() {
       }
 
       // Trigger automated Franchisee Email Notification (Saved)
-      fetch('/api/notifications/email', {
+      authFetch('/api/notifications/email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -994,7 +995,7 @@ export default function CancellationDashboard() {
       }
 
       // Trigger automated Franchisee Email Notification (Cancelled)
-      fetch('/api/notifications/email', {
+      authFetch('/api/notifications/email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

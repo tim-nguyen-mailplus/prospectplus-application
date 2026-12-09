@@ -27,6 +27,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SelectGr
 import { isContactEmpty } from '@/lib/contact-utils';
 import { encryptLeadId } from '@/lib/localmile-security';
 import { OpenTrackingTips } from '@/components/ui/open-tracking-tips';
+import { authFetch } from '@/lib/auth-fetch';
 
 interface ProductQuoteDialogProps {
   isOpen: boolean;
@@ -456,7 +457,7 @@ export function ProductQuoteDialog({
       setSendingProgress(60);
       setSendingStep('Dispatching quote email via email campaign API...');
 
-      const response = await fetch('/api/campaigns/send-custom-email', {
+      const response = await authFetch('/api/campaigns/send-custom-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
+import { requireCronOrAdmin } from '@/lib/api-auth';
 import { format } from 'date-fns';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
+  const authResult = await requireCronOrAdmin(req);
+  if (authResult.errorResponse) return authResult.errorResponse;
+
   try {
     const db = adminApp.firestore();
     const todayStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney' }).format(new Date());

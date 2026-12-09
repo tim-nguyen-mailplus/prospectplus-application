@@ -1,12 +1,15 @@
 import { NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
+import { requireAdminOrSuperAdmin, requireSuperAdmin } from '@/lib/api-auth';
 
 const db = getFirestore(adminApp);
 const SECURITY_SETTINGS_DOC = 'system_settings/security';
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
+    const authResult = await requireAdminOrSuperAdmin(request);
+    if (authResult.errorResponse) return authResult.errorResponse;
     const docSnap = await db.doc(SECURITY_SETTINGS_DOC).get();
     const data = docSnap.exists ? docSnap.data() || {} : {};
 
@@ -75,6 +78,9 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    const authResult = await requireSuperAdmin(request);
+    if (authResult.errorResponse) return authResult.errorResponse;
+
     let body: any;
     try {
       body = await request.json();
@@ -85,7 +91,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const { franchisee2FAEnabled, updatedBy, updatedByEmail } = body || {};
+    const { franchisee2FAEnabled } = body || {};
 
     if (typeof franchisee2FAEnabled !== 'boolean') {
       return NextResponse.json(
@@ -94,11 +100,18 @@ export async function POST(request: Request) {
       );
     }
 
+    const callerName =
+      `${authResult.user.userProfile?.firstName || ''} ${authResult.user.userProfile?.lastName || ''}`.trim() ||
+      authResult.user.userProfile?.displayName ||
+      authResult.user.email ||
+      'Super Admin';
+
     const payload = {
       franchisee2FAEnabled,
       updatedAt: new Date().toISOString(),
-      updatedBy: updatedBy || 'Super Admin',
-      updatedByEmail: updatedByEmail || 'admin@mailplus.com.au',
+      updatedBy: callerName,
+      updatedByUid: authResult.user.uid,
+      updatedByEmail: authResult.user.email || 'admin@mailplus.com.au',
     };
 
     await db.doc(SECURITY_SETTINGS_DOC).set(payload, { merge: true });

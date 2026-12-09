@@ -1,5 +1,3 @@
-
-'use server';
 /**
  * @fileOverview An AI flow to analyze a sales visit note and extract structured data.
  */

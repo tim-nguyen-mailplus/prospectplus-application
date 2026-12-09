@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { authFetch } from '@/lib/auth-fetch';
 import { startOfMonth, endOfMonth } from 'date-fns';
 import {
   ArrowUpRight,
@@ -140,12 +141,11 @@ export default function ExecutiveDashboardClient() {
       try {
         const params = new URLSearchParams({
           month: currentMonthKey,
-          uid: userProfile.uid,
         });
         if (forceRefresh) params.set('refresh', '1');
 
         if (!silentBackground) setFetchProgress(45);
-        const res = await fetch(`/api/admin/executive-dashboard?${params.toString()}`, {
+        const res = await authFetch(`/api/admin/executive-dashboard?${params.toString()}`, {
           cache: 'no-store',
         });
         if (!silentBackground) setFetchProgress(80);

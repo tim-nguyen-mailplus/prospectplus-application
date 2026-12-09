@@ -31,7 +31,8 @@ import { useAuth } from '@/hooks/use-auth';
 import { Dialog, DialogTrigger, DialogContent, DialogTitle, DialogDescription, DialogHeader } from '@/components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
-import { analyzeCheckin, type CheckinAnalysis } from '@/ai/flows/analyze-checkin-flow';
+import type { CheckinAnalysis } from '@/ai/flows/analyze-checkin-flow';
+import { invokeAiFlow } from '@/lib/ai-client';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { calculateScoreAndRouting } from '@/lib/discovery-scoring';
@@ -280,7 +281,7 @@ export default function UnifiedCheckinPage() {
         setIsAnalyzing(true);
         try {
             const leadProfile = `Company: ${lead.companyName}, Industry: ${lead.industryCategory || 'N/A'}, Address: ${lead.address?.city || 'N/A'}`;
-            const result = await analyzeCheckin({ leadId: lead.id, audioDataUri, leadProfile });
+            const result = await invokeAiFlow<CheckinAnalysis>('analyzeCheckin', { leadId: lead.id, audioDataUri, leadProfile });
             setAnalysisResult(result);
             setLead(prev => prev ? { ...prev, discoveryData: result.discoveryData } : null);
             toast({ title: 'Analysis Complete', description: 'The form below has been populated with the AI analysis.' });

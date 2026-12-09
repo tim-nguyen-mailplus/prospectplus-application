@@ -1,9 +1,13 @@
 import { NextResponse } from 'next/server';
+import { requireUser } from '@/lib/api-auth';
 import { adminApp } from '@/lib/firebase-admin';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
 import { encodePresaleId } from '@/lib/presale-token';
 
 export async function POST(request: Request) {
+  const authResult = await requireUser(request, { disallowedRoles: ['user'] });
+  if (authResult.errorResponse) return authResult.errorResponse;
+
   try {
     const body = await request.json();
     const { franchiseeId, recipientEmail, recipientName } = body;

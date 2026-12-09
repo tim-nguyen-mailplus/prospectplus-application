@@ -9,6 +9,7 @@ import { useToast } from '@/hooks/use-toast';
 import { firestore } from '@/lib/firebase';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { Loader2, ShieldCheck, Mail, ShieldAlert, Key, Globe, HelpCircle, HardDrive } from 'lucide-react';
+import { authFetch } from '@/lib/auth-fetch';
 
 interface IntegrationConfig {
   type: 'graph' | 'smtp';
@@ -96,7 +97,7 @@ export function OutlookSettings() {
         payload.password = password;
       }
 
-      const res = await fetch('/api/campaigns/test-connection', {
+      const res = await authFetch('/api/campaigns/test-connection', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)

@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAdminOrSuperAdmin } from '@/lib/api-auth';
 import { createDialpadWebhook, createDialpadSubscription } from '@/services/telephony/dialpad-provider';
 import { updateTelephonySettingsServer } from '@/services/telephony-server';
 
 export async function POST(req: NextRequest) {
+  const { user, errorResponse } = await requireAdminOrSuperAdmin(req);
+  if (errorResponse) return errorResponse;
+
   try {
     const body = await req.json().catch(() => ({}));
     const secret = process.env.WEBHOOK_SECRET || 'a5882b1fcfcd41a085b624fae1cd2948';
@@ -42,7 +46,7 @@ export async function POST(req: NextRequest) {
       dialpad: {
         webhookId: String(webhookId),
       }
-    }, body.updatedBy || 'superadmin');
+    }, user.email || user.uid);
 
     return NextResponse.json({
       success: true,

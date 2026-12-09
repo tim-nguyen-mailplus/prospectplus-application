@@ -1,6 +1,3 @@
-
-'use server';
-
 /**
  * @fileOverview This file is now deprecated. The functionality has been replaced by improve-script.ts.
  */

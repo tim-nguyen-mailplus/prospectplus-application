@@ -1,4 +1,5 @@
 "use client";
+import { authFetch } from '@/lib/auth-fetch';
 
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
@@ -452,7 +453,7 @@ export default function CSRequestsDashboard() {
       console.error('[CS Requests] Error applying fuel surcharge update:', applyErr);
     }
 
-    fetch('/api/notifications/email', {
+    authFetch('/api/notifications/email', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -626,7 +627,7 @@ export default function CSRequestsDashboard() {
       });
 
       if (parsedFuelSurchargeRate !== undefined) {
-        fetch('/api/accounts-enquiries/sync-cs-outcome', {
+        authFetch('/api/accounts-enquiries/sync-cs-outcome', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -1653,7 +1654,7 @@ export default function CSRequestsDashboard() {
             processedAt,
           });
 
-          fetch('/api/accounts-enquiries/sync-cs-outcome', {
+          authFetch('/api/accounts-enquiries/sync-cs-outcome', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -1699,7 +1700,7 @@ export default function CSRequestsDashboard() {
           });
 
           if (sendNotificationEmail && sanitizedTo) {
-            fetch('/api/notifications/email', {
+            authFetch('/api/notifications/email', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
@@ -1796,7 +1797,7 @@ export default function CSRequestsDashboard() {
             processedAt,
           });
 
-          fetch('/api/accounts-enquiries/sync-cs-outcome', {
+          authFetch('/api/accounts-enquiries/sync-cs-outcome', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -1843,7 +1844,7 @@ export default function CSRequestsDashboard() {
 
           // Trigger automated Service Change Email Notification if enabled
           if (sendNotificationEmail && sanitizedTo) {
-            fetch('/api/notifications/email', {
+            authFetch('/api/notifications/email', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
@@ -2090,7 +2091,7 @@ export default function CSRequestsDashboard() {
           processedAt
         });
 
-        fetch('/api/accounts-enquiries/sync-cs-outcome', {
+        authFetch('/api/accounts-enquiries/sync-cs-outcome', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -2124,7 +2125,7 @@ export default function CSRequestsDashboard() {
           processedAt
         });
 
-        fetch('/api/accounts-enquiries/sync-cs-outcome', {
+        authFetch('/api/accounts-enquiries/sync-cs-outcome', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -2202,7 +2203,7 @@ export default function CSRequestsDashboard() {
               : ''
             }`;
 
-          fetch('/api/notifications/email', {
+          authFetch('/api/notifications/email', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -2284,7 +2285,7 @@ export default function CSRequestsDashboard() {
           processedAt
         });
 
-        fetch('/api/accounts-enquiries/sync-cs-outcome', {
+        authFetch('/api/accounts-enquiries/sync-cs-outcome', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -2314,7 +2315,7 @@ export default function CSRequestsDashboard() {
           processedAt
         });
 
-        fetch('/api/accounts-enquiries/sync-cs-outcome', {
+        authFetch('/api/accounts-enquiries/sync-cs-outcome', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -2480,7 +2481,7 @@ export default function CSRequestsDashboard() {
         const sanitizedCc = emailCc.split(',').map(e => e.trim()).filter(Boolean).join(', ');
 
         if (sendNotificationEmail && sanitizedTo) {
-          fetch('/api/notifications/email', {
+          authFetch('/api/notifications/email', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({

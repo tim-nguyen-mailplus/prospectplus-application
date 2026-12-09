@@ -141,6 +141,9 @@ export async function runDailyCallAudit(options: RunDailyCallAuditOptions = {}) 
 
     const emailHtml = generateDailyAuditEmailHTML(reportData);
 
+    const pdfBase64 = fs.readFileSync(pdfFilePath).toString('base64');
+    const docxBase64 = fs.readFileSync(docxFilePath).toString('base64');
+
     emailResult = await sendPhysicalEmail({
       to: recipients.join(', '),
       subject: `Daily Call Audit & Transcript Performance — ${dateFormatted}`,
@@ -149,11 +152,13 @@ export async function runDailyCallAudit(options: RunDailyCallAuditOptions = {}) 
       attachments: [
         {
           name: pdfFileName,
-          url: `file://${pdfFilePath}`
+          contentBase64: pdfBase64,
+          contentType: 'application/pdf'
         },
         {
           name: docxFileName,
-          url: `file://${docxFilePath}`
+          contentBase64: docxBase64,
+          contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
         }
       ]
     });

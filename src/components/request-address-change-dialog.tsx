@@ -12,6 +12,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { Loader } from '@/components/ui/loader';
 import { MapPin } from 'lucide-react';
+import { authFetch } from '@/lib/auth-fetch';
 
 interface RequestAddressChangeDialogProps {
   company: Lead | null;
@@ -59,7 +60,7 @@ export function RequestAddressChangeDialog({ company, isOpen, onOpenChange }: Re
       const requesterName = userProfile?.displayName || [userProfile?.firstName, userProfile?.lastName].filter(Boolean).join(' ') || 'User';
       const requesterEmail = userProfile?.email || '';
 
-      const res = await fetch('/api/notifications/email', {
+      const res = await authFetch('/api/notifications/email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

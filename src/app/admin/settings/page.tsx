@@ -82,8 +82,15 @@ export default function AdminSettingsPage() {
   }, [userProfile, authLoading, router, canAccessAdminSettings, isImpersonating]);
 
   const fetchSecuritySettings = useCallback(async () => {
+    if (!user) {
+      setLoading2FASettings(false);
+      return;
+    }
     try {
-      const res = await fetch('/api/admin/settings/security');
+      const idToken = await user.getIdToken();
+      const res = await fetch('/api/admin/settings/security', {
+        headers: { Authorization: `Bearer ${idToken}` },
+      });
       const data = await res.json();
       if (data.success) {
         setFranchisee2FAEnabled(Boolean(data.franchisee2FAEnabled));
@@ -95,7 +102,7 @@ export default function AdminSettingsPage() {
     } finally {
       setLoading2FASettings(false);
     }
-  }, []);
+  }, [user]);
 
   useEffect(() => {
     if (canAccessAdminSettings) {
@@ -103,16 +110,79 @@ export default function AdminSettingsPage() {
     }
   }, [canAccessAdminSettings, fetchSecuritySettings]);
 
+  const handledApprovalRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (authLoading || !user || typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const approvalRequestId = params.get('approvalRequestId');
+    const approvalAction = params.get('approvalAction');
+    const token = params.get('token');
+    const approvalError = params.get('approvalError');
+
+    if (approvalError) {
+      toast({
+        variant: 'destructive',
+        title: 'Admin Approval Notice',
+        description: approvalError,
+      });
+      router.replace('/admin/settings');
+      return;
+    }
+
+    if (!approvalRequestId || !approvalAction || !token) return;
+    const dedupeKey = `${approvalRequestId}:${approvalAction}:${token}`;
+    if (handledApprovalRef.current === dedupeKey) return;
+    handledApprovalRef.current = dedupeKey;
+
+    (async () => {
+      try {
+        const idToken = await user.getIdToken();
+        const res = await fetch('/api/admin/admin-approval', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            requestId: approvalRequestId,
+            action: approvalAction,
+            token,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.message || 'Failed to process admin approval request.');
+        }
+        toast({
+          title: approvalAction === 'approve' ? 'Admin Access Granted' : 'Admin Request Rejected',
+          description: data.message,
+        });
+        setUserRefreshTrigger((prev) => prev + 1);
+      } catch (err: any) {
+        toast({
+          variant: 'destructive',
+          title: 'Admin Approval Failed',
+          description: err?.message || 'Could not process admin approval request.',
+        });
+      } finally {
+        router.replace('/admin/settings');
+      }
+    })();
+  }, [authLoading, user, toast, router]);
+
   const handleToggleFranchisee2FA = async (checked: boolean) => {
+    if (!user) return;
     setSaving2FASettings(true);
     try {
+      const idToken = await user.getIdToken();
       const res = await fetch('/api/admin/settings/security', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${idToken}`,
+        },
         body: JSON.stringify({
           franchisee2FAEnabled: checked,
-          updatedBy: userProfile?.displayName || user?.displayName || 'Super Admin',
-          updatedByEmail: user?.email || 'admin@mailplus.com.au',
         }),
       });
       const data = await res.json();

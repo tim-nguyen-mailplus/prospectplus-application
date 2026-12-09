@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getFirestore } from 'firebase-admin/firestore';
 import { adminApp } from '@/lib/firebase-admin';
+import { requireUser } from '@/lib/api-auth';
 import { computeFinancialReport } from '@/lib/financial-reporting-helper';
 import { loadFinancialReportData } from '@/lib/financial-reporting-server';
 import {
@@ -202,11 +203,14 @@ async function fetchMonthScopedLeads(
 }
 
 export async function GET(req: NextRequest) {
+  const authResult = await requireUser(req, { disallowedRoles: ['user'] });
+  if (authResult.errorResponse) return authResult.errorResponse;
+
   try {
     const { searchParams } = new URL(req.url);
     const rawMonth = (searchParams.get('month') || '').trim();
     const month = /^\d{4}-\d{2}$/.test(rawMonth) ? rawMonth : getDefaultCurrentMonth();
-    const uid = (searchParams.get('uid') || '').trim();
+    const uid = authResult.user.uid;
     const forceRefresh = searchParams.get('refresh') === '1' || searchParams.get('refresh') === 'true';
 
     let effectiveFranchisee: string | string[] = 'all';

@@ -1,44 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-import { SUPER_ADMIN_UIDS } from '@/lib/constants';
-import { EXCLUDED_ACCOUNTING_UIDS } from '@/lib/lead-permissions';
+import { requireCatalogEdit } from '@/lib/catalog-auth';
 import fs from 'fs';
 import path from 'path';
 import Papa from 'papaparse';
-
-async function checkCatalogEditAuth(requestorUid?: string): Promise<boolean> {
-  if (!requestorUid) return false;
-  if (EXCLUDED_ACCOUNTING_UIDS.includes(requestorUid)) return false;
-  if (SUPER_ADMIN_UIDS.includes(requestorUid)) return true;
-
-  const db = getFirestore(adminApp);
-  const userDoc = await db.collection('users').doc(requestorUid).get();
-  if (!userDoc.exists) return false;
-
-  const uData = userDoc.data() || {};
-  if (uData.isSuperAdmin === true) return true;
-
-  const emailLower = String(uData.email || '').trim().toLowerCase();
-  if (emailLower === 'aleyna.harnett@mailplus.com.au') return false;
-
-  const role = String(uData.activeRole || uData.defaultRole || uData.role || '').trim().toLowerCase();
-  const assignedRoles = Array.isArray(uData.assignedRoles)
-    ? uData.assignedRoles.map((r: any) => String(r).trim().toLowerCase())
-    : [];
-
-  const allowedEditRoles = [
-    'admin',
-    'super_admin',
-    'super admin',
-    'super user',
-    'superadmin',
-    'finance manager',
-    'finanace manager'
-  ];
-
-  return allowedEditRoles.includes(role) || assignedRoles.some((r) => allowedEditRoles.includes(r));
-}
 
 function parseNumber(val: any): number {
   if (val === undefined || val === null || val === '') return 0;
@@ -47,17 +13,12 @@ function parseNumber(val: any): number {
 }
 
 export async function POST(req: NextRequest) {
+  const { user, errorResponse } = await requireCatalogEdit(req);
+  if (errorResponse) return errorResponse;
+
   try {
     const body = await req.json();
-    const { products: inputProducts, useBundledCsv, requestorUid } = body;
-
-    const isAuthorized = await checkCatalogEditAuth(requestorUid);
-    if (!isAuthorized) {
-      return NextResponse.json(
-        { success: false, message: 'Unauthorized: Only Admins and Finance Managers can import products.' },
-        { status: 403 }
-      );
-    }
+    const { products: inputProducts, useBundledCsv } = body;
 
     let productsToImport: any[] = [];
 
@@ -143,7 +104,7 @@ export async function POST(req: NextRequest) {
         isActive: true,
         updatedAt: FieldValue.serverTimestamp(),
         lastUpdatedAt: FieldValue.serverTimestamp(),
-        updatedBy: requestorUid || 'admin',
+        updatedBy: user.uid,
       }, { merge: true });
 
       currentBatchCount++;

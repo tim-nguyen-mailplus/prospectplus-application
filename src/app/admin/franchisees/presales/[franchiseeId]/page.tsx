@@ -46,6 +46,7 @@ import {
 } from 'lucide-react';
 import { PresaleRecord, PresaleMainDetails, PresaleDeedOfVariation, PresalesDetails, StepStatus } from '@/lib/presale-types';
 import { encodePresaleId } from '@/lib/presale-token';
+import { authFetch } from '@/lib/auth-fetch';
 
 function parseClientAddress(rawAddress: any): {
   streetNumberAndName: string;
@@ -614,7 +615,7 @@ export default function DedicatedTerritoryPresalePage() {
 
     setSendingEmail(true);
     try {
-      const res = await fetch('/api/franchisees/presales/send-deed-email', {
+      const res = await authFetch('/api/franchisees/presales/send-deed-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -684,7 +685,7 @@ export default function DedicatedTerritoryPresalePage() {
 
     setSendingImEmail(true);
     try {
-      const res = await fetch('/api/franchisees/presales/send-im-email', {
+      const res = await authFetch('/api/franchisees/presales/send-im-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

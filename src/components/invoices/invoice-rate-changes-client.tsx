@@ -1,4 +1,5 @@
 'use client';
+import { authFetch } from '@/lib/auth-fetch';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
@@ -230,7 +231,7 @@ export function InvoiceRateChangesClient() {
     if (!user?.uid) return;
     setSubmittingActionId(rec.id);
     try {
-      const res = await fetch(`/api/invoices/rate-changes/${encodeURIComponent(rec.id)}`, {
+      const res = await authFetch(`/api/invoices/rate-changes/${encodeURIComponent(rec.id)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -271,7 +272,7 @@ export function InvoiceRateChangesClient() {
     if (!checkDialogRecord || !user?.uid) return;
     setSubmittingActionId(checkDialogRecord.id);
     try {
-      const res = await fetch(
+      const res = await authFetch(
         `/api/invoices/rate-changes/${encodeURIComponent(checkDialogRecord.id)}`,
         {
           method: 'POST',
@@ -319,7 +320,7 @@ export function InvoiceRateChangesClient() {
     if (!revertDialogRecord || !user?.uid) return;
     setSubmittingActionId(revertDialogRecord.id);
     try {
-      const res = await fetch(
+      const res = await authFetch(
         `/api/invoices/rate-changes/${encodeURIComponent(revertDialogRecord.id)}`,
         {
           method: 'POST',

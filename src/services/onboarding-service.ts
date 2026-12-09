@@ -1,3 +1,4 @@
+import { authFetch } from '@/lib/auth-fetch';
 import { 
   collection, 
   doc, 
@@ -93,7 +94,7 @@ export async function createOnboardingRequest(payload: CreateOnboardingRequestPa
 
   // Trigger email notification to Liam (CCing alexandra.bathman@mailplus.com.au)
   try {
-    fetch('/api/onboarding-requests/notify-email', {
+    authFetch('/api/onboarding-requests/notify-email', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

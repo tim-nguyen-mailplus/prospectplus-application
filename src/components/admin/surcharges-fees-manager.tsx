@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '@/hooks/use-auth';
+import { authFetch } from '@/lib/auth-fetch';
 import { SurchargeFeeItemDoc, SurchargeCalculationType } from '@/lib/surcharges-fees-types';
 import { COMMISSION_MODEL_OPTIONS, CommissionModelType } from '@/lib/services-types';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -82,7 +83,7 @@ export function SurchargesFeesManager() {
   const fetchItems = async () => {
     try {
       setLoading(true);
-      const res = await fetch('/api/admin/surcharges-fees?includeInactive=true');
+      const res = await authFetch('/api/admin/surcharges-fees?includeInactive=true');
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to load surcharges & fees');
       setItems(data.items || []);
@@ -187,10 +188,10 @@ export function SurchargesFeesManager() {
       };
 
       const payload = editingItem
-        ? { requestorUid: user?.uid, ...itemPayload }
-        : { requestorUid: user?.uid, item: itemPayload };
+        ? { ...itemPayload }
+        : { item: itemPayload };
 
-      const res = await fetch(url, {
+      const res = await authFetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -217,11 +218,10 @@ export function SurchargesFeesManager() {
 
   const handleToggleActive = async (item: SurchargeFeeItemDoc) => {
     try {
-      const res = await fetch(`/api/admin/surcharges-fees/${item.id}`, {
+      const res = await authFetch(`/api/admin/surcharges-fees/${item.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          requestorUid: user?.uid,
           isActive: !item.isActive,
         }),
       });

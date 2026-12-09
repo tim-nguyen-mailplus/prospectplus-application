@@ -1,12 +1,17 @@
 import { NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
+import { verifyFirebaseCaller } from '@/lib/api-auth';
 import { verifySync } from 'otplib';
 
 const db = getFirestore(adminApp);
 
 export async function POST(request: Request) {
   try {
+    const caller = await verifyFirebaseCaller(request);
+    if (caller.errorResponse) return caller.errorResponse;
+    const uid = caller.uid;
+
     let body: any;
     try {
       body = await request.json();
@@ -17,11 +22,11 @@ export async function POST(request: Request) {
       );
     }
 
-    const { uid, code, secret, method: reqMethod } = body || {};
+    const { code, method: reqMethod } = body || {};
 
-    if (!uid || !code) {
+    if (!code) {
       return NextResponse.json(
-        { success: false, message: 'Missing user ID or verification code.' },
+        { success: false, message: 'Missing verification code.' },
         { status: 400 }
       );
     }
@@ -40,16 +45,38 @@ export async function POST(request: Request) {
     const userData = userDoc.data() || {};
     
     // Determine effective method: explicit request method takes precedence
-    const effectiveMethod = reqMethod || (secret ? 'totp' : userData.twoFactorMethod || 'sms');
+    const effectiveMethod = reqMethod || userData.twoFactorMethod || 'sms';
 
     // 1. Verification for Google Authenticator (TOTP)
     if (effectiveMethod === 'totp') {
-      const activeSecret = secret || userData.totpSecret;
+      const challengeRef = db.collection('_two_factor_challenges').doc(uid);
+      const challengeDoc = await challengeRef.get();
+      const challengeData = challengeDoc.exists ? (challengeDoc.data() || {}) : {};
+
+      const isUsingPendingSetup = !userData.totpConfirmed && Boolean(challengeData.pendingTotpSecret);
+      const activeSecret = userData.totpConfirmed && userData.totpSecret
+        ? userData.totpSecret
+        : challengeData.pendingTotpSecret;
 
       if (!activeSecret) {
         return NextResponse.json(
           { success: false, message: 'Authenticator setup incomplete. Please scan the QR code first.' },
           { status: 400 }
+        );
+      }
+
+      const totpAttempts = (challengeData.totpAttempts || 0) + 1;
+      if (totpAttempts > 5) {
+        if (isUsingPendingSetup) {
+          await challengeRef.delete().catch(() => {});
+        }
+        return NextResponse.json(
+          {
+            success: false,
+            code: 'TOO_MANY_ATTEMPTS',
+            message: 'Too many incorrect authenticator attempts. Please try again later or re-setup your authenticator.',
+          },
+          { status: 429 }
         );
       }
 
@@ -62,6 +89,7 @@ export async function POST(request: Request) {
       }
 
       if (!isValid) {
+        await challengeRef.set({ uid, totpAttempts, updatedAt: new Date() }, { merge: true });
         return NextResponse.json(
           {
             success: false,
@@ -78,14 +106,14 @@ export async function POST(request: Request) {
         twoFactorMethod: 'totp',
         requires2FA: true,
       };
-      if (secret && (!userData.totpConfirmed || userData.totpSecret !== secret)) {
-        updateData.totpSecret = secret;
+      if (isUsingPendingSetup) {
+        updateData.totpSecret = activeSecret;
         updateData.totpConfirmed = true;
       }
       await userRef.set(updateData, { merge: true });
 
       // Clean challenge if any
-      await db.collection('_two_factor_challenges').doc(uid).delete().catch(() => {});
+      await challengeRef.delete().catch(() => {});
 
       return NextResponse.json({
         success: true,

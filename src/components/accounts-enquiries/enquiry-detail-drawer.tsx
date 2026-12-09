@@ -1,4 +1,5 @@
 'use client';
+import { authFetch } from '@/lib/auth-fetch';
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -271,7 +272,7 @@ export function EnquiryDetailPanel({
 
   useEffect(() => {
     if (!active) return;
-    fetch('/api/accounts-enquiries/types')
+    authFetch('/api/accounts-enquiries/types')
       .then((r) => r.json())
       .then((d) => {
         if (d.success && Array.isArray(d.types)) {
@@ -334,7 +335,7 @@ export function EnquiryDetailPanel({
       if (enquiry.leadId) qs.set('leadId', enquiry.leadId);
       if (enquiry.netsuiteId) qs.set('netsuiteId', enquiry.netsuiteId);
       if (enquiry.companyName) qs.set('companyName', enquiry.companyName);
-      fetch(`/api/accounts-enquiries/customer-contacts?${qs.toString()}`)
+      authFetch(`/api/accounts-enquiries/customer-contacts?${qs.toString()}`)
         .then((r) => r.json())
         .then((d) => {
           const fetched: Array<{ email: string; name?: string; role?: string }> =
@@ -384,7 +385,7 @@ export function EnquiryDetailPanel({
     setChaseNotes('');
     applyFranchiseeTemplate('next_service_followup', enquiry);
 
-    fetch(`/api/accounts-enquiries/${enquiry.id}/chase-franchisee-email`)
+    authFetch(`/api/accounts-enquiries/${enquiry.id}/chase-franchisee-email`)
       .then((r) => r.json())
       .then((d) => {
         if (d.success) {
@@ -405,7 +406,7 @@ export function EnquiryDetailPanel({
 
   useEffect(() => {
     if (!active) return;
-    fetch('/api/accounts-enquiries/cs-users')
+    authFetch('/api/accounts-enquiries/cs-users')
       .then((r) => r.json())
       .then((d) => {
         if (d.success && Array.isArray(d.users) && d.users.length > 0) {
@@ -415,7 +416,7 @@ export function EnquiryDetailPanel({
       .catch(() => { });
 
     setLoadingTemplates(true);
-    fetch('/api/accounts-enquiries/templates')
+    authFetch('/api/accounts-enquiries/templates')
       .then((r) => r.json())
       .then((d) => {
         if (d.success && Array.isArray(d.templates)) {
@@ -654,7 +655,7 @@ export function EnquiryDetailPanel({
     if (enquiry.netsuiteId) qs.set('netsuiteId', enquiry.netsuiteId);
     if (enquiry.companyName) qs.set('companyName', enquiry.companyName);
 
-    fetch(`/api/accounts-enquiries/customer-invoices?${qs.toString()}`)
+    authFetch(`/api/accounts-enquiries/customer-invoices?${qs.toString()}`)
       .then((r) => r.json())
       .then((d) => {
         if (cancelled) return;
@@ -872,7 +873,7 @@ export function EnquiryDetailPanel({
   ) => {
     setBusy(true);
     try {
-      const res = await fetch(`/api/accounts-enquiries/${enquiry.id}`, {
+      const res = await authFetch(`/api/accounts-enquiries/${enquiry.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

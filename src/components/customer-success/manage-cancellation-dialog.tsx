@@ -1,4 +1,5 @@
 "use client";
+import { authFetch } from '@/lib/auth-fetch';
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -315,7 +316,7 @@ export function ManageCancellationDialog({
       }
 
       if (sendNotificationEmail) {
-        fetch('/api/notifications/email', {
+        authFetch('/api/notifications/email', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

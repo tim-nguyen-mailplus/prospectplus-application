@@ -48,6 +48,7 @@ import {
   X
 } from 'lucide-react';
 import Link from 'next/link';
+import { authFetch } from '@/lib/auth-fetch';
 
 interface EmailLog {
   id: string;
@@ -309,7 +310,7 @@ export default function MailboxPage() {
 
     setSendLoading(true);
     try {
-      const res = await fetch('/api/campaigns/send-custom-email', {
+      const res = await authFetch('/api/campaigns/send-custom-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

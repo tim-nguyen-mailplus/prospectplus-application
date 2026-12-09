@@ -45,7 +45,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { MultiSelectCombobox, type Option } from '@/components/ui/multi-select-combobox'
 import { GoogleMap, MarkerF, InfoWindowF, DrawingManagerF } from '@react-google-maps/api'
 import { useGoogleMapsScript } from '@/hooks/use-google-maps'
-import { prospectWebsiteTool as aiProspectWebsiteTool } from '@/ai/flows/prospect-website-tool'
+import { invokeAiFlow } from '@/lib/ai-client';
 import {
   Dialog,
   DialogContent,
@@ -612,7 +612,7 @@ export default function SignedCustomersPage() {
           let description = 'No website to analyze.';
           if (detailedPlace.website) {
             try {
-              const prospectResult = await aiProspectWebsiteTool({
+              const prospectResult = await invokeAiFlow('prospectWebsiteTool', {
                 leadId: 'new-lead-prospecting',
                 websiteUrl: detailedPlace.website,
               });
@@ -679,7 +679,7 @@ export default function SignedCustomersPage() {
             let searchKeywords: string[] = [];
             if (company.websiteUrl) {
                 try {
-                    const prospectResult = await aiProspectWebsiteTool({ leadId: company.id, websiteUrl: company.websiteUrl });
+                    const prospectResult = await invokeAiFlow('prospectWebsiteTool', { leadId: company.id, websiteUrl: company.websiteUrl });
                     if (prospectResult.searchKeywords && prospectResult.searchKeywords.length > 0) {
                         searchKeywords = prospectResult.searchKeywords;
                     }
@@ -892,11 +892,11 @@ export default function SignedCustomersPage() {
     }
     
     try {
-        const prospectResult = await aiProspectWebsiteTool({ leadId: 'new-lead-prospecting', websiteUrl: place.website });
-        const hasEmail = prospectResult.contacts?.some(c => c.email);
-        const hasPhone = prospectResult.contacts?.some(c => c.phone && c.phone !== 'N/A') || place.formatted_phone_number;
+        const prospectResult = await invokeAiFlow('prospectWebsiteTool', { leadId: 'new-lead-prospecting', websiteUrl: place.website });
+        const hasEmail = prospectResult.contacts?.some((c: any) => c.email);
+        const hasPhone = prospectResult.contacts?.some((c: any) => c.phone && c.phone !== 'N/A') || place.formatted_phone_number;
 
-        const formattedContacts: Contact[] | undefined = prospectResult.contacts?.map(c => ({
+        const formattedContacts: Contact[] | undefined = prospectResult.contacts?.map((c: any) => ({
             id: c.id,
             name: c.name || '',
             title: c.title || '',
@@ -988,7 +988,7 @@ export default function SignedCustomersPage() {
     let primaryContact: Omit<Contact, 'id'> | null = null;
     if (place.website) {
         try {
-            const hunterResult = await aiProspectWebsiteTool({ leadId: 'new-lead-prospecting', websiteUrl: place.website });
+            const hunterResult = await invokeAiFlow('prospectWebsiteTool', { leadId: 'new-lead-prospecting', websiteUrl: place.website });
             if (hunterResult.contacts && hunterResult.contacts.length > 0) {
                 const firstContact = hunterResult.contacts[0];
                 primaryContact = {

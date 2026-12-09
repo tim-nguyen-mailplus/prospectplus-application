@@ -32,6 +32,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { PresaleRecord, PresaleMainDetails, PresaleDeedOfVariation, PresalesDetails } from '@/lib/presale-types';
+import { authFetch } from '@/lib/auth-fetch';
 
 interface TerritoryPresaleWizardProps {
   open: boolean;
@@ -239,7 +240,7 @@ export function TerritoryPresaleWizard({
 
     setSendingImEmail(true);
     try {
-      const res = await fetch('/api/franchisees/presales/send-im-email', {
+      const res = await authFetch('/api/franchisees/presales/send-im-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

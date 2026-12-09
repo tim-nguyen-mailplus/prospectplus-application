@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
+import { requireAdminOrSuperAdmin } from '@/lib/api-auth';
 import { generateInboundCallsReport, InboundCallsReportResponse } from '@/services/aircall-reporting-server';
 import * as admin from 'firebase-admin';
 
@@ -53,6 +54,9 @@ function getSydneyDayRange(dateString: string): { startEpoch: number; endEpoch: 
 }
 
 export async function POST(request: Request) {
+  const authResult = await requireAdminOrSuperAdmin(request);
+  if (authResult.errorResponse) return authResult.errorResponse;
+
   try {
     const body = await request.json();
     const { recipients, date } = body;

@@ -4,13 +4,17 @@ import {
   resolveFranchiseeEmailForEnquiry,
   sendFranchiseeChaseEmail,
 } from '@/lib/accounts-enquiry-server';
+import { requireUser } from '@/lib/api-auth';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ enquiryId: string }> }
 ) {
+  const authResult = await requireUser(req, { disallowedRoles: ['user'] });
+  if (authResult.errorResponse) return authResult.errorResponse;
+
   try {
     const { enquiryId } = await context.params;
     const enquiry = await getAccountsEnquiryById(enquiryId);
@@ -42,6 +46,9 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ enquiryId: string }> }
 ) {
+  const authResult = await requireUser(req, { disallowedRoles: ['user'] });
+  if (authResult.errorResponse) return authResult.errorResponse;
+
   try {
     const { enquiryId } = await context.params;
     const body = await req.json();

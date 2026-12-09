@@ -3,10 +3,14 @@ import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
 import { generateFranchiseeProfileToken } from '@/lib/franchisee-token';
+import { requireAdminOrSuperAdmin } from '@/lib/api-auth';
 
 const db = getFirestore(adminApp);
 
-export async function GET() {
+export async function GET(request: Request) {
+  const authResult = await requireAdminOrSuperAdmin(request);
+  if (authResult.errorResponse) return authResult.errorResponse;
+
   try {
     const usersSnap = await db.collection('users').get();
     let totalFranchisees = 0;
@@ -112,6 +116,9 @@ function wrapFranchiseeEmailBody(innerContent: string): string {
 }
 
 export async function POST(request: Request) {
+  const authResult = await requireAdminOrSuperAdmin(request);
+  if (authResult.errorResponse) return authResult.errorResponse;
+
   try {
     let body: any = {};
     try {

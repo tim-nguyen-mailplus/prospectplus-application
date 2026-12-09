@@ -34,7 +34,7 @@ import { ToastAction } from '@/components/ui/toast'
 import { buildTranscriptsCsv, buildTranscriptsTxt, triggerFileDownload, type ExportableTranscriptItem } from '@/lib/transcript-export'
 import { getAllCallActivities, getAllTranscripts, addCallReview, getAllUsers, getAllFranchisees } from '@/services/firebase'
 import { SearchableSelect } from '@/components/ui/searchable-select'
-import { getCallTranscriptByCallId } from '@/ai/flows/get-call-transcript-flow'
+import { invokeAiFlow } from '@/lib/ai-client';
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
@@ -787,7 +787,7 @@ export default function CallsClientPage() {
         if (!call || !call.callId) continue;
 
         try {
-          const result = await getCallTranscriptByCallId({
+          const result = await invokeAiFlow('getCallTranscriptByCallId', {
             callId: String(call.callId),
             leadId: call.leadId,
             leadAuthor: authorName,
@@ -909,7 +909,7 @@ export default function CallsClientPage() {
     const authorName = user.displayName || (userProfile ? `${userProfile.firstName} ${userProfile.lastName || ''}`.trim() : 'System');
     setFetchingTranscriptId(call.callId);
     try {
-      const result = await getCallTranscriptByCallId({
+      const result = await invokeAiFlow('getCallTranscriptByCallId', {
         callId: String(call.callId),
         leadId: call.leadId,
         leadAuthor: authorName

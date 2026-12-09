@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { requireUser } from '@/lib/api-auth';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
@@ -6,6 +7,9 @@ import { sendPhysicalEmail } from '@/lib/email-dispatcher';
 const db = getFirestore(adminApp);
 
 export async function POST(request: Request) {
+  const authResult = await requireUser(request, { disallowedRoles: ['user'] });
+  if (authResult.errorResponse) return authResult.errorResponse;
+
   try {
     const body = await request.json();
     const {

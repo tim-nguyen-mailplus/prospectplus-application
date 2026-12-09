@@ -1,6 +1,3 @@
-
-'use server';
-
 /**
  * @fileOverview This file defines a Genkit flow for AI-powered lead scoring.
  *

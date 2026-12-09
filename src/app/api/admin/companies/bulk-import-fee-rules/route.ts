@@ -38,8 +38,7 @@ const ALLOWED_ROLES = [
 ];
 
 async function verifyCaller(
-  req: NextRequest,
-  fallbackUid?: string
+  req: NextRequest
 ): Promise<{ authorized: boolean; uid: string; name: string }> {
   const db = getFirestore(adminApp);
   let uid = '';
@@ -55,10 +54,6 @@ async function verifyCaller(
         return { authorized: false, uid: '', name: '' };
       }
     }
-  }
-
-  if (!uid && fallbackUid) {
-    uid = String(fallbackUid).trim();
   }
 
   if (!uid || EXCLUDED_ACCOUNTING_UIDS.includes(uid)) {
@@ -224,9 +219,8 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const rows: ImportRowInput[] = Array.isArray(body?.rows) ? body.rows : [];
-    const requestorUid: string | undefined = body?.requestorUid;
 
-    const caller = await verifyCaller(req, requestorUid);
+    const caller = await verifyCaller(req);
     if (!caller.authorized) {
       return NextResponse.json(
         { success: false, message: 'Unauthorized. Admin or Finance role required.' },

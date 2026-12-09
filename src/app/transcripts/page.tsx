@@ -28,7 +28,7 @@ import { SUPER_ADMIN_UIDS } from '@/lib/constants'
 import { Loader, FullScreenLoader } from '@/components/ui/loader'
 import { Button } from '@/components/ui/button'
 import { Phone, Calendar, Clock, FileText, DownloadCloud, Hash, X, Filter, SlidersHorizontal, User, Voicemail, Download } from 'lucide-react'
-import { getUserCallTranscripts } from '@/ai/flows/get-user-call-transcripts-flow'
+import { invokeAiFlow } from '@/lib/ai-client';
 import { useToast } from '@/hooks/use-toast'
 import { getAllTranscripts } from '@/services/firebase'
 import { Input } from '@/components/ui/input'
@@ -46,7 +46,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { getLeadsTool } from '@/ai/flows/get-leads-tool'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Badge } from '@/components/ui/badge'
 import { useStagedFilters } from '@/hooks/use-staged-filters'
@@ -105,7 +104,7 @@ export default function TranscriptsPage() {
 
   const fetchLeads = async () => {
       try {
-          const leads = await getLeadsTool({ summary: true });
+          const leads = await invokeAiFlow('getLeadsTool', { summary: true });
           setAllLeads(leads);
       } catch (error) {
           console.error("Failed to fetch leads:", error);
@@ -171,7 +170,7 @@ export default function TranscriptsPage() {
     }
     try {
         setIsSyncing(true);
-        const result = await getUserCallTranscripts({ 
+        const result = await invokeAiFlow('getUserCallTranscripts', { 
             userDisplayName: user.displayName,
             aircallUserId: userProfile.aircallUserId
         });

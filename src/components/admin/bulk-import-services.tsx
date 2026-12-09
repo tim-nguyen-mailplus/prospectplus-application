@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import Papa from 'papaparse';
 import { app } from '@/lib/firebase';
+import { authFetch } from '@/lib/auth-fetch';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -162,13 +163,12 @@ export function BulkImportServices() {
     try {
       let data: any = null;
       try {
-        const apiRes = await fetch('/api/admin/services/bulk-import', {
+        const apiRes = await authFetch('/api/admin/services/bulk-import', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             services: pendingServices,
             importMode,
-            requestorUid: user?.uid,
           }),
         });
         if (apiRes.ok) {

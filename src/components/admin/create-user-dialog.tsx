@@ -35,6 +35,7 @@ import { isMarketingSpecialistRole } from '@/lib/lead-permissions';
 import { generateWelcomeEmailHtml } from '@/lib/welcome-email-template';
 import { getAllUsers, getAllFranchisees } from '@/services/firebase';
 import type { UserProfile, Franchisee } from '@/lib/types';
+import { authFetch } from '@/lib/auth-fetch';
 
 
 const formSchema = z.object({
@@ -82,7 +83,7 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const { toast } = useToast();
-  const { signUpAndCreateProfile, userProfile, isRealAdmin } = useAuth();
+  const { signUpAndCreateProfile, userProfile, isRealAdmin, user } = useAuth();
 
   const generateRandomPassword = () => {
     const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*";
@@ -193,9 +194,16 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
 
       // Handle Franchise Ownership Transfer flow if requested
       if (values.role === 'Franchisee' && values.isOwnershipTransfer && values.franchiseeId && values.oldOwnerPersonalEmail) {
+        if (!user) {
+          throw new Error('Authentication session expired. Please sign in again.');
+        }
+        const idToken = await user.getIdToken();
         const transferRes = await fetch('/api/admin/transfer-franchisee-ownership', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${idToken}`,
+          },
           body: JSON.stringify({
             franchiseeId: values.franchiseeId,
             newOwnerEmail: values.email,
@@ -265,7 +273,7 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
           isPasswordReset: false,
         });
 
-        await fetch('/api/campaigns/send-custom-email', {
+        await authFetch('/api/campaigns/send-custom-email', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

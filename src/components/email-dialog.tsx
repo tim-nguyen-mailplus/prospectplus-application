@@ -20,6 +20,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { useToast } from '@/hooks/use-toast';
 import { OpenTrackingTips } from '@/components/ui/open-tracking-tips';
 import { Bell, Loader2, Paperclip, X, Send } from 'lucide-react';
+import { authFetch } from '@/lib/auth-fetch';
 
 interface EmailDialogProps {
   isOpen: boolean;
@@ -76,7 +77,7 @@ export function EmailDialog({ isOpen, onClose, toEmail, recipientName, senderEma
 
     setIsSending(true);
     try {
-      const response = await fetch('/api/campaigns/send-custom-email', {
+      const response = await authFetch('/api/campaigns/send-custom-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

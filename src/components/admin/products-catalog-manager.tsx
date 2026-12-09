@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useExportAccess } from '@/hooks/use-export-access';
+import { authFetch } from '@/lib/auth-fetch';
 import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import {
   Plus,
@@ -172,7 +173,7 @@ export function ProductsCatalogManager() {
 
     try {
       // 1. Fetch Products from API (auto-seeds from CSV if empty)
-      const res = await fetch('/api/admin/products?includeInactive=true');
+      const res = await authFetch('/api/admin/products?includeInactive=true');
       if (res.ok) {
         const data = await res.json();
         if (data.products) {
@@ -372,11 +373,10 @@ export function ProductsCatalogManager() {
       };
 
       if (modalMode === 'create') {
-        const res = await fetch('/api/admin/products', {
+        const res = await authFetch('/api/admin/products', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            requestorUid: user?.uid,
             product: payload
           })
         });
@@ -387,11 +387,10 @@ export function ProductsCatalogManager() {
         toast({ title: 'Product Created', description: `Created ${payload.name} (ID: ${idVal}).` });
       } else {
         const targetId = selectedProduct.id || idVal;
-        const res = await fetch(`/api/admin/products/${targetId}`, {
+        const res = await authFetch(`/api/admin/products/${targetId}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            requestorUid: user?.uid,
             updates: payload
           })
         });
@@ -425,7 +424,7 @@ export function ProductsCatalogManager() {
       return;
     }
     try {
-      const res = await fetch(`/api/admin/products/${product.id}?requestorUid=${user?.uid}`, {
+      const res = await authFetch(`/api/admin/products/${product.id}`, {
         method: 'DELETE',
       });
       const data = await res.json();
@@ -487,11 +486,10 @@ export function ProductsCatalogManager() {
     if (!matrixTargetProduct) return;
     setSavingMatrix(true);
     try {
-      const res = await fetch(`/api/admin/products/${matrixTargetProduct.id}`, {
+      const res = await authFetch(`/api/admin/products/${matrixTargetProduct.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          requestorUid: user?.uid,
           updates: {
             franchiseeCommissions: matrixOverrides
           }

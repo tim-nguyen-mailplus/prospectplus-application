@@ -25,6 +25,7 @@ import { AddressAutocomplete } from "./address-autocomplete"
 import { firestore } from "@/lib/firebase"
 import { collection, getDocs } from "firebase/firestore"
 import { AlertTriangle, CheckCircle2, Mail, Loader2 } from "lucide-react"
+import { authFetch } from '@/lib/auth-fetch';
 
 function matchFranchiseesForAddress(
   franchisees: any[],
@@ -218,7 +219,7 @@ export function EditAddressDialog({
       const newAddrStr = `${formVals.street}, ${formVals.city} ${formVals.state} ${formVals.zip}`.trim();
       const matchedNames = matchedFranchisees.map(m => m.name || m.franchiseeName || m.id).join(', ');
 
-      const res = await fetch('/api/notifications/email', {
+      const res = await authFetch('/api/notifications/email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

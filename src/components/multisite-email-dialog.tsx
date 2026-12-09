@@ -1,4 +1,5 @@
 'use client';
+import { authFetch } from '@/lib/auth-fetch';
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
@@ -286,7 +287,7 @@ export function MultisiteEmailDialog({
     setIsSending(true);
     try {
       const nowStr = new Date().toISOString();
-      const response = await fetch('/api/campaigns/send-custom-email', {
+      const response = await authFetch('/api/campaigns/send-custom-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

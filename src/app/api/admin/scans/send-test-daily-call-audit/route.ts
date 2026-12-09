@@ -1,9 +1,13 @@
 import { NextResponse } from 'next/server';
+import { requireAdminOrSuperAdmin } from '@/lib/api-auth';
 import { runDailyCallAudit } from '@/lib/daily-call-audit/audit-runner';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
+  const authResult = await requireAdminOrSuperAdmin(request);
+  if (authResult.errorResponse) return authResult.errorResponse;
+
   try {
     const body = await request.json();
     const { recipients, date } = body;

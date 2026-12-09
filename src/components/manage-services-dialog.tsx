@@ -26,6 +26,7 @@ import { deduplicateCompanyServices, areSameServiceItem } from '@/lib/invoice-se
 import { isBankingServiceSelected, isH2hServiceSelected, getNearbyBanks, saveOrUpdateTaggedAddress, normalizeState } from '@/lib/bank-utils';
 import { GoogleAddressInput } from './google-address-input';
 import { ServiceFrequencySelector, type ServiceFrequencyValue } from './service-frequency-selector';
+import { authFetch } from '@/lib/auth-fetch';
 
 interface ManageServicesDialogProps {
   isOpen: boolean;
@@ -314,7 +315,7 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
         }, isCompany);
       }
 
-      fetch('/api/notifications/email', {
+      authFetch('/api/notifications/email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

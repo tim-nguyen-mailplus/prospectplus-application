@@ -1,4 +1,5 @@
 'use client';
+import { authFetch } from '@/lib/auth-fetch';
 
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Link from 'next/link';
@@ -579,7 +580,7 @@ export function CompleteMonthlyInvoicingPageClient() {
 
     if (activeFranchiseeName && billingMonth) {
       const controller = new AbortController();
-      fetch(
+      authFetch(
         `/api/invoices/notify-missing-companies?franchiseeName=${encodeURIComponent(
           activeFranchiseeName
         )}&billingMonth=${encodeURIComponent(billingMonth)}`,
@@ -952,7 +953,7 @@ export function CompleteMonthlyInvoicingPageClient() {
         userProfile?.email ||
         'Franchisee User';
 
-      const response = await fetch('/api/invoices/notify-missing-companies', {
+      const response = await authFetch('/api/invoices/notify-missing-companies', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

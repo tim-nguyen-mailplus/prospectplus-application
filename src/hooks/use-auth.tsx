@@ -293,10 +293,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                         // Check 2FA requirement via server (checks franchisee2FAEnabled setting and user requires2FA)
                         let serverRequires2FA = Boolean(profileData.requires2FA);
                         try {
+                            const idToken = await user.getIdToken();
                             const res = await fetch('/api/auth/2fa/send', {
                                 method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ uid: user.uid, email: user.email, action: 'check_status' }),
+                                headers: {
+                                    'Content-Type': 'application/json',
+                                    'Authorization': `Bearer ${idToken}`,
+                                },
+                                body: JSON.stringify({ action: 'check_status' }),
                             });
                             if (res.ok) {
                                 const data = await res.json();
@@ -555,12 +559,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                     const needsChallenge = !isSessionVerified || isRevoked;
 
                     // Check 2FA requirement via server (checks franchisee2FAEnabled setting and user requires2FA)
+                    const idToken = await loggedInUser.getIdToken();
                     const sendRes = await fetch('/api/auth/2fa/send', {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Authorization': `Bearer ${idToken}`,
+                        },
                         body: JSON.stringify({
-                            uid: loggedInUser.uid,
-                            email: loggedInUser.email,
                             action: needsChallenge ? 'init_challenge' : 'check_status',
                         }),
                     });
@@ -649,11 +655,19 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         }
     }, [auth]);
 
-    const verify2FACode = useCallback(async (uid: string, code: string, secret?: string, method?: 'sms' | 'totp' | 'email') => {
+    const verify2FACode = useCallback(async (uid: string, code: string, _secret?: string, method?: 'sms' | 'totp' | 'email') => {
+        const currentUser = auth?.currentUser;
+        if (!currentUser) {
+            throw new Error('Authentication session expired. Please sign in again.');
+        }
+        const idToken = await currentUser.getIdToken();
         const res = await fetch('/api/auth/2fa/verify', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ uid, code, secret, method }),
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({ code, method }),
         });
         const data = await res.json();
         if (!data.success) {
@@ -701,31 +715,47 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         return { success: true };
     }, [auth]);
 
-    const confirm2FAMobileAndSend = useCallback(async (uid: string, mobileNumber: string) => {
+    const confirm2FAMobileAndSend = useCallback(async (_uid: string, mobileNumber: string) => {
+        const currentUser = auth?.currentUser;
+        if (!currentUser) {
+            throw new Error('Authentication session expired. Please sign in again.');
+        }
+        const idToken = await currentUser.getIdToken();
         const res = await fetch('/api/auth/2fa/confirm-mobile-and-send', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ uid, mobileNumber }),
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({ mobileNumber }),
         });
         const data = await res.json();
         if (!data.success) {
             throw new Error(data.message || 'Failed to verify mobile number.');
         }
         return data;
-    }, []);
+    }, [auth]);
 
-    const resend2FACode = useCallback(async (uid: string, method: 'sms' | 'email' = 'sms') => {
+    const resend2FACode = useCallback(async (_uid: string, method: 'sms' | 'email' = 'sms') => {
+        const currentUser = auth?.currentUser;
+        if (!currentUser) {
+            throw new Error('Authentication session expired. Please sign in again.');
+        }
+        const idToken = await currentUser.getIdToken();
         const res = await fetch('/api/auth/2fa/send', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ uid, method, action: 'force_send' }),
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({ method, action: 'force_send' }),
         });
         const data = await res.json();
         if (!data.success) {
             throw new Error(data.message || 'Failed to resend verification code.');
         }
         return data;
-    }, []);
+    }, [auth]);
 
     const signOut = useCallback(async () => {
         if (!auth) return Promise.reject(new Error("Firebase Auth not initialized"));

@@ -1,4 +1,5 @@
 "use client";
+import { authFetch } from '@/lib/auth-fetch';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -170,7 +171,7 @@ export function CsRequestCommsPanel({
     let active = true;
     setLoadingContacts(true);
     const qs = new URLSearchParams({ leadId });
-    fetch(`/api/accounts-enquiries/customer-contacts?${qs.toString()}`)
+    authFetch(`/api/accounts-enquiries/customer-contacts?${qs.toString()}`)
       .then((res) => res.json())
       .then((data) => {
         if (!active) return;

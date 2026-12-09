@@ -58,6 +58,7 @@ import { collection, query, orderBy, onSnapshot, doc, updateDoc, serverTimestamp
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { firestore as db, storage } from "@/lib/firebase";
 import { toast } from "sonner";
+import { authFetch } from '@/lib/auth-fetch';
 
 interface AppTicket {
   id: string;
@@ -226,7 +227,7 @@ export default function AppTicketsPage() {
 </div>
       `;
 
-      fetch("/api/campaigns/send-custom-email", {
+      authFetch("/api/campaigns/send-custom-email", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

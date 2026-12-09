@@ -234,7 +234,6 @@ export function BulkImportCompanyFeeRules() {
         headers,
         body: JSON.stringify({
           rows: parsedRows,
-          requestorUid: user?.uid,
         }),
       });
 

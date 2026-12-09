@@ -1,47 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-import { SUPER_ADMIN_UIDS } from '@/lib/constants';
-import { EXCLUDED_ACCOUNTING_UIDS } from '@/lib/lead-permissions';
+import { requireCatalogRead, requireCatalogEdit } from '@/lib/catalog-auth';
 import {
   DEFAULT_SURCHARGES_AND_FEES,
   SurchargeFeeItemDoc,
   SurchargeCalculationType,
 } from '@/lib/surcharges-fees-types';
 import type { CommissionModelType } from '@/lib/services-types';
-
-async function checkCatalogEditAuth(requestorUid?: string): Promise<boolean> {
-  if (!requestorUid) return false;
-  if (EXCLUDED_ACCOUNTING_UIDS.includes(requestorUid)) return false;
-  if (SUPER_ADMIN_UIDS.includes(requestorUid)) return true;
-
-  const db = getFirestore(adminApp);
-  const userDoc = await db.collection('users').doc(requestorUid).get();
-  if (!userDoc.exists) return false;
-
-  const uData = userDoc.data() || {};
-  if (uData.isSuperAdmin === true) return true;
-
-  const emailLower = String(uData.email || '').trim().toLowerCase();
-  if (emailLower === 'aleyna.harnett@mailplus.com.au') return false;
-
-  const role = String(uData.activeRole || uData.defaultRole || uData.role || '').trim().toLowerCase();
-  const assignedRoles = Array.isArray(uData.assignedRoles)
-    ? uData.assignedRoles.map((r: any) => String(r).trim().toLowerCase())
-    : [];
-
-  const allowedEditRoles = [
-    'admin',
-    'super_admin',
-    'super admin',
-    'superadmin',
-    'super user',
-    'finance manager',
-    'finanace manager',
-  ];
-
-  return allowedEditRoles.includes(role) || assignedRoles.some((r) => allowedEditRoles.includes(r));
-}
 
 async function seedDefaultSurchargesAndFeesIfEmpty(
   db: FirebaseFirestore.Firestore
@@ -66,6 +32,9 @@ async function seedDefaultSurchargesAndFeesIfEmpty(
 
 // GET: Fetch all surcharges & fees
 export async function GET(req: NextRequest) {
+  const { errorResponse } = await requireCatalogRead(req);
+  if (errorResponse) return errorResponse;
+
   try {
     const { searchParams } = new URL(req.url);
     const includeInactive = searchParams.get('includeInactive') === 'true';
@@ -128,16 +97,12 @@ export async function GET(req: NextRequest) {
 
 // POST: Create or upsert a surcharge / fee item
 export async function POST(req: NextRequest) {
+  const { user, errorResponse } = await requireCatalogEdit(req);
+  if (errorResponse) return errorResponse;
+
   try {
     const body = await req.json();
-    const { requestorUid, item } = body;
-
-    if (!(await checkCatalogEditAuth(requestorUid))) {
-      return NextResponse.json(
-        { success: false, error: 'Unauthorized: Only Admins and Finance Managers can manage surcharges & fees.' },
-        { status: 403 }
-      );
-    }
+    const { item } = body;
 
     if (!item || (!item.name && !item.netsuiteItemName)) {
       return NextResponse.json(
@@ -188,8 +153,8 @@ export async function POST(req: NextRequest) {
       isActive: item.isActive !== false,
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
-      createdBy: requestorUid || 'admin',
-      updatedBy: requestorUid || 'admin',
+      createdBy: user.uid,
+      updatedBy: user.uid,
     };
 
     await db.collection('surcharges_and_fees').doc(docId).set(docPayload, { merge: true });

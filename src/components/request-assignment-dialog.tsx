@@ -11,6 +11,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { Loader } from '@/components/ui/loader';
 import { Send } from 'lucide-react';
+import { authFetch } from '@/lib/auth-fetch';
 
 interface RequestAssignmentDialogProps {
   lead: Lead | null;
@@ -38,7 +39,7 @@ export function RequestAssignmentDialog({ lead, isOpen, onOpenChange }: RequestA
       const requesterEmail = userProfile?.email || '';
 
       // 1. Send Email Notification to Luke & Aleyna
-      const emailRes = await fetch('/api/notifications/email', {
+      const emailRes = await authFetch('/api/notifications/email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

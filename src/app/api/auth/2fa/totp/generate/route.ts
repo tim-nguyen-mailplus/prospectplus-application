@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
+import { verifyFirebaseCaller } from '@/lib/api-auth';
 import { generateSecret, generateURI } from 'otplib';
 import QRCode from 'qrcode';
 
@@ -8,15 +9,10 @@ const db = getFirestore(adminApp);
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
-    const { uid, email } = body;
-
-    if (!uid) {
-      return NextResponse.json(
-        { success: false, message: 'User ID is required.' },
-        { status: 400 }
-      );
-    }
+    const caller = await verifyFirebaseCaller(request);
+    if (caller.errorResponse) return caller.errorResponse;
+    const uid = caller.uid;
+    const email = caller.email;
 
     // 1. Fetch user doc
     const userRef = db.collection('users').doc(uid);

@@ -30,11 +30,12 @@ import {
   DialogFooter,
   DialogTrigger
 } from '@/components/ui/dialog';
-import { generateMarketingAsset } from '@/ai/flows/generate-marketing-asset';
+import { invokeAiFlow } from '@/lib/ai-client';
 import { useAuth } from '@/hooks/use-auth';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { FullScreenLoader } from '@/components/ui/loader';
+import { authFetch } from '@/lib/auth-fetch';
 
 interface Template {
   id?: string;
@@ -174,7 +175,7 @@ export function TemplateBuilder() {
         ? (campaignSenderName ? `${campaignSenderName} <${campaignSenderEmail}>` : campaignSenderEmail)
         : undefined;
 
-      const res = await fetch('/api/campaigns/send-custom-email', {
+      const res = await authFetch('/api/campaigns/send-custom-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -231,7 +232,7 @@ export function TemplateBuilder() {
     try {
       const performanceHistory = brandProfile?.marketingBrainContext?.learnedBehaviorModifiers || 'Use B2B best practices.';
 
-      const result = await generateMarketingAsset({
+      const result = await invokeAiFlow('generateMarketingAsset', {
         assetType: 'email',
         targetICP: aiTargetICP,
         performanceHistory,
