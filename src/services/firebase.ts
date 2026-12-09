@@ -4639,7 +4639,6 @@ async function mergeLeads(masterLeadId: string, duplicateLeadId: string): Promis
 }
 
 async function mergeMultipleLeads(targetLeadId: string, sourceLeadIds: string[]): Promise<{ success: boolean; localMileMerged: boolean; details?: any }> {
-    const batch = writeBatch(firestore);
     let totalContactsCount = 0;
     const validSourceLeadIds = sourceLeadIds.filter(id => id && id !== targetLeadId);
 
@@ -4647,10 +4646,24 @@ async function mergeMultipleLeads(targetLeadId: string, sourceLeadIds: string[])
         return { success: true, localMileMerged: false };
     }
 
+    // Resolve whether the target record lives in 'companies' (e.g. Won / Account Manager) or 'leads'
+    const targetCompSnap = await getDoc(doc(firestore, 'companies', targetLeadId));
+    const targetLeadSnap = targetCompSnap.exists() ? null : await getDoc(doc(firestore, 'leads', targetLeadId));
+    if (!targetCompSnap.exists() && !targetLeadSnap?.exists()) {
+        throw new Error(`Target record "${targetLeadId}" was not found in leads or companies.`);
+    }
+    const targetCollection: 'companies' | 'leads' = targetCompSnap.exists() ? 'companies' : 'leads';
+
+    type BatchOp = (batch: ReturnType<typeof writeBatch>) => void;
+    const ops: BatchOp[] = [];
+
     for (const sourceLeadId of validSourceLeadIds) {
-        const sourceRef = doc(firestore, 'leads', sourceLeadId);
-        const sourceSnap = await getDoc(sourceRef);
-        if (!sourceSnap.exists()) continue;
+        const sourceCompSnap = await getDoc(doc(firestore, 'companies', sourceLeadId));
+        const sourceLeadSnap = sourceCompSnap.exists() ? null : await getDoc(doc(firestore, 'leads', sourceLeadId));
+        if (!sourceCompSnap.exists() && !sourceLeadSnap?.exists()) continue;
+
+        const sourceCollection: 'companies' | 'leads' = sourceCompSnap.exists() ? 'companies' : 'leads';
+        const sourceRef = doc(firestore, sourceCollection, sourceLeadId);
 
         // Fetch subcollections from source
         const [
@@ -4671,124 +4684,87 @@ async function mergeMultipleLeads(targetLeadId: string, sourceLeadIds: string[])
             scheduledServices,
             documents
         ] = await Promise.all([
-            getSubCollection<any>('leads', sourceLeadId, 'contacts', documentId()),
-            getSubCollection<any>('leads', sourceLeadId, 'activity', 'date'),
-            getSubCollection<any>('leads', sourceLeadId, 'emails', 'sentAt', 'desc'),
-            getSubCollection<any>('leads', sourceLeadId, 'notes', 'date'),
-            getSubCollection<any>('leads', sourceLeadId, 'transcripts', 'date'),
-            getSubCollection<any>('leads', sourceLeadId, 'tasks', 'dueDate', 'asc'),
-            getSubCollection<any>('leads', sourceLeadId, 'appointments', 'duedate'),
-            getSubCollection<any>('leads', sourceLeadId, 'invoices', 'invoiceDate', 'desc'),
-            getSubCollection<any>('leads', sourceLeadId, 'bucket_history', 'date', 'desc'),
-            getSubCollection<any>('leads', sourceLeadId, 'company_insights', 'scannedAt', 'desc'),
-            getSubCollection<any>('leads', sourceLeadId, 'addresses', documentId()),
-            getSubCollection<any>('leads', sourceLeadId, 'scorecards', 'createdAt'),
-            getSubCollection<any>('leads', sourceLeadId, 'localMileJobs', 'createdAt'),
-            getSubCollection<any>('leads', sourceLeadId, 'services', documentId()),
-            getSubCollection<any>('leads', sourceLeadId, 'scheduledServices', documentId()),
-            getSubCollection<any>('leads', sourceLeadId, 'documents', documentId())
+            getSubCollection<any>(sourceCollection, sourceLeadId, 'contacts', documentId()),
+            getSubCollection<any>(sourceCollection, sourceLeadId, 'activity', 'date'),
+            getSubCollection<any>(sourceCollection, sourceLeadId, 'emails', 'sentAt', 'desc'),
+            getSubCollection<any>(sourceCollection, sourceLeadId, 'notes', 'date'),
+            getSubCollection<any>(sourceCollection, sourceLeadId, 'transcripts', 'date'),
+            getSubCollection<any>(sourceCollection, sourceLeadId, 'tasks', 'dueDate', 'asc'),
+            getSubCollection<any>(sourceCollection, sourceLeadId, 'appointments', 'duedate'),
+            getSubCollection<any>(sourceCollection, sourceLeadId, 'invoices', 'invoiceDate', 'desc'),
+            getSubCollection<any>(sourceCollection, sourceLeadId, 'bucket_history', 'date', 'desc'),
+            getSubCollection<any>(sourceCollection, sourceLeadId, 'company_insights', 'scannedAt', 'desc'),
+            getSubCollection<any>(sourceCollection, sourceLeadId, 'addresses', documentId()),
+            getSubCollection<any>(sourceCollection, sourceLeadId, 'scorecards', 'createdAt'),
+            getSubCollection<any>(sourceCollection, sourceLeadId, 'localMileJobs', 'createdAt'),
+            getSubCollection<any>(sourceCollection, sourceLeadId, 'services', documentId()),
+            getSubCollection<any>(sourceCollection, sourceLeadId, 'scheduledServices', documentId()),
+            getSubCollection<any>(sourceCollection, sourceLeadId, 'documents', documentId())
         ]);
 
         totalContactsCount += contacts.length;
 
-        contacts.forEach(c => {
-            const { id, ...data } = c;
-            batch.set(doc(firestore, 'leads', targetLeadId, 'contacts', `${id}-${sourceLeadId}`), prepareForFirestore(data));
-        });
+        const subcollectionEntries: Array<[string, any[]]> = [
+            ['contacts', contacts],
+            ['activity', activity],
+            ['emails', emails],
+            ['notes', notes],
+            ['transcripts', transcripts],
+            ['tasks', tasks],
+            ['appointments', appointments],
+            ['invoices', invoices],
+            ['bucket_history', bucketHistory],
+            ['company_insights', companyInsights],
+            ['addresses', addresses],
+            ['scorecards', scorecards],
+            ['localMileJobs', localMileJobs],
+            ['services', services],
+            ['scheduledServices', scheduledServices],
+            ['documents', documents],
+        ];
 
-        activity.forEach(a => {
-            const { id, ...data } = a;
-            batch.set(doc(firestore, 'leads', targetLeadId, 'activity', `${id}-${sourceLeadId}`), prepareForFirestore(data));
-        });
+        for (const [subName, items] of subcollectionEntries) {
+            for (const item of items) {
+                const { id, ...data } = item;
+                const destRef = doc(firestore, targetCollection, targetLeadId, subName, `${id}-${sourceLeadId}`);
+                ops.push((b) => b.set(destRef, prepareForFirestore(data)));
+            }
+        }
 
-        emails.forEach(e => {
-            const { id, ...data } = e;
-            batch.set(doc(firestore, 'leads', targetLeadId, 'emails', `${id}-${sourceLeadId}`), prepareForFirestore(data));
-        });
-
-        notes.forEach(n => {
-            const { id, ...data } = n;
-            batch.set(doc(firestore, 'leads', targetLeadId, 'notes', `${id}-${sourceLeadId}`), prepareForFirestore(data));
-        });
-
-        transcripts.forEach(t => {
-            const { id, ...data } = t;
-            batch.set(doc(firestore, 'leads', targetLeadId, 'transcripts', `${id}-${sourceLeadId}`), prepareForFirestore(data));
-        });
-
-        tasks.forEach(t => {
-            const { id, ...data } = t;
-            batch.set(doc(firestore, 'leads', targetLeadId, 'tasks', `${id}-${sourceLeadId}`), prepareForFirestore(data));
-        });
-
-        appointments.forEach(ap => {
-            const { id, ...data } = ap;
-            batch.set(doc(firestore, 'leads', targetLeadId, 'appointments', `${id}-${sourceLeadId}`), prepareForFirestore(data));
-        });
-
-        invoices.forEach(i => {
-            const { id, ...data } = i;
-            batch.set(doc(firestore, 'leads', targetLeadId, 'invoices', `${id}-${sourceLeadId}`), prepareForFirestore(data));
-        });
-
-        bucketHistory.forEach(bh => {
-            const { id, ...data } = bh;
-            batch.set(doc(firestore, 'leads', targetLeadId, 'bucket_history', `${id}-${sourceLeadId}`), prepareForFirestore(data));
-        });
-
-        companyInsights.forEach(ci => {
-            const { id, ...data } = ci;
-            batch.set(doc(firestore, 'leads', targetLeadId, 'company_insights', `${id}-${sourceLeadId}`), prepareForFirestore(data));
-        });
-
-        addresses.forEach(ad => {
-            const { id, ...data } = ad;
-            batch.set(doc(firestore, 'leads', targetLeadId, 'addresses', `${id}-${sourceLeadId}`), prepareForFirestore(data));
-        });
-
-        scorecards.forEach(sc => {
-            const { id, ...data } = sc;
-            batch.set(doc(firestore, 'leads', targetLeadId, 'scorecards', `${id}-${sourceLeadId}`), prepareForFirestore(data));
-        });
-
-        localMileJobs.forEach(j => {
-            const { id, ...data } = j;
-            batch.set(doc(firestore, 'leads', targetLeadId, 'localMileJobs', `${id}-${sourceLeadId}`), prepareForFirestore(data));
-        });
-
-        services.forEach(s => {
-            const { id, ...data } = s;
-            batch.set(doc(firestore, 'leads', targetLeadId, 'services', `${id}-${sourceLeadId}`), prepareForFirestore(data));
-        });
-
-        scheduledServices.forEach(ss => {
-            const { id, ...data } = ss;
-            batch.set(doc(firestore, 'leads', targetLeadId, 'scheduledServices', `${id}-${sourceLeadId}`), prepareForFirestore(data));
-        });
-
-        documents.forEach(d => {
-            const { id, ...data } = d;
-            batch.set(doc(firestore, 'leads', targetLeadId, 'documents', `${id}-${sourceLeadId}`), prepareForFirestore(data));
-        });
-
-        batch.delete(sourceRef);
+        ops.push((b) => b.delete(sourceRef));
     }
 
     // Master main collection fields remain unchanged; update only duplicate metadata flags and contact count
-    batch.update(doc(firestore, 'leads', targetLeadId), {
-        isDuplicate: false,
-        similarLeads: [],
-        contactCount: increment(totalContactsCount)
-    });
+    ops.push((b) =>
+        b.update(doc(firestore, targetCollection, targetLeadId), {
+            isDuplicate: false,
+            similarLeads: [],
+            contactCount: increment(totalContactsCount)
+        })
+    );
 
     const mergeLog = {
         type: 'Update',
         notes: `Leads merged. Transferred subcollections from duplicate leads: ${validSourceLeadIds.join(', ')}. Master main lead fields preserved.`,
         date: new Date().toISOString()
     };
-    batch.set(doc(firestore, 'leads', targetLeadId, 'activity', `merge-${Date.now()}`), prepareForFirestore(mergeLog));
+    ops.push((b) =>
+        b.set(
+            doc(firestore, targetCollection, targetLeadId, 'activity', `merge-${Date.now()}`),
+            prepareForFirestore(mergeLog)
+        )
+    );
 
-    await batch.commit();
+    // Commit in chunks under Firestore's 500-operation writeBatch limit
+    const BATCH_LIMIT = 450;
+    for (let i = 0; i < ops.length; i += BATCH_LIMIT) {
+        const chunk = ops.slice(i, i + BATCH_LIMIT);
+        const chunkBatch = writeBatch(firestore);
+        for (const op of chunk) {
+            op(chunkBatch);
+        }
+        await chunkBatch.commit();
+    }
 
     // Trigger LocalMile Plus database merge for associated accounts
     let localMileMerged = false;

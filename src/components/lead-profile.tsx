@@ -7461,15 +7461,16 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
             handleDismissDuplicate();
             setIsMergeDialogOpen(false);
           }}
-          onMerged={(targetLeadId) => {
+          onMerged={async (targetLeadId) => {
             if (targetLeadId !== lead.id) {
               window.location.href = `/leads/${targetLeadId}`;
             } else {
-              getLeadFromFirebase(lead.id, true).then((updatedLead) => {
-                if (updatedLead) {
-                  setLead(updatedLead);
-                }
-              });
+              const updatedLead = isCompanyProfile
+                ? (await getCompanyFromFirebase(lead.id, true)) || (await getLeadFromFirebase(lead.id, true))
+                : (await getLeadFromFirebase(lead.id, true)) || (await getCompanyFromFirebase(lead.id, true));
+              if (updatedLead) {
+                setLead(updatedLead);
+              }
               setDuplicateLeads([]);
             }
           }}
