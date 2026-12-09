@@ -18,6 +18,8 @@ import {
   UpsertDebtContactRequest,
   DebtMaapPaymentRecord,
   DebtMaapUploadMetadata,
+  DebtPaymentRecord,
+  DebtCreditMemoRecord,
 } from './debt-management-types';
 import {
   buildMaapLookupIndex,
@@ -774,6 +776,7 @@ export async function loadOverdueDebtAccounts(
 
   // 3. Filter strictly for overdue invoices & compute per-company 12m revenue + outstanding debt in memory
   const rawOverdueInvoices: any[] = [];
+  const rawWithinTermsByCompany = new Map<string, any[]>();
   const companyDebtorMetricsMap = new Map<string, { outstandingDebtIncGst: number; past12MonthsRevenueIncGst: number }>();
 
   for (const docSnap of invoiceDocsByPath.values()) {
@@ -824,6 +827,16 @@ export async function loadOverdueDebtAccounts(
 
     if (isInvoiceOverdue(invData, today)) {
       rawOverdueInvoices.push({
+        id: docSnap.id,
+        refPath: docSnap.ref.path,
+        companyRefId: compKey,
+        ...invData,
+      });
+    } else if (invData.isDeleted !== true && evaluateInvoiceUnpaid(invData).unpaid) {
+      if (!rawWithinTermsByCompany.has(compKey)) {
+        rawWithinTermsByCompany.set(compKey, []);
+      }
+      rawWithinTermsByCompany.get(compKey)!.push({
         id: docSnap.id,
         refPath: docSnap.ref.path,
         companyRefId: compKey,
@@ -1256,6 +1269,10 @@ export async function loadOverdueDebtAccounts(
       contactFlaggedAt: meta.contactFlaggedAt || null,
       contactFlaggedBy: meta.contactFlaggedBy || null,
       invoices,
+      withinTermsInvoices: buildWithinTermsDebtInvoices(
+        rawWithinTermsByCompany.get(companyId) || [],
+        { companyId, companyName: resolvedCompanyName, comp, today }
+      ),
       updatedAt: meta.updatedAt || comp.updatedAt,
     });
   }
@@ -1316,11 +1333,14 @@ export async function loadSingleDebtAccountFast(
   const meta = metaSnap && metaSnap.exists ? metaSnap.data() || {} : {};
 
   const rawInvoices: any[] = [];
+  const rawWithinTermsInvoices: any[] = [];
   for (const d of invSnap.docs || []) {
     const invData = d.data() || {};
     if (invData.isDeleted === true) continue;
     if (isInvoiceOverdue(invData, today)) {
       rawInvoices.push({ id: d.id, ...invData });
+    } else if (evaluateInvoiceUnpaid(invData).unpaid) {
+      rawWithinTermsInvoices.push({ id: d.id, ...invData });
     }
   }
 
@@ -1510,6 +1530,12 @@ export async function loadSingleDebtAccountFast(
     contactFlaggedAt: meta.contactFlaggedAt || null,
     contactFlaggedBy: meta.contactFlaggedBy || null,
     invoices,
+    withinTermsInvoices: buildWithinTermsDebtInvoices(rawWithinTermsInvoices, {
+      companyId,
+      companyName: resolvedSingleCompanyName,
+      comp,
+      today,
+    }),
     updatedAt: meta.updatedAt || comp.updatedAt,
   };
 }
@@ -2738,7 +2764,205 @@ export async function saveMaapPaymentsData(
   return metadata;
 }
 
+export function buildWithinTermsDebtInvoices(
+  rawInvoices: any[],
+  opts: { companyId: string; companyName: string; comp: Record<string, any>; today: string }
+): DebtInvoice[] {
+  const mapped: DebtInvoice[] = rawInvoices.map((inv) => {
+    const unpaidEval = evaluateInvoiceUnpaid(inv);
+    const normDue = resolveInvoiceDueDate(inv) || '';
+    const days = normDue ? calculateDaysOverdue(normDue, opts.today) : 0;
+    const watchersRaw: any[] = Array.isArray(inv.paymentWatchers) ? inv.paymentWatchers : [];
+    const paymentWatchers: DebtPaymentWatcher[] = watchersRaw
+      .filter((w) => w && w.uid)
+      .map((w) => ({
+        uid: String(w.uid),
+        name: String(w.name || 'Staff'),
+        email: String(w.email || ''),
+        taggedAt: String(w.taggedAt || ''),
+      }));
+
+    return {
+      id: inv.id,
+      invoiceDocumentID: inv.invoiceDocumentID || inv.documentId || inv.invoiceNum || inv.id,
+      invoiceDate: normalizeDateString(inv.invoiceDate || inv.date || inv.periodEndDate) || '',
+      dueDate: normDue,
+      daysOverdue: days,
+      invoiceTotal: Number(unpaidEval.balance.toFixed(2)),
+      subtotalExGst: inv.subtotalExGst ? Number(inv.subtotalExGst) : undefined,
+      gstTotal: inv.gstTotal ? Number(inv.gstTotal) : undefined,
+      status: inv.status || 'Unpaid',
+      invoiceStatus: inv.invoiceStatus || 'Open',
+      companyId: opts.companyId,
+      companyName: opts.companyName,
+      franchiseeId: inv.franchiseeId || opts.comp.franchiseeId || opts.comp.franchisee_id,
+      franchiseeName:
+        inv.franchiseeName || opts.comp.franchiseeName || opts.comp.franchisee || opts.comp.assignedFranchisee,
+      includeFuelSurcharge: inv.includeFuelSurcharge,
+      fuelSurchargePercent: inv.fuelSurchargePercent,
+      fuelSurchargeAmount: inv.fuelSurchargeAmount,
+      includeAdminFee: inv.includeAdminFee,
+      adminFeeRows: inv.adminFeeRows,
+      paymentWatchers,
+      isWithinTerms: true,
+    };
+  });
+
+  mapped.sort((a, b) => {
+    const dateA = a.dueDate || a.invoiceDate || '';
+    const dateB = b.dueDate || b.invoiceDate || '';
+    return dateA.localeCompare(dateB);
+  });
+
+  return mapped;
+}
+
 export async function clearMaapPaymentsData(db: Firestore): Promise<void> {
   await db.collection(MAAP_PAYMENTS_COLLECTION).doc(MAAP_PAYMENTS_DOC_ID).delete();
   invalidateDebtAccountsCache();
+}
+
+/**
+ * Normalizes and deduplicates customer payment records from `customer_payments`
+ * and embedded `invoice.payments` arrays, sorted newest first.
+ */
+export function normalizeAndMergePaymentRecords(
+  standalonePayments: Array<Record<string, any>>,
+  invoiceDocs: Array<Record<string, any>>
+): DebtPaymentRecord[] {
+  const map = new Map<string, DebtPaymentRecord>();
+
+  const addPayment = (raw: Record<string, any>, fallbackInvoiceNum?: string, fallbackInvoiceDocId?: string, fallbackId?: string) => {
+    if (!raw || typeof raw !== 'object') return;
+    const paymentInternalId = String(raw.paymentInternalId || raw.internalId || '').trim();
+    const paymentNumber = String(raw.paymentNumber || raw.documentNumber || raw.paymentReference || '').trim();
+    const id = String(raw.id || raw.paymentId || fallbackId || paymentInternalId || paymentNumber || '').trim();
+    const invoiceDocumentNumber = String(
+      raw.invoiceDocumentNumber || raw.invoiceNumber || raw.invoiceDocumentID || fallbackInvoiceNum || ''
+    ).trim();
+    const invoiceDocId = String(raw.invoiceDocId || fallbackInvoiceDocId || '').trim();
+
+    const baseKey = (paymentInternalId || paymentNumber || id).toLowerCase();
+    if (!baseKey) return;
+    const invKey = invoiceDocumentNumber.replace(/^#/, '').toLowerCase();
+    const dedupeKey = invKey ? `${baseKey}::${invKey}` : baseKey;
+
+    const existing = map.get(dedupeKey);
+    const amountPaid = Number(raw.amountPaid ?? raw.amount ?? existing?.amountPaid ?? 0);
+    const paymentDate = String(raw.paymentDate || raw.tranDate || raw.date || existing?.paymentDate || '').trim();
+    const paymentMethod = String(raw.paymentMethod || raw.method || existing?.paymentMethod || '').trim();
+    const status = String(raw.status || existing?.status || '').trim();
+    const source = String(raw.source || existing?.source || '').trim();
+
+    map.set(dedupeKey, {
+      id: existing?.id || id || dedupeKey,
+      paymentNumber: paymentNumber || existing?.paymentNumber || paymentInternalId || id,
+      ...(paymentInternalId || existing?.paymentInternalId
+        ? { paymentInternalId: paymentInternalId || existing?.paymentInternalId }
+        : {}),
+      paymentDate,
+      ...(paymentMethod ? { paymentMethod } : {}),
+      amountPaid: Number.isFinite(amountPaid) ? Number(amountPaid.toFixed(2)) : 0,
+      ...(invoiceDocumentNumber ? { invoiceDocumentNumber } : {}),
+      ...(invoiceDocId ? { invoiceDocId } : {}),
+      ...(status ? { status } : {}),
+      ...(source ? { source } : {}),
+    });
+  };
+
+  for (const doc of standalonePayments) {
+    addPayment(doc, undefined, undefined, doc.id);
+  }
+
+  for (const inv of invoiceDocs) {
+    if (!inv || inv.isDeleted === true) continue;
+    const invNum = String(inv.invoiceDocumentID || inv.documentId || inv.invoiceNum || inv.id || '').trim();
+    if (Array.isArray(inv.payments)) {
+      for (let i = 0; i < inv.payments.length; i++) {
+        addPayment(inv.payments[i], invNum, inv.id, `${inv.id}-pay-${i}`);
+      }
+    }
+  }
+
+  return Array.from(map.values()).sort((a, b) => {
+    const dateCmp = String(b.paymentDate || '').localeCompare(String(a.paymentDate || ''));
+    if (dateCmp !== 0) return dateCmp;
+    return String(b.paymentNumber || '').localeCompare(String(a.paymentNumber || ''));
+  });
+}
+
+/**
+ * Normalizes and deduplicates customer credit memo records from `customer_credit_memos`,
+ * legacy `creditMemos`, and embedded `invoice.creditMemos` arrays, sorted newest first.
+ */
+export function normalizeAndMergeCreditMemoRecords(
+  canonicalCms: Array<Record<string, any>>,
+  legacyCms: Array<Record<string, any>>,
+  invoiceDocs: Array<Record<string, any>>
+): DebtCreditMemoRecord[] {
+  const map = new Map<string, DebtCreditMemoRecord>();
+
+  const addCreditMemo = (raw: Record<string, any>, fallbackInvoiceNum?: string, fallbackInvoiceDocId?: string, fallbackId?: string) => {
+    if (!raw || typeof raw !== 'object') return;
+    const creditMemoInternalId = String(raw.creditMemoInternalId || raw.internalId || '').trim();
+    const creditMemoNumber = String(raw.creditMemoNumber || raw.documentNumber || '').trim();
+    const id = String(raw.id || raw.creditMemoId || fallbackId || creditMemoInternalId || creditMemoNumber || '').trim();
+    const invoiceDocumentNumber = String(
+      raw.invoiceDocumentNumber || raw.invoiceDocumentId || raw.invoiceId || fallbackInvoiceNum || ''
+    ).trim();
+    const linkedInvoiceId = String(raw.linkedInvoiceId || raw.invoiceDocId || fallbackInvoiceDocId || '').trim();
+
+    const baseKey = (creditMemoInternalId || creditMemoNumber || id).toLowerCase();
+    if (!baseKey) return;
+    const invKey = invoiceDocumentNumber.replace(/^#/, '').toLowerCase();
+    const dedupeKey = invKey ? `${baseKey}::${invKey}` : baseKey;
+
+    const existing = map.get(dedupeKey);
+    const amountIncGst = Number(raw.amountIncGst ?? raw.totalIncGst ?? raw.amount ?? existing?.amountIncGst ?? 0);
+    const amountExGst = raw.amountExGst !== undefined ? Number(raw.amountExGst) : existing?.amountExGst;
+    const gstAmount = raw.gstAmount !== undefined ? Number(raw.gstAmount) : existing?.gstAmount;
+    const creditDate = String(raw.creditDate || raw.tranDate || raw.date || existing?.creditDate || '').trim();
+    const memo = String(raw.memo || raw.reason || existing?.memo || '').trim();
+    const creditType = String(raw.creditType || existing?.creditType || '').trim();
+    const source = String(raw.source || existing?.source || '').trim();
+
+    map.set(dedupeKey, {
+      id: existing?.id || id || dedupeKey,
+      creditMemoNumber: creditMemoNumber || existing?.creditMemoNumber || creditMemoInternalId || id,
+      ...(creditMemoInternalId || existing?.creditMemoInternalId
+        ? { creditMemoInternalId: creditMemoInternalId || existing?.creditMemoInternalId }
+        : {}),
+      creditDate,
+      ...(memo ? { memo } : {}),
+      ...(creditType ? { creditType } : {}),
+      ...(amountExGst !== undefined && Number.isFinite(amountExGst) ? { amountExGst: Number(amountExGst.toFixed(2)) } : {}),
+      ...(gstAmount !== undefined && Number.isFinite(gstAmount) ? { gstAmount: Number(gstAmount.toFixed(2)) } : {}),
+      amountIncGst: Number.isFinite(amountIncGst) ? Number(amountIncGst.toFixed(2)) : 0,
+      ...(invoiceDocumentNumber ? { invoiceDocumentNumber } : {}),
+      ...(linkedInvoiceId ? { linkedInvoiceId } : {}),
+      ...(source ? { source } : {}),
+    });
+  };
+
+  for (const doc of canonicalCms) {
+    addCreditMemo(doc, undefined, undefined, doc.id);
+  }
+  for (const doc of legacyCms) {
+    addCreditMemo(doc, undefined, undefined, doc.id);
+  }
+  for (const inv of invoiceDocs) {
+    if (!inv || inv.isDeleted === true) continue;
+    const invNum = String(inv.invoiceDocumentID || inv.documentId || inv.invoiceNum || inv.id || '').trim();
+    if (Array.isArray(inv.creditMemos)) {
+      for (let i = 0; i < inv.creditMemos.length; i++) {
+        addCreditMemo(inv.creditMemos[i], invNum, inv.id, `${inv.id}-cm-${i}`);
+      }
+    }
+  }
+
+  return Array.from(map.values()).sort((a, b) => {
+    const dateCmp = String(b.creditDate || '').localeCompare(String(a.creditDate || ''));
+    if (dateCmp !== 0) return dateCmp;
+    return String(b.creditMemoNumber || '').localeCompare(String(a.creditMemoNumber || ''));
+  });
 }

@@ -134,6 +134,7 @@ import { ManageAdditionalAddressesDialog } from './manage-additional-addresses-d
 import { CustomerRunScheduleCard } from '@/components/operations/customer-run-schedule-card'
 import type { TaggedAddress } from '@/lib/types'
 import type { ResolvedMonthlyFuelSurcharge } from '@/lib/fuel-surcharge-history'
+import { FuelSurchargeHistoryTable } from '@/components/fuel-surcharge-history-table'
 
 interface CompanyProfileProps {
   initialCompany: Lead;
@@ -4557,61 +4558,8 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                     <div className="rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-700">
                       {fuelHistoryError}
                     </div>
-                  ) : fuelHistoryTimeline.length === 0 ? (
-                    <div className="rounded-md border border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
-                      No historical fuel surcharge records found yet.
-                    </div>
                   ) : (
-                    <div className="rounded-md border border-slate-200 overflow-hidden">
-                      <table className="w-full text-xs">
-                        <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                          <tr>
-                            <th className="text-left font-semibold px-3 py-2">Month</th>
-                            <th className="text-left font-semibold px-3 py-2">Rule / Mode</th>
-                            <th className="text-right font-semibold px-3 py-2">Rate</th>
-                            <th className="text-left font-semibold px-3 py-2">Source</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {fuelHistoryTimeline.map(row => (
-                            <tr key={row.monthKey} className="hover:bg-slate-50/60">
-                              <td className="px-3 py-2 font-medium text-slate-900 whitespace-nowrap">
-                                {row.monthLabel}
-                              </td>
-                              <td className="px-3 py-2">
-                                {row.mode === 'mailplus_standard' ? (
-                                  <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200">
-                                    MailPlus Monthly
-                                  </Badge>
-                                ) : row.mode === 'custom' ? (
-                                  <Badge variant="outline" className="text-[10px] bg-blue-50 text-blue-700 border-blue-200">
-                                    Custom Override
-                                  </Badge>
-                                ) : (
-                                  <Badge variant="outline" className="text-[10px] bg-slate-100 text-slate-600 border-slate-200">
-                                    Exempt
-                                  </Badge>
-                                )}
-                              </td>
-                              <td className="px-3 py-2 text-right font-semibold text-slate-900 whitespace-nowrap">
-                                {row.rate !== null ? `${row.rate.toFixed(2)}%` : '—'}
-                              </td>
-                              <td className="px-3 py-2 text-slate-500">
-                                {row.rateSource === 'mailplus_website'
-                                  ? 'mailplus.com.au/surcharges'
-                                  : row.rateSource === 'custom_override'
-                                    ? row.reason || 'Customer Override'
-                                    : row.rateSource === 'invoice_snapshot'
-                                      ? 'Historical Invoice'
-                                      : row.rateSource === 'exempt'
-                                        ? 'Exempt (0%)'
-                                        : 'Website rate unavailable'}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                    <FuelSurchargeHistoryTable timeline={fuelHistoryTimeline} />
                   )}
                 </div>
 

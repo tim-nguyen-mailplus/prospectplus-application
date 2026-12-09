@@ -15,6 +15,7 @@ import { isSpecialCustomer, resolveSpecialCustomerInfo, getSpecialCustomerPrefix
 import { extractCancellationAttachments, getScheduledCancellationFinishInfo, isScheduledCancellationActive } from '@/lib/scheduled-cancellation-helper'
 import { RetentionHistoryCard } from '@/components/customer-success/retention-history-card'
 import { LeadHistoryTab } from '@/components/lead-history-tab'
+import type { CompanyUninvoicedMonthReason, UninvoicedReasonCategory } from '@/lib/company-uninvoiced-months'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, Legend } from 'recharts'
 import Link from 'next/link'
 import {
@@ -174,6 +175,7 @@ import { CallAttemptBadge } from './call-attempt-badge'
 import { Input } from './ui/input'
 import { Textarea } from './ui/textarea'
 import type { ResolvedMonthlyFuelSurcharge } from '@/lib/fuel-surcharge-history'
+import { FuelSurchargeHistoryTable } from '@/components/fuel-surcharge-history-table'
 import { Checkbox } from './ui/checkbox'
 import { Switch } from './ui/switch'
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover'
@@ -2532,6 +2534,10 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [invoices, setInvoices] = useState<any[]>([]);
   const [loadingInvoices, setLoadingInvoices] = useState(false);
   const [invoicesLoaded, setInvoicesLoaded] = useState(false);
+  const [uninvoicedMonths, setUninvoicedMonths] = useState<CompanyUninvoicedMonthReason[]>([]);
+  const [loadingUninvoicedMonths, setLoadingUninvoicedMonths] = useState(false);
+  const [uninvoicedMonthsLoaded, setUninvoicedMonthsLoaded] = useState(false);
+  const [showAllUninvoicedMonths, setShowAllUninvoicedMonths] = useState(false);
   const [debtNotes, setDebtNotes] = useState<any[]>([]);
   const [debtLastContact, setDebtLastContact] = useState<{
     lastContactedAt: string | null;
@@ -4103,6 +4109,41 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
 
     fetchInvoices();
   }, [lead.id, isCompanyProfile, activeTab, invoicesLoaded, compareInvoicesByDateDesc]);
+
+  useEffect(() => {
+    setUninvoicedMonths([]);
+    setUninvoicedMonthsLoaded(false);
+    setShowAllUninvoicedMonths(false);
+  }, [lead.id]);
+
+  useEffect(() => {
+    const fetchUninvoicedMonths = async () => {
+      if (!lead.id || !isCompanyProfile || activeTab !== 'invoices' || uninvoicedMonthsLoaded || !user) return;
+      setLoadingUninvoicedMonths(true);
+      try {
+        const token = await user.getIdToken();
+        const res = await fetch(`/api/companies/${encodeURIComponent(lead.id)}/uninvoiced-months`, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        });
+        if (res.ok) {
+          const data = await res.json();
+          setUninvoicedMonths(Array.isArray(data.uninvoicedMonths) ? data.uninvoicedMonths : []);
+        } else {
+          setUninvoicedMonths([]);
+        }
+        setUninvoicedMonthsLoaded(true);
+      } catch (error) {
+        console.error('Failed to fetch uninvoiced months:', error);
+        setUninvoicedMonths([]);
+      } finally {
+        setLoadingUninvoicedMonths(false);
+      }
+    };
+
+    fetchUninvoicedMonths();
+  }, [lead.id, isCompanyProfile, activeTab, uninvoicedMonthsLoaded, user]);
 
   useEffect(() => {
     const fetchDebtNotes = async () => {
@@ -11858,593 +11899,272 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                 />
               </TabsContent>
 
-              <TabsContent value="invoices" className="flex flex-col gap-6 mt-0">
-                {/* Customer Invoice Template Section (Visible only to Finance, Finance Managers, Admins & SuperAdmins) */}
-                {isCompanyProfile &&
-                  canManageInvoiceTemplates(userProfile, isSuperAdmin, user?.uid) && (
-                    <CustomerInvoiceTemplateSection company={lead} />
-                  )}
+              <TabsContent value="invoices" className="flex flex-col gap-8 mt-0">
+                {/* Zone 1: Billing Overview, Invoices Ledger & Customer Invoice Template */}
+                <section aria-label="Invoices and Billing Overview" className="space-y-4">
+                  <Card className="w-full border-slate-200/80 shadow-xs">
+                    <CardHeader className="pb-3 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <CardTitle className="flex items-center gap-2 text-lg font-bold text-slate-900">
+                          <TrendingUp className="w-5 h-5 text-[#095c7b]" />
+                          Monthly Invoice Values
+                        </CardTitle>
+                        <CardDescription className="text-xs mt-0.5">
+                          Total invoiced value per month for this customer (Paid vs Unpaid)
+                        </CardDescription>
+                      </div>
+                      {monthlyInvoiceData.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200 font-semibold tabular-nums dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800">
+                            <span className="w-2 h-2 rounded-full bg-emerald-500 mr-1.5 inline-block" />
+                            ${totalPaidVal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Paid
+                          </Badge>
+                          {totalUnpaidVal > 0 && (
+                            <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-200 font-semibold tabular-nums dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800">
+                              <span className="w-2 h-2 rounded-full bg-amber-500 mr-1.5 inline-block" />
+                              ${totalUnpaidVal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Unpaid
+                            </Badge>
+                          )}
+                          <Badge variant="outline" className="bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/20 font-semibold tabular-nums dark:bg-[#095c7b]/20 dark:text-teal-300">
+                            ${totalInvoicedVal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Total Invoiced
+                          </Badge>
+                        </div>
+                      )}
+                    </CardHeader>
+                    <CardContent className="pt-6">
+                      {loadingInvoices ? (
+                        <div className="flex flex-col items-center justify-center py-10 text-center">
+                          <Loader className="w-6 h-6 text-primary animate-spin mb-2" />
+                          <p className="text-xs text-muted-foreground">Loading monthly invoice data...</p>
+                        </div>
+                      ) : monthlyInvoiceData.length > 0 ? (
+                        <div className="h-64 w-full">
+                          <ResponsiveContainer width="100%" height="100%">
+                            <BarChart data={monthlyInvoiceData} margin={{ top: 10, right: 20, left: 10, bottom: 20 }}>
+                              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                              <XAxis
+                                dataKey="month"
+                                tickLine={false}
+                                axisLine={{ stroke: '#cbd5e1' }}
+                                tick={{ fontSize: 11, fill: '#64748b' }}
+                                dy={5}
+                              />
+                              <YAxis
+                                tickLine={false}
+                                axisLine={false}
+                                tickFormatter={(v) => `$${v}`}
+                                tick={{ fontSize: 11, fill: '#64748b' }}
+                              />
+                              <RechartsTooltip
+                                content={({ active, payload, label }) => {
+                                  if (active && payload && payload.length) {
+                                    const data = payload[0].payload;
+                                    return (
+                                      <div className="bg-popover p-3 rounded-lg border shadow-md text-xs space-y-1.5 min-w-[170px]">
+                                        <p className="font-bold text-foreground border-b pb-1 mb-1.5">{label}</p>
+                                        <div className="flex justify-between items-center text-emerald-600 font-medium">
+                                          <span className="flex items-center gap-1.5">
+                                            <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                                            Paid ({data.paidCount || 0}):
+                                          </span>
+                                          <span className="font-semibold tabular-nums">${Number(data.paid || 0).toFixed(2)}</span>
+                                        </div>
+                                        <div className="flex justify-between items-center text-amber-600 font-medium">
+                                          <span className="flex items-center gap-1.5">
+                                            <span className="w-2 h-2 rounded-full bg-amber-500" />
+                                            Unpaid ({data.unpaidCount || 0}):
+                                          </span>
+                                          <span className="font-semibold tabular-nums">${Number(data.unpaid || 0).toFixed(2)}</span>
+                                        </div>
+                                        <div className="flex justify-between items-center pt-1 border-t text-foreground font-bold">
+                                          <span>Total ({data.count || 0}):</span>
+                                          <span className="tabular-nums">${Number(data.total || 0).toFixed(2)}</span>
+                                        </div>
+                                      </div>
+                                    );
+                                  }
+                                  return null;
+                                }}
+                              />
+                              <Legend
+                                verticalAlign="top"
+                                align="right"
+                                wrapperStyle={{ paddingBottom: '10px', fontSize: '12px' }}
+                              />
+                              <Bar
+                                dataKey="paid"
+                                name="Paid Invoices"
+                                stackId="a"
+                                fill="#10b981"
+                                maxBarSize={50}
+                              />
+                              <Bar
+                                dataKey="unpaid"
+                                name="Unpaid Invoices"
+                                stackId="a"
+                                fill="#f59e0b"
+                                radius={[4, 4, 0, 0]}
+                                maxBarSize={50}
+                              />
+                            </BarChart>
+                          </ResponsiveContainer>
+                        </div>
+                      ) : (
+                        <div className="flex flex-col items-center justify-center py-10 text-center bg-muted/20 rounded-xl border border-dashed">
+                          <FileText className="w-8 h-8 text-muted-foreground/40 mb-2" />
+                          <p className="text-sm font-semibold text-foreground">No Invoice History</p>
+                          <p className="text-xs text-muted-foreground mt-0.5">No invoice records found to display monthly trends.</p>
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
 
-                {/* Debt Collection Notes & Payment History Card (Visible to Debt/Finance Staff & Linked Franchisee) */}
-                {(() => {
-                  const canViewDebt = Boolean(
-                    canAccessDebtManagement(userProfile, isSuperAdmin) ||
-                    (isFranchiseeRole(userProfile) && canFranchiseeAccessLead(lead, userProfile))
-                  );
-                  if (!canViewDebt) return null;
+                  {isCompanyProfile && !loadingUninvoicedMonths && uninvoicedMonths.length > 0 && (() => {
+                    const visibleUninvoiced = showAllUninvoicedMonths
+                      ? uninvoicedMonths
+                      : uninvoicedMonths.slice(0, 5);
+                    const hiddenCount = Math.max(0, uninvoicedMonths.length - 5);
 
-                  const isFran = isFranchiseeRole(userProfile);
-                  const isStaff = canAccessDebtManagement(userProfile, isSuperAdmin);
+                    const getUninvoicedBadgeClass = (category: UninvoicedReasonCategory) => {
+                      switch (category) {
+                        case 'No Services':
+                          return 'bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700';
+                        case 'Accounts Assistance':
+                          return 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800';
+                        case 'Sales Follow-Up':
+                          return 'bg-sky-50 text-[#095c7b] border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800';
+                        case 'Cancellation Requested':
+                          return 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800';
+                      }
+                    };
 
-                  return (
-                    <Card className="w-full border-amber-200/80 bg-white shadow-xs">
-                      <CardContent className="p-5 sm:p-6 space-y-4">
-                        <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
-                          <div className="flex items-center gap-2">
-                            <span className="p-1.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200">
-                              <PhoneCall className="w-4 h-4" />
-                            </span>
-                            <div>
-                              <div className="flex items-center gap-2">
-                                <h3 className="text-sm font-bold text-slate-800">Debt Collection Notes &amp; Payment History</h3>
-                                {lead.debtStatus && (
-                                  <Badge variant="outline" className={cn(
-                                    "text-[11px] font-semibold",
-                                    lead.debtStatus === 'Payment Promise' || lead.debtStatus === 'Promise to Pay'
-                                      ? "bg-emerald-50 text-emerald-700 border-emerald-300"
-                                      : lead.debtStatus === 'Disputed'
-                                        ? "bg-rose-50 text-rose-700 border-rose-300"
-                                        : "bg-amber-50 text-amber-800 border-amber-300"
-                                  )}>
-                                    {lead.debtStatus}
-                                  </Badge>
-                                )}
-                              </div>
-                              <p className="text-xs text-muted-foreground mt-0.5">
-                                {isFran ? (
-                                  <span className="text-amber-700 font-medium">Read-only view for your linked franchise territory</span>
-                                ) : (
-                                  "Track collection calls, promises to pay, disputes, and payment arrangements."
-                                )}
-                              </p>
-                            </div>
+                    return (
+                      <Card className="w-full border-slate-200/80 shadow-xs">
+                        <CardHeader className="pb-3 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div>
+                            <CardTitle className="flex items-center gap-2 text-lg font-bold text-slate-900">
+                              <FileX className="w-5 h-5 text-amber-600" />
+                              Months Without an Invoice
+                            </CardTitle>
+                            <CardDescription className="text-xs mt-0.5">
+                              Recorded reasons why an invoice was not created for specific billing months
+                            </CardDescription>
                           </div>
-
                           <div className="flex flex-wrap items-center gap-2">
-                            {debtLastContact && (() => {
-                              const rawAt = debtLastContact.lastContactedAt;
-                              const parsedMs = rawAt ? Date.parse(rawAt) : NaN;
-                              const isValidDate = !Number.isNaN(parsedMs);
-                              const daysAgo = isValidDate
-                                ? Math.max(0, Math.floor((Date.now() - parsedMs) / 86_400_000))
-                                : null;
-                              const ageLabel =
-                                daysAgo === null
-                                  ? 'Never contacted'
-                                  : daysAgo === 0
-                                    ? 'Today'
-                                    : daysAgo === 1
-                                      ? '1d ago'
-                                      : `${daysAgo}d ago`;
-                              const toneClass =
-                                daysAgo === null || daysAgo >= 14
-                                  ? 'bg-rose-50 border-rose-200 text-rose-800'
-                                  : daysAgo >= 7
-                                    ? 'bg-amber-50 border-amber-200 text-amber-800'
-                                    : 'bg-slate-50 border-slate-200 text-slate-700';
-                              return (
-                                <div className={cn("text-right text-xs border rounded-md px-2.5 py-1", toneClass)}>
-                                  <span className="font-semibold block">Last Contacted</span>
-                                  <span>
-                                    {ageLabel}
-                                    {isValidDate
-                                      ? ` (${new Date(parsedMs).toLocaleDateString('en-AU', { day: '2-digit', month: 'short' })})`
-                                      : ''}
-                                    {debtLastContact.lastContactedBy?.name
-                                      ? ` • ${debtLastContact.lastContactedBy.name}`
-                                      : ''}
-                                  </span>
-                                </div>
-                              );
-                            })()}
-                            {lead.debtPromiseDate && (
-                              <div className="text-right text-xs bg-emerald-50 border border-emerald-200 rounded-md px-2.5 py-1 text-emerald-800">
-                                <span className="font-semibold block">Promise to Pay</span>
-                                <span>{lead.debtPromiseDate} {lead.debtPromiseAmount ? `($${Number(lead.debtPromiseAmount).toFixed(2)})` : ''}</span>
-                              </div>
-                            )}
-                            {isStaff && (
+                            <Badge
+                              role="status"
+                              aria-atomic="true"
+                              variant="outline"
+                              className="bg-amber-50 text-amber-800 border-amber-200 font-semibold whitespace-nowrap tabular-nums dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800"
+                            >
+                              {uninvoicedMonths.length} {uninvoicedMonths.length === 1 ? 'Month' : 'Months'} Not Invoiced
+                            </Badge>
+                            {hiddenCount > 0 && (
                               <Button
                                 variant="outline"
                                 size="sm"
-                                asChild
-                                className="h-7 text-xs text-[#095c7b] border-[#095c7b]/30 hover:bg-[#095c7b]/5 font-semibold"
+                                onClick={() => setShowAllUninvoicedMonths(!showAllUninvoicedMonths)}
+                                className="h-7 px-2.5 text-xs font-medium gap-1.5"
                               >
-                                <a href={`/admin/debt-management?search=${encodeURIComponent(lead.companyName || lead.id || '')}`} target="_blank" rel="noopener noreferrer">
-                                  <ExternalLink className="w-3.5 h-3.5 mr-1" /> Open Debt Workbench
-                                </a>
+                                {showAllUninvoicedMonths ? (
+                                  <>
+                                    <ChevronUp className="h-3.5 w-3.5" />
+                                    Show Recent 5
+                                  </>
+                                ) : (
+                                  <>
+                                    <ChevronDown className="h-3.5 w-3.5" />
+                                    Show All ({uninvoicedMonths.length})
+                                  </>
+                                )}
                               </Button>
                             )}
                           </div>
-                        </div>
+                        </CardHeader>
+                        <CardContent className="p-0">
+                          <div className="overflow-x-auto">
+                            <Table>
+                              <TableHeader className="bg-slate-50/70">
+                                <TableRow>
+                                  <TableHead className="w-[160px] text-xs font-semibold text-slate-700">Billing Month</TableHead>
+                                  <TableHead className="w-[190px] text-xs font-semibold text-slate-700">Reason</TableHead>
+                                  <TableHead className="text-xs font-semibold text-slate-700">Details &amp; Notes</TableHead>
+                                  <TableHead className="w-[210px] text-xs font-semibold text-slate-700">Recorded By</TableHead>
+                                </TableRow>
+                              </TableHeader>
+                              <TableBody>
+                                {visibleUninvoiced.map((item) => {
+                                  const completedDateStr = item.completedAt
+                                    ? (() => {
+                                        const d = new Date(item.completedAt);
+                                        return Number.isNaN(d.getTime())
+                                          ? null
+                                          : d.toLocaleDateString('en-AU', {
+                                              day: 'numeric',
+                                              month: 'short',
+                                              year: 'numeric',
+                                            });
+                                      })()
+                                    : null;
 
-                        {loadingDebtNotes ? (
-                          <div className="flex items-center justify-center py-6 text-xs text-muted-foreground gap-2">
-                            <span className="w-4 h-4 rounded-full border-2 border-[#095c7b] border-t-transparent animate-spin" />
-                            Loading debt notes...
-                          </div>
-                        ) : debtNotes.length === 0 ? (
-                          <div className="text-center py-6 text-xs text-muted-foreground bg-slate-50/50 rounded-lg border border-dashed border-slate-200">
-                            No debt collection call notes recorded for this customer yet.
-                          </div>
-                        ) : (
-                          <div className="space-y-3 max-h-[360px] overflow-y-auto pr-1">
-                            {debtNotes.map((dn: any) => {
-                              const outcomeColor =
-                                dn.outcome === 'Payment Taken' || dn.outcome === 'Promise to Pay'
-                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
-                                  : dn.outcome === 'Disputed' || dn.outcome === 'Escalated to CS'
-                                    ? 'bg-rose-50 text-rose-700 border-rose-300'
-                                    : 'bg-slate-50 text-slate-700 border-slate-200';
-
-                              return (
-                                <div key={dn.id} className="p-3 bg-slate-50/70 hover:bg-slate-50 rounded-lg border border-slate-200 text-xs space-y-1.5 transition-colors">
-                                  <div className="flex flex-wrap items-center justify-between gap-1.5 text-muted-foreground">
-                                    <div className="flex items-center gap-2">
-                                      <Badge variant="outline" className={cn("text-[10px] font-semibold py-0", outcomeColor)}>
-                                        {dn.outcome || 'Call Note'}
-                                      </Badge>
-                                      <span className="font-medium text-slate-700">{dn.authorName || dn.authorEmail || 'Debt Collector'}</span>
-                                    </div>
-                                    <span className="text-[11px]">
-                                      {dn.createdAt ? new Date(dn.createdAt).toLocaleString('en-AU', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}
-                                    </span>
-                                  </div>
-
-                                  <p className="text-slate-800 whitespace-pre-wrap leading-relaxed">{dn.note}</p>
-
-                                  {(dn.promiseToPayDate || dn.promisedAmount || dn.nextCallbackDate) && (
-                                    <div className="flex flex-wrap gap-2 pt-1 border-t border-slate-200/60 text-[11px]">
-                                      {dn.promiseToPayDate && (
-                                        <span className="inline-flex items-center gap-1 font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                                          Promised Date: {dn.promiseToPayDate} {dn.promisedAmount ? `($${Number(dn.promisedAmount).toFixed(2)})` : ''}
-                                        </span>
-                                      )}
-                                      {dn.nextCallbackDate && (
-                                        <span className="inline-flex items-center gap-1 font-medium text-sky-700 bg-sky-50 px-2 py-0.5 rounded border border-sky-200">
-                                          Follow-up Callback: {dn.nextCallbackDate}
-                                        </span>
-                                      )}
-                                    </div>
-                                  )}
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </CardContent>
-                    </Card>
-                  );
-                })()}
-
-                {/* Invoicing, Fee & Surcharge Settings */}
-                <Card className="w-full">
-                  <CardContent className="p-5 sm:p-6">
-                    <div className="space-y-4">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                          <Receipt className="w-4 h-4 text-[#095c7b]" />
-                          Invoicing &amp; Fee Rules
-                        </span>
-                        {canManageInvoicingRules ? (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={handleOpenEditInvoicingRules}
-                            className="h-7 text-xs text-[#095c7b] border-[#095c7b]/30 hover:bg-[#095c7b]/5 font-semibold"
-                          >
-                            <Edit className="w-3.5 h-3.5 mr-1" /> Edit Fee Settings
-                          </Button>
-                        ) : (
-                          <Badge variant="outline" className="text-[10px] bg-slate-50 text-slate-500 border-slate-200 gap-1 font-normal">
-                            <LockIcon className="w-2.5 h-2.5 text-slate-400" /> Admin &amp; Finance Managed
-                          </Badge>
-                        )}
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
-                        <DetailItem
-                          icon={ShieldAlert}
-                          label="Account Admin Fee Not Applicable"
-                          value={
-                            lead.accountAdminFeeNotApplicable?.toLowerCase() === 'yes'
-                              ? 'Yes (Fee Exempt)'
-                              : 'No (Fee Applicable)'
-                          }
-                          actionIcon={canManageInvoicingRules ? Edit : undefined}
-                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
-                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
-                        />
-                        <DetailItem
-                          icon={CalendarIcon}
-                          label="Customer Invoice Terms"
-                          value={lead.customerInvoiceTerms || 'Net 15 Days (Default)'}
-                          actionIcon={canManageInvoicingRules ? Edit : undefined}
-                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
-                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
-                        />
-                        <DetailItem
-                          icon={CalendarIcon}
-                          label="Invoice Terms"
-                          value={lead.invoiceTerms || '-'}
-                          actionIcon={canManageInvoicingRules ? Edit : undefined}
-                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
-                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
-                        />
-                        <DetailItem
-                          icon={Flame}
-                          label="Service Fuel Surcharge"
-                          value={
-                            lead.serviceFuelSurcharge?.toLowerCase() === 'no'
-                              ? 'No (Exempt)'
-                              : 'Yes (Applied)'
-                          }
-                          actionIcon={canManageInvoicingRules ? Edit : undefined}
-                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
-                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
-                        />
-                        <DetailItem
-                          icon={Percent}
-                          label="Fuel Surcharge Rate"
-                          value={
-                            lead.serviceFuelSurcharge?.toLowerCase() === 'no'
-                              ? '0% (Exempt)'
-                              : (lead.fixedFuelSurcharge === true || (lead.fixedFuelSurcharge !== false && lead.serviceFuelSurchargeValue !== undefined && lead.serviceFuelSurchargeValue !== null && String(lead.serviceFuelSurchargeValue).trim() !== '')) &&
-                                lead.serviceFuelSurchargeValue !== undefined &&
-                                lead.serviceFuelSurchargeValue !== null &&
-                                String(lead.serviceFuelSurchargeValue).trim() !== ''
-                                ? `${String(lead.serviceFuelSurchargeValue).replace('%', '')}% (Fixed Rate)`
-                                : 'MailPlus Monthly Default'
-                          }
-                          actionIcon={canManageInvoicingRules ? Edit : undefined}
-                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
-                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
-                        />
-                        <DetailItem
-                          icon={LockIcon}
-                          label="Fixed Fuel Surcharge"
-                          value={
-                            lead.serviceFuelSurcharge?.toLowerCase() === 'no'
-                              ? 'No (Exempt)'
-                              : lead.fixedFuelSurcharge === true || (lead.fixedFuelSurcharge !== false && lead.serviceFuelSurchargeValue !== undefined && lead.serviceFuelSurchargeValue !== null && String(lead.serviceFuelSurchargeValue).trim() !== '')
-                                ? 'Yes (Fixed — Not updated from website)'
-                                : 'No (Follows monthly website rate)'
-                          }
-                          actionIcon={canManageInvoicingRules ? Edit : undefined}
-                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
-                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
-                        />
-                        <DetailItem
-                          icon={Hash}
-                          label="MAAP Bank Account No."
-                          value={lead.maapBankAcctNo || (lead as any)?.maap_bank_acct_no || (lead as any)?.maapBankAccountNo || '-'}
-                          copyable={Boolean(lead.maapBankAcctNo || (lead as any)?.maap_bank_acct_no || (lead as any)?.maapBankAccountNo)}
-                          actionIcon={canManageInvoicingRules ? Edit : undefined}
-                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
-                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
-                        />
-                        <DetailItem
-                          icon={FileText}
-                          label="Customer PO#"
-                          value={lead.customerPO || lead.customerPo || lead.poNumber || (lead as any)?.purchaseOrderNumber || '-'}
-                          copyable={Boolean(lead.customerPO || lead.customerPo || lead.poNumber || (lead as any)?.purchaseOrderNumber)}
-                          actionIcon={canManageInvoicingRules ? Edit : undefined}
-                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
-                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
-                        />
-                        <DetailItem
-                          icon={Globe}
-                          label="Portal Invoice Submission"
-                          value={
-                            lead.requiresPortalInvoiceSubmission
-                              ? lead.invoicePortalUrl
-                                ? (
-                                  <a
-                                    href={
-                                      /^(https?:\/\/)/i.test(lead.invoicePortalUrl.trim())
-                                        ? lead.invoicePortalUrl.trim()
-                                        : `https://${lead.invoicePortalUrl.trim()}`
-                                    }
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 text-[#095c7b] hover:underline font-medium break-all"
-                                  >
-                                    <span>Required — Open Portal</span>
-                                    <ExternalLink className="w-3 h-3 shrink-0" />
-                                  </a>
-                                )
-                                : 'Required (No link added)'
-                              : 'No (Standard Email)'
-                          }
-                          copyable={Boolean(lead.invoicePortalUrl)}
-                          actionIcon={canManageInvoicingRules ? Edit : undefined}
-                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
-                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
-                        />
-                        <DetailItem
-                          icon={Mail}
-                          label="Invoice Method"
-                          value={lead.invoiceMethod || '-'}
-                          actionIcon={canManageInvoicingRules ? Edit : undefined}
-                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
-                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
-                        />
-                        <DetailItem
-                          icon={FileText}
-                          label="Invoice Consolidation Method"
-                          value={lead.invoiceConsolidationMethod || '-'}
-                          actionIcon={canManageInvoicingRules ? Edit : undefined}
-                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
-                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
-                        />
-                        <DetailItem
-                          icon={CheckSquare}
-                          label="Update Invoice Date"
-                          value={lead.updateInvoiceDate ? 'Yes' : 'No'}
-                          actionIcon={canManageInvoicingRules ? Edit : undefined}
-                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
-                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
-                        />
-                        <DetailItem
-                          icon={Mail}
-                          label="Invoice By Email"
-                          value={lead.invoiceByEmail ? 'Yes' : 'No'}
-                          actionIcon={canManageInvoicingRules ? Edit : undefined}
-                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
-                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
-                        />
-                        <DetailItem
-                          icon={CheckSquare}
-                          label="Exclude From Batch Printing"
-                          value={lead.excludeFromBatchPrinting ? 'Yes' : 'No'}
-                          actionIcon={canManageInvoicingRules ? Edit : undefined}
-                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
-                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
-                        />
-                        <DetailItem
-                          icon={CheckSquare}
-                          label="Exclude From Debtor Campaign"
-                          value={lead.excludeFromDebtorCampaign ? 'Yes' : 'No'}
-                          actionIcon={canManageInvoicingRules ? Edit : undefined}
-                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
-                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
-                        />
-                        <DetailItem
-                          icon={CheckSquare}
-                          label="Consolidated Invoices"
-                          value={lead.consolidatedInvoices ? 'Yes' : 'No'}
-                          actionIcon={canManageInvoicingRules ? Edit : undefined}
-                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
-                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
-                        />
-                        <DetailItem
-                          icon={CheckSquare}
-                          label="National Accounts"
-                          value={lead.nationalAccounts ? 'Yes' : 'No'}
-                          actionIcon={canManageInvoicingRules ? Edit : undefined}
-                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
-                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
-                        />
-                        <DetailItem
-                          icon={CheckSquare}
-                          label="Use HO's Name"
-                          value={lead.useHosName ? 'Yes' : 'No'}
-                          actionIcon={canManageInvoicingRules ? Edit : undefined}
-                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
-                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
-                        />
-                        {isCompanyProfile && (
-                          <DetailItem
-                            icon={User}
-                            label="Debt Management Assigned"
-                            value={lead.debtManagementAssigned || 'Unassigned'}
-                          />
-                        )}
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-
-                {/* Fuel Surcharge History Card */}
-                <Card className="border-slate-200/80 shadow-xs">
-                  <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between space-y-0">
-                    <CardTitle className="flex items-center gap-2 text-base font-bold text-slate-900">
-                      <Flame className="w-4 h-4 text-[#095c7b]" />
-                      Fuel Surcharge History
-                      <Badge variant="secondary" className="ml-1 bg-slate-100 text-slate-700 font-bold text-xs px-2 py-0">
-                        {fuelHistoryTimeline.length}
-                      </Badge>
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="pt-5">
-                    {fuelHistoryLoading ? (
-                      <p className="text-xs text-muted-foreground text-center py-4">Loading fuel surcharge history...</p>
-                    ) : fuelHistoryError ? (
-                      <p className="text-xs text-red-600 text-center py-4">{fuelHistoryError}</p>
-                    ) : fuelHistoryTimeline.length === 0 ? (
-                      <p className="text-sm text-muted-foreground text-center py-4">No fuel surcharge history recorded.</p>
-                    ) : (
-                      <div className="rounded-md border border-slate-200 overflow-hidden">
-                        <table className="w-full text-xs">
-                          <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                            <tr>
-                              <th className="text-left font-semibold px-3 py-2">Month</th>
-                              <th className="text-left font-semibold px-3 py-2">Rule / Mode</th>
-                              <th className="text-right font-semibold px-3 py-2">Rate</th>
-                              <th className="text-left font-semibold px-3 py-2">Source</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-100">
-                            {fuelHistoryTimeline.map((row) => (
-                              <tr key={row.monthKey} className="hover:bg-slate-50/60">
-                                <td className="px-3 py-2 font-medium text-slate-900 whitespace-nowrap">
-                                  {row.monthLabel}
-                                </td>
-                                <td className="px-3 py-2">
-                                  {row.mode === 'mailplus_standard' ? (
-                                    <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200">
-                                      MailPlus Monthly
-                                    </Badge>
-                                  ) : row.mode === 'custom' ? (
-                                    <Badge variant="outline" className="text-[10px] bg-blue-50 text-blue-700 border-blue-200">
-                                      Custom Override
-                                    </Badge>
-                                  ) : (
-                                    <Badge variant="outline" className="text-[10px] bg-slate-100 text-slate-600 border-slate-200">
-                                      Exempt
-                                    </Badge>
-                                  )}
-                                </td>
-                                <td className="px-3 py-2 text-right font-semibold text-slate-900 whitespace-nowrap">
-                                  {row.rate !== null ? `${row.rate.toFixed(2)}%` : '—'}
-                                </td>
-                                <td className="px-3 py-2 text-slate-500">
-                                  {row.rateSource === 'mailplus_website'
-                                    ? 'mailplus.com.au/surcharges'
-                                    : row.rateSource === 'custom_override'
-                                      ? row.reason || 'Customer Override'
-                                      : row.rateSource === 'invoice_snapshot'
-                                        ? 'Historical Invoice'
-                                        : row.rateSource === 'exempt'
-                                          ? 'Exempt (0%)'
-                                          : 'Website rate unavailable'}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
-
-                <Card className="w-full">
-                  <CardHeader className="pb-3 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <CardTitle className="flex items-center gap-2 text-lg font-bold">
-                        <TrendingUp className="w-5 h-5 text-[#095c7b]" />
-                        Monthly Invoice Values
-                      </CardTitle>
-                      <CardDescription className="text-xs mt-0.5">
-                        Total invoiced value per month for this customer (Paid vs Unpaid)
-                      </CardDescription>
-                    </div>
-                    {monthlyInvoiceData.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200 font-semibold dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800">
-                          <span className="w-2 h-2 rounded-full bg-emerald-500 mr-1.5 inline-block" />
-                          ${totalPaidVal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Paid
-                        </Badge>
-                        {totalUnpaidVal > 0 && (
-                          <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-200 font-semibold dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800">
-                            <span className="w-2 h-2 rounded-full bg-amber-500 mr-1.5 inline-block" />
-                            ${totalUnpaidVal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Unpaid
-                          </Badge>
-                        )}
-                        <Badge variant="outline" className="bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/20 font-semibold dark:bg-[#095c7b]/20 dark:text-teal-300">
-                          ${totalInvoicedVal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Total Invoiced
-                        </Badge>
-                      </div>
-                    )}
-                  </CardHeader>
-                  <CardContent className="pt-6">
-                    {loadingInvoices ? (
-                      <div className="flex flex-col items-center justify-center py-10 text-center">
-                        <Loader className="w-6 h-6 text-primary animate-spin mb-2" />
-                        <p className="text-xs text-muted-foreground">Loading monthly invoice data...</p>
-                      </div>
-                    ) : monthlyInvoiceData.length > 0 ? (
-                      <div className="h-64 w-full">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <BarChart data={monthlyInvoiceData} margin={{ top: 10, right: 20, left: 10, bottom: 20 }}>
-                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                            <XAxis
-                              dataKey="month"
-                              tickLine={false}
-                              axisLine={{ stroke: '#cbd5e1' }}
-                              tick={{ fontSize: 11, fill: '#64748b' }}
-                              dy={5}
-                            />
-                            <YAxis
-                              tickLine={false}
-                              axisLine={false}
-                              tickFormatter={(v) => `$${v}`}
-                              tick={{ fontSize: 11, fill: '#64748b' }}
-                            />
-                            <RechartsTooltip
-                              content={({ active, payload, label }) => {
-                                if (active && payload && payload.length) {
-                                  const data = payload[0].payload;
                                   return (
-                                    <div className="bg-popover p-3 rounded-lg border shadow-md text-xs space-y-1.5 min-w-[170px]">
-                                      <p className="font-bold text-foreground border-b pb-1 mb-1.5">{label}</p>
-                                      <div className="flex justify-between items-center text-emerald-600 font-medium">
-                                        <span className="flex items-center gap-1.5">
-                                          <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                                          Paid ({data.paidCount || 0}):
-                                        </span>
-                                        <span className="font-semibold">${Number(data.paid || 0).toFixed(2)}</span>
-                                      </div>
-                                      <div className="flex justify-between items-center text-amber-600 font-medium">
-                                        <span className="flex items-center gap-1.5">
-                                          <span className="w-2 h-2 rounded-full bg-amber-500" />
-                                          Unpaid ({data.unpaidCount || 0}):
-                                        </span>
-                                        <span className="font-semibold">${Number(data.unpaid || 0).toFixed(2)}</span>
-                                      </div>
-                                      <div className="flex justify-between items-center pt-1 border-t text-foreground font-bold">
-                                        <span>Total ({data.count || 0}):</span>
-                                        <span>${Number(data.total || 0).toFixed(2)}</span>
-                                      </div>
-                                    </div>
+                                    <TableRow key={item.billingMonth} className="hover:bg-slate-50/60">
+                                      <TableCell className="align-top py-3 font-medium text-slate-900 whitespace-nowrap">
+                                        {item.billingMonthLabel}
+                                      </TableCell>
+                                      <TableCell className="align-top py-3">
+                                        <div className="flex flex-col items-start gap-1">
+                                          <Badge
+                                            variant="outline"
+                                            className={`whitespace-nowrap font-semibold text-xs ${getUninvoicedBadgeClass(item.reasonCategory)}`}
+                                          >
+                                            {item.reasonCategory}
+                                          </Badge>
+                                          {item.otherInvoiceTypes.length > 0 && (
+                                            <span className="text-[11px] text-slate-500 whitespace-nowrap">
+                                              Other invoice: {item.otherInvoiceTypes.join(', ')}
+                                            </span>
+                                          )}
+                                        </div>
+                                      </TableCell>
+                                      <TableCell className="align-top py-3 text-sm text-slate-700">
+                                        <p className="font-medium text-slate-800">{item.reasonDetail}</p>
+                                        {item.notes && (
+                                          <p className="text-xs text-slate-500 mt-1">{item.notes}</p>
+                                        )}
+                                        {item.reasonCategory === 'Cancellation Requested' && (item.cancellationTheme || item.cancellationDate) && (
+                                          <p className="text-xs text-rose-600/90 mt-1">
+                                            {[
+                                              item.cancellationTheme ? `Theme: ${item.cancellationTheme}` : null,
+                                              item.cancellationDate ? `Effective: ${item.cancellationDate}` : null,
+                                            ]
+                                              .filter(Boolean)
+                                              .join(' · ')}
+                                          </p>
+                                        )}
+                                      </TableCell>
+                                      <TableCell className="align-top py-3 text-xs text-slate-600">
+                                        <div className="font-medium text-slate-800">
+                                          {item.submittedByName || 'Franchisee'}
+                                        </div>
+                                        {(item.franchiseeName || completedDateStr) && (
+                                          <div className="text-slate-500 mt-0.5">
+                                            {[item.franchiseeName, completedDateStr].filter(Boolean).join(' · ')}
+                                          </div>
+                                        )}
+                                      </TableCell>
+                                    </TableRow>
                                   );
-                                }
-                                return null;
-                              }}
-                            />
-                            <Legend
-                              verticalAlign="top"
-                              align="right"
-                              wrapperStyle={{ paddingBottom: '10px', fontSize: '12px' }}
-                            />
-                            <Bar
-                              dataKey="paid"
-                              name="Paid Invoices"
-                              stackId="a"
-                              fill="#10b981"
-                              maxBarSize={50}
-                            />
-                            <Bar
-                              dataKey="unpaid"
-                              name="Unpaid Invoices"
-                              stackId="a"
-                              fill="#f59e0b"
-                              radius={[4, 4, 0, 0]}
-                              maxBarSize={50}
-                            />
-                          </BarChart>
-                        </ResponsiveContainer>
-                      </div>
-                    ) : (
-                      <div className="flex flex-col items-center justify-center py-10 text-center bg-muted/20 rounded-xl border border-dashed">
-                        <FileText className="w-8 h-8 text-muted-foreground/40 mb-2" />
-                        <p className="text-sm font-semibold text-foreground">No Invoice History</p>
-                        <p className="text-xs text-muted-foreground mt-0.5">No invoice records found to display monthly trends.</p>
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
+                                })}
+                              </TableBody>
+                            </Table>
+                          </div>
+                        </CardContent>
+                      </Card>
+                    );
+                  })()}
 
-                <Card>
+                  <Card className="w-full border-slate-200/80 shadow-xs">
                   <CardHeader className="pb-4 border-b flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                     <div>
                       <CardTitle className="flex items-center gap-2 text-xl font-bold">
@@ -13045,6 +12765,437 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                     )}
                   </CardContent>
                 </Card>
+
+                  {/* Customer Invoice Template Section (Visible only to Finance, Finance Managers, Admins & SuperAdmins) */}
+                  {isCompanyProfile &&
+                    canManageInvoiceTemplates(userProfile, isSuperAdmin, user?.uid) && (
+                      <CustomerInvoiceTemplateSection company={lead} />
+                    )}
+                </section>
+
+                {/* Zone 2: Debt Collection Notes & Payment History (Visible to Debt/Finance Staff & Linked Franchisee) */}
+                {(() => {
+                  const canViewDebt = Boolean(
+                    canAccessDebtManagement(userProfile, isSuperAdmin) ||
+                    (isFranchiseeRole(userProfile) && canFranchiseeAccessLead(lead, userProfile))
+                  );
+                  if (!canViewDebt) return null;
+
+                  const isFran = isFranchiseeRole(userProfile);
+                  const isStaff = canAccessDebtManagement(userProfile, isSuperAdmin);
+
+                  return (
+                    <section aria-label="Debt Collection and Payment History">
+                      <Card className="w-full border-slate-200/80 bg-white shadow-xs">
+                        <CardHeader className="pb-3 border-b border-slate-100 flex flex-row flex-wrap items-center justify-between gap-3 space-y-0">
+                          <div className="flex items-center gap-2.5">
+                            <span className="p-1.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200">
+                              <PhoneCall className="w-4 h-4" />
+                            </span>
+                            <div>
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <CardTitle className="text-base font-bold text-slate-900">
+                                  Debt Collection Notes &amp; Payment History
+                                </CardTitle>
+                                {lead.debtStatus && (
+                                  <Badge variant="outline" className={cn(
+                                    "text-[11px] font-semibold",
+                                    lead.debtStatus === 'Payment Promise' || lead.debtStatus === 'Promise to Pay'
+                                      ? "bg-emerald-50 text-emerald-700 border-emerald-300"
+                                      : lead.debtStatus === 'Disputed'
+                                        ? "bg-rose-50 text-rose-700 border-rose-300"
+                                        : "bg-amber-50 text-amber-800 border-amber-300"
+                                  )}>
+                                    {lead.debtStatus}
+                                  </Badge>
+                                )}
+                              </div>
+                              <CardDescription className="text-xs mt-0.5">
+                                {isFran ? (
+                                  <span className="text-amber-700 font-medium">Read-only view for your linked franchise territory</span>
+                                ) : (
+                                  "Track collection calls, promises to pay, disputes, and payment arrangements."
+                                )}
+                              </CardDescription>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            {debtLastContact && (() => {
+                              const rawAt = debtLastContact.lastContactedAt;
+                              const parsedMs = rawAt ? Date.parse(rawAt) : NaN;
+                              const isValidDate = !Number.isNaN(parsedMs);
+                              const daysAgo = isValidDate
+                                ? Math.max(0, Math.floor((Date.now() - parsedMs) / 86_400_000))
+                                : null;
+                              const ageLabel =
+                                daysAgo === null
+                                  ? 'Never contacted'
+                                  : daysAgo === 0
+                                    ? 'Today'
+                                    : daysAgo === 1
+                                      ? '1d ago'
+                                      : `${daysAgo}d ago`;
+                              const toneClass =
+                                daysAgo === null || daysAgo >= 14
+                                  ? 'bg-rose-50 border-rose-200 text-rose-800'
+                                  : daysAgo >= 7
+                                    ? 'bg-amber-50 border-amber-200 text-amber-800'
+                                    : 'bg-slate-50 border-slate-200 text-slate-700';
+                              return (
+                                <div className={cn("text-right text-xs border rounded-md px-2.5 py-1", toneClass)}>
+                                  <span className="font-semibold block">Last Contacted</span>
+                                  <span>
+                                    {ageLabel}
+                                    {isValidDate
+                                      ? ` (${new Date(parsedMs).toLocaleDateString('en-AU', { day: '2-digit', month: 'short' })})`
+                                      : ''}
+                                    {debtLastContact.lastContactedBy?.name
+                                      ? ` • ${debtLastContact.lastContactedBy.name}`
+                                      : ''}
+                                  </span>
+                                </div>
+                              );
+                            })()}
+                            {lead.debtPromiseDate && (
+                              <div className="text-right text-xs bg-emerald-50 border border-emerald-200 rounded-md px-2.5 py-1 text-emerald-800 tabular-nums">
+                                <span className="font-semibold block">Promise to Pay</span>
+                                <span>{lead.debtPromiseDate} {lead.debtPromiseAmount ? `($${Number(lead.debtPromiseAmount).toFixed(2)})` : ''}</span>
+                              </div>
+                            )}
+                            {isStaff && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                asChild
+                                className="h-8 text-xs text-[#095c7b] border-[#095c7b]/30 hover:bg-[#095c7b]/5 font-semibold"
+                              >
+                                <a href={`/admin/debt-management?search=${encodeURIComponent(lead.companyName || lead.id || '')}`} target="_blank" rel="noopener noreferrer">
+                                  <ExternalLink className="w-3.5 h-3.5 mr-1" /> Open Debt Workbench
+                                </a>
+                              </Button>
+                            )}
+                          </div>
+                        </CardHeader>
+                        <CardContent className="pt-5">
+                          {loadingDebtNotes ? (
+                            <div className="flex items-center justify-center py-6 text-xs text-muted-foreground gap-2">
+                              <span className="w-4 h-4 rounded-full border-2 border-[#095c7b] border-t-transparent animate-spin" />
+                              Loading debt notes...
+                            </div>
+                          ) : debtNotes.length === 0 ? (
+                            <div className="text-center py-6 text-xs text-muted-foreground bg-slate-50/50 rounded-lg border border-dashed border-slate-200">
+                              No debt collection call notes recorded for this customer yet.
+                            </div>
+                          ) : (
+                            <div className="space-y-3 max-h-[360px] overflow-y-auto pr-1">
+                              {debtNotes.map((dn: any) => {
+                                const outcomeColor =
+                                  dn.outcome === 'Payment Taken' || dn.outcome === 'Promise to Pay'
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                                    : dn.outcome === 'Disputed' || dn.outcome === 'Escalated to CS'
+                                      ? 'bg-rose-50 text-rose-700 border-rose-300'
+                                      : 'bg-slate-50 text-slate-700 border-slate-200';
+
+                                return (
+                                  <div key={dn.id} className="p-3 bg-slate-50/70 hover:bg-slate-50 rounded-lg border border-slate-200 text-xs space-y-1.5 transition-colors">
+                                    <div className="flex flex-wrap items-center justify-between gap-1.5 text-muted-foreground">
+                                      <div className="flex items-center gap-2">
+                                        <Badge variant="outline" className={cn("text-[10px] font-semibold py-0", outcomeColor)}>
+                                          {dn.outcome || 'Call Note'}
+                                        </Badge>
+                                        <span className="font-medium text-slate-700">{dn.authorName || dn.authorEmail || 'Debt Collector'}</span>
+                                      </div>
+                                      <span className="text-[11px] tabular-nums">
+                                        {dn.createdAt ? new Date(dn.createdAt).toLocaleString('en-AU', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}
+                                      </span>
+                                    </div>
+
+                                    <p className="text-slate-800 whitespace-pre-wrap leading-relaxed">{dn.note}</p>
+
+                                    {(dn.promiseToPayDate || dn.promisedAmount || dn.nextCallbackDate) && (
+                                      <div className="flex flex-wrap gap-2 pt-1 border-t border-slate-200/60 text-[11px]">
+                                        {dn.promiseToPayDate && (
+                                          <span className="inline-flex items-center gap-1 font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 tabular-nums">
+                                            Promised Date: {dn.promiseToPayDate} {dn.promisedAmount ? `($${Number(dn.promisedAmount).toFixed(2)})` : ''}
+                                          </span>
+                                        )}
+                                        {dn.nextCallbackDate && (
+                                          <span className="inline-flex items-center gap-1 font-medium text-sky-700 bg-sky-50 px-2 py-0.5 rounded border border-sky-200 tabular-nums">
+                                            Follow-up Callback: {dn.nextCallbackDate}
+                                          </span>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </CardContent>
+                      </Card>
+                    </section>
+                  );
+                })()}
+
+                {/* Zone 3: Billing Configuration & Surcharge History */}
+                <section aria-label="Billing Rules and Surcharge History" className="space-y-4">
+                  {/* Invoicing, Fee & Surcharge Settings */}
+                  <Card className="w-full border-slate-200/80 shadow-xs">
+                    <CardHeader className="pb-3 border-b border-slate-100 flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+                      <CardTitle className="flex items-center gap-2 text-base font-bold text-slate-900">
+                        <Receipt className="w-4 h-4 text-[#095c7b]" />
+                        Invoicing &amp; Fee Rules
+                      </CardTitle>
+                      {canManageInvoicingRules ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={handleOpenEditInvoicingRules}
+                          className="h-8 text-xs text-[#095c7b] border-[#095c7b]/30 hover:bg-[#095c7b]/5 font-semibold"
+                        >
+                          <Edit className="w-3.5 h-3.5 mr-1" /> Edit Fee Settings
+                        </Button>
+                      ) : (
+                        <Badge variant="outline" className="text-[10px] bg-slate-50 text-slate-500 border-slate-200 gap-1 font-normal">
+                          <LockIcon className="w-2.5 h-2.5 text-slate-400" /> Admin &amp; Finance Managed
+                        </Badge>
+                      )}
+                    </CardHeader>
+                    <CardContent className="pt-5 space-y-5">
+                      {/* Terms, Fees & Account Identifiers */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
+                        <DetailItem
+                          icon={ShieldAlert}
+                          label="Account Admin Fee Not Applicable"
+                          value={
+                            lead.accountAdminFeeNotApplicable?.toLowerCase() === 'yes'
+                              ? 'Yes (Fee Exempt)'
+                              : 'No (Fee Applicable)'
+                          }
+                          actionIcon={canManageInvoicingRules ? Edit : undefined}
+                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                        />
+                        <DetailItem
+                          icon={CalendarIcon}
+                          label="Customer Invoice Terms"
+                          value={lead.customerInvoiceTerms || 'Net 15 Days (Default)'}
+                          actionIcon={canManageInvoicingRules ? Edit : undefined}
+                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                        />
+                        <DetailItem
+                          icon={CalendarIcon}
+                          label="Invoice Terms"
+                          value={lead.invoiceTerms || '-'}
+                          actionIcon={canManageInvoicingRules ? Edit : undefined}
+                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                        />
+                        <DetailItem
+                          icon={Hash}
+                          label="MAAP Bank Account No."
+                          value={lead.maapBankAcctNo || (lead as any)?.maap_bank_acct_no || (lead as any)?.maapBankAccountNo || '-'}
+                          copyable={Boolean(lead.maapBankAcctNo || (lead as any)?.maap_bank_acct_no || (lead as any)?.maapBankAccountNo)}
+                          actionIcon={canManageInvoicingRules ? Edit : undefined}
+                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                        />
+                        <DetailItem
+                          icon={FileText}
+                          label="Customer PO#"
+                          value={lead.customerPO || lead.customerPo || lead.poNumber || (lead as any)?.purchaseOrderNumber || '-'}
+                          copyable={Boolean(lead.customerPO || lead.customerPo || lead.poNumber || (lead as any)?.purchaseOrderNumber)}
+                          actionIcon={canManageInvoicingRules ? Edit : undefined}
+                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                        />
+                        {isCompanyProfile && (
+                          <DetailItem
+                            icon={User}
+                            label="Debt Management Assigned"
+                            value={lead.debtManagementAssigned || 'Unassigned'}
+                          />
+                        )}
+                      </div>
+
+                      {/* Fuel Surcharge Rules */}
+                      <div className="pt-4 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
+                        <DetailItem
+                          icon={Flame}
+                          label="Service Fuel Surcharge"
+                          value={
+                            lead.serviceFuelSurcharge?.toLowerCase() === 'no'
+                              ? 'No (Exempt)'
+                              : 'Yes (Applied)'
+                          }
+                          actionIcon={canManageInvoicingRules ? Edit : undefined}
+                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                        />
+                        <DetailItem
+                          icon={Percent}
+                          label="Fuel Surcharge Rate"
+                          value={
+                            lead.serviceFuelSurcharge?.toLowerCase() === 'no'
+                              ? '0% (Exempt)'
+                              : (lead.fixedFuelSurcharge === true || (lead.fixedFuelSurcharge !== false && lead.serviceFuelSurchargeValue !== undefined && lead.serviceFuelSurchargeValue !== null && String(lead.serviceFuelSurchargeValue).trim() !== '')) &&
+                                lead.serviceFuelSurchargeValue !== undefined &&
+                                lead.serviceFuelSurchargeValue !== null &&
+                                String(lead.serviceFuelSurchargeValue).trim() !== ''
+                                ? `${String(lead.serviceFuelSurchargeValue).replace('%', '')}% (Fixed Rate)`
+                                : 'MailPlus Monthly Default'
+                          }
+                          actionIcon={canManageInvoicingRules ? Edit : undefined}
+                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                        />
+                        <DetailItem
+                          icon={LockIcon}
+                          label="Fixed Fuel Surcharge"
+                          value={
+                            lead.serviceFuelSurcharge?.toLowerCase() === 'no'
+                              ? 'No (Exempt)'
+                              : lead.fixedFuelSurcharge === true || (lead.fixedFuelSurcharge !== false && lead.serviceFuelSurchargeValue !== undefined && lead.serviceFuelSurchargeValue !== null && String(lead.serviceFuelSurchargeValue).trim() !== '')
+                                ? 'Yes (Fixed — Not updated from website)'
+                                : 'No (Follows monthly website rate)'
+                          }
+                          actionIcon={canManageInvoicingRules ? Edit : undefined}
+                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                        />
+                      </div>
+
+                      {/* Delivery, Portal & Consolidation Flags */}
+                      <div className="pt-4 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
+                        <DetailItem
+                          icon={Globe}
+                          label="Portal Invoice Submission"
+                          value={
+                            lead.requiresPortalInvoiceSubmission
+                              ? lead.invoicePortalUrl
+                                ? (
+                                  <a
+                                    href={
+                                      /^(https?:\/\/)/i.test(lead.invoicePortalUrl.trim())
+                                        ? lead.invoicePortalUrl.trim()
+                                        : `https://${lead.invoicePortalUrl.trim()}`
+                                    }
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 text-[#095c7b] hover:underline font-medium break-all"
+                                  >
+                                    <span>Required — Open Portal</span>
+                                    <ExternalLink className="w-3 h-3 shrink-0" />
+                                  </a>
+                                )
+                                : 'Required (No link added)'
+                              : 'No (Standard Email)'
+                          }
+                          copyable={Boolean(lead.invoicePortalUrl)}
+                          actionIcon={canManageInvoicingRules ? Edit : undefined}
+                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                        />
+                        <DetailItem
+                          icon={Mail}
+                          label="Invoice Method"
+                          value={lead.invoiceMethod || '-'}
+                          actionIcon={canManageInvoicingRules ? Edit : undefined}
+                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                        />
+                        <DetailItem
+                          icon={FileText}
+                          label="Invoice Consolidation Method"
+                          value={lead.invoiceConsolidationMethod || '-'}
+                          actionIcon={canManageInvoicingRules ? Edit : undefined}
+                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                        />
+                        <DetailItem
+                          icon={CheckSquare}
+                          label="Update Invoice Date"
+                          value={lead.updateInvoiceDate ? 'Yes' : 'No'}
+                          actionIcon={canManageInvoicingRules ? Edit : undefined}
+                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                        />
+                        <DetailItem
+                          icon={Mail}
+                          label="Invoice By Email"
+                          value={lead.invoiceByEmail ? 'Yes' : 'No'}
+                          actionIcon={canManageInvoicingRules ? Edit : undefined}
+                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                        />
+                        <DetailItem
+                          icon={CheckSquare}
+                          label="Exclude From Batch Printing"
+                          value={lead.excludeFromBatchPrinting ? 'Yes' : 'No'}
+                          actionIcon={canManageInvoicingRules ? Edit : undefined}
+                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                        />
+                        <DetailItem
+                          icon={CheckSquare}
+                          label="Exclude From Debtor Campaign"
+                          value={lead.excludeFromDebtorCampaign ? 'Yes' : 'No'}
+                          actionIcon={canManageInvoicingRules ? Edit : undefined}
+                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                        />
+                        <DetailItem
+                          icon={CheckSquare}
+                          label="Consolidated Invoices"
+                          value={lead.consolidatedInvoices ? 'Yes' : 'No'}
+                          actionIcon={canManageInvoicingRules ? Edit : undefined}
+                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                        />
+                        <DetailItem
+                          icon={CheckSquare}
+                          label="National Accounts"
+                          value={lead.nationalAccounts ? 'Yes' : 'No'}
+                          actionIcon={canManageInvoicingRules ? Edit : undefined}
+                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                        />
+                        <DetailItem
+                          icon={CheckSquare}
+                          label="Use HO's Name"
+                          value={lead.useHosName ? 'Yes' : 'No'}
+                          actionIcon={canManageInvoicingRules ? Edit : undefined}
+                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                        />
+                      </div>
+                    </CardContent>
+                  </Card>
+
+                  {/* Fuel Surcharge History Card */}
+                  <Card className="border-slate-200/80 shadow-xs">
+                    <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between space-y-0">
+                      <CardTitle className="flex items-center gap-2 text-base font-bold text-slate-900">
+                        <Flame className="w-4 h-4 text-[#095c7b]" />
+                        Fuel Surcharge History
+                        <Badge variant="secondary" className="ml-1 bg-slate-100 text-slate-700 font-bold text-xs px-2 py-0 tabular-nums">
+                          {fuelHistoryTimeline.length}
+                        </Badge>
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent className="pt-5">
+                      {fuelHistoryLoading ? (
+                        <p className="text-xs text-muted-foreground text-center py-4">Loading fuel surcharge history...</p>
+                      ) : fuelHistoryError ? (
+                        <p className="text-xs text-red-600 text-center py-4">{fuelHistoryError}</p>
+                      ) : (
+                        <FuelSurchargeHistoryTable timeline={fuelHistoryTimeline} />
+                      )}
+                    </CardContent>
+                  </Card>
+                </section>
               </TabsContent>
 
               {(pendingCancellationRequest || (resolvedCancellation && (resolvedCancellation.isLost || resolvedCancellation.isScheduled))) && (

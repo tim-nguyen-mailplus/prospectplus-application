@@ -35,6 +35,8 @@ import {
   LinkedDebtAccountRef,
   CompanyInvoicingRules,
   CustomerPaymentStats,
+  DebtPaymentRecord,
+  DebtCreditMemoRecord,
   formatCurrency,
 } from '@/lib/debt-management-types';
 import { evaluateContactVerification } from '@/lib/debt-management/contact-verification';
@@ -97,6 +99,9 @@ import {
   Copy,
   TrendingUp,
   CalendarDays,
+  Search,
+  X,
+  Filter,
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { DebtCancellationDialog } from './debt-cancellation-dialog';
@@ -273,6 +278,10 @@ export function DebtActionWorkbench({
   const [hasMoreHistory, setHasMoreHistory] = useState<boolean>(false);
   const [historyLimit, setHistoryLimit] = useState<number>(30);
   const [visibleHistoryCount, setVisibleHistoryCount] = useState<number>(25);
+  const [historyPage, setHistoryPage] = useState<number>(1);
+  const [historyAuthorFilter, setHistoryAuthorFilter] = useState<string>('all');
+  const [historyDateFrom, setHistoryDateFrom] = useState<string>('');
+  const [historyDateTo, setHistoryDateTo] = useState<string>('');
   const [historyGroupBy, setHistoryGroupBy] = useState<'date' | 'user' | 'customer'>('date');
   const [historySourceFilter, setHistorySourceFilter] = useState<'all' | 'debt_note' | 'company_note' | 'activity'>('all');
   const [selectedUserGroup, setSelectedUserGroup] = useState<string | null>(null);
@@ -280,11 +289,31 @@ export function DebtActionWorkbench({
   const [userGroupSortDir, setUserGroupSortDir] = useState<'desc' | 'asc'>('desc');
   const [customerGroupSortDir, setCustomerGroupSortDir] = useState<'desc' | 'asc'>('desc');
 
+  // Call Logs Filters & Pagination
+  const [callAuthorFilter, setCallAuthorFilter] = useState<string>('all');
+  const [callDateFrom, setCallDateFrom] = useState<string>('');
+  const [callDateTo, setCallDateTo] = useState<string>('');
+  const [callPage, setCallPage] = useState<number>(1);
+
   // Invoicing & Fee Rules + Payment Terms & History
   const [invoicingRules, setInvoicingRules] = useState<CompanyInvoicingRules | null>(null);
   const [paymentStats, setPaymentStats] = useState<CustomerPaymentStats | null>(null);
+  const [paymentRecords, setPaymentRecords] = useState<DebtPaymentRecord[]>([]);
+  const [creditMemoRecords, setCreditMemoRecords] = useState<DebtCreditMemoRecord[]>([]);
   const [isLoadingPaymentStats, setIsLoadingPaymentStats] = useState<boolean>(true);
   const [showAllPaidInvoices, setShowAllPaidInvoices] = useState<boolean>(false);
+  const [showAllPayments, setShowAllPayments] = useState<boolean>(false);
+  const [showAllCreditMemos, setShowAllCreditMemos] = useState<boolean>(false);
+
+  // Terms (6m) & Payments/Credit Memos Filters
+  const [termsInvoiceQuery, setTermsInvoiceQuery] = useState<string>('');
+  const [termsDateFrom, setTermsDateFrom] = useState<string>('');
+  const [termsDateTo, setTermsDateTo] = useState<string>('');
+  const [payInvoiceQuery, setPayInvoiceQuery] = useState<string>('');
+  const [payCreditMemoQuery, setPayCreditMemoQuery] = useState<string>('');
+  const [payDateFrom, setPayDateFrom] = useState<string>('');
+  const [payDateTo, setPayDateTo] = useState<string>('');
+  const [payRecordTypeFilter, setPayRecordTypeFilter] = useState<'all' | 'payments' | 'credit_memos'>('all');
 
   // Call Activities & Telephony Transcripts
   const [callActivities, setCallActivities] = useState<any[]>([]);
@@ -325,6 +354,7 @@ export function DebtActionWorkbench({
   // Overdue Invoices Sorting (Default: 'date' + 'asc' = oldest first)
   const [invoiceSortKey, setInvoiceSortKey] = useState<'date' | 'amount'>('date');
   const [invoiceSortDir, setInvoiceSortDir] = useState<'asc' | 'desc'>('asc');
+  const [showWithinTermsInvoices, setShowWithinTermsInvoices] = useState<boolean>(false);
 
   // Phone, Linked Contacts & Open Tickets States
   const [resolvedPhone, setResolvedPhone] = useState<string>('');
@@ -431,6 +461,12 @@ export function DebtActionWorkbench({
           if (d.company.paymentStats) {
             setPaymentStats(d.company.paymentStats);
           }
+          if (Array.isArray(d.company.paymentRecords)) {
+            setPaymentRecords(d.company.paymentRecords);
+          }
+          if (Array.isArray(d.company.creditMemoRecords)) {
+            setCreditMemoRecords(d.company.creditMemoRecords);
+          }
         }
       }
     } catch (err) {
@@ -456,7 +492,29 @@ export function DebtActionWorkbench({
       setSelectedCustomerGroup(null);
       setVisibleHistoryCount(25);
       setHistoryLimit(30);
+      setHistoryPage(1);
+      setHistoryAuthorFilter('all');
+      setHistoryDateFrom('');
+      setHistoryDateTo('');
+      setHistorySourceFilter('all');
+      setCallAuthorFilter('all');
+      setCallDateFrom('');
+      setCallDateTo('');
+      setCallPage(1);
       setShowAllPaidInvoices(false);
+      setShowWithinTermsInvoices(false);
+      setPaymentRecords([]);
+      setCreditMemoRecords([]);
+      setShowAllPayments(false);
+      setShowAllCreditMemos(false);
+      setTermsInvoiceQuery('');
+      setTermsDateFrom('');
+      setTermsDateTo('');
+      setPayInvoiceQuery('');
+      setPayCreditMemoQuery('');
+      setPayDateFrom('');
+      setPayDateTo('');
+      setPayRecordTypeFilter('all');
       setPostCallContactPrompt('none');
       setContactVerificationMeta({
         contactsLastVerifiedAt: account.contactsLastVerifiedAt || null,
@@ -761,10 +819,71 @@ export function DebtActionWorkbench({
     }
   };
 
-  // Sorted Overdue Invoices: default oldest first, with user sorting by date or amount
+  const withinTermsInvoices = useMemo(
+    () => account?.withinTermsInvoices || [],
+    [account?.withinTermsInvoices]
+  );
+
+  const filteredPreviousInvoices = useMemo(() => {
+    const list = paymentStats?.previousInvoices || [];
+    const invQ = termsInvoiceQuery.trim().toLowerCase().replace(/^#/, '');
+    if (!invQ && !termsDateFrom && !termsDateTo) return list;
+    return list.filter((inv) => {
+      if (invQ) {
+        const docId = String(inv.invoiceDocumentID || inv.id || '').toLowerCase().replace(/^#/, '');
+        if (!docId.includes(invQ)) return false;
+      }
+      const cmpDate = inv.paidDate || inv.invoiceDate || '';
+      if (termsDateFrom && (!cmpDate || cmpDate < termsDateFrom)) return false;
+      if (termsDateTo && (!cmpDate || cmpDate > termsDateTo)) return false;
+      return true;
+    });
+  }, [paymentStats?.previousInvoices, termsInvoiceQuery, termsDateFrom, termsDateTo]);
+
+  const filteredPaymentRecords = useMemo(() => {
+    if (payRecordTypeFilter === 'credit_memos') return [];
+    const cmQ = payCreditMemoQuery.trim().toLowerCase().replace(/^#/, '');
+    if (cmQ) return [];
+    const invQ = payInvoiceQuery.trim().toLowerCase().replace(/^#/, '');
+    if (!invQ && !payDateFrom && !payDateTo) return paymentRecords;
+    return paymentRecords.filter((p) => {
+      if (invQ) {
+        const invNum = String(p.invoiceDocumentNumber || '').toLowerCase().replace(/^#/, '');
+        const payNum = String(p.paymentNumber || '').toLowerCase().replace(/^#/, '');
+        if (!invNum.includes(invQ) && !payNum.includes(invQ)) return false;
+      }
+      const d = p.paymentDate || '';
+      if (payDateFrom && (!d || d < payDateFrom)) return false;
+      if (payDateTo && (!d || d > payDateTo)) return false;
+      return true;
+    });
+  }, [paymentRecords, payInvoiceQuery, payCreditMemoQuery, payDateFrom, payDateTo, payRecordTypeFilter]);
+
+  const filteredCreditMemoRecords = useMemo(() => {
+    if (payRecordTypeFilter === 'payments') return [];
+    const invQ = payInvoiceQuery.trim().toLowerCase().replace(/^#/, '');
+    const cmQ = payCreditMemoQuery.trim().toLowerCase().replace(/^#/, '');
+    if (!invQ && !cmQ && !payDateFrom && !payDateTo) return creditMemoRecords;
+    return creditMemoRecords.filter((cm) => {
+      if (invQ) {
+        const invNum = String(cm.invoiceDocumentNumber || '').toLowerCase().replace(/^#/, '');
+        if (!invNum.includes(invQ)) return false;
+      }
+      if (cmQ) {
+        const cmNum = String(cm.creditMemoNumber || cm.creditMemoInternalId || '').toLowerCase().replace(/^#/, '');
+        if (!cmNum.includes(cmQ)) return false;
+      }
+      const d = cm.creditDate || '';
+      if (payDateFrom && (!d || d < payDateFrom)) return false;
+      if (payDateTo && (!d || d > payDateTo)) return false;
+      return true;
+    });
+  }, [creditMemoRecords, payInvoiceQuery, payCreditMemoQuery, payDateFrom, payDateTo, payRecordTypeFilter]);
+
+  // Sorted Overdue Invoices (with optional within-terms unpaid invoices, filtered out by default)
   const sortedInvoices = useMemo(() => {
-    if (!account?.invoices) return [];
-    const list = [...account.invoices];
+    const overdue = account?.invoices || [];
+    const list = showWithinTermsInvoices ? [...overdue, ...withinTermsInvoices] : [...overdue];
     list.sort((a, b) => {
       if (invoiceSortKey === 'date') {
         const dateA = a.invoiceDate || a.dueDate || '';
@@ -786,18 +905,82 @@ export function DebtActionWorkbench({
       return 0;
     });
     return list;
-  }, [account?.invoices, invoiceSortKey, invoiceSortDir]);
+  }, [account?.invoices, withinTermsInvoices, showWithinTermsInvoices, invoiceSortKey, invoiceSortDir]);
+
+  const HISTORY_PAGE_SIZE = 8;
+  const CALL_PAGE_SIZE = 5;
+
+  const toLocalYmd = (isoOrDate?: string | null): string => {
+    if (!isoOrDate) return '';
+    const d = new Date(isoOrDate);
+    if (!isNaN(d.getTime())) {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+    return String(isoOrDate).slice(0, 10);
+  };
+
+  const historyAuthorOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of timelineItems) {
+      const name = (item.authorName || 'System').trim();
+      if (name) set.add(name);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [timelineItems]);
 
   // Filtered & grouped History timeline
   const filteredTimeline = useMemo(() => {
-    const items =
-      historySourceFilter === 'all'
-        ? timelineItems
-        : timelineItems.filter((item) => item.source === historySourceFilter);
+    const items = timelineItems.filter((item) => {
+      if (historySourceFilter !== 'all' && item.source !== historySourceFilter) return false;
+      if (historyAuthorFilter !== 'all') {
+        const author = (item.authorName || 'System').trim() || 'System';
+        if (author !== historyAuthorFilter) return false;
+      }
+      if (historyDateFrom || historyDateTo) {
+        const itemDate = toLocalYmd(item.createdAt);
+        if (historyDateFrom && (!itemDate || itemDate < historyDateFrom)) return false;
+        if (historyDateTo && (!itemDate || itemDate > historyDateTo)) return false;
+      }
+      return true;
+    });
     return [...items].sort(
       (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
-  }, [timelineItems, historySourceFilter]);
+  }, [timelineItems, historySourceFilter, historyAuthorFilter, historyDateFrom, historyDateTo]);
+
+  const callAuthorOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const call of callActivities) {
+      const name = (call.author || 'You').trim();
+      if (name) set.add(name);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [callActivities]);
+
+  const filteredCallActivities = useMemo(() => {
+    return callActivities.filter((call) => {
+      if (callAuthorFilter !== 'all') {
+        const author = (call.author || 'You').trim() || 'You';
+        if (author !== callAuthorFilter) return false;
+      }
+      if (callDateFrom || callDateTo) {
+        const callDate = toLocalYmd(call.date);
+        if (callDateFrom && (!callDate || callDate < callDateFrom)) return false;
+        if (callDateTo && (!callDate || callDate > callDateTo)) return false;
+      }
+      return true;
+    });
+  }, [callActivities, callAuthorFilter, callDateFrom, callDateTo]);
+
+  const totalCallPages = Math.max(1, Math.ceil(filteredCallActivities.length / CALL_PAGE_SIZE));
+  const safeCallPage = Math.min(callPage, totalCallPages);
+  const paginatedCallActivities = useMemo(() => {
+    const start = (safeCallPage - 1) * CALL_PAGE_SIZE;
+    return filteredCallActivities.slice(start, start + CALL_PAGE_SIZE);
+  }, [filteredCallActivities, safeCallPage]);
 
   const groupedTimelineByDate = useMemo(() => {
     const groups: Array<{ dateKey: string; dateLabel: string; items: TimelineHistoryItem[] }> = [];
@@ -926,26 +1109,43 @@ export function DebtActionWorkbench({
     return groupedTimelineByCustomer.find((g) => g.items.length > 0) || groupedTimelineByCustomer[0];
   }, [groupedTimelineByCustomer, selectedCustomerGroup]);
 
-  const visibleDateGroups = useMemo(() => {
-    let remaining = visibleHistoryCount;
-    const sliced: typeof groupedTimelineByDate = [];
-    for (const g of groupedTimelineByDate) {
-      if (remaining <= 0) break;
-      if (g.items.length <= remaining) {
-        sliced.push(g);
-        remaining -= g.items.length;
-      } else {
-        sliced.push({ ...g, items: g.items.slice(0, remaining) });
-        remaining = 0;
-      }
-    }
-    return sliced;
-  }, [groupedTimelineByDate, visibleHistoryCount]);
+  const totalHistoryPages = Math.max(1, Math.ceil(filteredTimeline.length / HISTORY_PAGE_SIZE));
+  const safeHistoryPage = Math.min(historyPage, totalHistoryPages);
 
-  const handleShowMoreHistory = async () => {
-    const nextVisible = visibleHistoryCount + 25;
-    setVisibleHistoryCount(nextVisible);
-    if (nextVisible >= filteredTimeline.length && hasMoreHistory && historyLimit < 200 && account?.companyId) {
+  const visibleDateGroups = useMemo(() => {
+    const start = (safeHistoryPage - 1) * HISTORY_PAGE_SIZE;
+    const pageItems = filteredTimeline.slice(start, start + HISTORY_PAGE_SIZE);
+    const groups: Array<{ dateKey: string; dateLabel: string; items: TimelineHistoryItem[] }> = [];
+    const map = new Map<string, TimelineHistoryItem[]>();
+    const todayStr = new Date().toLocaleDateString('en-AU', { dateStyle: 'medium' });
+    const yesterdayDate = new Date();
+    yesterdayDate.setDate(yesterdayDate.getDate() - 1);
+    const yesterdayStr = yesterdayDate.toLocaleDateString('en-AU', { dateStyle: 'medium' });
+
+    for (const item of pageItems) {
+      const d = new Date(item.createdAt);
+      const key = isNaN(d.getTime())
+        ? 'Unknown Date'
+        : d.toLocaleDateString('en-AU', { dateStyle: 'medium' });
+      const arr = map.get(key) || [];
+      arr.push(item);
+      map.set(key, arr);
+    }
+
+    for (const [dateKey, items] of map.entries()) {
+      const dateLabel =
+        dateKey === todayStr
+          ? `Today · ${dateKey}`
+          : dateKey === yesterdayStr
+            ? `Yesterday · ${dateKey}`
+            : dateKey;
+      groups.push({ dateKey, dateLabel, items });
+    }
+    return groups;
+  }, [filteredTimeline, safeHistoryPage]);
+
+  const handleLoadOlderHistory = async () => {
+    if (hasMoreHistory && historyLimit < 200 && account?.companyId) {
       const nextLimit = Math.min(200, historyLimit + 60);
       setHistoryLimit(nextLimit);
       await fetchNotes(account.companyId, {
@@ -1868,7 +2068,7 @@ export function DebtActionWorkbench({
         {/* LEFT COLUMN: TABBED CUSTOMER & BILLING COCKPIT (5 COLS) */}
         <div className="xl:col-span-5 bg-white rounded-3xl border border-slate-200/90 p-5 sm:p-6 shadow-sm">
           <Tabs value={leftTab} onValueChange={setLeftTab} className="w-full">
-            <TabsList className="grid grid-cols-4 bg-slate-100 p-1 rounded-2xl border border-slate-200/80 mb-5">
+            <TabsList className="grid grid-cols-2 sm:grid-cols-5 bg-slate-100 p-1 rounded-2xl border border-slate-200/80 mb-5 gap-1 sm:gap-0">
               <TabsTrigger
                 value="overdue"
                 className="rounded-xl py-2 px-1.5 text-[11px] font-bold transition-all data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1.5 cursor-pointer"
@@ -1895,6 +2095,12 @@ export function DebtActionWorkbench({
                 className="rounded-xl py-2 px-1.5 text-[11px] font-bold transition-all data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1 cursor-pointer"
               >
                 <span>Terms (6m)</span>
+              </TabsTrigger>
+              <TabsTrigger
+                value="payments_credits"
+                className="col-span-2 sm:col-span-1 rounded-xl py-2 px-1.5 text-[11px] font-bold transition-all data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1 cursor-pointer"
+              >
+                <span>Payments ({paymentRecords.length + creditMemoRecords.length})</span>
               </TabsTrigger>
             </TabsList>
 
@@ -2343,6 +2549,34 @@ export function DebtActionWorkbench({
                       )}
                     </button>
                   </div>
+
+                  {withinTermsInvoices.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowWithinTermsInvoices((prev) => !prev)}
+                      className={cn(
+                        'px-2.5 py-1.5 text-[11px] font-bold rounded-xl border transition-all flex items-center gap-1.5 cursor-pointer',
+                        showWithinTermsInvoices
+                          ? 'bg-sky-50 text-sky-800 border-sky-300 shadow-2xs'
+                          : 'bg-white text-slate-600 border-slate-200 hover:text-slate-900 hover:bg-slate-50'
+                      )}
+                      title={
+                        showWithinTermsInvoices
+                          ? 'Hide unpaid invoices still within payment terms'
+                          : 'Include unpaid invoices still within payment terms'
+                      }
+                    >
+                      <span>{showWithinTermsInvoices ? 'Showing' : 'Show'} Within Terms</span>
+                      <span
+                        className={cn(
+                          'px-1.5 py-0.2 rounded text-[10px] tabular-nums',
+                          showWithinTermsInvoices ? 'bg-sky-200/70 text-sky-900' : 'bg-slate-100 text-slate-700'
+                        )}
+                      >
+                        {withinTermsInvoices.length}
+                      </span>
+                    </button>
+                  )}
                 </div>
 
                 {/* Dense Selectable Overdue Ledger Table (Flat Swiss Grid) */}
@@ -2354,12 +2588,12 @@ export function DebtActionWorkbench({
                           <input
                             type="checkbox"
                             checked={
-                              sortedInvoices.length > 0 &&
-                              selectedInvoiceIdsForEmail.length === sortedInvoices.length
+                              (account?.invoices?.length || 0) > 0 &&
+                              selectedInvoiceIdsForEmail.length === (account?.invoices?.length || 0)
                             }
                             onChange={(e) =>
                               setSelectedInvoiceIdsForEmail(
-                                e.target.checked ? sortedInvoices.map((i) => i.id) : []
+                                e.target.checked ? (account?.invoices || []).map((i) => i.id) : []
                               )
                             }
                             className="w-3.5 h-3.5 rounded border-slate-300 text-[#095c7b] focus:ring-[#095c7b] cursor-pointer"
@@ -2388,6 +2622,7 @@ export function DebtActionWorkbench({
                               <input
                                 type="checkbox"
                                 checked={isInvSelected}
+                                disabled={Boolean(inv.isWithinTerms)}
                                 onChange={() =>
                                   setSelectedInvoiceIdsForEmail((prev) =>
                                     prev.includes(inv.id)
@@ -2395,32 +2630,62 @@ export function DebtActionWorkbench({
                                       : [...prev, inv.id]
                                   )
                                 }
-                                className="w-3.5 h-3.5 rounded border-slate-300 text-[#095c7b] focus:ring-[#095c7b] cursor-pointer"
+                                className={cn(
+                                  'w-3.5 h-3.5 rounded border-slate-300 text-[#095c7b] focus:ring-[#095c7b]',
+                                  inv.isWithinTerms ? 'opacity-35 cursor-not-allowed' : 'cursor-pointer'
+                                )}
+                                title={
+                                  inv.isWithinTerms
+                                    ? 'Within payment terms (excluded from overdue invoice emails)'
+                                    : `Select invoice ${inv.invoiceDocumentID}`
+                                }
                                 aria-label={`Select invoice ${inv.invoiceDocumentID}`}
                               />
                             </td>
                             <td className="py-2.5 px-2">
-                              <button
-                                type="button"
-                                onClick={() => handleViewInvoice(inv)}
-                                className="font-mono font-bold text-slate-900 hover:text-[#095c7b] hover:underline tabular-nums cursor-pointer inline-flex items-center gap-1"
-                                title="View invoice details"
-                              >
-                                <span>{inv.invoiceDocumentID}</span>
-                              </button>
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <button
+                                  type="button"
+                                  onClick={() => handleViewInvoice(inv)}
+                                  className="font-mono font-bold text-slate-900 hover:text-[#095c7b] hover:underline tabular-nums cursor-pointer inline-flex items-center gap-1"
+                                  title="View invoice details"
+                                >
+                                  <span>{inv.invoiceDocumentID}</span>
+                                </button>
+                                {inv.isWithinTerms && (
+                                  <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-bold bg-sky-50 text-sky-700 border border-sky-200">
+                                    Within Terms
+                                  </span>
+                                )}
+                              </div>
                               {inv.invoiceDate && (
                                 <div className="text-[10px] text-slate-400 tabular-nums">
                                   Inv {inv.invoiceDate}
                                 </div>
                               )}
                             </td>
-                            <td className="py-2.5 px-2 font-medium text-rose-700 tabular-nums whitespace-nowrap">
-                              {inv.dueDate}
+                            <td
+                              className={cn(
+                                'py-2.5 px-2 font-medium tabular-nums whitespace-nowrap',
+                                inv.isWithinTerms ? 'text-slate-700' : 'text-rose-700'
+                              )}
+                            >
+                              {inv.dueDate || '-'}
                             </td>
                             <td className="py-2.5 px-2 text-center">
-                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200 tabular-nums">
-                                {inv.daysOverdue}d
-                              </span>
+                              {inv.isWithinTerms ? (
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-sky-50 text-sky-700 border border-sky-200 tabular-nums whitespace-nowrap">
+                                  {inv.daysOverdue < 0
+                                    ? `Due in ${Math.abs(inv.daysOverdue)}d`
+                                    : inv.daysOverdue === 0
+                                      ? 'Due Today'
+                                      : 'Within Terms'}
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200 tabular-nums">
+                                  {inv.daysOverdue}d
+                                </span>
+                              )}
                             </td>
                             <td className="py-2.5 px-2 text-right font-mono font-bold text-slate-900 tabular-nums whitespace-nowrap">
                               {formatCurrency(inv.invoiceTotal)}
@@ -2822,75 +3087,528 @@ export function DebtActionWorkbench({
                         No previous paid invoices recorded for this customer yet.
                       </div>
                     ) : (
-                      <div className="space-y-2">
-                        <div className="overflow-x-auto rounded-xl border border-slate-200">
-                          <table className="w-full text-left border-collapse text-xs">
-                            <thead>
-                              <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
-                                <th className="py-2 px-3">Invoice #</th>
-                                <th className="py-2 px-2">Issued</th>
-                                <th className="py-2 px-2">Paid</th>
-                                <th className="py-2 px-2 text-right">Amount</th>
-                                <th className="py-2 px-3 text-right">Days to Pay</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100">
-                              {(showAllPaidInvoices
-                                ? paymentStats.previousInvoices
-                                : paymentStats.previousInvoices.slice(0, 6)
-                              ).map((inv) => {
-                                const termsDays = paymentStats.configuredTermsDays ?? 15;
-                                const days = inv.daysToPay;
-                                const badgeTone =
-                                  days === null
-                                    ? 'bg-slate-100 text-slate-600 border-slate-200'
-                                    : days <= termsDays
-                                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                      : days <= termsDays + 14
-                                        ? 'bg-amber-50 text-amber-800 border-amber-200'
-                                        : 'bg-rose-50 text-rose-700 border-rose-200';
-                                return (
-                                  <tr key={inv.id} className="hover:bg-slate-50/70">
-                                    <td className="py-2 px-3 font-mono font-semibold text-slate-800 tabular-nums">
-                                      {inv.invoiceDocumentID}
-                                    </td>
-                                    <td className="py-2 px-2 text-slate-500 tabular-nums whitespace-nowrap">
-                                      {inv.invoiceDate || '-'}
-                                    </td>
-                                    <td className="py-2 px-2 text-slate-600 tabular-nums whitespace-nowrap">
-                                      {inv.paidDate || '-'}
-                                    </td>
-                                    <td className="py-2 px-2 text-right font-mono font-semibold text-slate-800 tabular-nums">
-                                      {formatCurrency(inv.invoiceTotal)}
-                                    </td>
-                                    <td className="py-2 px-3 text-right">
-                                      <span
-                                        className={cn(
-                                          'inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold border tabular-nums',
-                                          badgeTone
-                                        )}
-                                      >
-                                        {days !== null ? `${days}d` : 'Paid'}
-                                      </span>
-                                    </td>
-                                  </tr>
-                                );
-                              })}
-                            </tbody>
-                          </table>
+                      <div className="space-y-2.5">
+                        {/* Filter Bar for Previous Paid Invoices */}
+                        <div className="p-3 rounded-2xl bg-slate-50/90 border border-slate-200/80 space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+                              <Filter className="w-3.5 h-3.5 text-[#095c7b]" />
+                              <span>Filter Paid Invoices</span>
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <span className="text-[11px] text-slate-500 tabular-nums">
+                                Showing <strong className="text-slate-700">{filteredPreviousInvoices.length}</strong> of {paymentStats.previousInvoices.length}
+                              </span>
+                              {(termsInvoiceQuery || termsDateFrom || termsDateTo) && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setTermsInvoiceQuery('');
+                                    setTermsDateFrom('');
+                                    setTermsDateTo('');
+                                  }}
+                                  className="text-[11px] font-semibold text-[#095c7b] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <X className="w-3 h-3" />
+                                  <span>Clear</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <div className="space-y-1">
+                              <Label className="text-[11px] font-semibold text-slate-600">Invoice #</Label>
+                              <div className="relative">
+                                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                <Input
+                                  value={termsInvoiceQuery}
+                                  onChange={(e) => setTermsInvoiceQuery(e.target.value)}
+                                  placeholder="e.g. INV-1234"
+                                  className="h-9 pl-8 pr-7 text-xs bg-white border-slate-200 rounded-xl"
+                                />
+                                {termsInvoiceQuery && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setTermsInvoiceQuery('')}
+                                    aria-label="Clear invoice filter"
+                                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-[11px] font-semibold text-slate-600">Date From</Label>
+                              <DatePicker
+                                value={termsDateFrom}
+                                onChange={(_d, str) => setTermsDateFrom(str)}
+                                placeholder="DD/MM/YYYY"
+                                inputClassName="bg-white text-xs border-slate-200 rounded-xl h-9 shadow-2xs"
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-[11px] font-semibold text-slate-600">Date To</Label>
+                              <DatePicker
+                                value={termsDateTo}
+                                onChange={(_d, str) => setTermsDateTo(str)}
+                                placeholder="DD/MM/YYYY"
+                                inputClassName="bg-white text-xs border-slate-200 rounded-xl h-9 shadow-2xs"
+                              />
+                            </div>
+                          </div>
                         </div>
-                        {paymentStats.previousInvoices.length > 6 && (
-                          <Button
+
+                        {filteredPreviousInvoices.length === 0 ? (
+                          <div className="p-5 rounded-xl border border-dashed border-slate-200 text-center space-y-2">
+                            <p className="text-xs font-medium text-slate-600">
+                              No paid invoices match your current filters.
+                            </p>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                setTermsInvoiceQuery('');
+                                setTermsDateFrom('');
+                                setTermsDateTo('');
+                              }}
+                              className="h-7 text-xs rounded-lg cursor-pointer"
+                            >
+                              Clear filters
+                            </Button>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="overflow-x-auto rounded-xl border border-slate-200">
+                              <table className="w-full text-left border-collapse text-xs">
+                                <thead>
+                                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
+                                    <th className="py-2 px-3">Invoice #</th>
+                                    <th className="py-2 px-2">Issued</th>
+                                    <th className="py-2 px-2">Paid</th>
+                                    <th className="py-2 px-2 text-right">Amount</th>
+                                    <th className="py-2 px-3 text-right">Days to Pay</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100">
+                                  {(showAllPaidInvoices
+                                    ? filteredPreviousInvoices
+                                    : filteredPreviousInvoices.slice(0, 6)
+                                  ).map((inv) => {
+                                    const termsDays = paymentStats.configuredTermsDays ?? 15;
+                                    const days = inv.daysToPay;
+                                    const badgeTone =
+                                      days === null
+                                        ? 'bg-slate-100 text-slate-600 border-slate-200'
+                                        : days <= termsDays
+                                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                          : days <= termsDays + 14
+                                            ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                            : 'bg-rose-50 text-rose-700 border-rose-200';
+                                    return (
+                                      <tr key={inv.id} className="hover:bg-slate-50/70">
+                                        <td className="py-2 px-3 font-mono font-semibold text-slate-800 tabular-nums">
+                                          {inv.invoiceDocumentID}
+                                        </td>
+                                        <td className="py-2 px-2 text-slate-500 tabular-nums whitespace-nowrap">
+                                          {inv.invoiceDate || '-'}
+                                        </td>
+                                        <td className="py-2 px-2 text-slate-600 tabular-nums whitespace-nowrap">
+                                          {inv.paidDate || '-'}
+                                        </td>
+                                        <td className="py-2 px-2 text-right font-mono font-semibold text-slate-800 tabular-nums">
+                                          {formatCurrency(inv.invoiceTotal)}
+                                        </td>
+                                        <td className="py-2 px-3 text-right">
+                                          <span
+                                            className={cn(
+                                              'inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold border tabular-nums',
+                                              badgeTone
+                                            )}
+                                          >
+                                            {days !== null ? `${days}d` : 'Paid'}
+                                          </span>
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+                            {filteredPreviousInvoices.length > 6 && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setShowAllPaidInvoices((prev) => !prev)}
+                                className="w-full h-7 text-xs text-[#095c7b] hover:bg-slate-100 cursor-pointer"
+                              >
+                                {showAllPaidInvoices
+                                  ? 'Show fewer invoices'
+                                  : `Show all ${filteredPreviousInvoices.length} matching invoices`}
+                              </Button>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            </TabsContent>
+
+            {/* LEFT TAB 5: PAYMENTS & CREDIT MEMOS */}
+            <TabsContent value="payments_credits" className="mt-0 space-y-5">
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                      <Receipt className="w-4 h-4 text-[#095c7b]" />
+                      <span>Payments &amp; Credit Memos</span>
+                    </h3>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Recorded customer payments and applied credit memos
+                    </p>
+                  </div>
+                </div>
+
+                {isLoadingPaymentStats ? (
+                  <div className="space-y-3 py-1" aria-busy="true" aria-label="Loading payments and credit memos">
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {[1, 2].map((i) => (
+                        <div key={i} className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 animate-pulse space-y-2">
+                          <div className="h-3 w-20 bg-slate-200 rounded" />
+                          <div className="h-5 w-16 bg-slate-200 rounded" />
+                        </div>
+                      ))}
+                    </div>
+                    <div className="h-28 w-full bg-slate-50 border border-slate-200/80 rounded-xl animate-pulse" />
+                  </div>
+                ) : (
+                  <>
+                    {/* Filter Bar for Payments & Credit Memos */}
+                    <div className="p-3.5 rounded-2xl bg-slate-50/90 border border-slate-200/80 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5 mr-1">
+                            <Filter className="w-3.5 h-3.5 text-[#095c7b]" />
+                            <span>Filter</span>
+                          </span>
+                          {(
+                            [
+                              { id: 'all', label: 'All' },
+                              { id: 'payments', label: `Payments (${paymentRecords.length})` },
+                              { id: 'credit_memos', label: `Credit Memos (${creditMemoRecords.length})` },
+                            ] as const
+                          ).map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setPayRecordTypeFilter(opt.id)}
+                              className={cn(
+                                'px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap',
+                                payRecordTypeFilter === opt.id
+                                  ? 'bg-[#095c7b] text-white shadow-2xs'
+                                  : 'bg-white text-slate-600 border border-slate-200 hover:text-slate-900'
+                              )}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                        {(payInvoiceQuery || payCreditMemoQuery || payDateFrom || payDateTo || payRecordTypeFilter !== 'all') && (
+                          <button
                             type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setShowAllPaidInvoices((prev) => !prev)}
-                            className="w-full h-7 text-xs text-[#095c7b] hover:bg-slate-100 cursor-pointer"
+                            onClick={() => {
+                              setPayInvoiceQuery('');
+                              setPayCreditMemoQuery('');
+                              setPayDateFrom('');
+                              setPayDateTo('');
+                              setPayRecordTypeFilter('all');
+                            }}
+                            className="text-[11px] font-semibold text-[#095c7b] hover:underline inline-flex items-center gap-1 cursor-pointer"
                           >
-                            {showAllPaidInvoices
-                              ? 'Show fewer invoices'
-                              : `Show all ${paymentStats.previousInvoices.length} previous invoices`}
-                          </Button>
+                            <X className="w-3 h-3" />
+                            <span>Clear all</span>
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div className="space-y-1">
+                          <Label className="text-[11px] font-semibold text-slate-600">Invoice #</Label>
+                          <div className="relative">
+                            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <Input
+                              value={payInvoiceQuery}
+                              onChange={(e) => setPayInvoiceQuery(e.target.value)}
+                              placeholder="Filter by invoice #..."
+                              className="h-9 pl-8 pr-7 text-xs bg-white border-slate-200 rounded-xl"
+                            />
+                            {payInvoiceQuery && (
+                              <button
+                                type="button"
+                                onClick={() => setPayInvoiceQuery('')}
+                                aria-label="Clear invoice number filter"
+                                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="space-y-1">
+                          <Label className="text-[11px] font-semibold text-slate-600">Credit Memo #</Label>
+                          <div className="relative">
+                            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <Input
+                              value={payCreditMemoQuery}
+                              onChange={(e) => setPayCreditMemoQuery(e.target.value)}
+                              placeholder="Filter by credit memo #..."
+                              className="h-9 pl-8 pr-7 text-xs bg-white border-slate-200 rounded-xl"
+                            />
+                            {payCreditMemoQuery && (
+                              <button
+                                type="button"
+                                onClick={() => setPayCreditMemoQuery('')}
+                                aria-label="Clear credit memo number filter"
+                                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="space-y-1">
+                          <Label className="text-[11px] font-semibold text-slate-600">Date From</Label>
+                          <DatePicker
+                            value={payDateFrom}
+                            onChange={(_d, str) => setPayDateFrom(str)}
+                            placeholder="DD/MM/YYYY"
+                            inputClassName="bg-white text-xs border-slate-200 rounded-xl h-9 shadow-2xs"
+                          />
+                        </div>
+
+                        <div className="space-y-1">
+                          <Label className="text-[11px] font-semibold text-slate-600">Date To</Label>
+                          <DatePicker
+                            value={payDateTo}
+                            onChange={(_d, str) => setPayDateTo(str)}
+                            placeholder="DD/MM/YYYY"
+                            inputClassName="bg-white text-xs border-slate-200 rounded-xl h-9 shadow-2xs"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Summary Cards */}
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200/80">
+                        <div className="text-[11px] font-medium text-emerald-800">Recorded Payments</div>
+                        <div className="text-lg font-bold text-emerald-950 tabular-nums mt-0.5">
+                          {formatCurrency(
+                            filteredPaymentRecords.reduce((sum, p) => sum + (Number(p.amountPaid) || 0), 0)
+                          )}
+                        </div>
+                        <div className="text-[10px] text-emerald-700 mt-0.5 tabular-nums">
+                          {filteredPaymentRecords.length}
+                          {filteredPaymentRecords.length !== paymentRecords.length ? ` of ${paymentRecords.length}` : ''}{' '}
+                          payment{filteredPaymentRecords.length !== 1 ? 's' : ''}
+                        </div>
+                      </div>
+
+                      <div className="p-3 rounded-xl bg-teal-50/70 border border-teal-200/80">
+                        <div className="text-[11px] font-medium text-teal-800">Credit Memos</div>
+                        <div className="text-lg font-bold text-teal-950 tabular-nums mt-0.5">
+                          {formatCurrency(
+                            filteredCreditMemoRecords.reduce((sum, cm) => sum + (Number(cm.amountIncGst) || 0), 0)
+                          )}
+                        </div>
+                        <div className="text-[10px] text-teal-700 mt-0.5 tabular-nums">
+                          {filteredCreditMemoRecords.length}
+                          {filteredCreditMemoRecords.length !== creditMemoRecords.length ? ` of ${creditMemoRecords.length}` : ''}{' '}
+                          credit memo{filteredCreditMemoRecords.length !== 1 ? 's' : ''}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Payment Records Table */}
+                    {payRecordTypeFilter !== 'credit_memos' && !payCreditMemoQuery.trim() && (
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-800">
+                            Payment Records ({filteredPaymentRecords.length})
+                          </h4>
+                        </div>
+                        {filteredPaymentRecords.length === 0 ? (
+                          <div className="p-4 rounded-xl border border-dashed border-slate-200 text-center space-y-2">
+                            <p className="text-xs text-slate-500">
+                              {paymentRecords.length === 0
+                                ? 'No customer payment records found for this account.'
+                                : 'No payment records match your current filters.'}
+                            </p>
+                            {paymentRecords.length > 0 && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  setPayInvoiceQuery('');
+                                  setPayDateFrom('');
+                                  setPayDateTo('');
+                                  setPayRecordTypeFilter('all');
+                                }}
+                                className="h-7 text-xs rounded-lg cursor-pointer"
+                              >
+                                Clear filters
+                              </Button>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="space-y-2">
+                            <div className="overflow-x-auto rounded-xl border border-slate-200">
+                              <table className="w-full text-left border-collapse text-xs">
+                                <thead>
+                                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
+                                    <th className="py-2 px-3">Payment #</th>
+                                    <th className="py-2 px-2">Date</th>
+                                    <th className="py-2 px-2">Invoice #</th>
+                                    <th className="py-2 px-2">Method</th>
+                                    <th className="py-2 px-3 text-right">Amount</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100">
+                                  {(showAllPayments ? filteredPaymentRecords : filteredPaymentRecords.slice(0, 8)).map((p) => (
+                                    <tr key={`${p.id}-${p.invoiceDocumentNumber || ''}`} className="hover:bg-slate-50/70">
+                                      <td className="py-2 px-3 font-mono font-semibold text-slate-800 tabular-nums">
+                                        {p.paymentNumber || p.paymentInternalId || 'Payment'}
+                                      </td>
+                                      <td className="py-2 px-2 text-slate-500 tabular-nums whitespace-nowrap">
+                                        {p.paymentDate || '-'}
+                                      </td>
+                                      <td className="py-2 px-2 font-mono text-slate-700 tabular-nums whitespace-nowrap">
+                                        {p.invoiceDocumentNumber || '-'}
+                                      </td>
+                                      <td className="py-2 px-2 text-slate-600 truncate max-w-[110px]" title={p.paymentMethod || ''}>
+                                        {p.paymentMethod || '-'}
+                                      </td>
+                                      <td className="py-2 px-3 text-right font-mono font-semibold text-emerald-700 tabular-nums whitespace-nowrap">
+                                        {formatCurrency(p.amountPaid)}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                            {filteredPaymentRecords.length > 8 && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setShowAllPayments((prev) => !prev)}
+                                className="w-full h-7 text-xs text-[#095c7b] hover:bg-slate-100 cursor-pointer"
+                              >
+                                {showAllPayments
+                                  ? 'Show fewer payments'
+                                  : `Show all ${filteredPaymentRecords.length} payments`}
+                              </Button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Credit Memo Records Table */}
+                    {payRecordTypeFilter !== 'payments' && (
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-teal-800">
+                            Credit Memo Records ({filteredCreditMemoRecords.length})
+                          </h4>
+                        </div>
+                        {filteredCreditMemoRecords.length === 0 ? (
+                          <div className="p-4 rounded-xl border border-dashed border-slate-200 text-center space-y-2">
+                            <p className="text-xs text-slate-500">
+                              {creditMemoRecords.length === 0
+                                ? 'No credit memo records found for this account.'
+                                : 'No credit memo records match your current filters.'}
+                            </p>
+                            {creditMemoRecords.length > 0 && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  setPayInvoiceQuery('');
+                                  setPayCreditMemoQuery('');
+                                  setPayDateFrom('');
+                                  setPayDateTo('');
+                                  setPayRecordTypeFilter('all');
+                                }}
+                                className="h-7 text-xs rounded-lg cursor-pointer"
+                              >
+                                Clear filters
+                              </Button>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="space-y-2">
+                            <div className="overflow-x-auto rounded-xl border border-slate-200">
+                              <table className="w-full text-left border-collapse text-xs">
+                                <thead>
+                                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
+                                    <th className="py-2 px-3">Credit Memo #</th>
+                                    <th className="py-2 px-2">Date</th>
+                                    <th className="py-2 px-2">Invoice #</th>
+                                    <th className="py-2 px-2">Type / Memo</th>
+                                    <th className="py-2 px-3 text-right">Amount</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100">
+                                  {(showAllCreditMemos ? filteredCreditMemoRecords : filteredCreditMemoRecords.slice(0, 8)).map((cm) => (
+                                    <tr key={`${cm.id}-${cm.invoiceDocumentNumber || ''}`} className="hover:bg-slate-50/70">
+                                      <td className="py-2 px-3 font-mono font-semibold text-slate-800 tabular-nums">
+                                        {cm.creditMemoNumber || cm.creditMemoInternalId || 'Credit Memo'}
+                                      </td>
+                                      <td className="py-2 px-2 text-slate-500 tabular-nums whitespace-nowrap">
+                                        {cm.creditDate || '-'}
+                                      </td>
+                                      <td className="py-2 px-2 font-mono text-slate-700 tabular-nums whitespace-nowrap">
+                                        {cm.invoiceDocumentNumber || '-'}
+                                      </td>
+                                      <td className="py-2 px-2 text-slate-600 max-w-[140px] truncate" title={cm.memo || cm.creditType || ''}>
+                                        {cm.creditType ? (
+                                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-teal-50 text-teal-800 border border-teal-200 mr-1">
+                                            {cm.creditType}
+                                          </span>
+                                        ) : null}
+                                        {cm.memo || (!cm.creditType ? '-' : '')}
+                                      </td>
+                                      <td className="py-2 px-3 text-right font-mono font-semibold text-teal-700 tabular-nums whitespace-nowrap">
+                                        -{formatCurrency(cm.amountIncGst)}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                            {filteredCreditMemoRecords.length > 8 && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setShowAllCreditMemos((prev) => !prev)}
+                                className="w-full h-7 text-xs text-[#095c7b] hover:bg-slate-100 cursor-pointer"
+                              >
+                                {showAllCreditMemos
+                                  ? 'Show fewer credit memos'
+                                  : `Show all ${filteredCreditMemoRecords.length} credit memos`}
+                              </Button>
+                            )}
+                          </div>
                         )}
                       </div>
                     )}
@@ -3371,7 +4089,107 @@ export function DebtActionWorkbench({
                 </div>
               ) : (
                 <div className="space-y-3.5">
-                  {callActivities.map((call) => {
+                  {/* Call Logs Filter Bar */}
+                  <div className="p-3 rounded-2xl bg-slate-50/90 border border-slate-200/80 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+                        <Filter className="w-3.5 h-3.5 text-[#095c7b]" />
+                        <span>Filter Call Logs</span>
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] text-slate-500 tabular-nums">
+                          Showing <strong className="text-slate-700">{filteredCallActivities.length}</strong> of {callActivities.length}
+                        </span>
+                        {(callAuthorFilter !== 'all' || callDateFrom || callDateTo) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCallAuthorFilter('all');
+                              setCallDateFrom('');
+                              setCallDateTo('');
+                              setCallPage(1);
+                            }}
+                            className="text-[11px] font-semibold text-[#095c7b] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <X className="w-3 h-3" />
+                            <span>Clear</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <div className="space-y-1">
+                        <Label className="text-[11px] font-semibold text-slate-600">Agent / Person</Label>
+                        <Select
+                          value={callAuthorFilter}
+                          onValueChange={(val) => {
+                            setCallAuthorFilter(val);
+                            setCallPage(1);
+                          }}
+                        >
+                          <SelectTrigger className="h-9 text-xs bg-white border-slate-200 rounded-xl">
+                            <SelectValue placeholder="All Agents" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="all">All Agents ({callActivities.length})</SelectItem>
+                            {callAuthorOptions.map((author) => (
+                              <SelectItem key={author} value={author}>
+                                {author}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-[11px] font-semibold text-slate-600">Date From</Label>
+                        <DatePicker
+                          value={callDateFrom}
+                          onChange={(_d, str) => {
+                            setCallDateFrom(str);
+                            setCallPage(1);
+                          }}
+                          placeholder="DD/MM/YYYY"
+                          inputClassName="bg-white text-xs border-slate-200 rounded-xl h-9 shadow-2xs"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-[11px] font-semibold text-slate-600">Date To</Label>
+                        <DatePicker
+                          value={callDateTo}
+                          onChange={(_d, str) => {
+                            setCallDateTo(str);
+                            setCallPage(1);
+                          }}
+                          placeholder="DD/MM/YYYY"
+                          inputClassName="bg-white text-xs border-slate-200 rounded-xl h-9 shadow-2xs"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {filteredCallActivities.length === 0 ? (
+                    <div className="p-6 rounded-2xl border border-dashed border-slate-200 text-center space-y-2">
+                      <p className="text-xs font-medium text-slate-600">
+                        No call logs match your current filters.
+                      </p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setCallAuthorFilter('all');
+                          setCallDateFrom('');
+                          setCallDateTo('');
+                          setCallPage(1);
+                        }}
+                        className="h-7 text-xs rounded-lg cursor-pointer"
+                      >
+                        Clear filters
+                      </Button>
+                    </div>
+                  ) : (
+                    <>
+                      {paginatedCallActivities.map((call) => {
                     const hasTranscript = Boolean(call.callId && transcriptsMap[String(call.callId)]);
                     const transcriptDoc = call.callId ? transcriptsMap[String(call.callId)] : null;
                     const isFetchingThis = fetchingTranscriptId === call.callId;
@@ -3518,7 +4336,50 @@ export function DebtActionWorkbench({
                         </div>
                       </div>
                     );
-                  })}
+                      })}
+
+                      {/* Call Logs Pagination */}
+                      {totalCallPages > 1 && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
+                          <span className="text-slate-500 tabular-nums">
+                            Showing{' '}
+                            <strong className="text-slate-700">
+                              {(safeCallPage - 1) * CALL_PAGE_SIZE + 1}–
+                              {Math.min(safeCallPage * CALL_PAGE_SIZE, filteredCallActivities.length)}
+                            </strong>{' '}
+                            of <strong className="text-slate-700">{filteredCallActivities.length}</strong> calls
+                          </span>
+                          <div className="inline-flex items-center gap-1.5">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={safeCallPage <= 1}
+                              onClick={() => setCallPage((p) => Math.max(1, p - 1))}
+                              className="h-8 px-2.5 rounded-xl text-xs bg-white border-slate-200 focus-visible:ring-2 focus-visible:ring-[#095c7b] cursor-pointer"
+                            >
+                              <ChevronLeft className="w-3.5 h-3.5 mr-0.5" />
+                              Prev
+                            </Button>
+                            <span className="px-2 text-[11px] font-semibold text-slate-600 tabular-nums">
+                              Page {safeCallPage} of {totalCallPages}
+                            </span>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={safeCallPage >= totalCallPages}
+                              onClick={() => setCallPage((p) => Math.min(totalCallPages, p + 1))}
+                              className="h-8 px-2.5 rounded-xl text-xs bg-white border-slate-200 focus-visible:ring-2 focus-visible:ring-[#095c7b] cursor-pointer"
+                            >
+                              Next
+                              <ChevronRight className="w-3.5 h-3.5 ml-0.5" />
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
                 </div>
               )}
             </TabsContent>
@@ -3612,33 +4473,102 @@ export function DebtActionWorkbench({
                 </div>
               )}
 
-              {/* Source Filter Strip */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(
-                  [
-                    { id: 'all', label: 'All Records' },
-                    { id: 'debt_note', label: 'Debt Notes' },
-                    { id: 'company_note', label: 'Customer Notes' },
-                    { id: 'activity', label: 'Activities' },
-                  ] as const
-                ).map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => {
-                      setHistorySourceFilter(f.id);
-                      setVisibleHistoryCount(25);
-                    }}
-                    className={cn(
-                      'px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer',
-                      historySourceFilter === f.id
-                        ? 'bg-[#095c7b] text-white border-[#095c7b]'
-                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                    )}
-                  >
-                    {f.label}
-                  </button>
-                ))}
+              {/* Source, Person & Date Filter Panel */}
+              <div className="p-3 rounded-2xl bg-slate-50/90 border border-slate-200/80 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        { id: 'all', label: 'All Records' },
+                        { id: 'debt_note', label: 'Debt Notes' },
+                        { id: 'company_note', label: 'Customer Notes' },
+                        { id: 'activity', label: 'Activities' },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => {
+                          setHistorySourceFilter(f.id);
+                          setHistoryPage(1);
+                        }}
+                        className={cn(
+                          'px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-[#095c7b]',
+                          historySourceFilter === f.id
+                            ? 'bg-[#095c7b] text-white border-[#095c7b]'
+                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                        )}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                  {(historySourceFilter !== 'all' || historyAuthorFilter !== 'all' || historyDateFrom || historyDateTo) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHistorySourceFilter('all');
+                        setHistoryAuthorFilter('all');
+                        setHistoryDateFrom('');
+                        setHistoryDateTo('');
+                        setHistoryPage(1);
+                      }}
+                      className="text-[11px] font-semibold text-[#095c7b] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                      <span>Clear filters</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-semibold text-slate-600">Added By</Label>
+                    <Select
+                      value={historyAuthorFilter}
+                      onValueChange={(val) => {
+                        setHistoryAuthorFilter(val);
+                        setHistoryPage(1);
+                      }}
+                    >
+                      <SelectTrigger className="h-9 text-xs bg-white border-slate-200 rounded-xl">
+                        <SelectValue placeholder="All People" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">All People ({timelineItems.length})</SelectItem>
+                        {historyAuthorOptions.map((author) => (
+                          <SelectItem key={author} value={author}>
+                            {author}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-semibold text-slate-600">Date From</Label>
+                    <DatePicker
+                      value={historyDateFrom}
+                      onChange={(_d, str) => {
+                        setHistoryDateFrom(str);
+                        setHistoryPage(1);
+                      }}
+                      placeholder="DD/MM/YYYY"
+                      inputClassName="bg-white text-xs border-slate-200 rounded-xl h-9 shadow-2xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-semibold text-slate-600">Date To</Label>
+                    <DatePicker
+                      value={historyDateTo}
+                      onChange={(_d, str) => {
+                        setHistoryDateTo(str);
+                        setHistoryPage(1);
+                      }}
+                      placeholder="DD/MM/YYYY"
+                      inputClassName="bg-white text-xs border-slate-200 rounded-xl h-9 shadow-2xs"
+                    />
+                  </div>
+                </div>
               </div>
 
               {isLoadingNotes ? (
@@ -3757,18 +4687,59 @@ export function DebtActionWorkbench({
                     </div>
                   ))}
 
-                  {(visibleHistoryCount < filteredTimeline.length || hasMoreHistory) && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={handleShowMoreHistory}
-                      className="w-full h-9 rounded-xl text-xs font-semibold text-[#095c7b] border-slate-200 hover:bg-slate-50 cursor-pointer"
-                    >
-                      Load More History ({Math.max(0, filteredTimeline.length - visibleHistoryCount)} more loaded
-                      {hasMoreHistory ? ' + older records available' : ''})
-                    </Button>
-                  )}
+                  {/* History Pagination */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
+                    <span className="text-slate-500 tabular-nums">
+                      Showing{' '}
+                      <strong className="text-slate-700">
+                        {(safeHistoryPage - 1) * HISTORY_PAGE_SIZE + 1}–
+                        {Math.min(safeHistoryPage * HISTORY_PAGE_SIZE, filteredTimeline.length)}
+                      </strong>{' '}
+                      of <strong className="text-slate-700">{filteredTimeline.length}</strong> records
+                    </span>
+                    <div className="inline-flex items-center gap-1.5">
+                      {safeHistoryPage >= totalHistoryPages && hasMoreHistory && historyLimit < 200 && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={handleLoadOlderHistory}
+                          className="h-8 px-2.5 rounded-xl text-xs font-semibold text-[#095c7b] hover:bg-slate-100 cursor-pointer"
+                        >
+                          Load older
+                        </Button>
+                      )}
+                      {totalHistoryPages > 1 && (
+                        <>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={safeHistoryPage <= 1}
+                            onClick={() => setHistoryPage((p) => Math.max(1, p - 1))}
+                            className="h-8 px-2.5 rounded-xl text-xs bg-white border-slate-200 focus-visible:ring-2 focus-visible:ring-[#095c7b] cursor-pointer"
+                          >
+                            <ChevronLeft className="w-3.5 h-3.5 mr-0.5" />
+                            Prev
+                          </Button>
+                          <span className="px-2 text-[11px] font-semibold text-slate-600 tabular-nums">
+                            Page {safeHistoryPage} of {totalHistoryPages}
+                          </span>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={safeHistoryPage >= totalHistoryPages}
+                            onClick={() => setHistoryPage((p) => Math.min(totalHistoryPages, p + 1))}
+                            className="h-8 px-2.5 rounded-xl text-xs bg-white border-slate-200 focus-visible:ring-2 focus-visible:ring-[#095c7b] cursor-pointer"
+                          >
+                            Next
+                            <ChevronRight className="w-3.5 h-3.5 ml-0.5" />
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </div>
                 </div>
               ) : historyGroupBy === 'user' ? (
                 /* GROUPED BY USER */
@@ -3898,7 +4869,13 @@ export function DebtActionWorkbench({
                           type="button"
                           variant="outline"
                           size="sm"
-                          onClick={handleShowMoreHistory}
+                          onClick={() => {
+                            const next = visibleHistoryCount + 25;
+                            setVisibleHistoryCount(next);
+                            if (next >= activeUserGroup.items.length) {
+                              handleLoadOlderHistory();
+                            }
+                          }}
                           className="w-full h-9 rounded-xl text-xs font-semibold text-[#095c7b] border-slate-200 hover:bg-slate-50 cursor-pointer"
                         >
                           Show More ({activeUserGroup.items.length - visibleHistoryCount} remaining)
@@ -4066,7 +5043,13 @@ export function DebtActionWorkbench({
                           type="button"
                           variant="outline"
                           size="sm"
-                          onClick={handleShowMoreHistory}
+                          onClick={() => {
+                            const next = visibleHistoryCount + 25;
+                            setVisibleHistoryCount(next);
+                            if (next >= activeCustomerGroup.items.length) {
+                              handleLoadOlderHistory();
+                            }
+                          }}
                           className="w-full h-9 rounded-xl text-xs font-semibold text-[#095c7b] border-slate-200 hover:bg-slate-50 cursor-pointer"
                         >
                           Show More ({activeCustomerGroup.items.length - visibleHistoryCount} remaining)

@@ -7,6 +7,8 @@ import {
   computeDebtSummary,
   normalizeDateString,
   resolveInvoiceDueDate,
+  normalizeAndMergePaymentRecords,
+  normalizeAndMergeCreditMemoRecords,
 } from './debt-management-server';
 import {
   DebtAccount,
@@ -733,6 +735,96 @@ async function runDebtManagementTests() {
 
   passed++;
   console.log('✓ 13. User-Assigned Queue Navigation (Next / Previous Assigned Account) verified');
+
+  // 14. Payment & Credit Memo Record Normalization & Deduplication
+  const mergedPayments = normalizeAndMergePaymentRecords(
+    [
+      {
+        id: 'pay-1-inv-1',
+        paymentInternalId: '9001',
+        paymentNumber: 'PYMT-100',
+        paymentDate: '2026-10-15',
+        paymentMethod: 'EFT',
+        amountPaid: 150,
+        invoiceDocumentNumber: 'INV-101',
+      },
+      {
+        id: 'pay-1-inv-2',
+        paymentInternalId: '9001',
+        paymentNumber: 'PYMT-100',
+        paymentDate: '2026-10-15',
+        paymentMethod: 'EFT',
+        amountPaid: 200,
+        invoiceDocumentNumber: 'INV-102',
+      },
+    ],
+    [
+      {
+        id: 'inv-101',
+        invoiceDocumentID: 'INV-101',
+        payments: [
+          {
+            paymentInternalId: '9001',
+            paymentNumber: 'PYMT-100',
+            paymentDate: '2026-10-15',
+            amountPaid: 150,
+          },
+          {
+            paymentId: 'pay-embed-2',
+            paymentNumber: 'PYMT-200',
+            paymentDate: '2026-11-01',
+            paymentMethod: 'Card',
+            amountPaid: 50,
+          },
+        ],
+      },
+    ]
+  );
+  assert.equal(mergedPayments.length, 3, 'Should deduplicate embedded payment matching standalone while preserving multi-invoice payments');
+  assert.equal(mergedPayments[0].paymentNumber, 'PYMT-200', 'Payments should be sorted newest first');
+
+  const mergedCms = normalizeAndMergeCreditMemoRecords(
+    [
+      {
+        id: 'cm-1',
+        creditMemoInternalId: '8001',
+        creditMemoNumber: 'CM-501',
+        creditDate: '2026-10-20',
+        creditType: 'Partial',
+        memo: 'Fuel surcharge adjustment',
+        amountIncGst: 25.5,
+        invoiceDocumentNumber: 'INV-101',
+      },
+    ],
+    [
+      {
+        id: 'legacy-cm-2',
+        creditMemoNumber: 'CM-502',
+        creditDate: '2026-11-05',
+        amountIncGst: 100,
+        invoiceDocumentId: 'INV-102',
+      },
+    ],
+    [
+      {
+        id: 'inv-101',
+        invoiceDocumentID: 'INV-101',
+        creditMemos: [
+          {
+            creditMemoInternalId: '8001',
+            creditMemoNumber: 'CM-501',
+            creditDate: '2026-10-20',
+            amountIncGst: 25.5,
+          },
+        ],
+      },
+    ]
+  );
+  assert.equal(mergedCms.length, 2, 'Should deduplicate embedded credit memo matching canonical record');
+  assert.equal(mergedCms[0].creditMemoNumber, 'CM-502', 'Credit memos should be sorted newest first');
+
+  passed++;
+  console.log('✓ 14. Payment & Credit Memo Record Normalization & Deduplication verified');
 
   console.log(`\n🎉 All ${passed} test suites for Debt Management passed successfully!`);
 }

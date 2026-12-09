@@ -23,6 +23,8 @@ import {
   normalizeDateString,
   resolveInvoiceDueDate,
   getMaapPaymentsData,
+  normalizeAndMergePaymentRecords,
+  normalizeAndMergeCreditMemoRecords,
 } from '@/lib/debt-management-server';
 import { sendOverdueInvoicesEmail } from '@/lib/debt-management-email';
 import { buildDebtInvoicePdfDataUri, buildDebtStatementPdfDataUri, resolveCompanyAddressForPdf } from '@/lib/debt-invoice-pdf';
@@ -649,9 +651,14 @@ export async function GET(req: NextRequest) {
         'invoiceDocumentID',
         'documentId',
         'invoiceNum',
+        'payments',
+        'creditMemos',
+        'amountPaid',
+        'paymentMethod',
+        'paymentReference',
       ];
 
-      const [metaSnap, invoicesSnap] = await Promise.all([
+      const [metaSnap, invoicesSnap, paymentsSnap, canonicalCmSnap, legacyCmSnap] = await Promise.all([
         db.collection('debt_metadata').doc(compDoc.id).get().catch(() => null),
         db
           .collection('companies')
@@ -672,9 +679,36 @@ export async function GET(req: NextRequest) {
               .get()
               .catch(() => ({ docs: [] } as any))
           ),
+        db
+          .collection('customer_payments')
+          .where('companyId', '==', compDoc.id)
+          .limit(200)
+          .get()
+          .catch(() => ({ docs: [] } as any)),
+        db
+          .collection('customer_credit_memos')
+          .where('linkedCompanyId', '==', compDoc.id)
+          .limit(200)
+          .get()
+          .catch(() => ({ docs: [] } as any)),
+        db
+          .collection('creditMemos')
+          .where('companyId', '==', compDoc.id)
+          .limit(200)
+          .get()
+          .catch(() => ({ docs: [] } as any)),
       ]);
       const metaData = metaSnap && metaSnap.exists ? metaSnap.data() || {} : {};
       const invoiceDocs = invoicesSnap.docs.map((d: any) => ({ id: d.id, ...d.data() }));
+      const paymentRecords = normalizeAndMergePaymentRecords(
+        (paymentsSnap?.docs || []).map((d: any) => ({ id: d.id, ...d.data() })),
+        invoiceDocs
+      );
+      const creditMemoRecords = normalizeAndMergeCreditMemoRecords(
+        (canonicalCmSnap?.docs || []).map((d: any) => ({ id: d.id, ...d.data() })),
+        (legacyCmSnap?.docs || []).map((d: any) => ({ id: d.id, ...d.data() })),
+        invoiceDocs
+      );
 
       const invoicingRules: CompanyInvoicingRules = {
         accountAdminFeeNotApplicable: compData.accountAdminFeeNotApplicable || 'No',
@@ -758,6 +792,8 @@ export async function GET(req: NextRequest) {
           contactNeedsUpdateReason: metaData.contactNeedsUpdateReason || null,
           invoicingRules,
           paymentStats,
+          paymentRecords,
+          creditMemoRecords,
         },
       });
     }
