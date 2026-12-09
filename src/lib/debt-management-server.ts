@@ -653,10 +653,11 @@ export function invalidateDebtAccountsCache(): void {
 export async function loadOverdueDebtAccounts(
   db: Firestore,
   asOfDateStr?: string,
-  options?: { forceRefresh?: boolean }
+  options?: { forceRefresh?: boolean; includeWithinTerms?: boolean }
 ): Promise<DebtAccount[]> {
   const today = asOfDateStr || getTodayDateString();
-  const cacheKey = today;
+  const includeWithinTerms = Boolean(options?.includeWithinTerms);
+  const cacheKey = includeWithinTerms ? `${today}::with_terms` : today;
 
   if (!options?.forceRefresh) {
     const cached = debtAccountsCache.get(cacheKey);
@@ -845,7 +846,7 @@ export async function loadOverdueDebtAccounts(
     }
   }
 
-  if (!rawOverdueInvoices.length) {
+  if (!rawOverdueInvoices.length && (!includeWithinTerms || rawWithinTermsByCompany.size === 0)) {
     debtAccountsCache.set(cacheKey, { timestamp: Date.now(), accounts: [] });
     return [];
   }
@@ -858,6 +859,14 @@ export async function loadOverdueDebtAccounts(
       companyInvoicesMap.set(compId, []);
     }
     companyInvoicesMap.get(compId)!.push(inv);
+  }
+
+  if (includeWithinTerms) {
+    for (const compId of rawWithinTermsByCompany.keys()) {
+      if (compId && compId !== 'unassigned-company' && !companyInvoicesMap.has(compId)) {
+        companyInvoicesMap.set(compId, []);
+      }
+    }
   }
 
   const uniqueCompanyIds = Array.from(companyInvoicesMap.keys()).filter(
@@ -985,7 +994,7 @@ export async function loadOverdueDebtAccounts(
     const meta = debtMetaMap.get(companyId) || {};
 
     let totalOverdue = 0;
-    let oldestDue = today;
+    let oldestDue = rawInvoices.length > 0 ? today : '';
     let maxDays = 0;
 
     const invoices: DebtInvoice[] = rawInvoices.map((inv) => {

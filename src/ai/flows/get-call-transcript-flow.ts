@@ -22,6 +22,7 @@ export type GetTranscriptByCallIdInput = z.infer<typeof GetTranscriptByCallIdInp
 
 const GetTranscriptByCallIdOutputSchema = z.object({
   transcriptFound: z.boolean(),
+  content: z.string().optional(),
   error: z.string().optional(),
   statusCode: z.number().optional(),
 });
@@ -42,12 +43,15 @@ const getCallTranscriptByCallIdFlow = ai.defineFlow(
     if (provider === 'dialpad') {
       const dialpadTranscript = await fetchDialpadTranscript(callId);
       if (dialpadTranscript?.utterances?.length) {
-        await logTranscriptActivityServer(leadId, targetCollection, {
-          content: JSON.stringify(dialpadTranscript.utterances),
-          author: leadAuthor,
-          callId: callId,
-        });
-        return { transcriptFound: true };
+        const content = JSON.stringify(dialpadTranscript.utterances);
+        if (leadId) {
+          await logTranscriptActivityServer(leadId, targetCollection, {
+            content,
+            author: leadAuthor,
+            callId: callId,
+          });
+        }
+        return { transcriptFound: true, content };
       }
       return { transcriptFound: false, error: 'No transcript content found in Dialpad for this call.' };
     }
@@ -59,12 +63,15 @@ const getCallTranscriptByCallIdFlow = ai.defineFlow(
       // Fallback: try Dialpad in case this was a Dialpad call
       const dialpadTranscript = await fetchDialpadTranscript(callId);
       if (dialpadTranscript?.utterances?.length) {
-        await logTranscriptActivityServer(leadId, targetCollection, {
-          content: JSON.stringify(dialpadTranscript.utterances),
-          author: leadAuthor,
-          callId: callId,
-        });
-        return { transcriptFound: true };
+        const content = JSON.stringify(dialpadTranscript.utterances);
+        if (leadId) {
+          await logTranscriptActivityServer(leadId, targetCollection, {
+            content,
+            author: leadAuthor,
+            callId: callId,
+          });
+        }
+        return { transcriptFound: true, content };
       }
       return { transcriptFound: false, error: 'AirCall credentials missing.' };
     }
@@ -97,12 +104,15 @@ const getCallTranscriptByCallIdFlow = ai.defineFlow(
                     fallbackData?.call?.utterances;
 
                 if (fallbackUtterances?.length) {
-                    await logTranscriptActivityServer(leadId, targetCollection, {
-                        content: JSON.stringify(fallbackUtterances),
-                        author: leadAuthor,
-                        callId: callId
-                    });
-                    return { transcriptFound: true };
+                    const content = JSON.stringify(fallbackUtterances);
+                    if (leadId) {
+                        await logTranscriptActivityServer(leadId, targetCollection, {
+                            content,
+                            author: leadAuthor,
+                            callId: callId
+                        });
+                    }
+                    return { transcriptFound: true, content };
                 }
             }
         }
@@ -140,13 +150,16 @@ const getCallTranscriptByCallIdFlow = ai.defineFlow(
         const utterances = data?.transcription?.content?.utterances || data?.transcription?.utterances || data?.utterances;
         
         if (utterances?.length) {
+            const content = JSON.stringify(utterances);
             // Using the Server Service exclusively to prevent environment boundary errors
-            await logTranscriptActivityServer(leadId, targetCollection, {
-                content: JSON.stringify(utterances),
-                author: leadAuthor,
-                callId: callId
-            });
-            return { transcriptFound: true };
+            if (leadId) {
+                await logTranscriptActivityServer(leadId, targetCollection, {
+                    content,
+                    author: leadAuthor,
+                    callId: callId
+                });
+            }
+            return { transcriptFound: true, content };
         } else {
             return { transcriptFound: false, error: 'No transcript content found for this call in AirCall.' };
         }

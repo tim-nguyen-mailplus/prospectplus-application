@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useMemo, useCallback } from 'react';
+import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import {
   Phone,
@@ -30,6 +30,8 @@ import {
   ChevronRight,
   SlidersHorizontal,
   Sparkles,
+  FileText,
+  Loader2,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -57,6 +59,20 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Checkbox } from '@/components/ui/checkbox';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { ToastAction } from '@/components/ui/toast';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Calendar } from '@/components/ui/calendar';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
@@ -78,9 +94,17 @@ import { useExportAccess } from '@/hooks/use-export-access';
 import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { LeadStatusBadge } from '@/components/lead-status-badge';
 import { ResolveMissedCallDialog } from './resolve-missed-call-dialog';
+import { TranscriptViewer } from '@/components/transcript-viewer';
 import { initiateOutboundCall, buildInitiatedCallActivity } from '@/lib/telephony';
-import { logActivity } from '@/services/firebase';
-import type { LeadStatus } from '@/lib/types';
+import { logActivity, getAllTranscripts, getAllUsers } from '@/services/firebase';
+import { getCallTranscriptByCallId } from '@/ai/flows/get-call-transcript-flow';
+import {
+  buildTranscriptsCsv,
+  buildTranscriptsTxt,
+  triggerFileDownload,
+  type ExportableTranscriptItem,
+} from '@/lib/transcript-export';
+import type { LeadStatus, Transcript, UserProfile } from '@/lib/types';
 import type { EnrichedInboundCall } from '@/services/aircall-reporting-server';
 import type {
   UnifiedCallsReportResponse,
@@ -188,7 +212,7 @@ export default function UnifiedCallsClient({
   pageDescription = 'Unified AirCall and DialPad inbound, outbound, and missed call activity across users and phone lines.',
 }: UnifiedCallsClientProps) {
   const { toast } = useToast();
-  const { userProfile } = useAuth();
+  const { user, userProfile } = useAuth();
   const exportAccess = useExportAccess('sales_leads_reporting', 'Unified Calls');
 
   const initialFilters: UnifiedCallsFilterState = useMemo(
@@ -225,6 +249,37 @@ export default function UnifiedCallsClient({
   const [userSearch, setUserSearch] = useState<string>('');
   const [sortBy, setSortBy] = useState<'date' | 'duration' | 'user'>('date');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+
+  // Transcripts state
+  const [allTranscripts, setAllTranscripts] = useState<Transcript[]>([]);
+  const [transientTranscripts, setTransientTranscripts] = useState<Record<string, Transcript>>({});
+  const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
+  const [selectedCallIds, setSelectedCallIds] = useState<Set<string>>(new Set());
+  const [fetchingTranscriptId, setFetchingTranscriptId] = useState<string | null>(null);
+  const [bulkFetchProgress, setBulkFetchProgress] = useState<{
+    current: number;
+    total: number;
+    isRunning: boolean;
+    found: number;
+  } | null>(null);
+  const bulkFetchCancelRef = useRef(false);
+  const [selectedTranscriptViewer, setSelectedTranscriptViewer] = useState<{
+    transcript: Transcript;
+    leadId: string;
+    leadName: string;
+  } | null>(null);
+  const [isTranscriptViewerOpen, setIsTranscriptViewerOpen] = useState(false);
+
+  useEffect(() => {
+    Promise.all([getAllTranscripts(), getAllUsers()])
+      .then(([fetchedTranscripts, fetchedUsers]) => {
+        setAllTranscripts(fetchedTranscripts);
+        setAllUsers(fetchedUsers);
+      })
+      .catch((err) => {
+        console.error('Failed to load transcripts/users:', err);
+      });
+  }, []);
 
   const fetchReport = useCallback(
     async (filters: UnifiedCallsFilterState, showRefresh = false) => {
@@ -365,6 +420,303 @@ export default function UnifiedCallsClient({
     const start = (currentPage - 1) * PAGE_SIZE;
     return filteredCalls.slice(start, start + PAGE_SIZE);
   }, [filteredCalls, currentPage]);
+
+  const aircallUserMap = useMemo(() => {
+    const map = new Map<string, string>();
+    allUsers.forEach((u) => {
+      const fullName = `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.displayName || u.email || '';
+      if (u.aircallUserId && fullName) {
+        map.set(String(u.aircallUserId), fullName);
+      }
+    });
+    return map;
+  }, [allUsers]);
+
+  const transcriptsByCallId = useMemo(() => {
+    const map: Record<string, Transcript> = { ...transientTranscripts };
+    for (const t of allTranscripts) {
+      if (t.callId) {
+        map[String(t.callId)] = t;
+      }
+    }
+    return map;
+  }, [allTranscripts, transientTranscripts]);
+
+  const selectedCallsList = useMemo(
+    () => filteredCalls.filter((c) => selectedCallIds.has(c.id)),
+    [filteredCalls, selectedCallIds]
+  );
+
+  const allPageSelected =
+    paginatedCalls.length > 0 && paginatedCalls.every((c) => selectedCallIds.has(c.id));
+
+  const toggleSelectCall = (callId: string, checked: boolean) => {
+    setSelectedCallIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(callId);
+      else next.delete(callId);
+      return next;
+    });
+  };
+
+  const toggleSelectAllPage = (checked: boolean) => {
+    setSelectedCallIds((prev) => {
+      const next = new Set(prev);
+      if (checked) {
+        paginatedCalls.forEach((c) => next.add(c.id));
+      } else {
+        paginatedCalls.forEach((c) => next.delete(c.id));
+      }
+      return next;
+    });
+  };
+
+  const handleBulkDownloadTranscripts = (
+    targetCalls: UnifiedCallRecord[],
+    formatType: 'csv' | 'txt',
+    transcriptMapOverride?: Record<string, Transcript>
+  ) => {
+    const mapToUse = transcriptMapOverride || transcriptsByCallId;
+    const exportItems: ExportableTranscriptItem[] = [];
+    let skipped = 0;
+
+    for (const call of targetCalls) {
+      const t = call.rawId ? mapToUse[String(call.rawId)] : undefined;
+      if (!t) {
+        skipped++;
+        continue;
+      }
+      exportItems.push({
+        leadName: call.matchedLead?.companyName || call.callerOrRecipientNumber || 'Unknown',
+        callId: call.rawId,
+        phoneNumber: t.phoneNumber || call.callerOrRecipientNumber,
+        user: call.userName || 'Unassigned',
+        accountManager: call.matchedLead?.assignedRep || '',
+        date: call.startedAt || t.date,
+        duration: formatDuration(call.duration),
+        content: t.content,
+        summary: t.analysis?.summary,
+        author: t.author,
+      });
+    }
+
+    if (exportItems.length === 0) {
+      toast({
+        variant: 'destructive',
+        title: 'No Transcripts Available',
+        description: 'None of the selected/filtered calls have fetched transcripts yet. Click "Fetch" first.',
+      });
+      return;
+    }
+
+    const dateStamp = format(new Date(), 'yyyy-MM-dd');
+    if (formatType === 'csv') {
+      const csv = buildTranscriptsCsv(exportItems, aircallUserMap);
+      triggerFileDownload(csv, `transcripts_export_${dateStamp}.csv`, 'text/csv;charset=utf-8;');
+    } else {
+      const txt = buildTranscriptsTxt(exportItems, aircallUserMap);
+      triggerFileDownload(txt, `transcripts_export_${dateStamp}.txt`, 'text/plain;charset=utf-8;');
+    }
+
+    toast({
+      title: 'Transcripts Downloaded',
+      description:
+        skipped > 0
+          ? `Downloaded ${exportItems.length} transcript(s) as ${formatType.toUpperCase()} (${skipped} call(s) had no transcript).`
+          : `Downloaded ${exportItems.length} transcript(s) as ${formatType.toUpperCase()}.`,
+    });
+  };
+
+  const handleGetTranscriptForCall = async (call: UnifiedCallRecord) => {
+    if (!call.rawId || !user) return;
+    const authorName =
+      user.displayName ||
+      (userProfile ? `${userProfile.firstName} ${userProfile.lastName || ''}`.trim() : 'System');
+    const callKey = String(call.rawId);
+    setFetchingTranscriptId(callKey);
+    try {
+      const result = await getCallTranscriptByCallId({
+        callId: callKey,
+        leadId: call.matchedLead?.id || '',
+        leadAuthor: authorName,
+        provider: call.provider,
+        collectionType: call.matchedLead?.type || 'leads',
+      });
+
+      if (result?.transcriptFound) {
+        const updatedTranscripts = await getAllTranscripts();
+        setAllTranscripts(updatedTranscripts);
+
+        let fetched = updatedTranscripts.find((t) => String(t.callId) === callKey);
+        if (!fetched && result.content) {
+          const transient: Transcript = {
+            id: `transient-${callKey}`,
+            callId: callKey,
+            content: result.content,
+            author: authorName,
+            date: call.startedAt,
+            phoneNumber: call.callerOrRecipientNumber,
+          };
+          setTransientTranscripts((prev) => ({ ...prev, [callKey]: transient }));
+          fetched = transient;
+        }
+
+        toast({
+          title: 'Transcript Fetched',
+          description: `Transcript retrieved for ${call.matchedLead?.companyName || call.callerOrRecipientNumber}.`,
+          action: fetched ? (
+            <ToastAction
+              altText="Download transcript"
+              onClick={() => handleBulkDownloadTranscripts([call], 'txt', { [callKey]: fetched! })}
+            >
+              Download (.txt)
+            </ToastAction>
+          ) : undefined,
+        });
+      } else {
+        toast({
+          variant: 'destructive',
+          title: 'Failed',
+          description: result?.error || 'Could not retrieve transcript.',
+        });
+      }
+    } catch (error: any) {
+      console.error('Error fetching transcript:', error);
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: error?.message || 'An unexpected error occurred.',
+      });
+    } finally {
+      setFetchingTranscriptId(null);
+    }
+  };
+
+  const handleBulkFetchTranscripts = async (targetCalls: UnifiedCallRecord[]) => {
+    if (!user) return;
+    const callsMissingTranscript = targetCalls.filter(
+      (c) => c.rawId && !transcriptsByCallId[String(c.rawId)]
+    );
+    if (callsMissingTranscript.length === 0) {
+      toast({
+        title: 'All Transcripts Already Fetched',
+        description: 'Every eligible call in your selection already has a transcript.',
+      });
+      return;
+    }
+
+    const authorName =
+      user.displayName ||
+      (userProfile ? `${userProfile.firstName} ${userProfile.lastName || ''}`.trim() : 'System');
+
+    bulkFetchCancelRef.current = false;
+    setBulkFetchProgress({
+      current: 0,
+      total: callsMissingTranscript.length,
+      isRunning: true,
+      found: 0,
+    });
+
+    let completed = 0;
+    let found = 0;
+    let fatalError: string | null = null;
+    const newTransient: Record<string, Transcript> = {};
+    const CONCURRENCY = 3;
+
+    const queue = [...callsMissingTranscript];
+    const worker = async () => {
+      while (queue.length > 0 && !bulkFetchCancelRef.current && !fatalError) {
+        const call = queue.shift();
+        if (!call || !call.rawId) continue;
+        const callKey = String(call.rawId);
+
+        try {
+          const result = await getCallTranscriptByCallId({
+            callId: callKey,
+            leadId: call.matchedLead?.id || '',
+            leadAuthor: authorName,
+            provider: call.provider,
+            collectionType: call.matchedLead?.type || 'leads',
+            skipRetry: true,
+          });
+
+          if (result?.transcriptFound) {
+            found++;
+            if (!call.matchedLead?.id && result.content) {
+              newTransient[callKey] = {
+                id: `transient-${callKey}`,
+                callId: callKey,
+                content: result.content,
+                author: authorName,
+                date: call.startedAt,
+                phoneNumber: call.callerOrRecipientNumber,
+              };
+            }
+          } else if (result?.statusCode === 401 || result?.statusCode === 403) {
+            fatalError = result.error || 'AirCall authentication or plan permission error.';
+          } else if (result?.statusCode === 429) {
+            await new Promise((r) => setTimeout(r, 2000));
+          }
+        } catch (err) {
+          console.error('Bulk fetch error for call', call.rawId, err);
+        } finally {
+          completed++;
+          setBulkFetchProgress({
+            current: completed,
+            total: callsMissingTranscript.length,
+            isRunning: true,
+            found,
+          });
+        }
+      }
+    };
+
+    await Promise.all(
+      Array.from({ length: Math.min(CONCURRENCY, callsMissingTranscript.length) }, () => worker())
+    );
+
+    const updatedTranscripts = await getAllTranscripts();
+    setAllTranscripts(updatedTranscripts);
+    if (Object.keys(newTransient).length > 0) {
+      setTransientTranscripts((prev) => ({ ...prev, ...newTransient }));
+    }
+
+    const updatedMap: Record<string, Transcript> = { ...transientTranscripts, ...newTransient };
+    for (const t of updatedTranscripts) {
+      if (t.callId) updatedMap[String(t.callId)] = t;
+    }
+
+    setBulkFetchProgress(null);
+
+    if (fatalError) {
+      toast({
+        variant: 'destructive',
+        title: 'Bulk Fetch Stopped',
+        description: fatalError,
+      });
+      return;
+    }
+
+    if (found > 0) {
+      toast({
+        title: 'Bulk Fetch Complete',
+        description: `Fetched ${found} new transcript(s) out of ${completed} checked.`,
+        action: (
+          <ToastAction
+            altText="Download fetched transcripts"
+            onClick={() => handleBulkDownloadTranscripts(targetCalls, 'txt', updatedMap)}
+          >
+            Download (.txt)
+          </ToastAction>
+        ),
+      });
+    } else {
+      toast({
+        title: 'No New Transcripts Found',
+        description: `Checked ${completed} call(s); no transcripts were available.`,
+      });
+    }
+  };
 
   // Filtered user breakdown
   const filteredUsersBreakdown = useMemo(() => {
@@ -1085,12 +1437,102 @@ export default function UnifiedCallsClient({
             <div className={cn(CARD_CLASS, 'overflow-hidden')}>
               <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-base font-bold text-slate-900">Unified Call Log</h2>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-base font-bold text-slate-900">Unified Call Log</h2>
+                    {selectedCallsList.length > 0 && (
+                      <Badge
+                        variant="outline"
+                        className="bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/25 font-semibold tabular-nums"
+                      >
+                        {selectedCallsList.length} selected
+                      </Badge>
+                    )}
+                  </div>
                   <p className="text-xs text-slate-600">
                     Inbound &amp; outbound calls across AirCall and DialPad, with CRM lead matching and missed-call resolution.
                   </p>
                 </div>
-                <div className="flex items-center gap-2 text-xs text-slate-600 tabular-nums">
+                <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 tabular-nums">
+                  {bulkFetchProgress?.isRunning && (
+                    <div className="flex items-center gap-2 rounded-lg border border-violet-200 bg-violet-50 px-3 py-1.5 text-xs font-medium text-violet-700">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <span className="tabular-nums">
+                        Fetching {bulkFetchProgress.current}/{bulkFetchProgress.total} ({bulkFetchProgress.found} found)
+                      </span>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-5 px-1.5 text-xs text-violet-700 hover:bg-violet-100"
+                        onClick={() => {
+                          bulkFetchCancelRef.current = true;
+                        }}
+                      >
+                        Stop
+                      </Button>
+                    </div>
+                  )}
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={filteredCalls.length === 0 || Boolean(bulkFetchProgress?.isRunning)}
+                        className="border-[#1A3D33]/15 text-[#1A3D33] hover:bg-[#f6faf6]"
+                      >
+                        <FileText className="mr-1.5 h-3.5 w-3.5 text-[#095c7b]" />
+                        Bulk Transcripts
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-64">
+                      <DropdownMenuItem
+                        onClick={() =>
+                          handleBulkFetchTranscripts(
+                            selectedCallsList.length > 0 ? selectedCallsList : filteredCalls
+                          )
+                        }
+                        className="cursor-pointer flex items-center gap-2 text-violet-600 font-medium"
+                      >
+                        <Download className="h-4 w-4" />
+                        <span>
+                          {selectedCallsList.length > 0
+                            ? `Fetch Selected (${selectedCallsList.length})`
+                            : `Fetch All Missing (${filteredCalls.filter((c) => c.rawId && !transcriptsByCallId[String(c.rawId)]).length})`}
+                        </span>
+                      </DropdownMenuItem>
+                      {selectedCallsList.length > 0 && (
+                        <>
+                          <DropdownMenuItem
+                            onClick={() => handleBulkDownloadTranscripts(selectedCallsList, 'txt')}
+                            className="cursor-pointer flex items-center gap-2"
+                          >
+                            <Download className="h-4 w-4" />
+                            <span>Download Selected (.txt)</span>
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onClick={() => handleBulkDownloadTranscripts(selectedCallsList, 'csv')}
+                            className="cursor-pointer flex items-center gap-2"
+                          >
+                            <Download className="h-4 w-4" />
+                            <span>Download Selected (.csv)</span>
+                          </DropdownMenuItem>
+                        </>
+                      )}
+                      <DropdownMenuItem
+                        onClick={() => handleBulkDownloadTranscripts(filteredCalls, 'txt')}
+                        className="cursor-pointer flex items-center gap-2"
+                      >
+                        <Download className="h-4 w-4" />
+                        <span>Download All Filtered (.txt)</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={() => handleBulkDownloadTranscripts(filteredCalls, 'csv')}
+                        className="cursor-pointer flex items-center gap-2"
+                      >
+                        <Download className="h-4 w-4" />
+                        <span>Download All Filtered (.csv)</span>
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                   <span>
                     Page {currentPage} of {totalPages}
                   </span>
@@ -1123,6 +1565,13 @@ export default function UnifiedCallsClient({
                 <Table>
                   <TableHeader className="bg-slate-50/80">
                     <TableRow>
+                      <TableHead className="w-[40px] pl-4">
+                        <Checkbox
+                          checked={allPageSelected}
+                          onCheckedChange={(checked) => toggleSelectAllPage(Boolean(checked))}
+                          aria-label="Select all calls on this page"
+                        />
+                      </TableHead>
                       <TableHead className="text-xs font-semibold text-slate-700">Direction &amp; Provider</TableHead>
                       <TableHead
                         className="text-xs font-semibold text-slate-700 cursor-pointer select-none"
@@ -1158,14 +1607,14 @@ export default function UnifiedCallsClient({
                     {loading ? (
                       Array.from({ length: 8 }).map((_, i) => (
                         <TableRow key={i}>
-                          <TableCell colSpan={8}>
+                          <TableCell colSpan={9}>
                             <Skeleton className="h-10 w-full" />
                           </TableCell>
                         </TableRow>
                       ))
                     ) : paginatedCalls.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={8} className="text-center py-12 text-sm text-slate-500">
+                        <TableCell colSpan={9} className="text-center py-12 text-sm text-slate-500">
                           No calls match the selected filters. Try widening the date range or resetting filters.
                         </TableCell>
                       </TableRow>
@@ -1173,9 +1622,23 @@ export default function UnifiedCallsClient({
                       paginatedCalls.map((call) => {
                         const isMissedInbound = call.direction === 'inbound' && call.callType === 'missed';
                         const isUnaddressed = isMissedInbound && call.followup.status === 'unreturned';
+                        const callKey = call.rawId ? String(call.rawId) : '';
+                        const transcript = callKey ? transcriptsByCallId[callKey] : undefined;
+                        const isSelected = selectedCallIds.has(call.id);
 
                         return (
-                          <TableRow key={call.id} className="hover:bg-slate-50/90 transition-colors">
+                          <TableRow
+                            key={call.id}
+                            data-state={isSelected ? 'selected' : undefined}
+                            className="hover:bg-slate-50/90 transition-colors data-[state=selected]:bg-[#095c7b]/[0.06]"
+                          >
+                            <TableCell className="w-[40px] pl-4">
+                              <Checkbox
+                                checked={isSelected}
+                                onCheckedChange={(checked) => toggleSelectCall(call.id, Boolean(checked))}
+                                aria-label={`Select call ${call.rawId || call.id}`}
+                              />
+                            </TableCell>
                             <TableCell>
                               <div className="flex flex-col gap-1">
                                 <div className="flex items-center gap-1.5">
@@ -1304,6 +1767,42 @@ export default function UnifiedCallsClient({
 
                             <TableCell className="text-right">
                               <div className="inline-flex items-center justify-end gap-1">
+                                {callKey && transcript && (
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => {
+                                      setSelectedTranscriptViewer({
+                                        transcript,
+                                        leadId: call.matchedLead?.id || '',
+                                        leadName: call.matchedLead?.companyName || call.callerOrRecipientNumber || 'Unknown',
+                                      });
+                                      setIsTranscriptViewerOpen(true);
+                                    }}
+                                    className="h-7 px-2 text-xs text-emerald-700 hover:bg-emerald-50"
+                                    title="View transcript"
+                                  >
+                                    <FileText className="h-3.5 w-3.5 mr-1" />
+                                    Transcript
+                                  </Button>
+                                )}
+                                {callKey && !transcript && (
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => handleGetTranscriptForCall(call)}
+                                    disabled={fetchingTranscriptId === callKey}
+                                    className="h-7 px-2 text-xs text-violet-700 hover:bg-violet-50"
+                                    title="Fetch transcript"
+                                  >
+                                    {fetchingTranscriptId === callKey ? (
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />
+                                    ) : (
+                                      <FileText className="h-3.5 w-3.5 mr-1" />
+                                    )}
+                                    Fetch
+                                  </Button>
+                                )}
                                 {call.recordingUrl && (
                                   <Button
                                     variant="ghost"
@@ -1468,6 +1967,31 @@ export default function UnifiedCallsClient({
           fetchReport(appliedFilters, true);
         }}
       />
+
+      <Dialog open={isTranscriptViewerOpen} onOpenChange={setIsTranscriptViewerOpen}>
+        <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Call Transcript</DialogTitle>
+          </DialogHeader>
+          {selectedTranscriptViewer && (
+            <TranscriptViewer
+              transcript={selectedTranscriptViewer.transcript}
+              leadId={selectedTranscriptViewer.leadId}
+              leadName={selectedTranscriptViewer.leadName}
+              onAnalysisComplete={(analysis) => {
+                setAllTranscripts((prev) =>
+                  prev.map((t) =>
+                    t.id === selectedTranscriptViewer.transcript.id ? { ...t, analysis } : t
+                  )
+                );
+                setSelectedTranscriptViewer((prev) =>
+                  prev ? { ...prev, transcript: { ...prev.transcript, analysis } } : null
+                );
+              }}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
 
       <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>

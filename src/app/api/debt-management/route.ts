@@ -880,9 +880,11 @@ export async function GET(req: NextRequest) {
       isManager = canManageDebtAllocations({ role: callerRole as any, email: callerEmail }, false);
     }
 
+    const includeWithinTerms = searchParams.get('includeWithinTerms') === 'true';
+
     // 1. Load all overdue accounts & active staff/team members in parallel
     const [loadedAccounts, usersSnap] = await Promise.all([
-      loadOverdueDebtAccounts(db, asOfDate, { forceRefresh }),
+      loadOverdueDebtAccounts(db, asOfDate, { forceRefresh, includeWithinTerms }),
       db
         .collection('users')
         .select('firstName', 'lastName', 'displayName', 'email', 'role', 'activeRole', 'defaultRole', 'assignedRoles', 'disabled')
@@ -926,7 +928,8 @@ export async function GET(req: NextRequest) {
           acc.companyName.toLowerCase().includes(search) ||
           acc.accountNumber.toLowerCase().includes(search) ||
           acc.companyId.toLowerCase().includes(search) ||
-          acc.invoices.some((inv) => inv.invoiceDocumentID.toLowerCase().includes(search))
+          acc.invoices.some((inv) => inv.invoiceDocumentID.toLowerCase().includes(search)) ||
+          (acc.withinTermsInvoices || []).some((inv) => inv.invoiceDocumentID.toLowerCase().includes(search))
       );
     }
 
