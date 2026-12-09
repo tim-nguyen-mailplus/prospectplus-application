@@ -17,6 +17,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { SearchableSelect } from '@/components/ui/searchable-select';
+import { useExistingServices } from '@/hooks/use-existing-services';
 import { LossReasonPicker } from '@/components/loss-reason-picker';
 import { ServiceSelectionDialog } from '@/components/service-selection-dialog';
 import { CsRequestCommsPanel } from '@/components/customer-success/cs-request-comms-panel';
@@ -63,16 +65,6 @@ import {
 } from 'lucide-react';
 
 const DAYS_OF_WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] as const;
-const COMMON_SERVICES = [
-  'AMPO',
-  'PMPO',
-  'EB',
-  'CB',
-  'Parcel Pickup',
-  'Express Lodgement',
-  'Weekly Banking',
-  'Registered Mail',
-];
 
 function calculateTotalMRR(services: ServiceSelection[]): number {
   return calculateMonthlyValue({ services, customerStatus: 'Won' }, true);
@@ -121,6 +113,22 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
   const [selectedServiceToAdd, setSelectedServiceToAdd] = useState('');
   const [customServiceName, setCustomServiceName] = useState('');
   const [isAddingCustomService, setIsAddingCustomService] = useState(false);
+  const { services: existingServices } = useExistingServices();
+
+  const serviceAddOptions = useMemo(() => {
+    return [
+      ...existingServices.map((s) => ({
+        value: s.name,
+        label: s.name,
+        sublabel: s.description,
+      })),
+      {
+        value: '__custom__',
+        label: 'Custom Service...',
+        sublabel: 'Enter a custom name',
+      },
+    ];
+  }, [existingServices]);
 
   // Cancellation / Save state
   const [selectedCancellationType, setSelectedCancellationType] = useState('Customer');
@@ -1152,35 +1160,51 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <Label className="text-xs font-bold text-slate-800">Active / Requested Services</Label>
                       <div className="flex items-center gap-1.5">
-                        <Select
+                        <SearchableSelect
                           value={selectedServiceToAdd}
                           onValueChange={(val) => {
+                            if (!val) return;
                             if (val === '__custom__') {
                               setIsAddingCustomService(true);
                               setSelectedServiceToAdd('');
                             } else {
+                              const matched = existingServices.find(
+                                (s) => s.name.toLowerCase() === val.toLowerCase()
+                              );
+                              const defaultFreqParts = matched?.defaultFrequency
+                                ? matched.defaultFrequency
+                                    .split(',')
+                                    .map((d) => d.trim())
+                                    .filter((d): d is typeof DAYS_OF_WEEK[number] =>
+                                      (DAYS_OF_WEEK as readonly string[]).includes(d)
+                                    )
+                                : [];
+                              const frequency: any =
+                                matched?.defaultFrequency?.toLowerCase() === 'adhoc'
+                                  ? 'Adhoc'
+                                  : defaultFreqParts.length > 0
+                                    ? defaultFreqParts
+                                    : ['Mon'];
                               setEditServices((prev) => [
                                 ...prev,
-                                { name: val, rate: 0, frequency: ['Mon'], rateType: 'per_service' },
+                                {
+                                  name: val,
+                                  rate: matched?.defaultRate ?? 0,
+                                  frequency,
+                                  rateType: 'per_service',
+                                },
                               ]);
                               setSelectedServiceToAdd('');
                             }
                           }}
-                        >
-                          <SelectTrigger className="h-8 w-44 text-xs bg-white">
-                            <SelectValue placeholder="+ Add service..." />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {COMMON_SERVICES.map((s) => (
-                              <SelectItem key={s} value={s} className="text-xs">
-                                {s}
-                              </SelectItem>
-                            ))}
-                            <SelectItem value="__custom__" className="text-xs font-semibold">
-                              Custom Service...
-                            </SelectItem>
-                          </SelectContent>
-                        </Select>
+                          options={serviceAddOptions}
+                          sortAlphabetically={false}
+                          placeholder="+ Add service..."
+                          searchPlaceholder="Search services..."
+                          emptyMessage="No matching services"
+                          triggerClassName="h-8 w-56 text-xs bg-white"
+                          contentClassName="w-72"
+                        />
                       </div>
                     </div>
 

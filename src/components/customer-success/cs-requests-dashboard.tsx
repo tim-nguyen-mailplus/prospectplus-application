@@ -29,6 +29,7 @@ import type { CompanyUnpaidInvoiceSummary } from '@/app/api/cs-requests/unpaid-i
 import type { InvoiceMrrSummary } from '@/lib/cancellation-invoice-calc';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { SearchableSelect } from '@/components/ui/searchable-select';
+import { useExistingServices } from '@/hooks/use-existing-services';
 import { Textarea } from '@/components/ui/textarea';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { useToast } from '@/hooks/use-toast';
@@ -129,17 +130,6 @@ export const SortableHeader = ({
 
 export const DAYS_OF_WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] as const;
 export type DayOfWeek = typeof DAYS_OF_WEEK[number];
-
-export const COMMON_SERVICES = [
-  'AMPO',
-  'PMPO',
-  'EB',
-  'CB',
-  'Parcel Pickup',
-  'Express Lodgement',
-  'Weekly Banking',
-  'Mail Delivery',
-];
 
 export const parseFrequencyDays = (freq: any): DayOfWeek[] => {
   if (Array.isArray(freq)) {
@@ -302,21 +292,51 @@ export default function CSRequestsDashboard() {
     setEditServices(updated);
   };
 
+  const { services: existingServices } = useExistingServices();
+
   const handleAddService = (name: string) => {
     const trimmed = name.trim();
     if (!trimmed) return;
+    const matched = existingServices.find(
+      (s) => s.name.toLowerCase() === trimmed.toLowerCase()
+    );
+    const parsedFreq = matched?.defaultFrequency ? parseFrequencyDays(matched.defaultFrequency) : [];
+    const frequency: any =
+      matched?.defaultFrequency?.toLowerCase() === 'adhoc'
+        ? 'Adhoc'
+        : parsedFreq.length > 0
+          ? parsedFreq
+          : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
     setEditServices(prev => [
       ...prev,
       {
         name: trimmed,
-        frequency: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
-        rate: 14.50,
+        frequency,
+        rate: matched?.defaultRate ?? 14.50,
       }
     ]);
     setSelectedServiceToAdd('');
     setCustomServiceName('');
     setIsAddingCustomService(false);
   };
+
+  const availableServiceAddOptions = useMemo(() => {
+    const filtered = existingServices.filter(
+      (cs) => !editServices.some((es) => es.name.toLowerCase() === cs.name.toLowerCase())
+    );
+    return [
+      ...filtered.map((s) => ({
+        value: s.name,
+        label: s.name,
+        sublabel: s.description,
+      })),
+      {
+        value: '__custom__',
+        label: '+ Custom Service Name...',
+        sublabel: 'Enter a custom name',
+      },
+    ];
+  }, [existingServices, editServices]);
 
   // Live MRR Computations
   const baselineMRR = useMemo(() => {
@@ -4010,31 +4030,24 @@ export default function CSRequestsDashboard() {
                     {/* Add Service Trigger */}
                     {!isAddingCustomService && (
                       <div className="flex items-center gap-1.5">
-                        <Select
+                        <SearchableSelect
                           value={selectedServiceToAdd}
                           onValueChange={(val) => {
+                            if (!val) return;
                             if (val === '__custom__') {
                               setIsAddingCustomService(true);
                             } else {
                               handleAddService(val);
                             }
                           }}
-                        >
-                          <SelectTrigger className="h-7 text-xs bg-white border-dashed border-[#095c7b] text-[#095c7b] hover:bg-sky-50 px-2.5 font-semibold">
-                            <Plus className="w-3.5 h-3.5 mr-1" />
-                            <span>Add Service</span>
-                          </SelectTrigger>
-                          <SelectContent>
-                            {COMMON_SERVICES.filter(cs => !editServices.some(es => es.name.toLowerCase() === cs.toLowerCase())).map((name) => (
-                              <SelectItem key={name} value={name} className="text-xs">
-                                + {name}
-                              </SelectItem>
-                            ))}
-                            <SelectItem value="__custom__" className="text-xs text-sky-600 font-semibold border-t">
-                              + Custom Service Name...
-                            </SelectItem>
-                          </SelectContent>
-                        </Select>
+                          options={availableServiceAddOptions}
+                          sortAlphabetically={false}
+                          placeholder="+ Add Service"
+                          searchPlaceholder="Search services..."
+                          emptyMessage="No matching services"
+                          triggerClassName="h-7 w-48 text-xs bg-white border-dashed border-[#095c7b] text-[#095c7b] hover:bg-sky-50 px-2.5 font-semibold"
+                          contentClassName="w-72"
+                        />
                       </div>
                     )}
                   </div>
@@ -4743,31 +4756,24 @@ export default function CSRequestsDashboard() {
                                 <div className="flex items-center justify-between">
                                   <span className="text-xs font-bold text-[#095c7b]">Adjust Rates &amp; Days of Week</span>
                                   {!isAddingCustomService && (
-                                    <Select
+                                    <SearchableSelect
                                       value={selectedServiceToAdd}
                                       onValueChange={(val) => {
+                                        if (!val) return;
                                         if (val === '__custom__') {
                                           setIsAddingCustomService(true);
                                         } else {
                                           handleAddService(val);
                                         }
                                       }}
-                                    >
-                                      <SelectTrigger className="h-7 text-xs bg-white border-dashed border-[#095c7b] text-[#095c7b] px-2.5 font-semibold w-[140px]">
-                                        <Plus className="w-3.5 h-3.5 mr-1" />
-                                        <span>Add Service</span>
-                                      </SelectTrigger>
-                                      <SelectContent>
-                                        {COMMON_SERVICES.filter(cs => !editServices.some(es => es.name.toLowerCase() === cs.toLowerCase())).map((name) => (
-                                          <SelectItem key={name} value={name} className="text-xs">
-                                            + {name}
-                                          </SelectItem>
-                                        ))}
-                                        <SelectItem value="__custom__" className="text-xs text-sky-600 font-semibold border-t">
-                                          + Custom Service Name...
-                                        </SelectItem>
-                                      </SelectContent>
-                                    </Select>
+                                      options={availableServiceAddOptions}
+                                      sortAlphabetically={false}
+                                      placeholder="+ Add Service"
+                                      searchPlaceholder="Search services..."
+                                      emptyMessage="No matching services"
+                                      triggerClassName="h-7 w-[170px] text-xs bg-white border-dashed border-[#095c7b] text-[#095c7b] px-2.5 font-semibold"
+                                      contentClassName="w-72"
+                                    />
                                   )}
                                 </div>
 

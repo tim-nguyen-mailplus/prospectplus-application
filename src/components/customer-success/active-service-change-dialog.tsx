@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -45,14 +45,8 @@ import { safeFormatDate } from '@/lib/utils';
 import { ServiceSelection } from '@/lib/types';
 import { logActivity } from '@/services/firebase';
 import { initiateOutboundCall, buildInitiatedCallActivity } from '@/lib/telephony';
-
-const COMMON_SERVICES = [
-  { name: 'AMPO', label: 'AMPO (Morning PO Box Collection)' },
-  { name: 'PMPO', label: 'PMPO (Afternoon Mail Lodgement)' },
-  { name: 'EB', label: 'EB (Express Banking)' },
-  { name: 'CB', label: 'CB (Change Banking)' },
-  { name: 'PARCEL_PICKUP', label: 'Parcel Pickup' },
-];
+import { SearchableSelect } from '@/components/ui/searchable-select';
+import { useExistingServices } from '@/hooks/use-existing-services';
 
 const WEEK_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] as const;
 
@@ -240,13 +234,40 @@ export function ActiveServiceChangeDialog({
     setEditServices(prev => prev.filter((_, i) => i !== index));
   };
 
+  const { services: existingServices } = useExistingServices();
+
+  const availableServiceAddOptions = useMemo(() => {
+    return existingServices
+      .filter((cs) => !editServices.some((s) => s.name.toLowerCase() === cs.name.toLowerCase()))
+      .map((s) => ({
+        value: s.name,
+        label: s.name,
+        sublabel: s.description,
+      }));
+  }, [existingServices, editServices]);
+
   const addServiceRow = (serviceName: string) => {
+    const matched = existingServices.find(
+      (s) => s.name.toLowerCase() === serviceName.toLowerCase()
+    );
+    const defaultFreqParts = matched?.defaultFrequency
+      ? matched.defaultFrequency
+          .split(',')
+          .map((d) => d.trim())
+          .filter((d): d is typeof WEEK_DAYS[number] => (WEEK_DAYS as readonly string[]).includes(d))
+      : [];
+    const frequency: any =
+      matched?.defaultFrequency?.toLowerCase() === 'adhoc'
+        ? 'Adhoc'
+        : defaultFreqParts.length > 0
+          ? defaultFreqParts
+          : ['Tue', 'Fri'];
     setEditServices(prev => [
       ...prev,
       {
         name: serviceName,
-        frequency: ['Tue', 'Fri'],
-        rate: 14.5,
+        frequency,
+        rate: matched?.defaultRate ?? 14.5,
       },
     ]);
   };
@@ -363,20 +384,19 @@ export function ActiveServiceChangeDialog({
               <div className="flex items-center justify-between">
                 <Label className="text-xs font-semibold text-slate-700">Requested Services &amp; Rates</Label>
                 <div className="flex items-center gap-1.5">
-                  <span className="text-[11px] text-muted-foreground mr-1">Add:</span>
-                  {COMMON_SERVICES.filter(cs => !editServices.some(s => s.name === cs.name)).map(cs => (
-                    <Button
-                      key={cs.name}
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => addServiceRow(cs.name)}
-                      className="h-6 text-[11px] px-2 border-dashed border-sky-300 hover:border-sky-500 hover:bg-sky-50 text-sky-800"
-                    >
-                      <Plus className="w-3 h-3 mr-0.5" />
-                      {cs.name}
-                    </Button>
-                  ))}
+                  <SearchableSelect
+                    value=""
+                    onValueChange={(val) => {
+                      if (val) addServiceRow(val);
+                    }}
+                    options={availableServiceAddOptions}
+                    sortAlphabetically={false}
+                    placeholder="+ Add service..."
+                    searchPlaceholder="Search services..."
+                    emptyMessage="No matching services"
+                    triggerClassName="h-7 w-52 text-xs bg-white border-dashed border-sky-300 text-sky-800 hover:bg-sky-50"
+                    contentClassName="w-72"
+                  />
                 </div>
               </div>
 
