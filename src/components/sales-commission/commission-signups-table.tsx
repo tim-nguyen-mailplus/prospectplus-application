@@ -180,7 +180,7 @@ export function CommissionSignupsTable({
                 {renderSortHeader('Signed Date', 'signedDate')}
               </TableHead>
               <TableHead className="min-w-[230px]">
-                {renderSortHeader('Signup Account Manager', 'signedUpAccountManager')}
+                {renderSortHeader('Commission Owner (Quote / Signup / Resell)', 'signedUpAccountManager')}
               </TableHead>
               <TableHead className="min-w-[260px]">
                 <span className="font-semibold text-xs text-slate-700">Services Signed Up</span>
@@ -245,9 +245,19 @@ export function CommissionSignupsTable({
 
                   <TableCell className="align-top py-3 text-xs text-slate-700 tabular-nums whitespace-nowrap">
                     <div>{formatDisplayDate(row.signedDate)}</div>
-                    {row.signedMonth && (
-                      <div className="text-[11px] text-slate-400">{row.signedMonth}</div>
-                    )}
+                    <div className="mt-1 flex items-center gap-1">
+                      <Badge
+                        variant="outline"
+                        className={cn(
+                          'text-[10px] px-1.5 py-0',
+                          row.eventType === 'resell'
+                            ? 'bg-sky-50 text-[#095c7b] border-sky-200'
+                            : 'bg-slate-50 text-slate-600 border-slate-200'
+                        )}
+                      >
+                        {row.eventType === 'resell' ? 'Resell' : 'New Signup'}
+                      </Badge>
+                    </div>
                   </TableCell>
 
                   <TableCell className="align-top py-3">
@@ -281,8 +291,22 @@ export function CommissionSignupsTable({
                         </Badge>
                       )}
                     </div>
+                    {(row.quoteSentBy || row.resellBy) && (
+                      <div className="mt-1 text-[11px] text-slate-600 space-x-2">
+                        {row.quoteSentBy && (
+                          <span>
+                            Quote: <span className="font-medium text-slate-800">{row.quoteSentBy}</span>
+                          </span>
+                        )}
+                        {row.resellBy && (
+                          <span>
+                            · Resell: <span className="font-medium text-[#095c7b]">{row.resellBy}</span>
+                          </span>
+                        )}
+                      </div>
+                    )}
                     {row.hasAmDiscrepancy && (
-                      <div className="mt-1 text-[11px] text-amber-800">
+                      <div className="mt-0.5 text-[11px] text-amber-800">
                         Current AM: <span className="font-medium">{row.currentAccountManager}</span>
                         {row.leadAccountManager && row.leadAccountManager !== row.currentAccountManager
                           ? ` · Lead: ${row.leadAccountManager}`

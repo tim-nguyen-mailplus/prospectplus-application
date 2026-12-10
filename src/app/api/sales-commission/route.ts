@@ -7,6 +7,8 @@ import {
   buildSalesCommissionRecord,
   isSignedCommissionCompany,
   summarizeCommissionRecords,
+  toIsoDateString,
+  type ScfAttributionMeta,
 } from '@/lib/sales-commission-helper';
 import type { SalesCommissionRecord, SalesCommissionResponse } from '@/lib/sales-commission-types';
 
@@ -168,8 +170,38 @@ export async function GET(request: Request) {
       }
     }
 
+    // Fetch accepted/signed SCFs via collectionGroup to resolve Quote Sent By & Resell By
+    const scfByEntityId = new Map<string, ScfAttributionMeta>();
+    try {
+      const scfSnap = await db
+        .collectionGroup('scfs')
+        .where('status', 'in', ['Accepted', 'Signed', 'Quote Accepted'])
+        .select('createdByName', 'createdByEmail', 'isResell', 'processCommission', 'status', 'acceptedAt', 'signedAt', 'createdAt')
+        .get();
+
+      for (const scfDoc of scfSnap.docs) {
+        const parentId = scfDoc.ref.parent.parent?.id;
+        if (!parentId) continue;
+        const d = scfDoc.data() as ScfAttributionMeta;
+        const existing = scfByEntityId.get(parentId);
+        // Prefer resell SCF or most recently accepted/created SCF
+        const newTs = toIsoDateString(d.acceptedAt || d.signedAt || d.createdAt) || '';
+        const oldTs = existing ? toIsoDateString(existing.acceptedAt || existing.signedAt || existing.createdAt) || '' : '';
+        if (!existing || (d.isResell && !existing.isResell) || (d.isResell === existing.isResell && newTs > oldTs)) {
+          scfByEntityId.set(parentId, d);
+        }
+      }
+    } catch (scfErr) {
+      console.warn('CollectionGroup scfs query failed in /api/sales-commission:', scfErr);
+    }
+
     const allRecords: SalesCommissionRecord[] = signedDocs.map((doc) =>
-      buildSalesCommissionRecord(doc.id, doc.data(), leadDataById.get(doc.id))
+      buildSalesCommissionRecord(
+        doc.id,
+        doc.data(),
+        leadDataById.get(doc.id),
+        scfByEntityId.get(doc.id)
+      )
     );
 
     // Sort newest signedDate first, then companyName

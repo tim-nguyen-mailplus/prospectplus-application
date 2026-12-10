@@ -187,6 +187,7 @@ export function SalesCommissionClient() {
 
   const summary = data?.summary || {
     totalCustomers: 0,
+    totalResells: 0,
     totalMrr: 0,
     totalServices: 0,
     discrepancyCount: 0,

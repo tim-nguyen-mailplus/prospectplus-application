@@ -66,14 +66,39 @@ function runTests() {
   // 15 * 5 * 4.33 + 49 = 324.75 + 49 = 373.75
   assert.equal(rec.mrr, 373.75);
 
-  // 5. Summary & CSV
-  const summary = summarizeCommissionRecords([rec]);
-  assert.equal(summary.totalCustomers, 1);
-  assert.equal(summary.totalMrr, 373.75);
-  assert.equal(summary.byAccountManager[0].accountManager, 'Kerina Helliwell');
+  // 5. Quote Sent By & Resell attribution
+  const resellRec = buildSalesCommissionRecord(
+    '2099999',
+    {
+      entityId: '71299999',
+      companyName: 'Resell Co',
+      customerStatus: 'Signed',
+      accountManagerAssigned: 'Kerina Helliwell',
+      services: [{ name: 'Daily Mail Pickup', rate: 20, frequency: ['Mon', 'Wed', 'Fri'] }],
+    },
+    null,
+    {
+      createdByName: 'Lee Russell',
+      isResell: true,
+      processCommission: true,
+      acceptedAt: '2026-12-08T05:00:00.000Z',
+    }
+  );
+  assert.equal(resellRec.eventType, 'resell');
+  assert.equal(resellRec.signedUpAccountManager, 'Lee Russell');
+  assert.equal(resellRec.quoteSentBy, 'Lee Russell');
+  assert.equal(resellRec.resellBy, 'Lee Russell');
+  assert.equal(resellRec.hasAmDiscrepancy, true);
 
-  const csv = buildCommissionCsv([rec]);
+  // 6. Summary & CSV
+  const summary = summarizeCommissionRecords([rec, resellRec]);
+  assert.equal(summary.totalCustomers, 2);
+  assert.equal(summary.totalResells, 1);
+  assert.equal(summary.byAccountManager.length, 2);
+
+  const csv = buildCommissionCsv([rec, resellRec]);
   assert.ok(csv.includes('Blood Toyota'));
+  assert.ok(csv.includes('Resell'));
   assert.ok(csv.includes('373.75'));
 
   console.log('All sales-commission-helper tests passed!');

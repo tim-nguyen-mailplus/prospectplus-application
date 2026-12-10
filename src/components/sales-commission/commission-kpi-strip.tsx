@@ -39,7 +39,9 @@ export function CommissionKpiStrip({
           {isLoading ? '—' : summary.totalCustomers.toLocaleString('en-AU')}
         </div>
         <p className="mt-1 text-xs text-slate-500 tabular-nums">
-          Avg {currencyFmt.format(avgMrr)} MRR / account
+          {summary.totalResells > 0
+            ? `${summary.totalResells} resell${summary.totalResells === 1 ? '' : 's'} · Avg ${currencyFmt.format(avgMrr)} MRR`
+            : `Avg ${currencyFmt.format(avgMrr)} MRR / account`}
         </p>
       </div>
 
