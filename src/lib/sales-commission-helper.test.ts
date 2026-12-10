@@ -8,11 +8,18 @@ import {
 } from '@/lib/sales-commission-helper';
 
 function runTests() {
-  // 1. Signed status check
+  // 1. Signed status check + SC/IM/NeoPost exclusions
   assert.equal(isSignedCommissionCompany({ customerStatus: 'Signed' }), true);
   assert.equal(isSignedCommissionCompany({ customerStatus: 'Won' }), true);
   assert.equal(isSignedCommissionCompany({ customerStatus: 'Lost' }), false);
   assert.equal(isSignedCommissionCompany({ customerStatus: 'Cancelled' }), false);
+  assert.equal(isSignedCommissionCompany({ customerStatus: 'Signed', accountType: 'Secure Cash' }), false);
+  assert.equal(isSignedCommissionCompany({ customerStatus: 'Signed', linkedSpecialAccountId: 'sc-parent-1' }), false);
+  assert.equal(isSignedCommissionCompany({ customerStatus: 'Signed', companyName: 'SC - Acme Pty Ltd' }), false);
+  assert.equal(isSignedCommissionCompany({ customerStatus: 'Signed', companyName: 'Iron Mountain - Sydney' }), false);
+  assert.equal(isSignedCommissionCompany({ customerStatus: 'Signed', bucket: 'iron_mountain' }), false);
+  assert.equal(isSignedCommissionCompany({ customerStatus: 'Signed', accountType: 'NeoPost' }), false);
+  assert.equal(isSignedCommissionCompany({ customerStatus: 'Signed', companyName: 'NeoPost - Melbourne' }), false);
 
   // 2. Discrepancy detection when company AM differs from lead/salesRep AM
   const disc = resolveSignupAccountManager(
@@ -57,7 +64,14 @@ function runTests() {
         { name: 'ShipMate', rate: 49, rateType: 'monthly' },
       ],
     },
-    { accountManagerAssigned: 'Kerina Helliwell' }
+    { accountManagerAssigned: 'Kerina Helliwell' },
+    null,
+    [
+      { invoiceType: 'Service', isPaid: true, subtotalExGst: 373.75, invoiceDate: '2026-12-05' },
+      { invoiceType: 'MP Products', isPaid: false, subtotalExGst: 120, invoiceDate: '2026-12-06' },
+      { invoiceType: 'Service', isPaid: true, subtotalExGst: 200, invoiceDate: '2026-11-01' }, // before signup -> ignored
+      { invoiceType: 'Service', isPaid: false, isVoid: true, subtotalExGst: 500, invoiceDate: '2026-12-07' }, // void -> ignored
+    ]
   );
 
   assert.equal(rec.signedMonth, '2026-12');
@@ -65,6 +79,12 @@ function runTests() {
   assert.equal(rec.serviceCount, 2);
   // 15 * 5 * 4.33 + 49 = 324.75 + 49 = 373.75
   assert.equal(rec.mrr, 373.75);
+  assert.equal(rec.invoiceSummary.totalInvoices, 2);
+  assert.equal(rec.invoiceSummary.paidInvoices, 1);
+  assert.equal(rec.invoiceSummary.unpaidInvoices, 1);
+  assert.equal(rec.invoiceSummary.serviceInvoices, 1);
+  assert.equal(rec.invoiceSummary.mpProductInvoices, 1);
+  assert.equal(rec.invoiceSummary.mrrMatchStatus, 'matched');
 
   // 5. Quote Sent By & Resell attribution
   const resellRec = buildSalesCommissionRecord(
@@ -81,11 +101,13 @@ function runTests() {
       createdByName: 'Lee Russell',
       isResell: true,
       processCommission: true,
+      sentAt: '2026-12-06T09:30:00.000Z',
       acceptedAt: '2026-12-08T05:00:00.000Z',
     }
   );
   assert.equal(resellRec.eventType, 'resell');
   assert.equal(resellRec.signedUpAccountManager, 'Lee Russell');
+  assert.equal(resellRec.quoteSentDate, '2026-12-06T09:30:00.000Z');
   assert.equal(resellRec.quoteSentBy, 'Lee Russell');
   assert.equal(resellRec.resellBy, 'Lee Russell');
   assert.equal(resellRec.hasAmDiscrepancy, true);

@@ -7,6 +7,20 @@ export interface ServiceLineSummary {
   frequencyLabel: string;
 }
 
+export type MrrMatchStatus = 'matched' | 'higher' | 'lower' | 'no_invoices';
+
+export interface CompanyInvoiceSummary {
+  totalInvoices: number;
+  paidInvoices: number;
+  unpaidInvoices: number;
+  serviceInvoices: number;
+  mpProductInvoices: number;
+  totalInvoicedExGst: number;
+  latestServiceInvoiceExGst: number | null;
+  mrrMatchStatus: MrrMatchStatus;
+  mrrVariance: number;
+}
+
 export interface SalesCommissionRecord {
   companyId: string;
   entityId: string;
@@ -21,6 +35,8 @@ export interface SalesCommissionRecord {
   signedMonth: string | null; // YYYY-MM
   /** Authoritative person credited with the commission (Quote / Signup / Resell) */
   signedUpAccountManager: string;
+  /** When the quote/SCF was sent out */
+  quoteSentDate: string | null;
   /** Who sent out the accepted/latest quote (SCF createdByName) */
   quoteSentBy: string;
   /** Who processed/sent the resell SCF if eventType === 'resell' */
@@ -33,6 +49,7 @@ export interface SalesCommissionRecord {
   services: ServiceLineSummary[];
   serviceCount: number;
   mrr: number;
+  invoiceSummary: CompanyInvoiceSummary;
 }
 
 export interface AmCommissionRollup {

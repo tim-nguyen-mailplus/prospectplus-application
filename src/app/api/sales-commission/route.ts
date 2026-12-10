@@ -8,6 +8,7 @@ import {
   isSignedCommissionCompany,
   summarizeCommissionRecords,
   toIsoDateString,
+  type RawInvoiceMeta,
   type ScfAttributionMeta,
 } from '@/lib/sales-commission-helper';
 import type { SalesCommissionRecord, SalesCommissionResponse } from '@/lib/sales-commission-types';
@@ -103,7 +104,15 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const monthFilter = (searchParams.get('month') || 'all').trim();
-    const amFilter = (searchParams.get('accountManager') || 'all').trim();
+    const startDateFilter = (searchParams.get('startDate') || '').trim();
+    const endDateFilter = (searchParams.get('endDate') || '').trim();
+    const amListParam = (searchParams.get('accountManagers') || '').trim();
+    const amSingleParam = (searchParams.get('accountManager') || '').trim();
+    const selectedAms = amListParam
+      ? amListParam.split(',').map((s) => s.trim()).filter(Boolean)
+      : amSingleParam && amSingleParam !== 'all'
+        ? [amSingleParam]
+        : [];
     const customerFilter = (searchParams.get('customer') || '').trim().toLowerCase();
     const discrepanciesOnly = searchParams.get('discrepanciesOnly') === 'true';
 
@@ -136,13 +145,25 @@ export async function GET(request: Request) {
         'convertedAt',
         'createdAt',
         'dateLeadEntered',
+        'quoteSentAt',
+        'scfSentAt',
+        'dateQuoteSent',
         'signedUpAccountManager',
         'accountManagerAssigned',
         'salesRepAssigned',
         'services',
         'mrr',
         'monthlyValue',
-        'isTest'
+        'isTest',
+        'accountType',
+        'specialCustomerType',
+        'specialBillingRole',
+        'linkedSpecialAccountId',
+        'linkedSpecialAccountName',
+        'bucket',
+        'leadBucket',
+        'campaign',
+        'campaignName'
       )
       .get();
 
@@ -170,37 +191,83 @@ export async function GET(request: Request) {
       }
     }
 
-    // Fetch accepted/signed SCFs via collectionGroup to resolve Quote Sent By & Resell By
+    // Fetch accepted/signed SCFs and company invoices in parallel via collectionGroup
     const scfByEntityId = new Map<string, ScfAttributionMeta>();
-    try {
-      const scfSnap = await db
-        .collectionGroup('scfs')
-        .where('status', 'in', ['Accepted', 'Signed', 'Quote Accepted'])
-        .select('createdByName', 'createdByEmail', 'isResell', 'processCommission', 'status', 'acceptedAt', 'signedAt', 'createdAt')
-        .get();
+    const invoicesByCompanyId = new Map<string, RawInvoiceMeta[]>();
+    const signedIdSet = new Set(signedDocs.map((d) => d.id));
 
-      for (const scfDoc of scfSnap.docs) {
-        const parentId = scfDoc.ref.parent.parent?.id;
-        if (!parentId) continue;
-        const d = scfDoc.data() as ScfAttributionMeta;
-        const existing = scfByEntityId.get(parentId);
-        // Prefer resell SCF or most recently accepted/created SCF
-        const newTs = toIsoDateString(d.acceptedAt || d.signedAt || d.createdAt) || '';
-        const oldTs = existing ? toIsoDateString(existing.acceptedAt || existing.signedAt || existing.createdAt) || '' : '';
-        if (!existing || (d.isResell && !existing.isResell) || (d.isResell === existing.isResell && newTs > oldTs)) {
-          scfByEntityId.set(parentId, d);
+    await Promise.all([
+      (async () => {
+        try {
+          const acceptedStatuses = new Set(['accepted', 'signed', 'quote accepted']);
+          const scfSnap = await db
+            .collectionGroup('scfs')
+            .select('createdByName', 'createdByEmail', 'isResell', 'processCommission', 'status', 'sentAt', 'acceptedAt', 'signedAt', 'createdAt')
+            .get();
+
+          for (const scfDoc of scfSnap.docs) {
+            const parentId = scfDoc.ref.parent.parent?.id;
+            if (!parentId || !signedIdSet.has(parentId)) continue;
+            const d = scfDoc.data() as ScfAttributionMeta;
+            const st = String(d.status || '').trim().toLowerCase();
+            if (!acceptedStatuses.has(st) && !d.acceptedAt && !d.signedAt) continue;
+            const existing = scfByEntityId.get(parentId);
+            const newTs = toIsoDateString(d.acceptedAt || d.signedAt || d.createdAt) || '';
+            const oldTs = existing ? toIsoDateString(existing.acceptedAt || existing.signedAt || existing.createdAt) || '' : '';
+            if (!existing || (d.isResell && !existing.isResell) || (d.isResell === existing.isResell && newTs > oldTs)) {
+              scfByEntityId.set(parentId, d);
+            }
+          }
+        } catch (scfErr) {
+          console.warn('CollectionGroup scfs query failed in /api/sales-commission:', scfErr);
         }
-      }
-    } catch (scfErr) {
-      console.warn('CollectionGroup scfs query failed in /api/sales-commission:', scfErr);
-    }
+      })(),
+      (async () => {
+        try {
+          const invSnap = await db
+            .collectionGroup('invoices')
+            .select(
+              'invoiceType',
+              'type',
+              'invoice_type',
+              'status',
+              'isPaid',
+              'accountingPaid',
+              'paidAt',
+              'isVoid',
+              'voided',
+              'subtotalExGst',
+              'subtotal',
+              'totalAmountExGst',
+              'total',
+              'invoiceDate',
+              'date',
+              'createdAt',
+              'billingMonth'
+            )
+            .get();
+
+          for (const invDoc of invSnap.docs) {
+            const parentCol = invDoc.ref.parent.parent?.parent?.id;
+            const parentId = invDoc.ref.parent.parent?.id;
+            if (parentCol !== 'companies' || !parentId || !signedIdSet.has(parentId)) continue;
+            const list = invoicesByCompanyId.get(parentId) || [];
+            list.push(invDoc.data() as RawInvoiceMeta);
+            invoicesByCompanyId.set(parentId, list);
+          }
+        } catch (invErr) {
+          console.warn('CollectionGroup invoices query failed in /api/sales-commission:', invErr);
+        }
+      })(),
+    ]);
 
     const allRecords: SalesCommissionRecord[] = signedDocs.map((doc) =>
       buildSalesCommissionRecord(
         doc.id,
         doc.data(),
         leadDataById.get(doc.id),
-        scfByEntityId.get(doc.id)
+        scfByEntityId.get(doc.id),
+        invoicesByCompanyId.get(doc.id)
       )
     );
 
@@ -212,27 +279,64 @@ export async function GET(request: Request) {
       return a.companyName.localeCompare(b.companyName);
     });
 
-    // Build filter option sets from all signed records
+    // Build filter option sets from all signed records + active AM/Sales users
     const monthSet = new Set<string>();
     const amSet = new Set<string>();
     for (const r of allRecords) {
       if (r.signedMonth) monthSet.add(r.signedMonth);
-      if (r.signedUpAccountManager && r.signedUpAccountManager !== 'Unassigned') {
-        amSet.add(r.signedUpAccountManager);
+      for (const candidate of [
+        r.signedUpAccountManager,
+        r.quoteSentBy,
+        r.resellBy,
+        r.salesRepAssigned,
+        r.currentAccountManager,
+      ]) {
+        if (candidate && candidate !== 'Unassigned') {
+          amSet.add(candidate);
+        }
       }
     }
 
-    const months = Array.from(monthSet).sort((a, b) => b.localeCompare(a));
+    try {
+      const usersSnap = await db
+        .collection('users')
+        .select('displayName', 'role', 'activeRole', 'assignedRoles', 'disabled')
+        .get();
+      const amRoleKeywords = ['account manager', 'account managers', 'sales manager', 'am'];
+      for (const uDoc of usersSnap.docs) {
+        const u = uDoc.data() as any;
+        if (u.disabled === true) continue;
+        const roles = [
+          u.role,
+          u.activeRole,
+          ...(Array.isArray(u.assignedRoles) ? u.assignedRoles : []),
+        ].map(normalizeRole);
+        if (roles.some((r) => amRoleKeywords.includes(r))) {
+          const name = String(u.displayName || '').trim();
+          if (name) amSet.add(name);
+        }
+      }
+    } catch (usersErr) {
+      console.warn('Users lookup failed in /api/sales-commission:', usersErr);
+    }
+
+    const months = Array.from(monthSet).sort((a, b) => a.localeCompare(b));
     const accountManagers = Array.from(amSet).sort((a, b) =>
       a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
     );
 
     // Apply user filters
+    const selectedAmSet = new Set(selectedAms);
     const filteredRecords = allRecords.filter((r) => {
-      if (monthFilter && monthFilter !== 'all' && r.signedMonth !== monthFilter) {
+      if (monthFilter === 'custom') {
+        const ymd = r.signedDate ? r.signedDate.slice(0, 10) : '';
+        if (!ymd) return false;
+        if (startDateFilter && ymd < startDateFilter) return false;
+        if (endDateFilter && ymd > endDateFilter) return false;
+      } else if (monthFilter && monthFilter !== 'all' && r.signedMonth !== monthFilter) {
         return false;
       }
-      if (amFilter && amFilter !== 'all' && r.signedUpAccountManager !== amFilter) {
+      if (selectedAmSet.size > 0 && !selectedAmSet.has(r.signedUpAccountManager)) {
         return false;
       }
       if (discrepanciesOnly && !r.hasAmDiscrepancy) {

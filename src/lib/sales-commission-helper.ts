@@ -1,7 +1,10 @@
 import { calculateMonthlyValue } from '@/lib/mrr';
+import { resolveSpecialCustomerInfo } from '@/lib/special-customer-utils';
 import type {
   AmCommissionRollup,
   CommissionEventType,
+  CompanyInvoiceSummary,
+  MrrMatchStatus,
   SalesCommissionRecord,
   SalesCommissionSummary,
   ServiceLineSummary,
@@ -23,13 +26,82 @@ export interface ScfAttributionMeta {
   isResell?: boolean;
   processCommission?: boolean;
   status?: string;
+  sentAt?: any;
   acceptedAt?: any;
   signedAt?: any;
   createdAt?: any;
 }
 
+export function isExcludedCommissionCustomer(data: Record<string, any> | undefined): boolean {
+  if (!data) return false;
+  const special = resolveSpecialCustomerInfo(data);
+  if (special.isSpecial) {
+    return true;
+  }
+
+  // Explicitly exclude any linked direct customer under SC / NeoPost / IM
+  if (data.linkedSpecialAccountId || data.linkedSpecialAccountName) {
+    return true;
+  }
+
+  const aType = String(data.accountType || '').toLowerCase().trim();
+  const bucket = String(data.bucket || data.leadBucket || '').toLowerCase().trim();
+  const source = String(data.customerSource || data.source || data.leadSource || '').toLowerCase().trim();
+  const campaign = String(data.campaign || data.campaignName || '').toLowerCase().trim();
+  const name = String(data.companyName || data.name || '').toLowerCase().trim();
+
+  // SecureCash (SC)
+  if (
+    aType === 'sc' ||
+    aType === 'secure cash' ||
+    aType === 'securecash' ||
+    bucket === 'secure_cash' ||
+    source.includes('secure cash') ||
+    source.includes('securecash') ||
+    campaign.includes('secure cash') ||
+    campaign.includes('securecash') ||
+    /^\[?(?:sc|secure\s*cash)\]?\s*[-:–—]/i.test(name)
+  ) {
+    return true;
+  }
+
+  // Iron Mountain (IM)
+  if (
+    aType === 'im' ||
+    aType === 'iron mountain' ||
+    aType === 'ironmountain' ||
+    bucket === 'iron_mountain' ||
+    bucket === 'ironmountain' ||
+    source.includes('iron mountain') ||
+    source.includes('ironmountain') ||
+    campaign.includes('iron mountain') ||
+    campaign.includes('ironmountain') ||
+    name.includes('iron mountain') ||
+    name.includes('ironmountain') ||
+    /^\[?im\]?\s*[-:–—]/i.test(name)
+  ) {
+    return true;
+  }
+
+  // NeoPost
+  if (
+    aType === 'neopost' ||
+    aType === 'neo post' ||
+    bucket === 'neopost' ||
+    source.includes('neopost') ||
+    campaign.includes('neopost') ||
+    name.includes('neopost') ||
+    /^\[?(?:neopost|neo\s*post|np)\]?\s*[-:–—]/i.test(name)
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 export function isSignedCommissionCompany(data: Record<string, any> | undefined): boolean {
   if (!data) return false;
+  if (isExcludedCommissionCustomer(data)) return false;
   const status = String(data.customerStatus || data.status || '').trim().toLowerCase();
   if (!status) return false;
   if (['lost', 'lost customer', 'cancelled', 'unqualified', 'duplicate'].includes(status)) {
@@ -181,7 +253,9 @@ export function resolveSignupAccountManager(
     'Unassigned';
 
   const comparableNonEmpty = new Set(
-    [signedUpAccountManager, currentAm, leadAm, quoteSentBy].filter((v) => v && v !== 'Unassigned')
+    [signedUpAccountManager, currentAm, leadAm, quoteSentBy, salesRep].filter(
+      (v) => v && v !== 'Unassigned'
+    )
   );
   const hasAmDiscrepancy = !isAmLocked && comparableNonEmpty.size > 1;
 
@@ -199,13 +273,176 @@ export function resolveSignupAccountManager(
   };
 }
 
+export function resolveQuoteSentDate(
+  data: Record<string, any>,
+  scf?: ScfAttributionMeta | null
+): string | null {
+  const candidates = [
+    scf?.sentAt,
+    scf?.createdAt,
+    data.quoteSentAt,
+    data.scfSentAt,
+    data.dateQuoteSent,
+  ];
+  for (const cand of candidates) {
+    const iso = toIsoDateString(cand);
+    if (iso) return iso;
+  }
+  return null;
+}
+
+export interface RawInvoiceMeta {
+  invoiceType?: string;
+  type?: string;
+  invoice_type?: string;
+  status?: string;
+  isPaid?: boolean | string;
+  accountingPaid?: boolean;
+  paidAt?: any;
+  isVoid?: boolean;
+  voided?: boolean;
+  subtotalExGst?: number | string;
+  subtotal?: number | string;
+  totalAmountExGst?: number | string;
+  total?: number | string;
+  invoiceDate?: any;
+  date?: any;
+  createdAt?: any;
+  billingMonth?: string;
+}
+
+function isInvoicePaid(inv: RawInvoiceMeta): boolean {
+  if (inv.isPaid === true || inv.isPaid === 'yes' || inv.isPaid === 'Yes' || inv.accountingPaid === true || Boolean(inv.paidAt)) {
+    return true;
+  }
+  const st = String(inv.status || '').trim().toLowerCase();
+  return ['paid', 'paid in full', 'fully paid', 'closed - paid'].includes(st);
+}
+
+function isInvoiceVoidOrDraft(inv: RawInvoiceMeta): boolean {
+  if (inv.isVoid === true || inv.voided === true) return true;
+  const st = String(inv.status || '').trim().toLowerCase();
+  return ['void', 'voided', 'cancelled', 'canceled', 'draft'].includes(st);
+}
+
+function resolveInvoiceTypeCategory(inv: RawInvoiceMeta): 'service' | 'mp_product' | 'other' {
+  const raw = String(inv.invoiceType || inv.type || inv.invoice_type || '').trim().toLowerCase();
+  if (!raw || raw.includes('service')) return 'service';
+  if (raw.includes('mp') || raw.includes('product')) return 'mp_product';
+  return 'other';
+}
+
+function parseInvoiceExGst(inv: RawInvoiceMeta): number {
+  const raw = inv.subtotalExGst ?? inv.subtotal ?? inv.totalAmountExGst ?? inv.total ?? 0;
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : 0;
+  const cleaned = String(raw).replace(/[^0-9.-]/g, '');
+  const parsed = parseFloat(cleaned);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+export function summarizeCompanyInvoices(
+  rawInvoices: RawInvoiceMeta[] | undefined,
+  signedDateIso: string | null,
+  mrr: number
+): CompanyInvoiceSummary {
+  if (!rawInvoices || rawInvoices.length === 0) {
+    return {
+      totalInvoices: 0,
+      paidInvoices: 0,
+      unpaidInvoices: 0,
+      serviceInvoices: 0,
+      mpProductInvoices: 0,
+      totalInvoicedExGst: 0,
+      latestServiceInvoiceExGst: null,
+      mrrMatchStatus: 'no_invoices',
+      mrrVariance: 0,
+    };
+  }
+
+  const signupYmd = signedDateIso ? signedDateIso.slice(0, 10) : null;
+  const todayYmd = new Date().toISOString().slice(0, 10);
+
+  let totalInvoices = 0;
+  let paidInvoices = 0;
+  let unpaidInvoices = 0;
+  let serviceInvoices = 0;
+  let mpProductInvoices = 0;
+  let totalInvoicedExGst = 0;
+  let latestServiceDate = '';
+  let latestServiceInvoiceExGst: number | null = null;
+
+  for (const inv of rawInvoices) {
+    if (isInvoiceVoidOrDraft(inv)) continue;
+    const category = resolveInvoiceTypeCategory(inv);
+    if (category === 'other') continue;
+
+    const invIso = toIsoDateString(inv.invoiceDate || inv.date || inv.createdAt);
+    const invYmd = invIso ? invIso.slice(0, 10) : null;
+    if (invYmd) {
+      if (signupYmd && invYmd < signupYmd) continue;
+      if (invYmd > todayYmd) continue;
+    }
+
+    totalInvoices += 1;
+    if (isInvoicePaid(inv)) {
+      paidInvoices += 1;
+    } else {
+      unpaidInvoices += 1;
+    }
+
+    const amountEx = parseInvoiceExGst(inv);
+    totalInvoicedExGst += amountEx;
+
+    if (category === 'service') {
+      serviceInvoices += 1;
+      const sortKey = invYmd || '';
+      if (latestServiceInvoiceExGst === null || sortKey >= latestServiceDate) {
+        latestServiceDate = sortKey;
+        latestServiceInvoiceExGst = Number(amountEx.toFixed(2));
+      }
+    } else if (category === 'mp_product') {
+      mpProductInvoices += 1;
+    }
+  }
+
+  let mrrMatchStatus: MrrMatchStatus = 'no_invoices';
+  let mrrVariance = 0;
+  const comparisonAmount = latestServiceInvoiceExGst ?? (totalInvoices > 0 ? Number((totalInvoicedExGst / totalInvoices).toFixed(2)) : null);
+
+  if (totalInvoices > 0 && comparisonAmount !== null) {
+    mrrVariance = Number((comparisonAmount - mrr).toFixed(2));
+    const tolerance = Math.max(5, mrr * 0.05);
+    if (Math.abs(mrrVariance) <= tolerance) {
+      mrrMatchStatus = 'matched';
+    } else if (mrrVariance > 0) {
+      mrrMatchStatus = 'higher';
+    } else {
+      mrrMatchStatus = 'lower';
+    }
+  }
+
+  return {
+    totalInvoices,
+    paidInvoices,
+    unpaidInvoices,
+    serviceInvoices,
+    mpProductInvoices,
+    totalInvoicedExGst: Number(totalInvoicedExGst.toFixed(2)),
+    latestServiceInvoiceExGst,
+    mrrMatchStatus,
+    mrrVariance,
+  };
+}
+
 export function buildSalesCommissionRecord(
   companyId: string,
   companyData: Record<string, any>,
   leadData?: Record<string, any> | null,
-  scf?: ScfAttributionMeta | null
+  scf?: ScfAttributionMeta | null,
+  rawInvoices?: RawInvoiceMeta[]
 ): SalesCommissionRecord {
   const { signedDate, signedMonth } = resolveSignedDate(companyData, scf);
+  const quoteSentDate = resolveQuoteSentDate(companyData, scf);
   const am = resolveSignupAccountManager(companyData, leadData, scf);
   const services = extractServiceLines(companyData.services);
   const computedMrr = calculateMonthlyValue(companyData, true);
@@ -236,10 +473,12 @@ export function buildSalesCommissionRecord(
     customerStatus: String(companyData.customerStatus || companyData.status || 'Signed').trim(),
     signedDate,
     signedMonth,
+    quoteSentDate,
     ...am,
     services,
     serviceCount: services.length,
     mrr,
+    invoiceSummary: summarizeCompanyInvoices(rawInvoices, signedDate, mrr),
   };
 }
 
@@ -295,12 +534,14 @@ export function buildCommissionCsv(records: SalesCommissionRecord[]): string {
   const headers = [
     'Entity ID',
     'Company Name',
+    'Company Status',
     'Franchisee',
     'State',
     'Type',
     'Signed Date',
     'Signed Month',
     'Commission Owner',
+    'Quote Sent Date',
     'Quote Sent By',
     'Resell By',
     'Current Company AM',
@@ -311,18 +552,26 @@ export function buildCommissionCsv(records: SalesCommissionRecord[]): string {
     'Services Signed',
     'Service Count',
     'MRR (Ex-GST)',
+    'Invoices Raised',
+    'Invoices Paid',
+    'Invoices Unpaid',
+    'Service Invoices',
+    'MP Product Invoices',
+    'MRR Match Status',
     'Lead Source',
   ];
 
   const rows = records.map((r) => [
     r.entityId,
     r.companyName,
+    r.customerStatus,
     r.franchisee,
     r.state,
     r.eventType === 'resell' ? 'Resell' : 'New Signup',
     r.signedDate ? r.signedDate.slice(0, 10) : '',
     r.signedMonth || '',
     r.signedUpAccountManager,
+    r.quoteSentDate ? r.quoteSentDate.slice(0, 10) : '',
     r.quoteSentBy,
     r.resellBy,
     r.currentAccountManager,
@@ -333,6 +582,12 @@ export function buildCommissionCsv(records: SalesCommissionRecord[]): string {
     r.services.map((s) => `${s.name} ($${s.rate.toFixed(2)} ${s.frequencyLabel})`).join(' | '),
     r.serviceCount,
     r.mrr.toFixed(2),
+    r.invoiceSummary.totalInvoices,
+    r.invoiceSummary.paidInvoices,
+    r.invoiceSummary.unpaidInvoices,
+    r.invoiceSummary.serviceInvoices,
+    r.invoiceSummary.mpProductInvoices,
+    r.invoiceSummary.mrrMatchStatus,
     r.customerSource,
   ]);
 

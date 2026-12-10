@@ -27,7 +27,7 @@ import type { SalesCommissionRecord } from '@/lib/sales-commission-types';
 import { ServiceBreakdownPopover } from '@/components/sales-commission/service-breakdown-popover';
 import { cn } from '@/lib/utils';
 
-type SortField = 'signedDate' | 'companyName' | 'signedUpAccountManager' | 'mrr';
+type SortField = 'signedDate' | 'quoteSentDate' | 'companyName' | 'signedUpAccountManager' | 'mrr';
 type SortDir = 'asc' | 'desc';
 
 interface CommissionSignupsTableProps {
@@ -76,6 +76,9 @@ export function CommissionSignupsTable({
       switch (sortField) {
         case 'signedDate':
           cmp = (a.signedDate || '').localeCompare(b.signedDate || '');
+          break;
+        case 'quoteSentDate':
+          cmp = (a.quoteSentDate || '').localeCompare(b.quoteSentDate || '');
           break;
         case 'companyName':
           cmp = a.companyName.localeCompare(b.companyName, undefined, { sensitivity: 'base' });
@@ -176,8 +179,14 @@ export function CommissionSignupsTable({
               <TableHead className="min-w-[240px]">
                 {renderSortHeader('Customer', 'companyName')}
               </TableHead>
+              <TableHead className="w-[115px]">
+                <span className="font-semibold text-xs text-slate-700">Status</span>
+              </TableHead>
               <TableHead className="w-[125px]">
                 {renderSortHeader('Signed Date', 'signedDate')}
+              </TableHead>
+              <TableHead className="min-w-[165px]">
+                {renderSortHeader('Quote Sent', 'quoteSentDate')}
               </TableHead>
               <TableHead className="min-w-[230px]">
                 {renderSortHeader('Commission Owner (Quote / Signup / Resell)', 'signedUpAccountManager')}
@@ -187,6 +196,9 @@ export function CommissionSignupsTable({
               </TableHead>
               <TableHead className="w-[130px] text-right">
                 {renderSortHeader('MRR (Ex-GST)', 'mrr', true)}
+              </TableHead>
+              <TableHead className="min-w-[205px]">
+                <span className="font-semibold text-xs text-slate-700">Invoices & MRR Check</span>
               </TableHead>
               <TableHead className="min-w-[150px]">
                 <span className="font-semibold text-xs text-slate-700">Lead Source</span>
@@ -243,6 +255,20 @@ export function CommissionSignupsTable({
                     </div>
                   </TableCell>
 
+                  <TableCell className="align-top py-3">
+                    <Badge
+                      variant="outline"
+                      className={cn(
+                        'text-[11px] font-medium whitespace-nowrap',
+                        row.customerStatus.toLowerCase().includes('trial')
+                          ? 'bg-amber-50 text-amber-800 border-amber-200'
+                          : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      )}
+                    >
+                      {row.customerStatus}
+                    </Badge>
+                  </TableCell>
+
                   <TableCell className="align-top py-3 text-xs text-slate-700 tabular-nums whitespace-nowrap">
                     <div>{formatDisplayDate(row.signedDate)}</div>
                     <div className="mt-1 flex items-center gap-1">
@@ -257,6 +283,15 @@ export function CommissionSignupsTable({
                       >
                         {row.eventType === 'resell' ? 'Resell' : 'New Signup'}
                       </Badge>
+                    </div>
+                  </TableCell>
+
+                  <TableCell className="align-top py-3 text-xs text-slate-700">
+                    <div className="tabular-nums font-medium text-slate-800 whitespace-nowrap">
+                      {formatDisplayDate(row.quoteSentDate)}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-slate-500 truncate max-w-[160px]">
+                      {row.quoteSentBy ? `By ${row.quoteSentBy}` : '—'}
                     </div>
                   </TableCell>
 
@@ -325,6 +360,49 @@ export function CommissionSignupsTable({
 
                   <TableCell className="align-top py-3 text-right font-semibold text-sm text-slate-900 tabular-nums whitespace-nowrap">
                     {currencyFmt.format(row.mrr)}
+                  </TableCell>
+
+                  <TableCell className="align-top py-3 text-xs">
+                    {row.invoiceSummary.totalInvoices === 0 ? (
+                      <div className="text-slate-400 italic">No invoices raised</div>
+                    ) : (
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-1.5 flex-wrap tabular-nums">
+                          <span className="font-semibold text-slate-800">
+                            {row.invoiceSummary.totalInvoices} raised
+                          </span>
+                          <span className="text-emerald-700 font-medium">
+                            · {row.invoiceSummary.paidInvoices} paid
+                          </span>
+                          {row.invoiceSummary.unpaidInvoices > 0 && (
+                            <span className="text-amber-700 font-medium">
+                              / {row.invoiceSummary.unpaidInvoices} unpaid
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-slate-500 tabular-nums">
+                          Svc: {row.invoiceSummary.serviceInvoices} · MP Prod: {row.invoiceSummary.mpProductInvoices}
+                        </div>
+                        <div>
+                          {row.invoiceSummary.mrrMatchStatus === 'matched' ? (
+                            <Badge
+                              variant="outline"
+                              className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px] px-1.5 py-0"
+                            >
+                              Matches MRR
+                            </Badge>
+                          ) : (
+                            <Badge
+                              variant="outline"
+                              className="bg-amber-50 text-amber-800 border-amber-200 text-[10px] px-1.5 py-0 tabular-nums"
+                            >
+                              {row.invoiceSummary.mrrVariance > 0 ? '+' : ''}
+                              {currencyFmt.format(row.invoiceSummary.mrrVariance)} vs MRR
+                            </Badge>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </TableCell>
 
                   <TableCell className="align-top py-3 text-xs text-slate-600">
