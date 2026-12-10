@@ -142,7 +142,14 @@ interface LpoConversionWizardProps {
 export function LpoConversionWizard({ lead, onSuccess }: LpoConversionWizardProps) {
   const router = useRouter();
   const { toast } = useToast();
-  const [step, setStep] = useState(() => getInitialStep(lead));
+  const isLinked = Boolean(
+    lead?.isConverted ||
+      lead?.createdParentLeadId ||
+      lead?.linkedLeadId ||
+      lead?.linkedCustomerId ||
+      (Array.isArray(lead?.createdChildLeadIds) && lead.createdChildLeadIds.length > 0)
+  );
+  const [step, setStep] = useState(() => (isLinked ? 1 : getInitialStep(lead)));
   const [loading, setLoading] = useState(false);
 
   // Step 1: LPO Lead info & Partner location linking
@@ -350,7 +357,7 @@ export function LpoConversionWizard({ lead, onSuccess }: LpoConversionWizardProp
           return;
         }
 
-        const step1Data = {
+        const step1Data: Record<string, any> = {
           lpoName,
           lpoOwnerName,
           email,
@@ -361,56 +368,118 @@ export function LpoConversionWizard({ lead, onSuccess }: LpoConversionWizardProp
           city,
           state,
           postcode,
+          lat: lat ?? '',
+          lng: lng ?? '',
           linkedPartnerLocationId: selectedPartnerLocation?.id || null,
           linkedPartnerLocationName: selectedPartnerLocation?.name || null,
-          status: 'Linked to Partner Location',
-          conversionStep: 2,
-          updatedAt: serverTimestamp()
         };
-        await updateDoc(docRef, step1Data);
-        await addDoc(collection(firestore, 'lpo_leads', lead.id, 'activity'), {
-          type: 'StepProgress',
-          notes: `Step 1 completed: Linked to Partner Location "${selectedPartnerLocation?.name || 'Partner Location'}" (ABN: ${abn.trim()}). Status updated to "Linked to Partner Location".`,
-          author: 'System User',
-          createdAt: serverTimestamp()
-        });
-        onSuccess({ id: lead.id, ...step1Data });
+        if (isLinked) {
+          const syncRes = await fetch('/api/lpo-leads/sync-linked', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ lpoLeadId: lead.id, updates: step1Data }),
+          });
+          const syncJson = await syncRes.json();
+          if (!syncRes.ok || !syncJson.success) {
+            throw new Error(syncJson.error || 'Failed to sync Step 1 updates to linked records');
+          }
+          toast({
+            title: 'Details Synced',
+            description: `Updated LPO Lead and synced to ${syncJson.updatedParentsCount || 0} parent & ${syncJson.updatedChildrenCount || 0} child record(s).`,
+          });
+          onSuccess({ id: lead.id, ...step1Data });
+        } else {
+          const unlinkedStep1 = {
+            ...step1Data,
+            status: 'Linked to Partner Location',
+            conversionStep: 2,
+            updatedAt: serverTimestamp(),
+          };
+          await updateDoc(docRef, unlinkedStep1);
+          await addDoc(collection(firestore, 'lpo_leads', lead.id, 'activity'), {
+            type: 'StepProgress',
+            notes: `Step 1 completed: Linked to Partner Location "${selectedPartnerLocation?.name || 'Partner Location'}" (ABN: ${abn.trim()}). Status updated to "Linked to Partner Location".`,
+            author: 'System User',
+            createdAt: serverTimestamp()
+          });
+          onSuccess({ id: lead.id, ...unlinkedStep1 });
+        }
       } else if (step === 2) {
-        const step2Data = {
+        const step2Data: Record<string, any> = {
           inductedByKerry,
           ampoRate: parseFloat(ampoRate) || 0,
           pmpoRate: parseFloat(pmpoRate) || 0,
           packageRate: parseFloat(packageRate) || 0,
           additionalBagRate: parseFloat(additionalBagRate) || 0,
-          status: 'Induction',
-          conversionStep: 3,
-          updatedAt: serverTimestamp()
         };
-        await updateDoc(docRef, step2Data);
-        await addDoc(collection(firestore, 'lpo_leads', lead.id, 'activity'), {
-          type: 'StepProgress',
-          notes: `Step 2 completed: Onboarding status recorded (Inducted by Kerry: ${inductedByKerry}, AM PO: $${ampoRate}, PM PO: $${pmpoRate}). Status updated to "Induction".`,
-          author: 'System User',
-          createdAt: serverTimestamp()
-        });
-        onSuccess({ id: lead.id, ...step2Data });
+        if (isLinked) {
+          const syncRes = await fetch('/api/lpo-leads/sync-linked', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ lpoLeadId: lead.id, updates: step2Data, resyncLpoPlus: true }),
+          });
+          const syncJson = await syncRes.json();
+          if (!syncRes.ok || !syncJson.success) {
+            throw new Error(syncJson.error || 'Failed to sync rates to linked records');
+          }
+          toast({
+            title: 'Rates & Induction Synced',
+            description: `Updated LPO Lead and synced to ${syncJson.updatedParentsCount || 0} parent & ${syncJson.updatedChildrenCount || 0} child record(s).`,
+          });
+          onSuccess({ id: lead.id, ...step2Data });
+        } else {
+          const unlinkedStep2 = {
+            ...step2Data,
+            status: 'Induction',
+            conversionStep: 3,
+            updatedAt: serverTimestamp(),
+          };
+          await updateDoc(docRef, unlinkedStep2);
+          await addDoc(collection(firestore, 'lpo_leads', lead.id, 'activity'), {
+            type: 'StepProgress',
+            notes: `Step 2 completed: Onboarding status recorded (Inducted by Kerry: ${inductedByKerry}, AM PO: $${ampoRate}, PM PO: $${pmpoRate}). Status updated to "Induction".`,
+            author: 'System User',
+            createdAt: serverTimestamp()
+          });
+          onSuccess({ id: lead.id, ...unlinkedStep2 });
+        }
       } else if (step === 3) {
-        const step3Data = {
+        const step3Data: Record<string, any> = {
           operatesCollectionDelivery,
           lastDailySweepTime,
           franchiseeAccess,
-          status: 'Operations Setup',
-          conversionStep: 4,
-          updatedAt: serverTimestamp()
         };
-        await updateDoc(docRef, step3Data);
-        await addDoc(collection(firestore, 'lpo_leads', lead.id, 'activity'), {
-          type: 'StepProgress',
-          notes: `Step 3 completed: Operations setup recorded (Collection & Delivery: ${operatesCollectionDelivery}, Sweep Time: ${lastDailySweepTime}). Status updated to "Operations Setup".`,
-          author: 'System User',
-          createdAt: serverTimestamp()
-        });
-        onSuccess({ id: lead.id, ...step3Data });
+        if (isLinked) {
+          const syncRes = await fetch('/api/lpo-leads/sync-linked', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ lpoLeadId: lead.id, updates: step3Data }),
+          });
+          const syncJson = await syncRes.json();
+          if (!syncRes.ok || !syncJson.success) {
+            throw new Error(syncJson.error || 'Failed to sync operations to linked records');
+          }
+          toast({
+            title: 'Operations Synced',
+            description: `Updated LPO Lead and synced to ${syncJson.updatedParentsCount || 0} parent & ${syncJson.updatedChildrenCount || 0} child record(s).`,
+          });
+          onSuccess({ id: lead.id, ...step3Data });
+        } else {
+          const unlinkedStep3 = {
+            ...step3Data,
+            status: 'Operations Setup',
+            conversionStep: 4,
+            updatedAt: serverTimestamp(),
+          };
+          await updateDoc(docRef, unlinkedStep3);
+          await addDoc(collection(firestore, 'lpo_leads', lead.id, 'activity'), {
+            type: 'StepProgress',
+            notes: `Step 3 completed: Operations setup recorded (Collection & Delivery: ${operatesCollectionDelivery}, Sweep Time: ${lastDailySweepTime}). Status updated to "Operations Setup".`,
+            author: 'System User',
+            createdAt: serverTimestamp()
+          });
+          onSuccess({ id: lead.id, ...unlinkedStep3 });
+        }
       }
       setStep((s: number) => s + 1);
     } catch (err) {
@@ -449,9 +518,106 @@ export function LpoConversionWizard({ lead, onSuccess }: LpoConversionWizardProp
     }
   };
 
-  const handleSubmit = async () => {
+  const handleSaveAndSync = async () => {
     setLoading(true);
     try {
+      if (!abn.trim() || !validateABN(abn)) {
+        toast({
+          variant: 'destructive',
+          title: 'Invalid or Missing ABN',
+          description: 'A valid 11-digit Australian Business Number (ABN) is required.'
+        });
+        setLoading(false);
+        return;
+      }
+
+      const syncPayload = {
+        lpoName,
+        lpoOwnerName,
+        email,
+        phone,
+        abn: abn.trim(),
+        address1,
+        address2,
+        city,
+        state,
+        postcode,
+        lat: lat ?? '',
+        lng: lng ?? '',
+        linkedPartnerLocationId: selectedPartnerLocation?.id || null,
+        linkedPartnerLocationName: selectedPartnerLocation?.name || null,
+        linkedPartnerLocation: selectedPartnerLocation?.name || selectedPartnerLocation?.id || '',
+        inductedByKerry,
+        ampoRate: parseFloat(ampoRate) || 0,
+        pmpoRate: parseFloat(pmpoRate) || 0,
+        packageRate: parseFloat(packageRate) || 0,
+        additionalBagRate: parseFloat(additionalBagRate) || 0,
+        operatesCollectionDelivery,
+        lastDailySweepTime,
+        franchiseeAccess,
+        linkedFranchisees: linkedFranchisees.map((f) => ({
+          franchiseeId: f.franchiseeId,
+          name: f.name,
+          introducedToProgram: f.introducedToProgram,
+          agreedToCommercials: f.agreedToCommercials,
+          canReturnBeforeCutoff: f.canReturnBeforeCutoff,
+          faceToFaceIntroHeld: f.faceToFaceIntroHeld,
+        })),
+      };
+
+      const res = await fetch('/api/lpo-leads/sync-linked', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          lpoLeadId: lead.id,
+          updates: syncPayload,
+          resyncLpoPlus: true,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || 'Failed to sync linked CRM records');
+      }
+
+      toast({
+        title: 'LPO & Linked Records Updated',
+        description: `Updated LPO Lead and synced changes to ${json.updatedParentsCount || 0} parent and ${json.updatedChildrenCount || 0} child CRM record(s).`,
+      });
+
+      onSuccess({ id: lead.id, ...syncPayload, isConverted: true });
+    } catch (err: any) {
+      console.error('Error syncing LPO lead updates:', err);
+      toast({
+        variant: 'destructive',
+        title: 'Sync Failed',
+        description: err.message || 'Failed to sync updates to linked CRM records.',
+      });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSubmit = async () => {
+    if (isLinked) {
+      await handleSaveAndSync();
+      return;
+    }
+
+    setLoading(true);
+    try {
+      // Server-side duplication guard: verify no linked leads/companies exist before creating
+      const guardRes = await fetch(`/api/lpo-leads/sync-linked?lpoLeadId=${encodeURIComponent(lead.id)}`);
+      const guardJson = await guardRes.json().catch(() => null);
+      if (guardRes.ok && guardJson?.hasAnyLinkedRecord) {
+        toast({
+          variant: 'destructive',
+          title: 'Linked Lead / Company Already Exists',
+          description: 'Cannot create new leads while this LPO Lead is linked to existing CRM records. Delete the linked leads/companies and remove the link first.',
+        });
+        setLoading(false);
+        return;
+      }
+
       if (!abn.trim() || !validateABN(abn)) {
         toast({
           variant: 'destructive',
@@ -722,6 +888,17 @@ export function LpoConversionWizard({ lead, onSuccess }: LpoConversionWizardProp
       
       {/* Interactive Stepper Navigation Bar */}
       <div className="bg-[#eef6ed] p-5 border-b border-[#095c7b]/10 space-y-4">
+        {isLinked && (
+          <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 flex items-start gap-3 text-xs text-blue-950">
+            <Info className="h-4 w-4 text-[#095c7b] shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold text-[#095c7b]">Edit &amp; Sync Mode (Linked CRM Records Protected)</p>
+              <p className="text-blue-900/80 mt-0.5">
+                Changes saved here will update this LPO Lead and propagate directly to all linked Parent &amp; Child accounts in <code className="bg-white/80 px-1 rounded">leads</code> / <code className="bg-white/80 px-1 rounded">companies</code>. New leads cannot be created while linked.
+              </p>
+            </div>
+          </div>
+        )}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div>
             <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2">
@@ -1255,17 +1432,21 @@ export function LpoConversionWizard({ lead, onSuccess }: LpoConversionWizardProp
             <Button
               onClick={handleNextStep}
               disabled={loading}
-              className="bg-[#eaf143] hover:bg-[#d6dd34] text-slate-800 font-bold px-8 rounded-full shadow-sm"
+              aria-busy={loading}
+              className="bg-[#eaf143] hover:bg-[#d6dd34] text-slate-800 font-bold px-8 rounded-full shadow-sm disabled:opacity-50"
             >
-              {loading ? 'SAVING...' : 'NEXT'}
+              {loading ? (isLinked ? 'SYNCING...' : 'SAVING...') : (isLinked ? 'SAVE & NEXT' : 'NEXT')}
             </Button>
           ) : (
             <Button
               onClick={handleSubmit}
               disabled={loading || linkedFranchisees.length === 0}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-8 rounded-full shadow-sm"
+              aria-busy={loading}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-8 rounded-full shadow-sm disabled:opacity-50"
             >
-              {loading ? 'SAVING...' : 'SUBMIT'}
+              {loading
+                ? (isLinked ? 'SYNCING...' : 'SAVING...')
+                : (isLinked ? 'SAVE & SYNC LINKED RECORDS' : 'SUBMIT')}
             </Button>
           )}
         </div>

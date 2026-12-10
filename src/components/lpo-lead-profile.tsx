@@ -77,7 +77,46 @@ export function LpoLeadProfile({ initialLead }: LpoLeadProfileProps) {
   }, [lead]);
 
   const isScfAccepted = ['SCF Accepted', 'LPO.Plus Access Sent', 'LPO.Plus Logged In'].includes(lead?.status || status);
-  const hasLinkedCustomer = Boolean(lead.linkedLeadId || lead.linkedLeadCompanyName || lead.rawCustomerName || lead.linkedCustomerId);
+  const hasLinkedCustomer = Boolean(
+    lead.linkedLeadId ||
+      lead.createdParentLeadId ||
+      lead.linkedLeadCompanyName ||
+      lead.rawCustomerName ||
+      lead.linkedCustomerId ||
+      (Array.isArray(lead.createdChildLeadIds) && lead.createdChildLeadIds.length > 0)
+  );
+
+  // Live discovery of linked Parent & Child records across `leads` and `companies`
+  const [linkedDiscovery, setLinkedDiscovery] = useState<{
+    parents: Array<{ id: string; collection: 'leads' | 'companies'; companyName: string; status: string; franchisee?: string; isParent: boolean }>;
+    children: Array<{ id: string; collection: 'leads' | 'companies'; companyName: string; status: string; franchisee?: string; isParent: boolean }>;
+    hasAnyLinkedRecord: boolean;
+  } | null>(null);
+  const [loadingLinkedDiscovery, setLoadingLinkedDiscovery] = useState(false);
+
+  const refreshLinkedDiscovery = async () => {
+    if (!lead?.id) return;
+    setLoadingLinkedDiscovery(true);
+    try {
+      const res = await fetch(`/api/lpo-leads/sync-linked?lpoLeadId=${encodeURIComponent(lead.id)}`);
+      const json = await res.json();
+      if (res.ok && json.success) {
+        setLinkedDiscovery({
+          parents: json.parents || [],
+          children: json.children || [],
+          hasAnyLinkedRecord: Boolean(json.hasAnyLinkedRecord),
+        });
+      }
+    } catch (e) {
+      console.warn('Could not refresh linked CRM discovery:', e);
+    } finally {
+      setLoadingLinkedDiscovery(false);
+    }
+  };
+
+  useEffect(() => {
+    refreshLinkedDiscovery();
+  }, [lead?.id, lead?.createdParentLeadId, lead?.linkedLeadId, lead?.isConverted]);
 
   // LPO.Plus Suburb Validation & Syncing
   const [lpoSuburbs, setLpoSuburbs] = useState<any[]>([]);
@@ -483,89 +522,41 @@ export function LpoLeadProfile({ initialLead }: LpoLeadProfileProps) {
       const pkg = parseFloat(editPackage) || 0;
       const add = parseFloat(editAddBag) || 0;
 
-      const newServices = buildLpoServicesArray(am, pm, pkg, add);
-
-      // 1. Update LPO Lead Document in 'lpo_leads'
-      const lpoDocRef = doc(firestore, 'lpo_leads', lead.id);
-      const updatedData = {
+      const updatedRates = {
         ampoRate: am,
         pmpoRate: pm,
         packageRate: pkg,
         additionalBagRate: add,
-        servicesAndRates: {
-          ...(lead.servicesAndRates || {}),
-          ampoRate: am,
-          pmpoRate: pm,
-          packageRate: pkg,
-          additionalBagRate: add
-        },
-        updatedAt: serverTimestamp()
       };
-      await updateDoc(lpoDocRef, updatedData);
 
-      // 2. Sync to linked CRM Leads (Parent Lead & Child Leads)
-      const targetParentId = lead.createdParentLeadId || lead.linkedLeadId;
-      if (targetParentId) {
-        // Update Parent Lead
-        const parentRef = doc(firestore, 'leads', targetParentId);
-        await updateDoc(parentRef, {
-          ampoRate: am,
-          pmpoRate: pm,
-          packageRate: pkg,
-          additionalBagRate: add,
-          services: newServices,
-          updatedAt: serverTimestamp()
-        }).catch((err) => console.warn('Warning updating parent lead rates:', err));
-
-        // Update Child Leads if any
-        if (lead.createdChildLeadIds && Array.isArray(lead.createdChildLeadIds)) {
-          for (const childId of lead.createdChildLeadIds) {
-            const childRef = doc(firestore, 'leads', childId);
-            await updateDoc(childRef, {
-              ampoRate: am,
-              pmpoRate: pm,
-              packageRate: pkg,
-              additionalBagRate: add,
-              services: newServices,
-              updatedAt: serverTimestamp()
-            }).catch((err) => console.warn('Warning updating child lead rates:', err));
-          }
-        }
-      }
-
-      // 2b. Also resync rates & Parent LPO details to LPO.Plus (lpoconnect) DB if record exists there
-      fetch('/api/lpo-plus/resync', {
+      const res = await fetch('/api/lpo-leads/sync-linked', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          customerInternalId: targetParentId || lead.netsuiteId || lead.id,
-          lpoId: lead.id,
-          ampoRate: am,
-          pmpoRate: pm,
-          packageRate: pkg,
-          additionalBagRate: add,
+          lpoLeadId: lead.id,
+          updates: updatedRates,
+          author: userProfile?.displayName || userProfile?.email || 'System User',
+          resyncLpoPlus: true,
         }),
-      }).catch(() => {});
-
-      // 3. Add activity log entry
-      await addDoc(collection(firestore, 'lpo_leads', lead.id, 'activity'), {
-        type: 'RateUpdate',
-        notes: `Agreed service rates updated: AM PO ($${am}), PM PO ($${pm}), Package ($${pkg}), Add. Bag ($${add}). Synchronized to CRM leads collection.`,
-        author: userProfile?.displayName || userProfile?.email || 'System User',
-        createdAt: serverTimestamp()
       });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || 'Failed to sync service rates');
+      }
 
       setLead((prev: any) => ({
         ...prev,
-        ampoRate: am,
-        pmpoRate: pm,
-        packageRate: pkg,
-        additionalBagRate: add
+        ...updatedRates,
+        servicesAndRates: {
+          ...(prev.servicesAndRates || {}),
+          ...updatedRates,
+        },
       }));
+      await refreshLinkedDiscovery();
 
       toast({
-        title: 'Service Rates Updated',
-        description: 'Agreed rates and CRM services array successfully updated and synchronized.'
+        title: 'Service Rates Updated & Synced',
+        description: `Updated LPO Lead and synced rates to ${json.updatedParentsCount || 0} parent & ${json.updatedChildrenCount || 0} child CRM record(s).`
       });
 
       setIsEditRatesOpen(false);
@@ -663,23 +654,25 @@ export function LpoLeadProfile({ initialLead }: LpoLeadProfileProps) {
       });
 
       const combinedName = selectedFranchiseeNames.join(', ');
-      const lpoDocRef = doc(firestore, 'lpo_leads', lead.id);
-
       const updatePayload: any = {
         linkedFranchisees: linkedFranchiseesPayload,
         linkedFranchiseeName: combinedName || null,
         companyNameFranchise: combinedName || null,
-        updatedAt: serverTimestamp(),
       };
 
-      await updateDoc(lpoDocRef, updatePayload);
-
-      await addDoc(collection(firestore, 'lpo_leads', lead.id, 'activity'), {
-        type: 'FranchiseeUpdate',
-        notes: `Linked Franchisee assignment updated to: "${combinedName || 'Unassigned'}"`,
-        author: userProfile?.displayName || userProfile?.email || 'System User',
-        createdAt: serverTimestamp(),
+      const res = await fetch('/api/lpo-leads/sync-linked', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          lpoLeadId: lead.id,
+          updates: updatePayload,
+          author: userProfile?.displayName || userProfile?.email || 'System User',
+        }),
       });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || 'Failed to sync franchisee assignment');
+      }
 
       setLead((prev: any) => ({
         ...prev,
@@ -687,10 +680,11 @@ export function LpoLeadProfile({ initialLead }: LpoLeadProfileProps) {
         linkedFranchiseeName: combinedName || null,
         companyNameFranchise: combinedName || null,
       }));
+      await refreshLinkedDiscovery();
 
       toast({
-        title: 'Franchisee Assignment Updated',
-        description: `Linked franchisee(s) set to: ${combinedName || 'Unassigned'}.`,
+        title: 'Franchisee Assignment Updated & Synced',
+        description: `Linked franchisee(s) set to: ${combinedName || 'Unassigned'} (synced to ${json.updatedParentsCount || 0} parent record(s)).`,
       });
 
       setIsEditFranchiseesOpen(false);
@@ -710,75 +704,46 @@ export function LpoLeadProfile({ initialLead }: LpoLeadProfileProps) {
   const [isResetDialogOpen, setIsResetDialogOpen] = useState(false);
   const [resettingLeads, setResettingLeads] = useState(false);
 
-  const handleResetCrmLeads = async () => {
-    const targetParentId = lead.createdParentLeadId || lead.linkedLeadId;
-    if (!targetParentId) return;
-
+  const executeUnlinkAndReset = async (mode: 'delete_and_unlink' | 'verify_unlinked') => {
     setResettingLeads(true);
     try {
-      // 1. Find all child lead IDs linked to this parent
-      const childIdsToDelete = new Set<string>(lead.createdChildLeadIds || []);
-      
-      const qChild = query(collection(firestore, 'leads'), where('parentLeadId', '==', targetParentId));
-      const childSnap = await getDocs(qChild);
-      childSnap.forEach((docSnap) => {
-        childIdsToDelete.add(docSnap.id);
+      const res = await fetch('/api/lpo-leads/unlink-and-reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          lpoLeadId: lead.id,
+          mode,
+          author: userProfile?.displayName || userProfile?.email || 'System User',
+        }),
       });
-
-      // 2. Delete Parent Lead Document
-      await deleteDoc(doc(firestore, 'leads', targetParentId)).catch((err) => {
-        console.warn('Parent lead document delete warning:', err);
-      });
-
-      // 3. Delete Child Lead Documents
-      let deletedChildCount = 0;
-      for (const childId of Array.from(childIdsToDelete)) {
-        await deleteDoc(doc(firestore, 'leads', childId)).catch((err) => {
-          console.warn(`Child lead document ${childId} delete warning:`, err);
-        });
-        deletedChildCount++;
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || 'Failed to unlink CRM records');
       }
 
-      // 4. Reset LPO Lead Document
-      const lpoDocRef = doc(firestore, 'lpo_leads', lead.id);
-      const resetPayload: any = {
-        isConverted: false,
-        createdParentLeadId: deleteField(),
-        createdChildLeadIds: deleteField(),
-        linkedLeadId: deleteField(),
-        linkedLeadCompanyName: deleteField(),
-        status: 'Franchisees Assigned',
-        conversionStep: 1,
-        updatedAt: serverTimestamp(),
-      };
-      await updateDoc(lpoDocRef, resetPayload);
-
-      // 5. Add Activity Log
-      await addDoc(collection(firestore, 'lpo_leads', lead.id, 'activity'), {
-        type: 'ConversionReset',
-        notes: `CRM Parent Lead (${targetParentId}) and ${deletedChildCount} Child Lead(s) were deleted from the database. Conversion status reset for re-conversion.`,
-        author: userProfile?.displayName || userProfile?.email || 'System User',
-        createdAt: serverTimestamp(),
-      });
-
-      // 6. Update local state to re-enable wizard
       const updatedLeadState = {
         ...lead,
         isConverted: false,
         createdParentLeadId: undefined,
         createdChildLeadIds: undefined,
         linkedLeadId: undefined,
+        linkedCustomerId: undefined,
         linkedLeadCompanyName: undefined,
+        rawCustomerName: undefined,
         status: 'Franchisees Assigned',
         conversionStep: 1,
       };
       setLead(updatedLeadState);
       setStatus('Franchisees Assigned');
       setIsEditingConversion(true);
+      await refreshLinkedDiscovery();
 
       toast({
-        title: 'CRM Leads Deleted',
-        description: `Parent lead ${targetParentId} and ${deletedChildCount} child lead(s) deleted. Conversion reset!`,
+        title: mode === 'delete_and_unlink' ? 'CRM Records Deleted & Unlinked' : 'Link Verified & Removed',
+        description:
+          mode === 'delete_and_unlink'
+            ? `Deleted ${json.deletedCount || 0} linked Parent/Child record(s) across leads & companies and reset conversion.`
+            : 'Verified no linked leads/companies remain and removed the link.',
       });
 
       setIsResetDialogOpen(false);
@@ -786,12 +751,16 @@ export function LpoLeadProfile({ initialLead }: LpoLeadProfileProps) {
       console.error('Error resetting CRM leads:', err);
       toast({
         variant: 'destructive',
-        title: 'Error Resetting Leads',
-        description: err.message || 'Failed to delete CRM leads.',
+        title: 'Cannot Remove Link',
+        description: err.message || 'Failed to delete or unlink CRM records.',
       });
     } finally {
       setResettingLeads(false);
     }
+  };
+
+  const handleResetCrmLeads = async () => {
+    await executeUnlinkAndReset('delete_and_unlink');
   };
 
   const handleUpdateLpoStatus = async (newStatus: string, notes: string) => {
@@ -1003,13 +972,13 @@ export function LpoLeadProfile({ initialLead }: LpoLeadProfileProps) {
             <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${isRecheckingPortal ? 'animate-spin' : ''}`} />
             Re-check LPO.Plus Status
           </Button>
-          {lead.isConverted && (
+          {(lead.isConverted || linkedDiscovery?.hasAnyLinkedRecord) && (
             <Button
               onClick={() => setIsEditingConversion((prev) => !prev)}
               className="bg-[#095c7b] hover:bg-[#053647] text-white font-semibold text-sm rounded-lg"
             >
               <Edit3 className="w-4 h-4 mr-1.5" />
-              {isEditingConversion ? 'Cancel Edit' : 'Edit Lead Conversion'}
+              {isEditingConversion ? 'Cancel Edit' : 'Edit & Sync Linked Details'}
             </Button>
           )}
           <span className="text-sm font-semibold text-slate-600">Sales Process:</span>
@@ -1051,25 +1020,52 @@ export function LpoLeadProfile({ initialLead }: LpoLeadProfileProps) {
               </CardHeader>
               <CardContent className="p-5 space-y-6">
                 
-                {/* Linked Inbound Lead */}
-                <div className="p-4 bg-blue-50/50 rounded-lg border border-blue-150 shadow-sm flex items-center justify-between flex-wrap gap-3">
-                  <div>
-                    <p className="text-xs font-semibold text-slate-500">NetSuite Connected CRM Lead</p>
-                    {lead.linkedLeadId || lead.createdParentLeadId ? (
-                      <div className="mt-1 flex items-center gap-2">
-                        <span className="text-sm font-bold text-[#095c7b]">{lead.linkedLeadCompanyName || lead.lpoName || 'CRM Lead'}</span>
-                        <Badge className="bg-[#095c7b] text-white text-[10px]">ID: {lead.createdParentLeadId || lead.linkedLeadId}</Badge>
-                      </div>
-                    ) : (
-                      <p className="text-sm text-slate-400 mt-1 italic">Awaiting sync / lead creation from NetSuite API</p>
+                {/* Linked Inbound Lead & Child Records */}
+                <div className="p-4 bg-blue-50/50 rounded-lg border border-blue-150 shadow-sm space-y-3">
+                  <div className="flex items-center justify-between flex-wrap gap-3">
+                    <div>
+                      <p className="text-xs font-semibold text-slate-500">Linked CRM Parent &amp; Child Records</p>
+                      {lead.linkedLeadId || lead.createdParentLeadId || (linkedDiscovery?.parents?.length ?? 0) > 0 ? (
+                        <div className="mt-1 flex items-center gap-2 flex-wrap">
+                          <span className="text-sm font-bold text-[#095c7b]">{lead.linkedLeadCompanyName || lead.lpoName || 'CRM Lead'}</span>
+                          <Badge className="bg-[#095c7b] text-white text-[10px]">ID: {lead.createdParentLeadId || lead.linkedLeadId || linkedDiscovery?.parents?.[0]?.id}</Badge>
+                        </div>
+                      ) : (
+                        <p className="text-sm text-slate-400 mt-1 italic">No linked CRM lead or company</p>
+                      )}
+                    </div>
+                    {(lead.linkedLeadId || lead.createdParentLeadId) && (
+                      <Button asChild size="sm" className="bg-[#095c7b] hover:bg-[#053647]">
+                        <a href={`/${linkedDiscovery?.parents?.[0]?.collection || 'leads'}/${lead.createdParentLeadId || lead.linkedLeadId}`}>
+                          View Parent Record
+                        </a>
+                      </Button>
                     )}
                   </div>
-                  {(lead.linkedLeadId || lead.createdParentLeadId) && (
-                    <Button asChild size="sm" className="bg-[#095c7b] hover:bg-[#053647]">
-                      <a href={`/leads/${lead.createdParentLeadId || lead.linkedLeadId}`}>
-                        View CRM Lead
-                      </a>
-                    </Button>
+
+                  {linkedDiscovery && (linkedDiscovery.parents.length > 0 || linkedDiscovery.children.length > 0) && (
+                    <div className="pt-2 border-t border-blue-200/60 space-y-1.5">
+                      <p className="text-[11px] font-semibold text-slate-600">
+                        Active Links ({linkedDiscovery.parents.length} Parent, {linkedDiscovery.children.length} Child) — Updates sync automatically; new lead creation is locked while linked:
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {[...linkedDiscovery.parents, ...linkedDiscovery.children].map((rec) => (
+                          <a
+                            key={`${rec.collection}:${rec.id}`}
+                            href={`/${rec.collection}/${rec.id}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-slate-200 rounded-md px-2 py-1 text-[11px] font-medium text-slate-700"
+                          >
+                            <Badge variant="outline" className="text-[9px] px-1 py-0 uppercase">
+                              {rec.collection === 'companies' ? 'Company' : 'Lead'} · {rec.isParent ? 'Parent' : 'Child'}
+                            </Badge>
+                            <span className="truncate max-w-[180px]">{rec.companyName}</span>
+                            <ArrowUpRight className="w-3 h-3 text-[#095c7b]" />
+                          </a>
+                        ))}
+                      </div>
+                    </div>
                   )}
                 </div>
 
@@ -1391,6 +1387,7 @@ export function LpoLeadProfile({ initialLead }: LpoLeadProfileProps) {
               onSuccess={(updatedLead) => {
                 setLead((prev: any) => ({ ...prev, ...updatedLead }));
                 setStatus(updatedLead.status || status);
+                refreshLinkedDiscovery();
                 if (updatedLead.isConverted) {
                   setIsEditingConversion(false);
                 }
@@ -1740,35 +1737,64 @@ export function LpoLeadProfile({ initialLead }: LpoLeadProfileProps) {
 
       {/* DELETE CRM LEADS CONFIRMATION ALERT DIALOG */}
       <AlertDialog open={isResetDialogOpen} onOpenChange={setIsResetDialogOpen}>
-        <AlertDialogContent className="bg-white rounded-xl shadow-xl max-w-md">
+        <AlertDialogContent className="bg-white rounded-xl shadow-xl max-w-lg">
           <AlertDialogHeader>
             <AlertDialogTitle className="text-lg font-bold text-rose-700 flex items-center gap-2">
               <Trash2 className="h-5 w-5 text-rose-600" />
-              Delete Created CRM Leads & Reset?
+              Delete Linked CRM Records &amp; Remove Link?
             </AlertDialogTitle>
-            <AlertDialogDescription className="text-xs text-slate-600 space-y-2">
-              <p>
-                Are you sure you want to delete the generated CRM Parent Lead (<strong className="font-mono text-slate-800">{lead.createdParentLeadId || lead.linkedLeadId}</strong>) and all associated Child Leads from the <code className="bg-slate-100 px-1 py-0.5 rounded text-rose-800">leads</code> database collection?
-              </p>
-              <p className="p-2.5 bg-rose-50 border border-rose-200 rounded text-rose-900 font-medium">
-                ⚠️ This will permanently remove the lead records and reset this LPO Lead state so you can re-run the 4-step Conversion Wizard from Step 1 with updated rates and franchisee assignments.
-              </p>
+            <AlertDialogDescription asChild>
+              <div className="text-xs text-slate-600 space-y-2.5">
+                <p>
+                  New leads/companies cannot be created for this LPO Lead until all linked CRM records are deleted and the link is removed.
+                </p>
+                {linkedDiscovery && (linkedDiscovery.parents.length > 0 || linkedDiscovery.children.length > 0) ? (
+                  <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg max-h-40 overflow-y-auto space-y-1">
+                    <p className="font-bold text-slate-700 text-[11px] uppercase tracking-wider">
+                      Records to be deleted ({linkedDiscovery.parents.length + linkedDiscovery.children.length}):
+                    </p>
+                    {[...linkedDiscovery.parents, ...linkedDiscovery.children].map((rec) => (
+                      <div key={`${rec.collection}:${rec.id}`} className="flex items-center justify-between text-[11px]">
+                        <span className="font-medium text-slate-800 truncate">{rec.companyName}</span>
+                        <span className="font-mono text-slate-500">{rec.collection}/{rec.id}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-slate-500 italic">
+                    Parent ID: <strong className="font-mono text-slate-800">{lead.createdParentLeadId || lead.linkedLeadId}</strong>
+                  </p>
+                )}
+                <p className="p-2.5 bg-rose-50 border border-rose-200 rounded text-rose-900 font-medium">
+                  This permanently deletes all linked Parent &amp; Child records from <code className="bg-white px-1 rounded">leads</code> / <code className="bg-white px-1 rounded">companies</code> and removes the link so you can re-convert from scratch.
+                </p>
+              </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter className="mt-2">
+          <AlertDialogFooter className="mt-2 flex-wrap gap-2">
             <AlertDialogCancel disabled={resettingLeads}>Cancel</AlertDialogCancel>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={resettingLeads}
+              onClick={() => executeUnlinkAndReset('verify_unlinked')}
+              className="border-slate-300 text-slate-700 text-xs"
+            >
+              Verify Already Deleted &amp; Remove Link
+            </Button>
             <AlertDialogAction
               onClick={handleResetCrmLeads}
               disabled={resettingLeads}
-              className="bg-rose-600 hover:bg-rose-700 text-white font-bold"
+              aria-busy={resettingLeads}
+              className="bg-rose-600 hover:bg-rose-700 text-white font-bold disabled:opacity-50"
             >
               {resettingLeads ? (
                 <>
                   <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
-                  Deleting Leads...
+                  Deleting &amp; Unlinking...
                 </>
               ) : (
-                'Yes, Delete Leads & Reset'
+                'Delete Linked Records & Unlink'
               )}
             </AlertDialogAction>
           </AlertDialogFooter>
