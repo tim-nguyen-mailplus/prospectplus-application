@@ -1,4 +1,6 @@
 export type CommissionEventType = 'new_signup' | 'resell';
+export type MrrMatchStatus = 'matched' | 'higher' | 'lower' | 'no_invoices';
+export type CommissionTiming = 'start_month' | 'next_month' | 'not_invoiced';
 
 export interface ServiceLineSummary {
   name: string;
@@ -7,16 +9,18 @@ export interface ServiceLineSummary {
   frequencyLabel: string;
 }
 
-export type MrrMatchStatus = 'matched' | 'higher' | 'lower' | 'no_invoices';
-
 export interface CompanyInvoiceSummary {
   totalInvoices: number;
   paidInvoices: number;
   unpaidInvoices: number;
   serviceInvoices: number;
   mpProductInvoices: number;
+  startMonthInvoiceCount: number;
+  nextMonthInvoiceCount: number;
   eligibleInvoiceCount: number;
   commissionEligible: boolean;
+  commissionTiming: CommissionTiming;
+  commissionPayoutMonth: string | null;
   totalInvoicedExGst: number;
   latestServiceInvoiceExGst: number | null;
   mrrMatchStatus: MrrMatchStatus;
@@ -35,6 +39,8 @@ export interface SalesCommissionRecord {
   processResellCommission: boolean;
   signedDate: string | null;
   signedMonth: string | null; // YYYY-MM
+  serviceStartDate: string | null;
+  serviceStartMonth: string | null; // YYYY-MM
   /** Authoritative person credited with the commission (Quote / Signup / Resell) */
   signedUpAccountManager: string;
   /** When the quote/SCF was sent out */
@@ -57,16 +63,23 @@ export interface SalesCommissionRecord {
 export interface AmCommissionRollup {
   accountManager: string;
   customerCount: number;
+  eligibleCount: number;
   resellCount: number;
   serviceCount: number;
   totalMrr: number;
+  eligibleMrr: number;
   discrepancyCount: number;
 }
 
 export interface SalesCommissionSummary {
   totalCustomers: number;
+  eligibleCount: number;
+  startMonthCount: number;
+  nextMonthCarryoverCount: number;
+  notEligibleCount: number;
   totalResells: number;
   totalMrr: number;
+  eligibleMrr: number;
   totalServices: number;
   discrepancyCount: number;
   byAccountManager: AmCommissionRollup[];
@@ -77,6 +90,7 @@ export interface SalesCommissionResponse {
   summary: SalesCommissionSummary;
   filterOptions: {
     months: string[];
+    serviceStartMonths: string[];
     accountManagers: string[];
   };
   generatedAt: string;

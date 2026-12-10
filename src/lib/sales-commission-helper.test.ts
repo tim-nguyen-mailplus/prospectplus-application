@@ -97,9 +97,31 @@ function runTests() {
   assert.equal(rec.invoiceSummary.mpProductInvoices, 1);
   assert.equal(rec.invoiceSummary.eligibleInvoiceCount, 2);
   assert.equal(rec.invoiceSummary.commissionEligible, true);
+  assert.equal(rec.invoiceSummary.commissionTiming, 'start_month');
+  assert.equal(rec.invoiceSummary.commissionPayoutMonth, '2026-12');
   assert.equal(rec.invoiceSummary.mrrMatchStatus, 'matched');
 
-  // 4b. Invoice 2+ months after signup -> not commission eligible
+  // 4b. Service started Sept 2026, no invoice in Sept, invoice in Oct -> carryover to Oct (next_month)
+  const carryoverRec = buildSalesCommissionRecord(
+    '2056370',
+    {
+      entityId: '71233328',
+      companyName: 'Carryover Co',
+      customerStatus: 'Signed',
+      signedDate: '2026-09-25T00:00:00.000Z',
+      accountManagerAssigned: 'Lee Russell',
+      services: [{ name: 'Daily Mail Pickup', rate: 15, frequency: ['Mon'], startDate: '2026-09-28' }],
+    },
+    null,
+    null,
+    [{ invoiceType: 'Service', isPaid: true, subtotalExGst: 64.95, invoiceDate: '2026-10-05' }]
+  );
+  assert.equal(carryoverRec.serviceStartMonth, '2026-09');
+  assert.equal(carryoverRec.invoiceSummary.commissionTiming, 'next_month');
+  assert.equal(carryoverRec.invoiceSummary.commissionPayoutMonth, '2026-10');
+  assert.equal(carryoverRec.invoiceSummary.commissionEligible, true);
+
+  // 4c. Invoice 2+ months after service start -> not commission eligible
   const lateInvRec = buildSalesCommissionRecord(
     '2056369',
     {
@@ -108,7 +130,7 @@ function runTests() {
       customerStatus: 'Signed',
       signedDate: '2026-09-10T00:00:00.000Z',
       accountManagerAssigned: 'Lee Russell',
-      services: [{ name: 'Daily Mail Pickup', rate: 15, frequency: ['Mon'] }],
+      services: [{ name: 'Daily Mail Pickup', rate: 15, frequency: ['Mon'], startDate: '2026-09-15' }],
     },
     null,
     null,
@@ -116,6 +138,8 @@ function runTests() {
   );
   assert.equal(lateInvRec.invoiceSummary.totalInvoices, 1);
   assert.equal(lateInvRec.invoiceSummary.eligibleInvoiceCount, 0);
+  assert.equal(lateInvRec.invoiceSummary.commissionTiming, 'not_invoiced');
+  assert.equal(lateInvRec.invoiceSummary.commissionPayoutMonth, null);
   assert.equal(lateInvRec.invoiceSummary.commissionEligible, false);
 
   assert.equal(isNonCommissionScf({ createdByName: 'Sarah Hart', isResell: true }), true);

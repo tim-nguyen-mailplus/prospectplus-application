@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Building2, DollarSign, Layers, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { Building2, DollarSign, CalendarCheck2, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import type { SalesCommissionSummary } from '@/lib/sales-commission-types';
 import { cn } from '@/lib/utils';
 
@@ -25,51 +25,44 @@ export function CommissionKpiStrip({
   onToggleDiscrepancies,
   isLoading = false,
 }: CommissionKpiStripProps) {
-  const avgMrr =
-    summary.totalCustomers > 0 ? summary.totalMrr / summary.totalCustomers : 0;
-
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
       <div className="bg-white rounded-xl border border-slate-200/80 px-4 py-3.5 shadow-sm">
         <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-          <span>Signed Companies</span>
+          <span>Service-Started Accounts</span>
           <Building2 className="h-4 w-4 text-[#095c7b]" />
         </div>
         <div className="mt-1.5 text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
           {isLoading ? '—' : summary.totalCustomers.toLocaleString('en-AU')}
         </div>
         <p className="mt-1 text-xs text-slate-500 tabular-nums">
-          {summary.totalResells > 0
-            ? `${summary.totalResells} resell${summary.totalResells === 1 ? '' : 's'} · Avg ${currencyFmt.format(avgMrr)} MRR`
-            : `Avg ${currencyFmt.format(avgMrr)} MRR / account`}
+          {summary.totalCustomers - summary.totalResells} new signups · {summary.totalResells} resells
         </p>
       </div>
 
       <div className="bg-white rounded-xl border border-slate-200/80 px-4 py-3.5 shadow-sm">
         <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-          <span>Total Signed MRR (Ex-GST)</span>
+          <span>Commission-Eligible MRR</span>
           <DollarSign className="h-4 w-4 text-[#10b981]" />
         </div>
-        <div className="mt-1.5 text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
-          {isLoading ? '—' : currencyFmt.format(summary.totalMrr)}
+        <div className="mt-1.5 text-2xl font-bold tracking-tight text-[#095c7b] tabular-nums">
+          {isLoading ? '—' : currencyFmt.format(summary.eligibleMrr)}
         </div>
         <p className="mt-1 text-xs text-slate-500 tabular-nums">
-          Across {summary.byAccountManager.length} account manager{summary.byAccountManager.length === 1 ? '' : 's'}
+          {summary.eligibleCount} of {summary.totalCustomers} eligible · Total {currencyFmt.format(summary.totalMrr)}
         </p>
       </div>
 
       <div className="bg-white rounded-xl border border-slate-200/80 px-4 py-3.5 shadow-sm">
         <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-          <span>Services Signed Up</span>
-          <Layers className="h-4 w-4 text-[#095c7b]" />
+          <span>Invoice Payout Timing</span>
+          <CalendarCheck2 className="h-4 w-4 text-[#095c7b]" />
         </div>
         <div className="mt-1.5 text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
-          {isLoading ? '—' : summary.totalServices.toLocaleString('en-AU')}
+          {isLoading ? '—' : `${summary.startMonthCount} / ${summary.nextMonthCarryoverCount}`}
         </div>
         <p className="mt-1 text-xs text-slate-500 tabular-nums">
-          {summary.totalCustomers > 0
-            ? `${(summary.totalServices / summary.totalCustomers).toFixed(1)} services / customer`
-            : 'No active services'}
+          {summary.startMonthCount} start mo · {summary.nextMonthCarryoverCount} next-mo carryover · {summary.notEligibleCount} uninvoiced
         </p>
       </div>
 

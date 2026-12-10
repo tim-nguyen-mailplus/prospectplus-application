@@ -1,7 +1,16 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Calendar, CheckCircle2, Download, Filter, RefreshCw, Search, UserCheck } from 'lucide-react';
+import {
+  Calendar,
+  CalendarCheck2,
+  CheckCircle2,
+  Download,
+  Filter,
+  RefreshCw,
+  Search,
+  UserCheck,
+} from 'lucide-react';
 import { PageHeader } from '@/components/ui/page-header';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -17,6 +26,9 @@ import { CommissionSignupsTable } from '@/components/sales-commission/commission
 import { cn } from '@/lib/utils';
 
 interface CommissionFilterState {
+  serviceStartMonths: string[];
+  serviceStartStartDate: string;
+  serviceStartEndDate: string;
   months: string[];
   startDate: string;
   endDate: string;
@@ -48,7 +60,10 @@ export function SalesCommissionClient() {
   const currentMonth = useMemo(() => new Date().toISOString().slice(0, 7), []);
   const initialFilters: CommissionFilterState = useMemo(
     () => ({
-      months: [currentMonth],
+      serviceStartMonths: [currentMonth],
+      serviceStartStartDate: '',
+      serviceStartEndDate: '',
+      months: [],
       startDate: '',
       endDate: '',
       accountManagers: [],
@@ -82,6 +97,17 @@ export function SalesCommissionClient() {
       try {
         const token = await user.getIdToken();
         const params = new URLSearchParams();
+        if (filters.serviceStartMonths.length > 0) {
+          params.set('serviceStartMonths', filters.serviceStartMonths.join(','));
+        }
+        if (filters.serviceStartMonths.includes('custom')) {
+          if (filters.serviceStartStartDate) {
+            params.set('serviceStartStartDate', filters.serviceStartStartDate);
+          }
+          if (filters.serviceStartEndDate) {
+            params.set('serviceStartEndDate', filters.serviceStartEndDate);
+          }
+        }
         if (filters.months.length > 0) {
           params.set('months', filters.months.join(','));
         }
@@ -159,8 +185,8 @@ export function SalesCommissionClient() {
     }
 
     toast({
-      title: 'Signup AM Confirmed',
-      description: `Locked signup account manager to ${accountManager}.`,
+      title: 'Commission Owner Confirmed',
+      description: `Locked commission attribution to ${accountManager}.`,
     });
     await fetchCommissionData(appliedFilters);
   };
@@ -179,15 +205,28 @@ export function SalesCommissionClient() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    const suffix = appliedFilters.months.length === 0 ? 'all-months' : appliedFilters.months.join('_');
-    link.setAttribute('download', `sales_commission_signups_${suffix}.csv`);
+    const suffix =
+      appliedFilters.serviceStartMonths.length === 0
+        ? 'all-periods'
+        : appliedFilters.serviceStartMonths.join('_');
+    link.setAttribute('download', `sales_commission_${suffix}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
   };
 
-  const monthOptions = useMemo(() => {
+  const serviceStartMonthOptions = useMemo(() => {
+    const raw = new Set<string>(data?.filterOptions.serviceStartMonths || []);
+    raw.add(currentMonth);
+    const sorted = Array.from(raw).sort((a, b) => b.localeCompare(a));
+    return [
+      { value: 'custom', label: 'Custom Date Range' },
+      ...sorted.map((m) => ({ value: m, label: `${formatMonthLabel(m)} (${m})` })),
+    ];
+  }, [data?.filterOptions.serviceStartMonths, currentMonth]);
+
+  const signupMonthOptions = useMemo(() => {
     const raw = new Set<string>(data?.filterOptions.months || []);
     raw.add(currentMonth);
     const sorted = Array.from(raw).sort((a, b) => b.localeCompare(a));
@@ -204,18 +243,29 @@ export function SalesCommissionClient() {
 
   const summary = data?.summary || {
     totalCustomers: 0,
+    eligibleCount: 0,
+    startMonthCount: 0,
+    nextMonthCarryoverCount: 0,
+    notEligibleCount: 0,
     totalResells: 0,
     totalMrr: 0,
+    eligibleMrr: 0,
     totalServices: 0,
     discrepancyCount: 0,
     byAccountManager: [],
   };
 
+  const clearAllFilters = () =>
+    resetFilters({
+      ...initialFilters,
+      serviceStartMonths: [],
+    });
+
   return (
     <div className="min-h-screen bg-[#d0dfcd] px-4 sm:px-6 lg:px-8 py-6 space-y-5">
       <PageHeader
         title="Sales Commission Signups"
-        description="Company-level signup attribution, signed services, and MRR for sales commission verification."
+        description="Filter by service start month, verify invoice generation in the start or following month, and audit account manager commissions."
         actions={
           <div className="flex items-center gap-2">
             <Button
@@ -260,18 +310,35 @@ export function SalesCommissionClient() {
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 items-end">
           <div className="md:col-span-3 space-y-1.5">
             <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+              <CalendarCheck2 className="h-3.5 w-3.5 text-[#095c7b]" />
+              <span>Service Start Period</span>
+            </label>
+            <MultiSelectCombobox
+              options={serviceStartMonthOptions}
+              selected={draftFilters.serviceStartMonths}
+              onSelectedChange={(vals) => updateDraftFilter('serviceStartMonths', vals)}
+              placeholder="All Service Start Months"
+              searchPlaceholder="Search service start month..."
+              sortAlphabetically={false}
+              showBulkActions
+              maxVisibleChips={2}
+            />
+          </div>
+
+          <div className="md:col-span-2 space-y-1.5">
+            <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
               <Calendar className="h-3.5 w-3.5 text-[#095c7b]" />
               <span>Signup Period</span>
             </label>
             <MultiSelectCombobox
-              options={monthOptions}
+              options={signupMonthOptions}
               selected={draftFilters.months}
               onSelectedChange={(vals) => updateDraftFilter('months', vals)}
-              placeholder="All Months"
-              searchPlaceholder="Search month..."
+              placeholder="All Signup Months"
+              searchPlaceholder="Search signup month..."
               sortAlphabetically={false}
               showBulkActions
-              maxVisibleChips={3}
+              maxVisibleChips={2}
             />
           </div>
 
@@ -313,12 +380,13 @@ export function SalesCommissionClient() {
           <div className="md:col-span-2 space-y-1.5">
             <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
               <CheckCircle2 className="h-3.5 w-3.5 text-[#095c7b]" />
-              <span>Commission Eligible</span>
+              <span>Payout Eligibility</span>
             </label>
             <MultiSelectCombobox
               options={[
-                { value: 'eligible', label: 'Eligible (Invoiced Same/Next Mo)' },
-                { value: 'ineligible', label: 'Not Eligible (No Same/Next Mo Inv)' },
+                { value: 'start_month', label: 'Paid in Start Month' },
+                { value: 'next_month', label: 'Paid in Next Month (Carryover)' },
+                { value: 'not_invoiced', label: 'Not Eligible (No M0/M1 Inv)' },
               ]}
               selected={draftFilters.eligibilities}
               onSelectedChange={(vals) => updateDraftFilter('eligibilities', vals)}
@@ -328,62 +396,93 @@ export function SalesCommissionClient() {
               showBulkActions
             />
           </div>
-
-          <div className="md:col-span-2 space-y-1.5">
-            <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-              <Search className="h-3.5 w-3.5 text-[#095c7b]" />
-              <span>Customer</span>
-            </label>
-            <Input
-              value={draftFilters.customer}
-              onChange={(e) => updateDraftFilter('customer', e.target.value)}
-              onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
-              placeholder="Name or Entity ID..."
-              className="h-9 bg-white"
-            />
-          </div>
         </div>
 
         <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-end justify-between gap-3.5">
-          {draftFilters.months.includes('custom') ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 flex-1 max-w-md">
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                  <Calendar className="h-3.5 w-3.5 text-[#095c7b]" />
-                  <span>Start Date</span>
-                </label>
-                <Input
-                  type="date"
-                  value={draftFilters.startDate}
-                  onChange={(e) => updateDraftFilter('startDate', e.target.value)}
-                  onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
-                  className="h-9 bg-white tabular-nums"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                  <Calendar className="h-3.5 w-3.5 text-[#095c7b]" />
-                  <span>End Date</span>
-                </label>
-                <Input
-                  type="date"
-                  value={draftFilters.endDate}
-                  onChange={(e) => updateDraftFilter('endDate', e.target.value)}
-                  onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
-                  className="h-9 bg-white tabular-nums"
-                />
-              </div>
+          <div className="flex flex-wrap items-end gap-3.5 flex-1">
+            <div className="w-full sm:w-72 space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <Search className="h-3.5 w-3.5 text-[#095c7b]" />
+                <span>Customer Name or Entity ID</span>
+              </label>
+              <Input
+                value={draftFilters.customer}
+                onChange={(e) => updateDraftFilter('customer', e.target.value)}
+                onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
+                placeholder="Search company name or ID..."
+                className="h-9 bg-white"
+              />
             </div>
-          ) : (
-            <div />
-          )}
+
+            {draftFilters.serviceStartMonths.includes('custom') && (
+              <div className="flex items-end gap-2.5">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                    <CalendarCheck2 className="h-3.5 w-3.5 text-[#095c7b]" />
+                    <span>Service Start From</span>
+                  </label>
+                  <Input
+                    type="date"
+                    value={draftFilters.serviceStartStartDate}
+                    onChange={(e) => updateDraftFilter('serviceStartStartDate', e.target.value)}
+                    onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
+                    className="h-9 bg-white tabular-nums"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                    <CalendarCheck2 className="h-3.5 w-3.5 text-[#095c7b]" />
+                    <span>Service Start To</span>
+                  </label>
+                  <Input
+                    type="date"
+                    value={draftFilters.serviceStartEndDate}
+                    onChange={(e) => updateDraftFilter('serviceStartEndDate', e.target.value)}
+                    onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
+                    className="h-9 bg-white tabular-nums"
+                  />
+                </div>
+              </div>
+            )}
+
+            {draftFilters.months.includes('custom') && (
+              <div className="flex items-end gap-2.5">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                    <Calendar className="h-3.5 w-3.5 text-[#095c7b]" />
+                    <span>Signup From</span>
+                  </label>
+                  <Input
+                    type="date"
+                    value={draftFilters.startDate}
+                    onChange={(e) => updateDraftFilter('startDate', e.target.value)}
+                    onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
+                    className="h-9 bg-white tabular-nums"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                    <Calendar className="h-3.5 w-3.5 text-[#095c7b]" />
+                    <span>Signup To</span>
+                  </label>
+                  <Input
+                    type="date"
+                    value={draftFilters.endDate}
+                    onChange={(e) => updateDraftFilter('endDate', e.target.value)}
+                    onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
+                    className="h-9 bg-white tabular-nums"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
 
           <ApplyFiltersButton
             onApply={() => applyFilters()}
             hasUnappliedFilters={hasUnappliedFilters}
             hasActiveFilters={hasActiveFilters}
             isLoading={isLoading}
-            onReset={() => resetFilters({ ...initialFilters, months: [] })}
+            onReset={clearAllFilters}
           />
         </div>
       </div>
@@ -392,7 +491,7 @@ export function SalesCommissionClient() {
       {summary.byAccountManager.length > 0 && (
         <div className="bg-white rounded-xl border border-slate-200/80 px-4 py-3 shadow-sm">
           <div className="text-xs font-semibold text-slate-600 mb-2">
-            Commission Rollup by Signup Account Manager
+            Commission-Eligible Rollup by Account Manager
           </div>
           <div className="flex flex-wrap gap-2">
             {summary.byAccountManager.map((am) => {
@@ -421,10 +520,10 @@ export function SalesCommissionClient() {
                 >
                   <span className="font-semibold">{am.accountManager}</span>
                   <span className={cn('tabular-nums', isSelected ? 'text-white/90' : 'text-slate-500')}>
-                    {am.customerCount} {am.customerCount === 1 ? 'signup' : 'signups'}
+                    {am.eligibleCount}/{am.customerCount} eligible
                   </span>
                   <span className={cn('font-bold tabular-nums', isSelected ? 'text-white' : 'text-[#095c7b]')}>
-                    {currencyFmt.format(am.totalMrr)}
+                    {currencyFmt.format(am.eligibleMrr)}
                   </span>
                 </button>
               );
@@ -444,7 +543,7 @@ export function SalesCommissionClient() {
         accountManagerOptions={data?.filterOptions.accountManagers || []}
         isLoading={isLoading}
         onLockSignupAm={handleLockSignupAm}
-        onResetFilters={() => resetFilters({ ...initialFilters, months: [] })}
+        onResetFilters={clearAllFilters}
       />
     </div>
   );

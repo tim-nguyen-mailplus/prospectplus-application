@@ -106,6 +106,13 @@ export async function GET(request: Request) {
 
   try {
     const { searchParams } = new URL(request.url);
+    const serviceStartMonthsParam = (searchParams.get('serviceStartMonths') || '').trim();
+    const selectedServiceStartMonths = serviceStartMonthsParam
+      ? serviceStartMonthsParam.split(',').map((s) => s.trim()).filter(Boolean)
+      : [];
+    const serviceStartStartDate = (searchParams.get('serviceStartStartDate') || '').trim();
+    const serviceStartEndDate = (searchParams.get('serviceStartEndDate') || '').trim();
+
     const monthsParam = (searchParams.get('months') || '').trim();
     const monthSingleParam = (searchParams.get('month') || '').trim();
     const selectedMonths = monthsParam
@@ -157,6 +164,9 @@ export async function GET(request: Request) {
         'dateSigned',
         'wonDate',
         'customerSignedDate',
+        'serviceStartDate',
+        'startDate',
+        'commDate',
         'dateLocalmileAccepted',
         'localMileAcceptedAt',
         'convertedAt',
@@ -238,6 +248,7 @@ export async function GET(request: Request) {
               'isServiceChange',
               'isChangeOfEntity',
               'sentAt',
+              'startDate',
               'acceptedAt',
               'signedAt',
               'createdAt'
@@ -314,19 +325,21 @@ export async function GET(request: Request) {
       )
       .filter((r) => !isSarahAuthor(r.signedUpAccountManager) && !isSarahAuthor(r.resellBy));
 
-    // Sort newest signedDate first, then companyName
+    // Sort newest serviceStartDate first, then signedDate, then companyName
     allRecords.sort((a, b) => {
-      const da = a.signedDate || '';
-      const dbStr = b.signedDate || '';
-      if (da !== dbStr) return dbStr.localeCompare(da);
+      const sa = a.serviceStartDate || a.signedDate || '';
+      const sb = b.serviceStartDate || b.signedDate || '';
+      if (sa !== sb) return sb.localeCompare(sa);
       return a.companyName.localeCompare(b.companyName);
     });
 
     // Build filter option sets from all signed records + active AM/Sales users
     const monthSet = new Set<string>();
+    const serviceStartMonthSet = new Set<string>();
     const amSet = new Set<string>();
     for (const r of allRecords) {
       if (r.signedMonth) monthSet.add(r.signedMonth);
+      if (r.serviceStartMonth) serviceStartMonthSet.add(r.serviceStartMonth);
       for (const candidate of [
         r.signedUpAccountManager,
         r.quoteSentBy,
@@ -364,18 +377,38 @@ export async function GET(request: Request) {
     }
 
     const months = Array.from(monthSet).sort((a, b) => b.localeCompare(a));
+    const serviceStartMonths = Array.from(serviceStartMonthSet).sort((a, b) => b.localeCompare(a));
     const accountManagers = Array.from(amSet).sort((a, b) =>
       a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
     );
 
     // Apply user filters
     const selectedAmSet = new Set(selectedAms);
+    const hasCustomServiceStart = selectedServiceStartMonths.includes('custom');
+    const selectedServiceStartSet = new Set(selectedServiceStartMonths.filter((m) => m !== 'custom'));
     const hasCustomRange = selectedMonths.includes('custom');
     const selectedMonthSet = new Set(selectedMonths.filter((m) => m !== 'custom'));
     const selectedEventTypeSet = new Set(selectedEventTypes);
     const selectedEligibilitySet = new Set(selectedEligibilities);
 
     const filteredRecords = allRecords.filter((r) => {
+      if (selectedServiceStartSet.size > 0 || hasCustomServiceStart) {
+        const matchesStartMonth = Boolean(
+          r.serviceStartMonth && selectedServiceStartSet.has(r.serviceStartMonth)
+        );
+        let matchesStartCustom = false;
+        if (hasCustomServiceStart) {
+          const ymd = r.serviceStartDate ? r.serviceStartDate.slice(0, 10) : '';
+          if (ymd) {
+            const afterStart = !serviceStartStartDate || ymd >= serviceStartStartDate;
+            const beforeEnd = !serviceStartEndDate || ymd <= serviceStartEndDate;
+            matchesStartCustom = afterStart && beforeEnd;
+          }
+        }
+        if (!matchesStartMonth && !matchesStartCustom) {
+          return false;
+        }
+      }
       if (selectedMonthSet.size > 0 || hasCustomRange) {
         const matchesMonth = Boolean(r.signedMonth && selectedMonthSet.has(r.signedMonth));
         let matchesCustom = false;
@@ -401,8 +434,9 @@ export async function GET(request: Request) {
         return false;
       }
       if (selectedEligibilitySet.size > 0) {
+        const timing = r.invoiceSummary.commissionTiming;
         const eligKey = r.invoiceSummary.commissionEligible ? 'eligible' : 'ineligible';
-        if (!selectedEligibilitySet.has(eligKey)) {
+        if (!selectedEligibilitySet.has(timing) && !selectedEligibilitySet.has(eligKey)) {
           return false;
         }
       }
@@ -422,6 +456,7 @@ export async function GET(request: Request) {
       summary: summarizeCommissionRecords(filteredRecords),
       filterOptions: {
         months,
+        serviceStartMonths,
         accountManagers,
       },
       generatedAt: new Date().toISOString(),

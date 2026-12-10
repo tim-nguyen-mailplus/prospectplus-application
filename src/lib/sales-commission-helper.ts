@@ -4,6 +4,7 @@ import { isParentSuffixLeadOrCompany } from '@/lib/utils';
 import type {
   AmCommissionRollup,
   CommissionEventType,
+  CommissionTiming,
   CompanyInvoiceSummary,
   MrrMatchStatus,
   SalesCommissionRecord,
@@ -33,6 +34,7 @@ export interface ScfAttributionMeta {
   isServiceChange?: boolean;
   isChangeOfEntity?: boolean;
   sentAt?: any;
+  startDate?: any;
   acceptedAt?: any;
   signedAt?: any;
   createdAt?: any;
@@ -432,11 +434,48 @@ export function getNextMonthYm(ym: string | null): string | null {
   return `${year}-${String(month + 1).padStart(2, '0')}`;
 }
 
+export function resolveServiceStartDate(
+  data: Record<string, any>,
+  scf?: ScfAttributionMeta | null,
+  signedDateIso?: string | null
+): { serviceStartDate: string | null; serviceStartMonth: string | null } {
+  const serviceStartDates: string[] = [];
+  if (Array.isArray(data.services)) {
+    for (const s of data.services) {
+      const iso = toIsoDateString(s?.startDate);
+      if (iso) serviceStartDates.push(iso);
+    }
+  }
+  serviceStartDates.sort((a, b) => a.localeCompare(b));
+
+  const candidates = [
+    scf?.startDate,
+    serviceStartDates[0] || null,
+    data.serviceStartDate,
+    data.startDate,
+    data.commDate,
+    signedDateIso,
+  ];
+  for (const cand of candidates) {
+    const iso = toIsoDateString(cand);
+    if (iso) {
+      return {
+        serviceStartDate: iso,
+        serviceStartMonth: iso.slice(0, 7),
+      };
+    }
+  }
+  return { serviceStartDate: null, serviceStartMonth: null };
+}
+
 export function summarizeCompanyInvoices(
   rawInvoices: RawInvoiceMeta[] | undefined,
-  signedDateIso: string | null,
+  serviceStartDateIso: string | null,
   mrr: number
 ): CompanyInvoiceSummary {
+  const startMonth = serviceStartDateIso ? serviceStartDateIso.slice(0, 7) : null;
+  const nextMonth = getNextMonthYm(startMonth);
+
   if (!rawInvoices || rawInvoices.length === 0) {
     return {
       totalInvoices: 0,
@@ -444,8 +483,12 @@ export function summarizeCompanyInvoices(
       unpaidInvoices: 0,
       serviceInvoices: 0,
       mpProductInvoices: 0,
+      startMonthInvoiceCount: 0,
+      nextMonthInvoiceCount: 0,
       eligibleInvoiceCount: 0,
       commissionEligible: false,
+      commissionTiming: 'not_invoiced',
+      commissionPayoutMonth: null,
       totalInvoicedExGst: 0,
       latestServiceInvoiceExGst: null,
       mrrMatchStatus: 'no_invoices',
@@ -453,9 +496,6 @@ export function summarizeCompanyInvoices(
     };
   }
 
-  const signupYmd = signedDateIso ? signedDateIso.slice(0, 10) : null;
-  const signupMonth = signedDateIso ? signedDateIso.slice(0, 7) : null;
-  const nextMonth = getNextMonthYm(signupMonth);
   const todayYmd = new Date().toISOString().slice(0, 10);
 
   let totalInvoices = 0;
@@ -463,7 +503,8 @@ export function summarizeCompanyInvoices(
   let unpaidInvoices = 0;
   let serviceInvoices = 0;
   let mpProductInvoices = 0;
-  let eligibleInvoiceCount = 0;
+  let startMonthInvoiceCount = 0;
+  let nextMonthInvoiceCount = 0;
   let totalInvoicedExGst = 0;
   let latestServiceDate = '';
   let latestServiceInvoiceExGst: number | null = null;
@@ -475,18 +516,20 @@ export function summarizeCompanyInvoices(
 
     const invIso = toIsoDateString(inv.invoiceDate || inv.date || inv.createdAt);
     const invYmd = invIso ? invIso.slice(0, 10) : null;
-    if (invYmd) {
-      if (signupYmd && invYmd < signupYmd) continue;
-      if (invYmd > todayYmd) continue;
-    }
+    if (invYmd && invYmd > todayYmd) continue;
 
     const invMonth =
       (inv.billingMonth && /^\d{4}-\d{2}$/.test(String(inv.billingMonth).trim())
         ? String(inv.billingMonth).trim()
         : null) || (invYmd ? invYmd.slice(0, 7) : null);
 
-    if (signupMonth && invMonth && (invMonth === signupMonth || invMonth === nextMonth)) {
-      eligibleInvoiceCount += 1;
+    // Only count invoices from the service start month onward
+    if (startMonth && invMonth && invMonth < startMonth) continue;
+
+    if (startMonth && invMonth === startMonth) {
+      startMonthInvoiceCount += 1;
+    } else if (nextMonth && invMonth === nextMonth) {
+      nextMonthInvoiceCount += 1;
     }
 
     totalInvoices += 1;
@@ -511,6 +554,19 @@ export function summarizeCompanyInvoices(
     }
   }
 
+  let commissionTiming: CommissionTiming = 'not_invoiced';
+  let commissionPayoutMonth: string | null = null;
+  if (startMonthInvoiceCount > 0 && startMonth) {
+    commissionTiming = 'start_month';
+    commissionPayoutMonth = startMonth;
+  } else if (nextMonthInvoiceCount > 0 && nextMonth) {
+    commissionTiming = 'next_month';
+    commissionPayoutMonth = nextMonth;
+  }
+
+  const eligibleInvoiceCount = startMonthInvoiceCount + nextMonthInvoiceCount;
+  const commissionEligible = commissionTiming !== 'not_invoiced';
+
   let mrrMatchStatus: MrrMatchStatus = 'no_invoices';
   let mrrVariance = 0;
   const comparisonAmount = latestServiceInvoiceExGst ?? (totalInvoices > 0 ? Number((totalInvoicedExGst / totalInvoices).toFixed(2)) : null);
@@ -533,8 +589,12 @@ export function summarizeCompanyInvoices(
     unpaidInvoices,
     serviceInvoices,
     mpProductInvoices,
+    startMonthInvoiceCount,
+    nextMonthInvoiceCount,
     eligibleInvoiceCount,
-    commissionEligible: eligibleInvoiceCount > 0,
+    commissionEligible,
+    commissionTiming,
+    commissionPayoutMonth,
     totalInvoicedExGst: Number(totalInvoicedExGst.toFixed(2)),
     latestServiceInvoiceExGst,
     mrrMatchStatus,
@@ -550,6 +610,7 @@ export function buildSalesCommissionRecord(
   rawInvoices?: RawInvoiceMeta[]
 ): SalesCommissionRecord {
   const { signedDate, signedMonth } = resolveSignedDate(companyData, scf);
+  const { serviceStartDate, serviceStartMonth } = resolveServiceStartDate(companyData, scf, signedDate);
   const quoteSentDate = resolveQuoteSentDate(companyData, scf);
   const am = resolveSignupAccountManager(companyData, leadData, scf);
   const services = extractServiceLines(companyData.services);
@@ -579,20 +640,36 @@ export function buildSalesCommissionRecord(
       companyData.customerSource || companyData.source || companyData.leadSource || ''
     ).trim(),
     customerStatus: String(companyData.customerStatus || companyData.status || 'Signed').trim(),
+    eventType: am.eventType,
+    processResellCommission: am.processResellCommission,
     signedDate,
     signedMonth,
+    serviceStartDate,
+    serviceStartMonth,
     quoteSentDate,
-    ...am,
+    signedUpAccountManager: am.signedUpAccountManager,
+    quoteSentBy: am.quoteSentBy,
+    resellBy: am.resellBy,
+    currentAccountManager: am.currentAccountManager,
+    salesRepAssigned: am.salesRepAssigned,
+    leadAccountManager: am.leadAccountManager,
+    hasAmDiscrepancy: am.hasAmDiscrepancy,
+    isAmLocked: am.isAmLocked,
     services,
     serviceCount: services.length,
     mrr,
-    invoiceSummary: summarizeCompanyInvoices(rawInvoices, signedDate, mrr),
+    invoiceSummary: summarizeCompanyInvoices(rawInvoices, serviceStartDate, mrr),
   };
 }
 
 export function summarizeCommissionRecords(records: SalesCommissionRecord[]): SalesCommissionSummary {
   const byAmMap = new Map<string, AmCommissionRollup>();
   let totalMrr = 0;
+  let eligibleMrr = 0;
+  let eligibleCount = 0;
+  let startMonthCount = 0;
+  let nextMonthCarryoverCount = 0;
+  let notEligibleCount = 0;
   let totalServices = 0;
   let totalResells = 0;
   let discrepancyCount = 0;
@@ -603,16 +680,34 @@ export function summarizeCommissionRecords(records: SalesCommissionRecord[]): Sa
     if (r.eventType === 'resell') totalResells += 1;
     if (r.hasAmDiscrepancy) discrepancyCount += 1;
 
+    if (r.invoiceSummary.commissionTiming === 'start_month') {
+      eligibleCount += 1;
+      startMonthCount += 1;
+      eligibleMrr += r.mrr;
+    } else if (r.invoiceSummary.commissionTiming === 'next_month') {
+      eligibleCount += 1;
+      nextMonthCarryoverCount += 1;
+      eligibleMrr += r.mrr;
+    } else {
+      notEligibleCount += 1;
+    }
+
     const key = r.signedUpAccountManager || 'Unassigned';
     const existing = byAmMap.get(key) || {
       accountManager: key,
       customerCount: 0,
+      eligibleCount: 0,
       resellCount: 0,
       serviceCount: 0,
       totalMrr: 0,
+      eligibleMrr: 0,
       discrepancyCount: 0,
     };
     existing.customerCount += 1;
+    if (r.invoiceSummary.commissionEligible) {
+      existing.eligibleCount += 1;
+      existing.eligibleMrr = Number((existing.eligibleMrr + r.mrr).toFixed(2));
+    }
     if (r.eventType === 'resell') existing.resellCount += 1;
     existing.serviceCount += r.serviceCount;
     existing.totalMrr = Number((existing.totalMrr + r.mrr).toFixed(2));
@@ -620,12 +715,17 @@ export function summarizeCommissionRecords(records: SalesCommissionRecord[]): Sa
     byAmMap.set(key, existing);
   }
 
-  const byAccountManager = Array.from(byAmMap.values()).sort((a, b) => b.totalMrr - a.totalMrr);
+  const byAccountManager = Array.from(byAmMap.values()).sort((a, b) => b.eligibleMrr - a.eligibleMrr || b.totalMrr - a.totalMrr);
 
   return {
     totalCustomers: records.length,
+    eligibleCount,
+    startMonthCount,
+    nextMonthCarryoverCount,
+    notEligibleCount,
     totalResells,
     totalMrr: Number(totalMrr.toFixed(2)),
+    eligibleMrr: Number(eligibleMrr.toFixed(2)),
     totalServices,
     discrepancyCount,
     byAccountManager,
@@ -648,6 +748,10 @@ export function buildCommissionCsv(records: SalesCommissionRecord[]): string {
     'Type',
     'Signed Date',
     'Signed Month',
+    'Service Start Date',
+    'Service Start Month',
+    'Commission Timing',
+    'Commission Payout Month',
     'Commission Owner',
     'Quote Sent Date',
     'Quote Sent By',
@@ -679,6 +783,14 @@ export function buildCommissionCsv(records: SalesCommissionRecord[]): string {
     r.eventType === 'resell' ? 'Resell' : 'New Signup',
     r.signedDate ? r.signedDate.slice(0, 10) : '',
     r.signedMonth || '',
+    r.serviceStartDate ? r.serviceStartDate.slice(0, 10) : '',
+    r.serviceStartMonth || '',
+    r.invoiceSummary.commissionTiming === 'start_month'
+      ? 'Start Month'
+      : r.invoiceSummary.commissionTiming === 'next_month'
+        ? 'Next Month Carryover'
+        : 'Not Invoiced',
+    r.invoiceSummary.commissionPayoutMonth || '',
     r.signedUpAccountManager,
     r.quoteSentDate ? r.quoteSentDate.slice(0, 10) : '',
     r.quoteSentBy,

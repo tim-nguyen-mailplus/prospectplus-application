@@ -30,6 +30,7 @@ import { ServiceBreakdownPopover } from '@/components/sales-commission/service-b
 import { cn } from '@/lib/utils';
 
 type SortField =
+  | 'serviceStartDate'
   | 'signedDate'
   | 'companyName'
   | 'currentAccountManager'
@@ -63,6 +64,15 @@ function formatDisplayDate(iso: string | null): string {
   });
 }
 
+function formatShortMonth(ym: string | null): string {
+  if (!ym || !/^\d{4}-\d{2}$/.test(ym)) return '—';
+  const [y, m] = ym.split('-').map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString('en-AU', {
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
 export function CommissionSignupsTable({
   records,
   accountManagerOptions,
@@ -70,7 +80,7 @@ export function CommissionSignupsTable({
   onLockSignupAm,
   onResetFilters,
 }: CommissionSignupsTableProps) {
-  const [sortField, setSortField] = useState<SortField>('signedDate');
+  const [sortField, setSortField] = useState<SortField>('serviceStartDate');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
   const [editingCompanyId, setEditingCompanyId] = useState<string | null>(null);
   const [selectedAm, setSelectedAm] = useState<string>('');
@@ -81,6 +91,9 @@ export function CommissionSignupsTable({
     copy.sort((a, b) => {
       let cmp = 0;
       switch (sortField) {
+        case 'serviceStartDate':
+          cmp = (a.serviceStartDate || '').localeCompare(b.serviceStartDate || '');
+          break;
         case 'signedDate':
           cmp = (a.signedDate || '').localeCompare(b.signedDate || '');
           break;
@@ -106,17 +119,24 @@ export function CommissionSignupsTable({
     return copy;
   }, [records, sortField, sortDir]);
 
-  const totalMrr = useMemo(
-    () => sortedRecords.reduce((sum, r) => sum + r.mrr, 0),
-    [sortedRecords]
-  );
+  const { totalMrr, eligibleMrr } = useMemo(() => {
+    let total = 0;
+    let eligible = 0;
+    for (const r of sortedRecords) {
+      total += r.mrr;
+      if (r.invoiceSummary.commissionEligible) eligible += r.mrr;
+    }
+    return { totalMrr: total, eligibleMrr: eligible };
+  }, [sortedRecords]);
 
   const toggleSort = (field: SortField) => {
     if (sortField === field) {
       setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
     } else {
       setSortField(field);
-      setSortDir(field === 'signedDate' || field === 'mrr' ? 'desc' : 'asc');
+      setSortDir(
+        field === 'serviceStartDate' || field === 'signedDate' || field === 'mrr' ? 'desc' : 'asc'
+      );
     }
   };
 
@@ -173,10 +193,10 @@ export function CommissionSignupsTable({
     return (
       <div className="bg-white rounded-xl border border-slate-200/80 shadow-sm p-12 text-center">
         <p className="text-sm font-semibold text-slate-800">
-          No signed companies match these filters
+          No service-started companies match these filters
         </p>
         <p className="text-xs text-slate-500 mt-1">
-          Try clearing the period, account manager, or customer name search to view all signups.
+          Try clearing the service start period, signup period, account manager, or customer search.
         </p>
         <Button
           type="button"
@@ -200,18 +220,21 @@ export function CommissionSignupsTable({
               <TableHead className="min-w-[230px] py-3">
                 {renderSortHeader('Customer', 'companyName')}
               </TableHead>
-              <TableHead className="w-[125px] py-3">
+              <TableHead className="w-[120px] py-3">
                 <span className="font-semibold text-[11px] uppercase tracking-wider text-slate-500">
                   Status
                 </span>
               </TableHead>
-              <TableHead className="min-w-[165px] py-3">
+              <TableHead className="min-w-[160px] py-3">
                 {renderSortHeader('Current AM', 'currentAccountManager')}
               </TableHead>
-              <TableHead className="min-w-[190px] py-3">
+              <TableHead className="min-w-[185px] py-3">
                 {renderSortHeader('Signed Up', 'signedDate')}
               </TableHead>
-              <TableHead className="min-w-[230px] py-3">
+              <TableHead className="w-[130px] py-3">
+                {renderSortHeader('Service Start', 'serviceStartDate')}
+              </TableHead>
+              <TableHead className="min-w-[220px] py-3">
                 <span className="font-semibold text-[11px] uppercase tracking-wider text-slate-500">
                   Services
                 </span>
@@ -219,12 +242,12 @@ export function CommissionSignupsTable({
               <TableHead className="w-[120px] py-3 text-right">
                 {renderSortHeader('MRR (Ex-GST)', 'mrr', true)}
               </TableHead>
-              <TableHead className="min-w-[185px] py-3">
+              <TableHead className="min-w-[225px] py-3">
                 <span className="font-semibold text-[11px] uppercase tracking-wider text-slate-500">
-                  Invoices & MRR
+                  Commission & Invoices
                 </span>
               </TableHead>
-              <TableHead className="w-[105px] py-3 text-right">
+              <TableHead className="w-[100px] py-3 text-right">
                 <span className="font-semibold text-[11px] uppercase tracking-wider text-slate-500">
                   Audit
                 </span>
@@ -249,6 +272,8 @@ export function CommissionSignupsTable({
 
               const isUnassignedCurrent =
                 !row.currentAccountManager || row.currentAccountManager === 'Unassigned';
+
+              const timing = row.invoiceSummary.commissionTiming;
 
               return (
                 <TableRow
@@ -304,7 +329,7 @@ export function CommissionSignupsTable({
                     </div>
                   </TableCell>
 
-                  {/* 3. Current AM (primary prominence) */}
+                  {/* 3. Current AM */}
                   <TableCell className="align-top py-3.5">
                     <div
                       className={cn(
@@ -358,6 +383,16 @@ export function CommissionSignupsTable({
                     </div>
                   </TableCell>
 
+                  {/* 5. Service Start Date */}
+                  <TableCell className="align-top py-3.5">
+                    <div className="text-sm font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                      {formatDisplayDate(row.serviceStartDate)}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-slate-500 tabular-nums">
+                      {formatShortMonth(row.serviceStartMonth)}
+                    </div>
+                  </TableCell>
+
                   {/* 6. Services */}
                   <TableCell className="align-top py-3.5">
                     <ServiceBreakdownPopover
@@ -372,71 +407,79 @@ export function CommissionSignupsTable({
                     {currencyFmt.format(row.mrr)}
                   </TableCell>
 
-                  {/* 8. Invoices & MRR Check */}
+                  {/* 8. Commission Payout & Invoices */}
                   <TableCell className="align-top py-3.5 text-xs">
-                    {row.invoiceSummary.totalInvoices === 0 ? (
-                      <div className="space-y-1">
-                        <span className="text-[11px] text-slate-400 italic block">No invoices raised</span>
-                        <Badge
-                          variant="outline"
-                          className="bg-slate-50 text-slate-500 border-slate-200 text-[10px] px-1.5 py-0"
-                        >
-                          Not Eligible
-                        </Badge>
-                      </div>
-                    ) : (
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-1 flex-wrap tabular-nums text-[12px]">
-                          <span className="font-semibold text-slate-800">
-                            {row.invoiceSummary.totalInvoices} raised
-                          </span>
-                          <span className="text-slate-300">·</span>
-                          <span className="text-emerald-700 font-medium">
-                            {row.invoiceSummary.paidInvoices} paid
-                          </span>
-                          {row.invoiceSummary.unpaidInvoices > 0 && (
-                            <>
-                              <span className="text-slate-300">/</span>
-                              <span className="text-amber-700 font-medium">
-                                {row.invoiceSummary.unpaidInvoices} unpaid
-                              </span>
-                            </>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-[11px] text-slate-500 tabular-nums">
-                            Svc {row.invoiceSummary.serviceInvoices} · MP {row.invoiceSummary.mpProductInvoices}
-                          </span>
+                    <div className="space-y-1.5">
+                      <div>
+                        {timing === 'start_month' ? (
                           <Badge
                             variant="outline"
-                            className={cn(
-                              'text-[10px] px-1.5 py-0',
-                              row.invoiceSummary.commissionEligible
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                : 'bg-slate-50 text-slate-500 border-slate-200'
-                            )}
+                            className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[11px] px-2 py-0.5 font-semibold"
                           >
-                            {row.invoiceSummary.commissionEligible ? 'Eligible' : 'Not Eligible'}
+                            Commission · {formatShortMonth(row.invoiceSummary.commissionPayoutMonth)}
                           </Badge>
-                          {row.invoiceSummary.mrrMatchStatus === 'matched' ? (
-                            <Badge
-                              variant="outline"
-                              className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px] px-1.5 py-0"
-                            >
-                              Matches MRR
-                            </Badge>
-                          ) : (
-                            <Badge
-                              variant="outline"
-                              className="bg-amber-50 text-amber-800 border-amber-200 text-[10px] px-1.5 py-0 tabular-nums"
-                            >
-                              {row.invoiceSummary.mrrVariance > 0 ? '+' : ''}
-                              {currencyFmt.format(row.invoiceSummary.mrrVariance)} vs MRR
-                            </Badge>
-                          )}
-                        </div>
+                        ) : timing === 'next_month' ? (
+                          <Badge
+                            variant="outline"
+                            className="bg-sky-50 text-[#095c7b] border-sky-200 text-[11px] px-2 py-0.5 font-semibold"
+                          >
+                            Carryover · {formatShortMonth(row.invoiceSummary.commissionPayoutMonth)}
+                          </Badge>
+                        ) : (
+                          <Badge
+                            variant="outline"
+                            className="bg-slate-100 text-slate-600 border-slate-200 text-[11px] px-2 py-0.5 font-medium"
+                          >
+                            No M0/M1 Invoice
+                          </Badge>
+                        )}
                       </div>
-                    )}
+
+                      {row.invoiceSummary.totalInvoices === 0 ? (
+                        <div className="text-[11px] text-slate-400 italic">No invoices raised</div>
+                      ) : (
+                        <div className="space-y-0.5">
+                          <div className="flex items-center gap-1 flex-wrap tabular-nums text-[11px] text-slate-700">
+                            <span className="font-semibold">
+                              {row.invoiceSummary.totalInvoices} raised
+                            </span>
+                            <span className="text-slate-300">·</span>
+                            <span className="text-emerald-700 font-medium">
+                              {row.invoiceSummary.paidInvoices} paid
+                            </span>
+                            {row.invoiceSummary.unpaidInvoices > 0 && (
+                              <>
+                                <span className="text-slate-300">/</span>
+                                <span className="text-amber-700 font-medium">
+                                  {row.invoiceSummary.unpaidInvoices} unpaid
+                                </span>
+                              </>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-[11px] text-slate-500 tabular-nums">
+                              Svc {row.invoiceSummary.serviceInvoices} · MP {row.invoiceSummary.mpProductInvoices}
+                            </span>
+                            {row.invoiceSummary.mrrMatchStatus === 'matched' ? (
+                              <Badge
+                                variant="outline"
+                                className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px] px-1.5 py-0"
+                              >
+                                Matches MRR
+                              </Badge>
+                            ) : (
+                              <Badge
+                                variant="outline"
+                                className="bg-amber-50 text-amber-800 border-amber-200 text-[10px] px-1.5 py-0 tabular-nums"
+                              >
+                                {row.invoiceSummary.mrrVariance > 0 ? '+' : ''}
+                                {currencyFmt.format(row.invoiceSummary.mrrVariance)} vs MRR
+                              </Badge>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   </TableCell>
 
                   {/* 9. Audit Action */}
@@ -522,10 +565,16 @@ export function CommissionSignupsTable({
           Showing <span className="font-semibold text-slate-900">{sortedRecords.length}</span>{' '}
           {sortedRecords.length === 1 ? 'company' : 'companies'}
         </span>
-        <span className="tabular-nums">
-          Total MRR (Ex-GST):{' '}
-          <span className="font-bold text-[#095c7b]">{currencyFmt.format(totalMrr)}</span>
-        </span>
+        <div className="flex flex-wrap items-center gap-4 tabular-nums">
+          <span>
+            Eligible MRR:{' '}
+            <span className="font-bold text-emerald-700">{currencyFmt.format(eligibleMrr)}</span>
+          </span>
+          <span>
+            Total MRR:{' '}
+            <span className="font-bold text-[#095c7b]">{currencyFmt.format(totalMrr)}</span>
+          </span>
+        </div>
       </div>
     </div>
   );
