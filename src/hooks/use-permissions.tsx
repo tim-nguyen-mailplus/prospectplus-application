@@ -16,6 +16,7 @@ import {
   canAccessFinancialReporting,
   canAccessDebtManagement,
   canAccessDebtReporting,
+  canAccessMissingFuelSurcharge,
   canAccessAccountsEnquiriesReporting,
   isExcludedAccountingUser,
 } from '@/lib/lead-permissions';
@@ -75,6 +76,7 @@ export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
   archivedLeads: ['admin', 'Marketing Manager', 'Marketing Specialist', 'Lead Gen Admin', 'Dashback', 'Sales Manager', 'Account Managers', 'Account Manager', 'account managers', 'dialers', 'Dialer', 'user', 'Outbound Admin'],
   deploymentHistory: ['Sales Manager', 'Field Sales Admin'],
   signedCustomers: ['Marketing Manager', 'Marketing Specialist', 'Lead Gen Admin', 'Franchisee', 'Account Managers', 'Account Manager', 'account managers', 'Customer Success', 'Sales Manager', 'Customer Service', 'Operations', 'operations', 'Operations Manager', 'operations manager'],
+  salesCommissionSignups: ['admin', 'superadmin', 'Sales Manager', 'sales manager', 'sales_manager', 'Finance Manager', 'Finanace Manager', 'finance manager', 'finance_manager'],
   scans: ['superadmin', 'Customer Success', 'Account Managers', 'Account Manager', 'account managers', 'Sales Manager', 'Marketing Manager', 'Marketing Specialist', 'Customer Service', 'Franchisee', 'franchisee'],
   historyAppointments: ['Marketing Manager', 'Marketing Specialist', 'user', 'Outbound Admin', 'Lead Gen Admin', 'Dashback', 'Account Managers', 'Account Manager', 'account managers'], // history but not Field Sales/Franchisee
   historyCallsTranscripts: ['Marketing Manager', 'Marketing Specialist', 'user', 'Outbound Admin', 'Lead Gen Admin', 'Dashback', 'Account Managers', 'Account Manager', 'account managers'], // history but not Field Sales/Franchisee/Field Sales Admin
@@ -87,6 +89,7 @@ export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
   ],
   territoryMap: ['superadmin', 'admin', 'Franchisee', 'franchisee', 'Executive', 'executive', 'Outbound Admin', 'outbound admin', 'Customer Service', 'customer service', 'customer_service', 'Customer Success', 'customer success', 'customer_success', 'Operations', 'operations'],
   topBarcodesUsers: ['superadmin', 'Marketing Manager', 'Marketing Specialist', 'Customer Service', 'Customer Success', 'Sales Manager', 'Account Managers', 'Account Manager', 'Franchisee', 'franchisee'],
+  parcelStatistics: ['superadmin', 'admin', 'Executive', 'executive', 'Operations', 'operations', 'Operations Manager', 'Marketing Manager', 'Marketing Specialist', 'Customer Service', 'Customer Success', 'Sales Manager', 'Account Managers', 'Account Manager', 'Franchisee', 'franchisee'],
   lpoLeads: ['superadmin', 'operations', 'admin'],
   lpoOpportunities: ['superadmin', 'operations', 'admin', 'Marketing Specialist'],
   franchiseeVerification: ['admin', 'superadmin', 'Marketing Specialist'],
@@ -105,6 +108,7 @@ export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
   ],
   debtManagement: ['admin', 'superadmin', 'super user', 'Finance', 'Debt Management', 'Finance Manager', 'Finanace Manager'],
   debtReporting: ['admin', 'superadmin', 'super user', 'Finance', 'Debt Management', 'Finance Manager', 'Finanace Manager'],
+  missingFuelSurcharge: ['admin', 'superadmin', 'Finance Manager', 'Finanace Manager'],
   accountsEnquiriesReporting: ['admin', 'superadmin', 'super user', 'Finance Manager', 'Finanace Manager', 'Customer Success', 'Marketing Manager', 'Sales Manager'],
   runSchedules: ['admin', 'superadmin', 'Operations', 'operations', 'Operations Manager', 'operations manager', 'Franchisee', 'franchisee', 'Marketing Specialist'],
   askProspectPlus: [
@@ -629,6 +633,9 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
     }
     if (feature === 'debtReporting') {
       return canAccessDebtReporting(userProfile, isSuper, userProfile.uid);
+    }
+    if (feature === 'missingFuelSurcharge') {
+      return canAccessMissingFuelSurcharge(userProfile, isSuper, userProfile.uid);
     }
     if (feature === 'accountsEnquiriesReporting') {
       return canAccessAccountsEnquiriesReporting(userProfile, isSuper);

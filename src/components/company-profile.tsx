@@ -119,6 +119,8 @@ import { filterInvoicesByOwnershipPeriod, isUnrestrictedInvoiceViewer } from '@/
 import { getMergedCancellationHierarchy, autoMapLostOutcome, getCancellationTypeInfo } from '@/lib/cancellation-reasons-mapper'
 import { extractCancellationAttachments, getScheduledCancellationFinishInfo, isScheduledCancellationActive } from '@/lib/scheduled-cancellation-helper'
 import { RetentionHistoryCard } from '@/components/customer-success/retention-history-card'
+import { ServiceChangeHistoryCard } from '@/components/customer-success/service-change-history-card'
+import { resolveActivityAttachments } from '@/lib/activity-attachments'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from './ui/dialog'
 import { Label } from './ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select'
@@ -134,6 +136,7 @@ import { ManageAdditionalAddressesDialog } from './manage-additional-addresses-d
 import { CustomerRunScheduleCard } from '@/components/operations/customer-run-schedule-card'
 import type { TaggedAddress } from '@/lib/types'
 import type { ResolvedMonthlyFuelSurcharge } from '@/lib/fuel-surcharge-history'
+import { FuelSurchargeHistoryTable } from '@/components/fuel-surcharge-history-table'
 
 interface CompanyProfileProps {
   initialCompany: Lead;
@@ -472,6 +475,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
   const [activeCancellationRequest, setActiveCancellationRequest] = useState<any | null>(null);
   const [processedCancellationRecord, setProcessedCancellationRecord] = useState<any | null>(null);
   const [savedCancellationHistory, setSavedCancellationHistory] = useState<any[]>([]);
+  const [csRequests, setCsRequests] = useState<any[]>([]);
   const [isWithdrawingCancelReq, setIsWithdrawingCancelReq] = useState(false);
   const [isActiveCsDialogOpen, setIsActiveCsDialogOpen] = useState(false);
 
@@ -480,7 +484,10 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
     let isMounted = true;
     const fetchActiveCs = async () => {
       try {
-        const res = await fetch(`/api/cs-requests?leadId=${encodeURIComponent(company.id)}&prospectPlusId=${encodeURIComponent(company.prospectPlusId || '')}`);
+        const res = await fetch(
+          `/api/cs-requests?leadId=${encodeURIComponent(company.id)}&prospectPlusId=${encodeURIComponent(company.prospectPlusId || '')}`,
+          { cache: 'no-store' }
+        );
         if (res.ok) {
           const data = await res.json();
           if (isMounted && data.success) {
@@ -488,6 +495,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
             setActiveCancellationRequest(data.activeCancellationRequest || null);
             setProcessedCancellationRecord(data.processedCancellationRequest || null);
             setSavedCancellationHistory(Array.isArray(data.savedCancellationHistory) ? data.savedCancellationHistory : []);
+            setCsRequests(Array.isArray(data.requests) ? data.requests : []);
           }
         }
       } catch (e) {
@@ -2777,6 +2785,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
             {savedCancellationHistory.length > 0 && (
               <RetentionHistoryCard savedRecords={savedCancellationHistory} />
             )}
+            <ServiceChangeHistoryCard records={csRequests} />
             {resolvedCancellation && (resolvedCancellation.isLost || resolvedCancellation.isScheduled) && (
               <Card className="border-rose-200 bg-gradient-to-br from-rose-50/70 via-slate-50/50 to-amber-50/30 dark:from-rose-950/20 dark:via-slate-900/30 dark:to-amber-950/10 shadow-sm overflow-hidden">
                 <CardHeader className="pb-3 border-b border-rose-100 dark:border-rose-900/40 flex flex-row items-center justify-between flex-wrap gap-2 bg-white/60 dark:bg-slate-900/60">
@@ -4557,61 +4566,8 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                     <div className="rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-700">
                       {fuelHistoryError}
                     </div>
-                  ) : fuelHistoryTimeline.length === 0 ? (
-                    <div className="rounded-md border border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
-                      No historical fuel surcharge records found yet.
-                    </div>
                   ) : (
-                    <div className="rounded-md border border-slate-200 overflow-hidden">
-                      <table className="w-full text-xs">
-                        <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                          <tr>
-                            <th className="text-left font-semibold px-3 py-2">Month</th>
-                            <th className="text-left font-semibold px-3 py-2">Rule / Mode</th>
-                            <th className="text-right font-semibold px-3 py-2">Rate</th>
-                            <th className="text-left font-semibold px-3 py-2">Source</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {fuelHistoryTimeline.map(row => (
-                            <tr key={row.monthKey} className="hover:bg-slate-50/60">
-                              <td className="px-3 py-2 font-medium text-slate-900 whitespace-nowrap">
-                                {row.monthLabel}
-                              </td>
-                              <td className="px-3 py-2">
-                                {row.mode === 'mailplus_standard' ? (
-                                  <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200">
-                                    MailPlus Monthly
-                                  </Badge>
-                                ) : row.mode === 'custom' ? (
-                                  <Badge variant="outline" className="text-[10px] bg-blue-50 text-blue-700 border-blue-200">
-                                    Custom Override
-                                  </Badge>
-                                ) : (
-                                  <Badge variant="outline" className="text-[10px] bg-slate-100 text-slate-600 border-slate-200">
-                                    Exempt
-                                  </Badge>
-                                )}
-                              </td>
-                              <td className="px-3 py-2 text-right font-semibold text-slate-900 whitespace-nowrap">
-                                {row.rate !== null ? `${row.rate.toFixed(2)}%` : '—'}
-                              </td>
-                              <td className="px-3 py-2 text-slate-500">
-                                {row.rateSource === 'mailplus_website'
-                                  ? 'mailplus.com.au/surcharges'
-                                  : row.rateSource === 'custom_override'
-                                    ? row.reason || 'Customer Override'
-                                    : row.rateSource === 'invoice_snapshot'
-                                      ? 'Historical Invoice'
-                                      : row.rateSource === 'exempt'
-                                        ? 'Exempt (0%)'
-                                        : 'Website rate unavailable'}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                    <FuelSurchargeHistoryTable timeline={fuelHistoryTimeline} />
                   )}
                 </div>
 
@@ -5124,17 +5080,42 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                     {sortedCalls.length === 0 && <p className="text-sm text-muted-foreground text-center py-4">No calls found.</p>}
                   </TabsContent>
                   <TabsContent value="activity" className="space-y-2 pt-4">
-                    {sortedActivities.map(a => (
-                      <div key={a.id} className="text-xs flex justify-between border-b pb-2 last:border-b-0 gap-4">
-                        <div className="flex flex-col gap-0.5">
-                          <span className="font-medium text-foreground">{a.notes}</span>
-                          {a.author && (
-                            <span className="text-[11px] text-muted-foreground">Performed by: {a.author}</span>
-                          )}
+                    {sortedActivities.map(a => {
+                      const activityAttachments = resolveActivityAttachments(
+                        a,
+                        csRequests,
+                        (company as any)?.attachments
+                      );
+                      return (
+                        <div key={a.id} className="text-xs flex justify-between border-b pb-2 last:border-b-0 gap-4">
+                          <div className="flex flex-col gap-1">
+                            <span className="font-medium text-foreground whitespace-pre-line">{a.notes}</span>
+                            {activityAttachments.length > 0 && (
+                              <div className="flex flex-wrap gap-1.5 mt-0.5">
+                                {activityAttachments.map((att, idx) => (
+                                  <a
+                                    key={`${a.id}-att-${idx}`}
+                                    href={att.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-sky-50 border border-sky-200 text-[#095c7b] hover:bg-sky-100/80 font-semibold text-[11px] transition-colors"
+                                    title={`Open ${att.name}`}
+                                  >
+                                    <FileText className="w-3 h-3 shrink-0" />
+                                    <span className="truncate max-w-[200px]">{att.name}</span>
+                                    <ExternalLink className="w-2.5 h-2.5 opacity-70 shrink-0" />
+                                  </a>
+                                ))}
+                              </div>
+                            )}
+                            {a.author && (
+                              <span className="text-[11px] text-muted-foreground">Performed by: {a.author}</span>
+                            )}
+                          </div>
+                          <span className="text-muted-foreground shrink-0">{safeFormatDate(a.date, 'PPpp')}</span>
                         </div>
-                        <span className="text-muted-foreground shrink-0">{safeFormatDate(a.date, 'PPpp')}</span>
-                      </div>
-                    ))}
+                      );
+                    })}
                     {sortedActivities.length === 0 && <p className="text-sm text-muted-foreground text-center py-4">No activity found.</p>}
                   </TabsContent>
                   <TabsContent value="emails" className="space-y-4 pt-4">

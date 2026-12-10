@@ -40,8 +40,10 @@ import {
   AccountsEnquiry,
   AccountsEnquiryChannel,
   AccountsEnquiryProofAttachment,
+  AccountsEnquiryStatus,
   AccountsEnquiryType,
   AccountsEnquiryTypeConfig,
+  MultiCustomerRole,
   QueriedInvoiceLineItem,
   QueriedLineItemIssueType,
   StraightToSarahReason,
@@ -54,6 +56,10 @@ import {
   estimateMonthlyConcessionDollars,
   evaluateParallelTracks,
   evaluateStraightToSarah,
+  formatMultiCustomerLabel,
+  getEnquiryTypeLabel,
+  getEnquiryTypes,
+  getStatusMetadata,
   STRAIGHT_TO_SARAH_LABELS,
   wrapEnquiryEmailHtmlForPreview,
 } from '@/lib/accounts-enquiry-helper';
@@ -70,6 +76,7 @@ import {
   FileText,
   Loader2,
   Mail,
+  Network,
   Phone,
   Plus,
   Search,
@@ -91,6 +98,9 @@ export interface PreselectedEnquiryCustomer {
   contactPhone?: string;
   monthlySpend?: number;
   currentFuelSurchargeRate?: number;
+  isMultiCustomer?: boolean;
+  multiCustomerRole?: MultiCustomerRole;
+  parentCompanyName?: string;
 }
 
 interface LogEnquiryDialogProps {
@@ -148,6 +158,31 @@ interface OpenInvoiceOption {
   invoiceDate?: string;
   dueDate?: string;
   lineItems?: OpenInvoiceLineItem[];
+}
+
+interface CustomerContextOpenEnquiry {
+  id: string;
+  companyName: string;
+  invoiceNumber?: string;
+  enquiryType: AccountsEnquiryType;
+  enquiryTypes?: AccountsEnquiryType[];
+  status: AccountsEnquiryStatus;
+  owner: string;
+  summary: string;
+  createdAt: string;
+  isMultiCustomer?: boolean;
+  multiCustomerRole?: MultiCustomerRole;
+  parentCompanyName?: string;
+}
+
+interface CustomerContextSummary {
+  isMultiCustomer: boolean;
+  multiCustomerRole?: MultiCustomerRole;
+  parentCompanyId?: string;
+  parentCompanyName?: string;
+  accountType?: string;
+  childCount?: number;
+  openEnquiries: CustomerContextOpenEnquiry[];
 }
 
 interface FieldErrors {
@@ -262,6 +297,8 @@ export function LogEnquiryDialog({
   const [newContactError, setNewContactError] = useState<string | null>(null);
   const [openInvoices, setOpenInvoices] = useState<OpenInvoiceOption[]>([]);
   const [loadingOpenInvoices, setLoadingOpenInvoices] = useState(false);
+  const [customerContext, setCustomerContext] = useState<CustomerContextSummary | null>(null);
+  const [loadingCustomerContext, setLoadingCustomerContext] = useState(false);
   const [queriedLineItems, setQueriedLineItems] = useState<QueriedInvoiceLineItem[]>([]);
   const [matchedInvoicePaidInfo, setMatchedInvoicePaidInfo] = useState<{
     invoiceNumber: string;
@@ -403,6 +440,17 @@ export function LogEnquiryDialog({
     setNewContactError(null);
     setOpenInvoices([]);
     setLoadingOpenInvoices(false);
+    setCustomerContext(
+      customer?.isMultiCustomer
+        ? {
+            isMultiCustomer: true,
+            multiCustomerRole: customer.multiCustomerRole,
+            parentCompanyName: customer.parentCompanyName,
+            openEnquiries: [],
+          }
+        : null
+    );
+    setLoadingCustomerContext(false);
     setQueriedLineItems([]);
     setMatchedInvoicePaidInfo(null);
     setSelectedTemplate('standard_explanation');
@@ -470,6 +518,53 @@ export function LogEnquiryDialog({
       cancelled = true;
     };
   }, [open, leadId, netsuiteId]);
+
+  // Fetch multi-customer flag & existing open enquiries for the selected customer
+  useEffect(() => {
+    if (!open) return;
+    const trimmedName = companyName.trim();
+    if (!leadId && !netsuiteId && trimmedName.length < 2) {
+      setCustomerContext(null);
+      setLoadingCustomerContext(false);
+      return;
+    }
+
+    let cancelled = false;
+    const delayMs = leadId || netsuiteId ? 0 : 300;
+    const timer = setTimeout(() => {
+      setLoadingCustomerContext(true);
+      const params = new URLSearchParams();
+      if (leadId) params.set('leadId', leadId);
+      if (netsuiteId) params.set('netsuiteId', netsuiteId);
+      if (trimmedName) params.set('companyName', trimmedName);
+
+      fetch(`/api/accounts-enquiries/customer-context?${params.toString()}`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (cancelled || !data?.success) return;
+          setCustomerContext({
+            isMultiCustomer: Boolean(data.isMultiCustomer),
+            multiCustomerRole: data.multiCustomerRole,
+            parentCompanyId: data.parentCompanyId,
+            parentCompanyName: data.parentCompanyName,
+            accountType: data.accountType,
+            childCount: typeof data.childCount === 'number' ? data.childCount : 0,
+            openEnquiries: Array.isArray(data.openEnquiries) ? data.openEnquiries : [],
+          });
+        })
+        .catch(() => {
+          // Ignore transient context fetch errors
+        })
+        .finally(() => {
+          if (!cancelled) setLoadingCustomerContext(false);
+        });
+    }, delayMs);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [open, leadId, netsuiteId, companyName]);
 
   // Fetch existing contacts from the company/lead record
   useEffect(() => {
@@ -557,6 +652,53 @@ export function LogEnquiryDialog({
       cancelled = true;
     };
   }, [open, leadId, netsuiteId]);
+
+  // Fetch multi-customer flag & existing open enquiries for the selected customer
+  useEffect(() => {
+    if (!open) return;
+    const trimmedName = companyName.trim();
+    if (!leadId && !netsuiteId && trimmedName.length < 2) {
+      setCustomerContext(null);
+      setLoadingCustomerContext(false);
+      return;
+    }
+
+    let cancelled = false;
+    const delayMs = leadId || netsuiteId ? 0 : 300;
+    const timer = setTimeout(() => {
+      setLoadingCustomerContext(true);
+      const params = new URLSearchParams();
+      if (leadId) params.set('leadId', leadId);
+      if (netsuiteId) params.set('netsuiteId', netsuiteId);
+      if (trimmedName) params.set('companyName', trimmedName);
+
+      fetch(`/api/accounts-enquiries/customer-context?${params.toString()}`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (cancelled || !data?.success) return;
+          setCustomerContext({
+            isMultiCustomer: Boolean(data.isMultiCustomer),
+            multiCustomerRole: data.multiCustomerRole,
+            parentCompanyId: data.parentCompanyId,
+            parentCompanyName: data.parentCompanyName,
+            accountType: data.accountType,
+            childCount: typeof data.childCount === 'number' ? data.childCount : 0,
+            openEnquiries: Array.isArray(data.openEnquiries) ? data.openEnquiries : [],
+          });
+        })
+        .catch(() => {
+          // Ignore transient context fetch errors
+        })
+        .finally(() => {
+          if (!cancelled) setLoadingCustomerContext(false);
+        });
+    }, delayMs);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [open, leadId, netsuiteId, companyName]);
 
   const compileDialogTemplateStrings = React.useCallback(
     (subjectText: string, bodyText: string) => {
@@ -872,6 +1014,18 @@ export function LogEnquiryDialog({
     if (item.serviceFuelSurchargeValue) {
       setCurrentRate(String(item.serviceFuelSurchargeValue));
     }
+    setCustomerContext(
+      item.isMultiCustomer
+        ? {
+            isMultiCustomer: true,
+            multiCustomerRole: item.multiCustomerRole,
+            parentCompanyId: item.parentCompanyId,
+            parentCompanyName: item.parentCompanyName,
+            accountType: item.accountType,
+            openEnquiries: [],
+          }
+        : null
+    );
     setErrors((prev) => ({ ...prev, companyName: undefined, contactEmail: undefined }));
     setSearchQuery('');
     setSearchResults([]);
@@ -1601,6 +1755,12 @@ export function LogEnquiryDialog({
                                 </div>
                               </div>
                               <div className="flex items-center gap-1.5 shrink-0">
+                                {item.isMultiCustomer && (
+                                  <Badge className="bg-violet-50 text-violet-700 border border-violet-200 hover:bg-violet-50 text-[11px] font-medium gap-1">
+                                    <Network className="h-3 w-3" aria-hidden="true" />
+                                    Multi-Customer
+                                  </Badge>
+                                )}
                                 {item.matchedInvoiceNumber && item.matchedInvoicePaid && (
                                   <Badge className="bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-50 text-[11px] font-medium">
                                     Paid
@@ -1631,6 +1791,110 @@ export function LogEnquiryDialog({
                       )}
                     </div>
                   )}
+              </div>
+            )}
+
+            {/* Multi-Customer & Existing Open Enquiries Flags */}
+            {(loadingCustomerContext && !customerContext) ? (
+              <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-xs text-slate-500">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#095c7b]" aria-hidden="true" />
+                <span>Checking customer profile &amp; open enquiries...</span>
+              </div>
+            ) : null}
+
+            {customerContext?.isMultiCustomer && (
+              <div
+                role="status"
+                className="rounded-lg border border-violet-200 bg-violet-50/70 px-3.5 py-2.5 flex items-start gap-2.5"
+              >
+                <Network className="h-4 w-4 text-violet-700 shrink-0 mt-0.5" aria-hidden="true" />
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-semibold text-violet-950">
+                      Multi-Customer Account
+                    </span>
+                    <Badge className="bg-white text-violet-800 border border-violet-200 hover:bg-white text-[10px] font-medium">
+                      {formatMultiCustomerLabel(customerContext)}
+                    </Badge>
+                    {typeof customerContext.childCount === 'number' && customerContext.childCount > 0 && (
+                      <Badge className="bg-violet-100 text-violet-800 border border-violet-200 hover:bg-violet-100 text-[10px] font-medium">
+                        {customerContext.childCount} Linked {customerContext.childCount === 1 ? 'Site' : 'Sites'}
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-violet-800/90 leading-relaxed">
+                    {customerContext.multiCustomerRole === 'child' && customerContext.parentCompanyName
+                      ? `Child site linked under parent account "${customerContext.parentCompanyName}".`
+                      : customerContext.multiCustomerRole === 'parent'
+                      ? 'Parent account for a multi-site customer group. Check whether this enquiry affects other linked sites.'
+                      : 'Flagged as a Multi-Site / Corporate customer.'}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {customerContext && customerContext.openEnquiries.length > 0 && (
+              <div
+                role="alert"
+                className="rounded-lg border border-amber-300 bg-amber-50/85 px-3.5 py-3 space-y-2"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0" aria-hidden="true" />
+                    <span className="text-xs font-semibold text-amber-950">
+                      {customerContext.openEnquiries.length} Existing Open{' '}
+                      {customerContext.openEnquiries.length === 1 ? 'Enquiry' : 'Enquiries'} Found
+                    </span>
+                    {customerContext.isMultiCustomer && (
+                      <Badge className="bg-violet-50 text-violet-700 border border-violet-200 hover:bg-violet-50 text-[10px] font-medium gap-1">
+                        <Network className="h-2.5 w-2.5" aria-hidden="true" />
+                        Multi-Customer
+                      </Badge>
+                    )}
+                  </div>
+                  <span className="text-[11px] text-amber-800">
+                    Review before logging a duplicate
+                  </span>
+                </div>
+                <div className="space-y-1.5">
+                  {customerContext.openEnquiries.slice(0, 5).map((oe) => {
+                    const oeMeta = getStatusMetadata(oe.status);
+                    const oeTypes = getEnquiryTypes(oe)
+                      .map((t) => getEnquiryTypeLabel(t))
+                      .join(', ');
+                    return (
+                      <div
+                        key={oe.id}
+                        className="rounded-md border border-amber-200/90 bg-white/90 px-2.5 py-2 text-xs space-y-1"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge className={`${oeMeta.badgeClass} text-[10px] font-medium`}>
+                              {oeMeta.label}
+                            </Badge>
+                            {oe.invoiceNumber && (
+                              <Badge variant="outline" className="font-mono text-[10px] bg-slate-50">
+                                {oe.invoiceNumber}
+                              </Badge>
+                            )}
+                            <span className="font-medium text-slate-800">{oeTypes}</span>
+                          </div>
+                          <span className="text-[10px] text-slate-500 tabular-nums">
+                            {new Date(oe.createdAt).toLocaleDateString('en-AU')} &bull; {oe.owner}
+                          </span>
+                        </div>
+                        {oe.summary && (
+                          <p className="text-[11px] text-slate-600 line-clamp-1">{oe.summary}</p>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {customerContext.openEnquiries.length > 5 && (
+                    <p className="text-[11px] font-medium text-amber-800 pl-0.5">
+                      +{customerContext.openEnquiries.length - 5} more open enquiries for this customer
+                    </p>
+                  )}
+                </div>
               </div>
             )}
 

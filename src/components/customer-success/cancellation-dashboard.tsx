@@ -20,6 +20,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Table, TableHeader, TableBody, TableRow, TableCell, TableHead } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { SearchableSelect } from '@/components/ui/searchable-select';
+import { useExistingServices } from '@/hooks/use-existing-services';
 import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
@@ -57,17 +59,6 @@ import { useToast } from '@/hooks/use-toast';
 import { authFetch } from '@/lib/auth-fetch';
 
 const DAYS_OF_WEEK: ('Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri')[] = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
-const COMMON_SERVICES = [
-  'Mail Delivery & Collection',
-  'Mail Delivery Only',
-  'Mail Collection Only',
-  'DX Service',
-  'Parcel Pickups & Express Satchels',
-  'Banking Service',
-  'PO Box Collection',
-  'Office Milk Delivery',
-  'Archive Box Pickups',
-];
 
 const REASONS = ['Price too high', 'Competitor offer', 'Service Quality issues', 'No longer needed', 'Business closed', 'Other'];
 const COLORS = ['#095c7b', '#38bdf8', '#fb7185', '#34d399', '#fbbf24', '#a78bfa'];
@@ -187,15 +178,51 @@ export default function CancellationDashboard() {
     setEditServices(updated);
   };
 
+  const { services: existingServices } = useExistingServices();
+
+  const availableServiceAddOptions = useMemo(() => {
+    const filtered = existingServices.filter(
+      (cs) => !editServices.some((es) => es.name.toLowerCase() === cs.name.toLowerCase())
+    );
+    return [
+      ...filtered.map((s) => ({
+        value: s.name,
+        label: s.name,
+        sublabel: s.description,
+      })),
+      {
+        value: '__custom__',
+        label: '+ Custom Service Name...',
+        sublabel: 'Enter a custom name',
+      },
+    ];
+  }, [existingServices, editServices]);
+
   const handleAddService = (name: string) => {
     if (!name.trim()) return;
+    const trimmed = name.trim();
+    const matched = existingServices.find(
+      (s) => s.name.toLowerCase() === trimmed.toLowerCase()
+    );
+    const defaultFreqParts = matched?.defaultFrequency
+      ? matched.defaultFrequency
+          .split(',')
+          .map((d) => d.trim())
+          .filter((d): d is typeof DAYS_OF_WEEK[number] => DAYS_OF_WEEK.includes(d as any))
+      : [];
+    const frequency: any =
+      matched?.defaultFrequency?.toLowerCase() === 'adhoc'
+        ? 'Adhoc'
+        : defaultFreqParts.length > 0
+          ? defaultFreqParts
+          : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
     setEditServices(prev => [
       ...prev,
       {
         id: `srv-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-        name: name.trim(),
-        rate: 15,
-        frequency: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
+        name: trimmed,
+        rate: matched?.defaultRate ?? 15,
+        frequency,
       }
     ]);
     setIsAddingCustomService(false);
@@ -1727,31 +1754,24 @@ export default function CancellationDashboard() {
                           <div className="flex items-center justify-between">
                             <span className="text-xs font-bold text-[#095c7b]">Adjust Rates &amp; Days of Week</span>
                             {!isAddingCustomService && (
-                              <Select
+                              <SearchableSelect
                                 value={selectedServiceToAdd}
                                 onValueChange={(val) => {
+                                  if (!val) return;
                                   if (val === '__custom__') {
                                     setIsAddingCustomService(true);
                                   } else {
                                     handleAddService(val);
                                   }
                                 }}
-                              >
-                                <SelectTrigger className="h-7 text-xs bg-white border-dashed border-[#095c7b] text-[#095c7b] px-2.5 font-semibold w-[140px]">
-                                  <Plus className="w-3.5 h-3.5 mr-1" />
-                                  <span>Add Service</span>
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {COMMON_SERVICES.filter(cs => !editServices.some(es => es.name.toLowerCase() === cs.toLowerCase())).map((name) => (
-                                    <SelectItem key={name} value={name} className="text-xs">
-                                      + {name}
-                                    </SelectItem>
-                                  ))}
-                                  <SelectItem value="__custom__" className="text-xs text-sky-600 font-semibold border-t">
-                                    + Custom Service Name...
-                                  </SelectItem>
-                                </SelectContent>
-                              </Select>
+                                options={availableServiceAddOptions}
+                                sortAlphabetically={false}
+                                placeholder="+ Add Service"
+                                searchPlaceholder="Search services..."
+                                emptyMessage="No matching services"
+                                triggerClassName="h-7 w-[170px] text-xs bg-white border-dashed border-[#095c7b] text-[#095c7b] px-2.5 font-semibold"
+                                contentClassName="w-72"
+                              />
                             )}
                           </div>
 

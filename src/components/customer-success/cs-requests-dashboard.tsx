@@ -15,6 +15,7 @@ import { getMergedCancellationHierarchy, CANCELLATION_TYPE_OPTIONS } from '@/lib
 import { deactivateLocalMileAccessForLead } from '@/services/localmile-deactivation';
 import { deactivateMailPlusCustomerForLead } from '@/services/mailplus-customer-deactivation';
 import { Lead, CSRequest, ServiceSelection, RETENTION_STRATEGIES, RetentionStrategy } from '@/lib/types';
+import { formatMultiCustomerLabel } from '@/lib/accounts-enquiry-helper';
 import { batchResolveFranchisees } from '@/lib/customer-franchisee-resolver';
 import { filterValidCSRequests } from '@/lib/customer-success/filter-valid-cs-requests';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -30,6 +31,7 @@ import type { CompanyUnpaidInvoiceSummary } from '@/app/api/cs-requests/unpaid-i
 import type { InvoiceMrrSummary } from '@/lib/cancellation-invoice-calc';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { SearchableSelect } from '@/components/ui/searchable-select';
+import { useExistingServices } from '@/hooks/use-existing-services';
 import { Textarea } from '@/components/ui/textarea';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { useToast } from '@/hooks/use-toast';
@@ -66,6 +68,7 @@ import {
   Paperclip,
   TrendingUp,
   Mail,
+  Network,
   ArrowUpRight,
   ArrowDownRight,
   Equal,
@@ -130,17 +133,6 @@ export const SortableHeader = ({
 
 export const DAYS_OF_WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] as const;
 export type DayOfWeek = typeof DAYS_OF_WEEK[number];
-
-export const COMMON_SERVICES = [
-  'AMPO',
-  'PMPO',
-  'EB',
-  'CB',
-  'Parcel Pickup',
-  'Express Lodgement',
-  'Weekly Banking',
-  'Mail Delivery',
-];
 
 export const parseFrequencyDays = (freq: any): DayOfWeek[] => {
   if (Array.isArray(freq)) {
@@ -303,21 +295,51 @@ export default function CSRequestsDashboard() {
     setEditServices(updated);
   };
 
+  const { services: existingServices } = useExistingServices();
+
   const handleAddService = (name: string) => {
     const trimmed = name.trim();
     if (!trimmed) return;
+    const matched = existingServices.find(
+      (s) => s.name.toLowerCase() === trimmed.toLowerCase()
+    );
+    const parsedFreq = matched?.defaultFrequency ? parseFrequencyDays(matched.defaultFrequency) : [];
+    const frequency: any =
+      matched?.defaultFrequency?.toLowerCase() === 'adhoc'
+        ? 'Adhoc'
+        : parsedFreq.length > 0
+          ? parsedFreq
+          : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
     setEditServices(prev => [
       ...prev,
       {
         name: trimmed,
-        frequency: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
-        rate: 14.50,
+        frequency,
+        rate: matched?.defaultRate ?? 14.50,
       }
     ]);
     setSelectedServiceToAdd('');
     setCustomServiceName('');
     setIsAddingCustomService(false);
   };
+
+  const availableServiceAddOptions = useMemo(() => {
+    const filtered = existingServices.filter(
+      (cs) => !editServices.some((es) => es.name.toLowerCase() === cs.name.toLowerCase())
+    );
+    return [
+      ...filtered.map((s) => ({
+        value: s.name,
+        label: s.name,
+        sublabel: s.description,
+      })),
+      {
+        value: '__custom__',
+        label: '+ Custom Service Name...',
+        sublabel: 'Enter a custom name',
+      },
+    ];
+  }, [existingServices, editServices]);
 
   // Live MRR Computations
   const baselineMRR = useMemo(() => {
@@ -896,6 +918,48 @@ export default function CSRequestsDashboard() {
 
       // Filter out requests for deleted or non-existent leads/companies
       const validRequests = await filterValidCSRequests(firestore, merged);
+
+      // Enrich multi-customer flags for any requests (cancellation or service change)
+      const lookupIds = Array.from(
+        new Set(
+          validRequests
+            .map((r) => String(r.leadId || r.prospectPlusId || '').trim())
+            .filter(Boolean)
+        )
+      );
+      if (lookupIds.length > 0) {
+        try {
+          const mcRes = await fetch('/api/cs-requests/multi-customer-lookup', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ leadIds: lookupIds }),
+          });
+          if (mcRes.ok) {
+            const mcData = await mcRes.json();
+            const mcMap = mcData?.results || {};
+            validRequests.forEach((r) => {
+              const key = String(r.leadId || r.prospectPlusId || '').trim();
+              const info = key ? mcMap[key] : undefined;
+              if (info) {
+                r.isMultiCustomer = Boolean(info.isMultiCustomer);
+                if (info.isMultiCustomer) {
+                  r.multiCustomerRole = info.role;
+                  r.parentCompanyId = info.parentCompanyId;
+                  r.parentCompanyName = info.parentCompanyName;
+                } else {
+                  r.multiCustomerRole = undefined;
+                  r.parentCompanyId = undefined;
+                  r.parentCompanyName = undefined;
+                }
+              } else {
+                r.isMultiCustomer = false;
+              }
+            });
+          }
+        } catch {
+          // Non-fatal: continue without blocking dashboard load
+        }
+      }
 
       // Sort: Pending first, then by requestedDate desc
       validRequests.sort((a, b) => {
@@ -3035,6 +3099,15 @@ export default function CSRequestsDashboard() {
                                 <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" aria-hidden="true" />
                               </Link>
                               <div className="flex flex-wrap items-center gap-1.5">
+                                {req.isMultiCustomer && (
+                                  <span
+                                    title={formatMultiCustomerLabel(req)}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-violet-50 text-violet-700 border border-violet-200 text-[10.5px] font-semibold"
+                                  >
+                                    <Network className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                    Multi-Customer
+                                  </span>
+                                )}
                                 {req.franchisee && req.franchisee !== 'Unassigned' && (
                                   <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-sky-50 text-[#095c7b] border border-sky-200/80 text-[10.5px] font-semibold">
                                     {req.franchisee}
@@ -4011,31 +4084,24 @@ export default function CSRequestsDashboard() {
                     {/* Add Service Trigger */}
                     {!isAddingCustomService && (
                       <div className="flex items-center gap-1.5">
-                        <Select
+                        <SearchableSelect
                           value={selectedServiceToAdd}
                           onValueChange={(val) => {
+                            if (!val) return;
                             if (val === '__custom__') {
                               setIsAddingCustomService(true);
                             } else {
                               handleAddService(val);
                             }
                           }}
-                        >
-                          <SelectTrigger className="h-7 text-xs bg-white border-dashed border-[#095c7b] text-[#095c7b] hover:bg-sky-50 px-2.5 font-semibold">
-                            <Plus className="w-3.5 h-3.5 mr-1" />
-                            <span>Add Service</span>
-                          </SelectTrigger>
-                          <SelectContent>
-                            {COMMON_SERVICES.filter(cs => !editServices.some(es => es.name.toLowerCase() === cs.toLowerCase())).map((name) => (
-                              <SelectItem key={name} value={name} className="text-xs">
-                                + {name}
-                              </SelectItem>
-                            ))}
-                            <SelectItem value="__custom__" className="text-xs text-sky-600 font-semibold border-t">
-                              + Custom Service Name...
-                            </SelectItem>
-                          </SelectContent>
-                        </Select>
+                          options={availableServiceAddOptions}
+                          sortAlphabetically={false}
+                          placeholder="+ Add Service"
+                          searchPlaceholder="Search services..."
+                          emptyMessage="No matching services"
+                          triggerClassName="h-7 w-48 text-xs bg-white border-dashed border-[#095c7b] text-[#095c7b] hover:bg-sky-50 px-2.5 font-semibold"
+                          contentClassName="w-72"
+                        />
                       </div>
                     )}
                   </div>
@@ -4744,31 +4810,24 @@ export default function CSRequestsDashboard() {
                                 <div className="flex items-center justify-between">
                                   <span className="text-xs font-bold text-[#095c7b]">Adjust Rates &amp; Days of Week</span>
                                   {!isAddingCustomService && (
-                                    <Select
+                                    <SearchableSelect
                                       value={selectedServiceToAdd}
                                       onValueChange={(val) => {
+                                        if (!val) return;
                                         if (val === '__custom__') {
                                           setIsAddingCustomService(true);
                                         } else {
                                           handleAddService(val);
                                         }
                                       }}
-                                    >
-                                      <SelectTrigger className="h-7 text-xs bg-white border-dashed border-[#095c7b] text-[#095c7b] px-2.5 font-semibold w-[140px]">
-                                        <Plus className="w-3.5 h-3.5 mr-1" />
-                                        <span>Add Service</span>
-                                      </SelectTrigger>
-                                      <SelectContent>
-                                        {COMMON_SERVICES.filter(cs => !editServices.some(es => es.name.toLowerCase() === cs.toLowerCase())).map((name) => (
-                                          <SelectItem key={name} value={name} className="text-xs">
-                                            + {name}
-                                          </SelectItem>
-                                        ))}
-                                        <SelectItem value="__custom__" className="text-xs text-sky-600 font-semibold border-t">
-                                          + Custom Service Name...
-                                        </SelectItem>
-                                      </SelectContent>
-                                    </Select>
+                                      options={availableServiceAddOptions}
+                                      sortAlphabetically={false}
+                                      placeholder="+ Add Service"
+                                      searchPlaceholder="Search services..."
+                                      emptyMessage="No matching services"
+                                      triggerClassName="h-7 w-[170px] text-xs bg-white border-dashed border-[#095c7b] text-[#095c7b] px-2.5 font-semibold"
+                                      contentClassName="w-72"
+                                    />
                                   )}
                                 </div>
 

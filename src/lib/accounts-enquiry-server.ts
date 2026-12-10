@@ -6,6 +6,7 @@ import { sendCSRequestNotificationEmail } from '@/lib/cancellation-email';
 import { sendCompanyCustomerUpdateToNetSuite, sendContactToNetSuite } from '@/services/netsuite';
 import { syncRecordNoteToNetSuite } from '@/lib/netsuite-note-sync';
 import { recordCustomerFuelSurchargeChange } from '@/lib/fuel-surcharge-history-server';
+import { batchResolveVerifiedMultiCustomerInfo, resolveVerifiedMultiCustomerInfo } from '@/lib/multi-customer-server';
 import { getFranchiseeInfoForLead } from '@/lib/cancellation-franchisee-email';
 import { evaluateInvoiceUnpaid } from '@/lib/debt-management-server';
 import { getInvoiceLineItems } from '@/lib/utils';
@@ -547,7 +548,55 @@ export async function listAccountsEnquiries(): Promise<AccountsEnquiry[]> {
 
   const reconciled = await reconcilePendingCsEnquiries(enquiries);
   await enrichInvoiceStatusForEnquiries(reconciled);
+  await enrichMultiCustomerForEnquiries(reconciled);
   return reconciled;
+}
+
+async function enrichMultiCustomerForEnquiries(
+  enquiries: AccountsEnquiry[]
+): Promise<void> {
+  const withLeadId = enquiries.filter((e) => Boolean(e.leadId));
+  for (const item of enquiries) {
+    if (!item.leadId) {
+      item.isMultiCustomer = false;
+      item.multiCustomerRole = undefined;
+      item.parentCompanyId = undefined;
+      item.parentCompanyName = undefined;
+    }
+  }
+  if (withLeadId.length === 0) return;
+
+  try {
+    // Prioritize open enquiries first so all active open enquiries are always verified
+    const ordered = [
+      ...withLeadId.filter((e) => isOpenEnquiry(e)),
+      ...withLeadId.filter((e) => !isOpenEnquiry(e)),
+    ];
+    const uniqueLeadIds = Array.from(
+      new Set(ordered.map((e) => String(e.leadId).trim()).filter(Boolean))
+    ).slice(0, 120);
+
+    const infoById = await batchResolveVerifiedMultiCustomerInfo(uniqueLeadIds);
+
+    for (const item of withLeadId) {
+      const lId = String(item.leadId || '').trim();
+      const info = lId ? infoById.get(lId) : undefined;
+      if (info) {
+        item.isMultiCustomer = info.isMultiCustomer;
+        if (info.isMultiCustomer) {
+          item.multiCustomerRole = info.role;
+          item.parentCompanyId = info.parentCompanyId;
+          item.parentCompanyName = info.parentCompanyName;
+        } else {
+          item.multiCustomerRole = undefined;
+          item.parentCompanyId = undefined;
+          item.parentCompanyName = undefined;
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[accounts-enquiry-server] Multi-customer enrichment failed:', err);
+  }
 }
 
 async function enrichInvoiceStatusForEnquiries(
@@ -747,10 +796,12 @@ async function reconcilePendingCsEnquiries(
 export async function getAccountsEnquiryById(id: string): Promise<AccountsEnquiry | null> {
   const snap = await adminDb.collection(COLLECTION).doc(id).get();
   if (!snap.exists) return null;
-  return {
+  const enquiry: AccountsEnquiry = {
     id: snap.id,
     ...(snap.data() as Omit<AccountsEnquiry, 'id'>),
   };
+  await enrichMultiCustomerForEnquiries([enquiry]);
+  return enquiry;
 }
 
 export interface CustomerContactOption {
@@ -1358,6 +1409,9 @@ export async function createAccountsEnquiry(
   });
 
   const customerData = resolved.data;
+  const multiInfo = resolved.leadId
+    ? await resolveVerifiedMultiCustomerInfo(resolved.leadId).catch(() => ({ isMultiCustomer: false as const, role: undefined, parentCompanyId: undefined, parentCompanyName: undefined }))
+    : { isMultiCustomer: false as const, role: undefined, parentCompanyId: undefined, parentCompanyName: undefined };
   const primaryContact = Array.isArray(customerData?.contacts) ? customerData?.contacts[0] : undefined;
 
   const companyName = input.companyName?.trim() || customerData?.companyName || 'Unknown Customer';
@@ -1483,6 +1537,14 @@ export async function createAccountsEnquiry(
     ...(customerData?.accountManager ? { accountManager: customerData.accountManager } : {}),
     ...(customerData?.accountManagerEmail
       ? { accountManagerEmail: customerData.accountManagerEmail }
+      : {}),
+    ...(multiInfo.isMultiCustomer
+      ? {
+          isMultiCustomer: true,
+          ...(multiInfo.role ? { multiCustomerRole: multiInfo.role } : {}),
+          ...(multiInfo.parentCompanyId ? { parentCompanyId: multiInfo.parentCompanyId } : {}),
+          ...(multiInfo.parentCompanyName ? { parentCompanyName: multiInfo.parentCompanyName } : {}),
+        }
       : {}),
     enquiryType: primaryEnquiryType,
     enquiryTypes: selectedTypes,
@@ -2220,6 +2282,9 @@ export async function escalateEnquiryToSarah(
   // Feed directly into `cs_requests` collection (so it appears on the CS Requests page)
   let csRequestDocId = enquiry.csRequestDocId || '';
   if (!csRequestDocId) {
+    const csMultiInfo = enquiry.leadId
+      ? await resolveVerifiedMultiCustomerInfo(enquiry.leadId).catch(() => ({ isMultiCustomer: false as const, role: undefined, parentCompanyId: undefined, parentCompanyName: undefined }))
+      : { isMultiCustomer: false as const, role: undefined, parentCompanyId: undefined, parentCompanyName: undefined };
     const csReqDoc = await adminDb.collection('cs_requests').add({
       source: 'accounts_enquiries',
       requestType,
@@ -2228,6 +2293,14 @@ export async function escalateEnquiryToSarah(
       prospectPlusId: enquiry.leadId || '',
       netsuiteId: enquiry.netsuiteId || '',
       companyName: enquiry.companyName,
+      ...(csMultiInfo.isMultiCustomer
+        ? {
+            isMultiCustomer: true,
+            ...(csMultiInfo.role ? { multiCustomerRole: csMultiInfo.role } : {}),
+            ...(csMultiInfo.parentCompanyId ? { parentCompanyId: csMultiInfo.parentCompanyId } : {}),
+            ...(csMultiInfo.parentCompanyName ? { parentCompanyName: csMultiInfo.parentCompanyName } : {}),
+          }
+        : {}),
       contactName: enquiry.contactName || '',
       requestedBy: enquiry.contactName || 'Customer',
       capturedBy: input.actor,

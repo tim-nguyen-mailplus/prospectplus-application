@@ -147,6 +147,7 @@ export interface DebtInvoice {
   adminFeeRows?: Array<{ qty: string | number; rate: string | number }>;
   paymentWatchers?: DebtPaymentWatcher[];
   isTaggedByCurrentUser?: boolean;
+  isWithinTerms?: boolean;
 }
 
 export interface DebtCallNote {
@@ -219,6 +220,7 @@ export interface DebtAccount {
   maapBankAcctNo?: string;
   maapPaymentMatch?: DebtMaapPaymentSummary | null;
   invoices: DebtInvoice[];
+  withinTermsInvoices?: DebtInvoice[];
   updatedAt?: string;
 }
 
@@ -606,6 +608,34 @@ export interface PaidInvoiceHistoryItem {
   status: string;
 }
 
+export interface DebtPaymentRecord {
+  id: string;
+  paymentNumber: string;
+  paymentInternalId?: string;
+  paymentDate: string;
+  paymentMethod?: string;
+  amountPaid: number;
+  invoiceDocumentNumber?: string;
+  invoiceDocId?: string;
+  status?: string;
+  source?: string;
+}
+
+export interface DebtCreditMemoRecord {
+  id: string;
+  creditMemoNumber: string;
+  creditMemoInternalId?: string;
+  creditDate: string;
+  memo?: string;
+  creditType?: string;
+  amountExGst?: number;
+  gstAmount?: number;
+  amountIncGst: number;
+  invoiceDocumentNumber?: string;
+  linkedInvoiceId?: string;
+  source?: string;
+}
+
 export interface CustomerPaymentStats {
   configuredTerms: string;
   configuredTermsDays: number | null;
@@ -615,6 +645,8 @@ export interface CustomerPaymentStats {
   onTimeCount: number;
   onTimeRate: number | null;
   previousInvoices: PaidInvoiceHistoryItem[];
+  paymentRecords?: DebtPaymentRecord[];
+  creditMemoRecords?: DebtCreditMemoRecord[];
 }
 
 export interface DebtMaapPaymentRecord {

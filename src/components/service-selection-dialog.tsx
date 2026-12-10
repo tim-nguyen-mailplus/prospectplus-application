@@ -63,6 +63,7 @@ import { isSofEligibleService, isAmStreetService } from '@/lib/standing-order';
 import { Switch } from '@/components/ui/switch';
 import { ManualScfUploadDialog } from '@/components/manual-scf-upload-dialog';
 import { AlertTriangle, Upload } from 'lucide-react';
+import { CLEAR_CANCELLATION_FIELDS } from '@/lib/scheduled-cancellation-helper';
 import { getQuoteOrSignupPhoneValidationError } from '@/lib/phone-utils';
 import type { DateRange } from 'react-day-picker';
 import type { Lead, Contact, Franchisee, LeadStatus } from '@/lib/types';
@@ -568,14 +569,77 @@ export function ServiceSelectionDialog({
         }).catch(err => console.warn('[ServiceSelectionDialog] Error creating direct resell cs_requests doc:', err));
       }
 
-      // 3. Clear cancellation & service change flags on lead / company
+      // 3. Archive any prior cancellation details into Activity History, then clear cancellation & service change flags
       const compRef = doc(firestore, 'companies', targetLead.id);
       const leadRef = doc(firestore, 'leads', targetLead.id);
       const [compSnap, lSnap] = await Promise.all([getDoc(compRef), getDoc(leadRef)]);
-      const resetFlags = {
-        cancellationRequested: false,
+      const existingData: Record<string, any> =
+        (compSnap.exists() ? compSnap.data() : null) ||
+        (lSnap.exists() ? lSnap.data() : null) ||
+        (targetLead as any) ||
+        {};
+
+      const hadPriorCancellation = Boolean(
+        existingData.cancellationRequested ||
+        existingData.scheduledCancellation ||
+        existingData.cancellationDate ||
+        existingData.cancellationdate ||
+        existingData.trueServiceCancellationDate ||
+        existingData.cancellationTheme ||
+        existingData.cancellationCategory ||
+        existingData.cancellationReason ||
+        existingData.serviceCancelledOnDate ||
+        existingData.serviceCancelledBy ||
+        existingData.cancellationProcessedAt ||
+        existingData.cancellationNotes ||
+        String(existingData.status || '').toLowerCase().includes('lost')
+      );
+
+      if (hadPriorCancellation) {
+        const stopDate =
+          existingData.scheduledCancellation?.cancellationDate ||
+          existingData.cancellationDate ||
+          existingData.cancellationdate ||
+          existingData.trueServiceCancellationDate ||
+          '';
+        const cancelledOn = existingData.serviceCancelledOnDate || '';
+        const cancelledBy =
+          existingData.serviceCancelledBy ||
+          existingData.cancellationProcessedBy ||
+          existingData.scheduledCancellation?.processedBy ||
+          '';
+        const reasonParts = [
+          existingData.cancellationTheme,
+          existingData.cancellationCategory || existingData.cancellationWhy,
+          existingData.cancellationReason,
+        ].filter(Boolean);
+        const detailLines: string[] = [
+          `Previous cancellation details archived and cleared upon sending Resell quote (${serviceSummary}).`,
+        ];
+        if (existingData.status) detailLines.push(`Previous Status: ${existingData.status}`);
+        if (stopDate) detailLines.push(`Stop Date: ${stopDate}`);
+        if (cancelledOn) detailLines.push(`Service Cancelled On: ${cancelledOn}`);
+        if (cancelledBy) detailLines.push(`Cancelled By: ${cancelledBy}`);
+        if (reasonParts.length > 0) detailLines.push(`Reason: ${reasonParts.join(' > ')}`);
+        if (existingData.cancellationNotes) detailLines.push(`Cancellation Notes: ${existingData.cancellationNotes}`);
+
+        await logActivity(targetLead.id, {
+          type: 'Update',
+          notes: detailLines.join('\n'),
+          author: userDisplayName,
+        }).catch(err => console.warn('[ServiceSelectionDialog] Error logging archived cancellation activity:', err));
+      }
+
+      const isCurrentlyLost =
+        existingData.status === 'Lost' ||
+        existingData.status === 'Lost Customer' ||
+        String(existingData.status || '').toLowerCase().includes('lost');
+
+      const resetFlags: Record<string, any> = {
+        ...CLEAR_CANCELLATION_FIELDS,
         serviceChangeRequested: false,
-        customerStatus: 'Won'
+        customerStatus: 'Won',
+        ...(isCurrentlyLost ? { status: 'Quote Sent' } : {}),
       };
       if (compSnap.exists()) await updateDoc(compRef, resetFlags).catch(() => { });
       if (lSnap.exists()) await updateDoc(leadRef, resetFlags).catch(() => { });

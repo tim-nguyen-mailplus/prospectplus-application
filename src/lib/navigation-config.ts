@@ -212,6 +212,7 @@ export const APP_FEATURES: FeatureDefinition[] = [
   { id: 'invoiceRateChanges', label: 'Invoice Rate Changes', category: 'Finance & Accounting', route: '/admin/invoice-rate-changes', parentFeatureId: 'customerInvoicing' },
   { id: 'invoiceRateChanges', label: 'Invoice Rate Changes', category: 'Finance & Accounting', route: '/admin/invoice-rate-changes', parentFeatureId: 'customerInvoicing' },
   { id: 'invoicesAndCredits', label: 'Invoices & Credits', category: 'Finance & Accounting', route: '/admin/invoices', parentFeatureId: 'customerInvoicing' },
+  { id: 'missingFuelSurcharge', label: 'Missing Fuel Surcharge', category: 'Finance & Accounting', route: '/admin/missing-fuel-surcharge' },
   { id: 'invoicePdfRequests', label: 'Invoice PDF Approvals', category: 'Finance & Accounting', route: '/admin/invoice-pdf-requests' },
   { id: 'franchiseeCommission', label: 'Franchisee Commission', category: 'Finance & Accounting', route: '/admin/franchisee-commission' },
   { id: 'financialReporting', label: 'Financial Management Report', category: 'Finance & Accounting', route: '/financial-reporting' },
@@ -236,6 +237,7 @@ export const APP_FEATURES: FeatureDefinition[] = [
   { id: 'accountManagerOverview', label: 'AM Overview', category: 'Sales & CRM', route: '/account-manager/overview', parentFeatureId: 'accountManagerPipeline' },
   { id: 'accountManagerPipeline', label: 'AM Pipeline', category: 'Sales & CRM', route: '/account-manager/pipeline' },
   { id: 'signedCustomers', label: 'Signed Customers', category: 'Sales & CRM', route: '/signed-customers' },
+  { id: 'salesCommissionSignups', label: 'Sales Commission Signups', category: 'Sales & CRM', route: '/sales-commission' },
   { id: 'companyProfile', label: 'Company Profile', category: 'Sales & CRM', route: '/companies/[id]' },
   { id: 'lostCustomers', label: 'Lost Customers', category: 'Sales & CRM', route: '/lost-customers', parentFeatureId: 'signedCustomers' },
 
@@ -275,6 +277,7 @@ export const APP_FEATURES: FeatureDefinition[] = [
   { id: 'lpoReporting', label: 'LPO.Plus Reporting', category: 'Partners', route: '/lpo-reporting', parentFeatureId: 'lpoLeads' },
   { id: 'scans', label: 'Scan Events', category: 'Products & Usage', route: '/scans' },
   { id: 'scanReporting', label: 'Scan Reporting', category: 'Products & Usage', route: '/scans/report', parentFeatureId: 'scans' },
+  { id: 'parcelStatistics', label: 'Parcel Statistics', category: 'Products & Usage', route: '/scans/parcel-insights', parentFeatureId: 'scans' },
   { id: 'topBarcodesUsers', label: 'Top Users', category: 'Products & Usage', route: '/scans/top-users' },
   { id: 'topBarcodesContactReport', label: 'Top Users Contact Report', category: 'Products & Usage', route: '/scans/top-users/contact-report', parentFeatureId: 'topBarcodesUsers' },
 
@@ -358,6 +361,7 @@ export const DEFAULT_MENU_CATALOG: DefaultMenuCatalogItem[] = [
   { id: '/admin/invoice-rate-changes', defaultLabel: 'Invoice Rate Changes', defaultHref: '/admin/invoice-rate-changes', defaultGroup: 'finance-accounting', iconName: 'History', featureId: 'invoiceRateChanges' },
   { id: '/admin/invoice-rate-changes', defaultLabel: 'Invoice Rate Changes', defaultHref: '/admin/invoice-rate-changes', defaultGroup: 'finance-accounting', iconName: 'History', featureId: 'invoiceRateChanges' },
   { id: '/admin/invoices', defaultLabel: 'Invoices & Credits', defaultHref: '/admin/invoices', defaultGroup: 'finance-accounting', iconName: 'Receipt', featureId: 'invoicesAndCredits' },
+  { id: '/admin/missing-fuel-surcharge', defaultLabel: 'Missing Fuel Surcharge', defaultHref: '/admin/missing-fuel-surcharge', defaultGroup: 'finance-accounting', iconName: 'Percent', featureId: 'missingFuelSurcharge' },
   { id: '/admin/invoice-pdf-requests', defaultLabel: 'Invoice PDF Approvals', defaultHref: '/admin/invoice-pdf-requests', defaultGroup: 'finance-accounting', iconName: 'ShieldCheck', featureId: 'invoicePdfRequests' },
 
   // Debt Management
@@ -384,6 +388,7 @@ export const DEFAULT_MENU_CATALOG: DefaultMenuCatalogItem[] = [
   { id: '/account-manager/pipeline', defaultLabel: 'AM Pipeline', defaultHref: '/account-manager/pipeline', defaultGroup: 'sales-crm', iconName: 'ListTodo', featureId: 'accountManagerPipeline' },
   { id: '/multisites', defaultLabel: 'MultiSites', defaultHref: '/multisites', defaultGroup: 'sales-crm', iconName: 'Network', featureId: 'multisiteReporting' },
   { id: '/signed-customers', defaultLabel: 'Signed Customers', defaultHref: '/signed-customers', defaultGroup: 'sales-crm', iconName: 'Star', featureId: 'signedCustomers' },
+  { id: '/sales-commission', defaultLabel: 'Sales Commission Signups', defaultHref: '/sales-commission', defaultGroup: 'sales-crm', iconName: 'DollarSign', featureId: 'salesCommissionSignups' },
   { id: '/lost-customers', defaultLabel: 'Lost Customers', defaultHref: '/lost-customers', defaultGroup: 'sales-crm', iconName: 'UserX', featureId: 'lostCustomers' },
 
   // Customer Success
@@ -423,6 +428,7 @@ export const DEFAULT_MENU_CATALOG: DefaultMenuCatalogItem[] = [
 
   // Products & Usage
   { id: '/scans', defaultLabel: 'Scan Events', defaultHref: '/scans', defaultGroup: 'products-usage', iconName: 'Package', featureId: 'scans' },
+  { id: '/scans/parcel-insights', defaultLabel: 'Parcel Statistics', defaultHref: '/scans/parcel-insights', defaultGroup: 'products-usage', iconName: 'BarChart3', featureId: 'parcelStatistics' },
   { id: '/scans/top-users', defaultLabel: 'Top Users', defaultHref: '/scans/top-users', defaultGroup: 'products-usage', iconName: 'Star', featureId: 'topBarcodesUsers' },
   { id: '/scans/top-users/contact-report', defaultLabel: 'Top Users Contact Report', defaultHref: '/scans/top-users/contact-report', defaultGroup: 'products-usage', iconName: 'Phone', featureId: 'topBarcodesContactReport' },
 
@@ -455,10 +461,12 @@ export const DEFAULT_MENU_CATALOG: DefaultMenuCatalogItem[] = [
   { id: '/posthog-analytics', defaultLabel: 'PostHog Analytics', defaultHref: '/posthog-analytics', defaultGroup: 'analytics-reports', iconName: 'BarChart2', featureId: 'posthogReporting' },
   { id: '/multisite-reporting', defaultLabel: 'MultiSite Reporting', defaultHref: '/multisite-reporting', defaultGroup: 'analytics-reports', iconName: 'Network', featureId: 'multisiteReporting' },
   { id: '/admin/lifecycle-dashboard', defaultLabel: 'Lifecycle Dashboard', defaultHref: '/admin/lifecycle-dashboard', defaultGroup: 'analytics-reports', iconName: 'Activity' },
+  { id: '/localmile-trial-reporting', defaultLabel: 'LocalMile Trial Report', defaultHref: '/localmile-trial-reporting', defaultGroup: 'analytics-reports', iconName: 'Activity', featureId: 'reporting' },
   { id: '/account-manager/reports', defaultLabel: 'AM Reporting', defaultHref: '/account-manager/reports', defaultGroup: 'analytics-reports', iconName: 'BarChart3', featureId: 'amReporting' },
   { id: '/revenue-analysis', defaultLabel: 'Revenue Analysis', defaultHref: '/revenue-analysis', defaultGroup: 'analytics-reports', iconName: 'DollarSign', featureId: 'revenueAnalysis' },
   { id: '/admin/tickets/reporting', defaultLabel: 'Ticket Reporting', defaultHref: '/admin/tickets/reporting', defaultGroup: 'analytics-reports', iconName: 'BarChart2', featureId: 'ticketsReporting' },
   { id: '/scans/report', defaultLabel: 'Scan Reporting', defaultHref: '/scans/report', defaultGroup: 'analytics-reports', iconName: 'BarChart2', featureId: 'scanReporting' },
+  { id: '/scans/parcel-insights-analytics', defaultLabel: 'Parcel Statistics', defaultHref: '/scans/parcel-insights', defaultGroup: 'analytics-reports', iconName: 'BarChart3', featureId: 'parcelStatistics' },
   { id: '/field-activity-report', defaultLabel: 'Field Activity', defaultHref: '/field-activity-report', defaultGroup: 'analytics-reports', iconName: 'BarChart3', featureId: 'fieldActivityReport' },
   { id: '/admin/deployments', defaultLabel: 'Deployment History', defaultHref: '/admin/deployments', defaultGroup: 'analytics-reports', iconName: 'MapPin', featureId: 'deploymentHistory' },
 
@@ -505,6 +513,7 @@ const ROUTE_FEATURE_PREFIXES: Array<{ prefix: string; featureId: string; exact?:
   { prefix: '/admin/invoice-rate-changes', featureId: 'invoiceRateChanges' },
   { prefix: '/admin/invoice-rate-changes', featureId: 'invoiceRateChanges' },
   { prefix: '/admin/invoices', featureId: 'invoicesAndCredits' },
+  { prefix: '/admin/missing-fuel-surcharge', featureId: 'missingFuelSurcharge' },
   { prefix: '/admin/invoice-pdf-requests', featureId: 'invoicePdfRequests' },
   { prefix: '/admin/franchisee-commission', featureId: 'franchiseeCommission' },
   { prefix: '/financial-reporting', featureId: 'financialReporting' },

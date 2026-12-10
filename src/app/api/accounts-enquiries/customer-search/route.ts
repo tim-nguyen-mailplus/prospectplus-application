@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/services/firebase-server';
 import { evaluateInvoiceUnpaid } from '@/lib/debt-management-server';
+import { batchResolveVerifiedMultiCustomerInfo } from '@/lib/multi-customer-server';
+import type { MultiCustomerRole } from '@/lib/accounts-enquiry-types';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,6 +20,11 @@ export interface CustomerSearchResultItem {
   matchedInvoiceNumber?: string;
   matchedInvoicePaid?: boolean;
   matchedInvoiceStatusLabel?: string;
+  isMultiCustomer?: boolean;
+  multiCustomerRole?: MultiCustomerRole;
+  parentCompanyId?: string;
+  parentCompanyName?: string;
+  accountType?: string;
 }
 
 function mapDocToResult(
@@ -63,6 +70,7 @@ function mapDocToResult(
       data.serviceFuelSurchargeValue !== undefined && data.serviceFuelSurchargeValue !== null
         ? Number(data.serviceFuelSurchargeValue)
         : undefined,
+    ...(data.accountType ? { accountType: String(data.accountType) } : {}),
     ...(matchedInvoiceMeta
       ? {
         matchedInvoiceNumber: matchedInvoiceMeta.invoiceNo,
@@ -280,6 +288,22 @@ export async function GET(req: NextRequest) {
         'mrr',
         'avgMonthlySpend',
         'serviceFuelSurchargeValue',
+        'accountType',
+        'isMultiSiteParent',
+        'isParentLead',
+        'isParent',
+        'isMultisite',
+        'isMultiSite',
+        'isCorporateAccount',
+        'leadType',
+        'bucket',
+        'leadBucket',
+        'campaign',
+        'parentLeadId',
+        'parentCompanyId',
+        'parentProspectPlusId',
+        'parentCompanyName',
+        'multiSiteLocations',
       ];
 
       for (const col of ['companies', 'leads'] as const) {
@@ -317,7 +341,23 @@ export async function GET(req: NextRequest) {
     }
 
     const results = Array.from(resultsMap.values()).slice(0, 12);
-    return NextResponse.json({ success: true, results });
+    const verifiedMultiMap = await batchResolveVerifiedMultiCustomerInfo(
+      results.map((r) => r.id)
+    ).catch(() => new Map());
+
+    const enrichedResults = results.map((r) => {
+      const info = verifiedMultiMap.get(r.id);
+      if (!info?.isMultiCustomer) return r;
+      return {
+        ...r,
+        isMultiCustomer: true,
+        multiCustomerRole: info.role,
+        ...(info.parentCompanyId ? { parentCompanyId: info.parentCompanyId } : {}),
+        ...(info.parentCompanyName ? { parentCompanyName: info.parentCompanyName } : {}),
+      };
+    });
+
+    return NextResponse.json({ success: true, results: enrichedResults });
   } catch (error: any) {
     console.error('[GET /api/accounts-enquiries/customer-search] Error:', error);
     return NextResponse.json(

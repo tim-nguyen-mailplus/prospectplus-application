@@ -177,4 +177,26 @@ describe('credit-memo-draft-utils', () => {
     expect(zeroFuel.rate).toBe('0.00');
     expect(zeroFuel.selected).toBe(false);
   });
+
+  it('maps fuel_surcharge text itemId to NetSuite internal ID 10909', () => {
+    const drafts = buildCreditLineDrafts({
+      id: 'INV600',
+      totalAmountIncGst: 191.37,
+      lineItems: [
+        { itemId: '30', service: 'Counter Banking', qty: 4, rate: 30, taxItem: 'GST' },
+        { itemId: 'fuel_surcharge', service: 'Fuel Surcharge', qty: 1, rate: 42.97, taxItem: 'GST' },
+      ],
+    });
+
+    const fuelLine = drafts.find((d) => d.itemName === 'Fuel Surcharge')!;
+    expect(fuelLine.itemId).toBe('10909');
+    expect(fuelLine.selected).toBe(true);
+
+    const validation = validateAndBuildCreditPayloadLines(drafts, getDuplicateSelectedItemIds(drafts));
+    expect(validation.ok).toBe(true);
+    if (validation.ok) {
+      const payloadFuel = validation.payloadLines.find((l) => l.itemName === 'Fuel Surcharge')!;
+      expect(payloadFuel.itemId).toBe('10909');
+    }
+  });
 });

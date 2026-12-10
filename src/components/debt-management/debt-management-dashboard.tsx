@@ -171,6 +171,7 @@ export default function DebtManagementDashboard() {
     statusFilter: DebtStatus | 'all';
     lastContactFilter: LastContactFilterValue;
     maapPaymentFilter: 'all' | 'exclude_maap' | 'only_maap';
+    invoiceScopeFilter: 'overdue_only' | 'include_within_terms' | 'within_terms_only';
   }>({
     search: '',
     assigneeFilter: 'all',
@@ -180,6 +181,7 @@ export default function DebtManagementDashboard() {
     statusFilter: 'all',
     lastContactFilter: 'all',
     maapPaymentFilter: 'all',
+    invoiceScopeFilter: 'overdue_only',
   });
 
   // Sorting
@@ -221,6 +223,9 @@ export default function DebtManagementDashboard() {
       if (user?.uid) params.set('userUid', user.uid);
       if (userRole) params.set('userRole', userRole);
       if (isManualRefresh) params.set('refresh', '1');
+      if (appliedFilters.invoiceScopeFilter !== 'overdue_only') {
+        params.set('includeWithinTerms', 'true');
+      }
 
       const res = await fetch(`/api/debt-management?${params.toString()}`, {
         headers: {
@@ -263,7 +268,7 @@ export default function DebtManagementDashboard() {
 
   useEffect(() => {
     fetchAccounts();
-  }, [user?.uid, userProfile?.activeRole, userProfile?.role]);
+  }, [user?.uid, userProfile?.activeRole, userProfile?.role, appliedFilters.invoiceScopeFilter]);
 
   useEffect(() => {
     if (!pendingCompanyId || accounts.length === 0) return;
@@ -293,10 +298,23 @@ export default function DebtManagementDashboard() {
         const matchesName = acc.companyName.toLowerCase().includes(q);
         const matchesAccNo = acc.accountNumber.toLowerCase().includes(q);
         const matchesPhone = acc.phone.toLowerCase().includes(q);
-        const matchesInvoices = acc.invoices.some((inv) =>
-          inv.invoiceDocumentID.toLowerCase().includes(q)
-        );
+        const matchesInvoices =
+          acc.invoices.some((inv) => inv.invoiceDocumentID.toLowerCase().includes(q)) ||
+          (appliedFilters.invoiceScopeFilter !== 'overdue_only' &&
+            (acc.withinTermsInvoices || []).some((inv) =>
+              inv.invoiceDocumentID.toLowerCase().includes(q)
+            ));
         if (!matchesName && !matchesAccNo && !matchesPhone && !matchesInvoices) return false;
+      }
+
+      // Invoice Scope Filter (Overdue vs Within Terms)
+      const withinTermsCount = acc.withinTermsInvoices?.length || 0;
+      if (appliedFilters.invoiceScopeFilter === 'overdue_only') {
+        if (acc.overdueInvoicesCount <= 0) return false;
+      } else if (appliedFilters.invoiceScopeFilter === 'within_terms_only') {
+        if (withinTermsCount <= 0) return false;
+      } else if (appliedFilters.invoiceScopeFilter === 'include_within_terms') {
+        if (acc.overdueInvoicesCount <= 0 && withinTermsCount <= 0) return false;
       }
 
       // Assignee Dropdown
@@ -1364,6 +1382,26 @@ export default function DebtManagementDashboard() {
               triggerClassName="w-full h-9 text-xs bg-white border-slate-200"
             />
           </div>
+
+          {/* Invoice Scope Filter (Within Terms) */}
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-slate-700 flex items-center gap-1.5">
+              <Receipt className="w-3.5 h-3.5 text-[#095c7b]" />
+              Invoice Scope
+            </label>
+            <SearchableSelect
+              value={draftFilters.invoiceScopeFilter}
+              onValueChange={(val: any) => updateDraftFilter('invoiceScopeFilter', val)}
+              placeholder="Overdue Only (Default)"
+              searchPlaceholder="Filter invoice scope..."
+              options={[
+                { value: 'overdue_only', label: 'Overdue Only (Default)' },
+                { value: 'include_within_terms', label: 'Include Within Terms' },
+                { value: 'within_terms_only', label: 'Within Terms Only' },
+              ]}
+              triggerClassName="w-full h-9 text-xs bg-white border-slate-200"
+            />
+          </div>
         </div>
       </div>
 
@@ -1487,7 +1525,8 @@ export default function DebtManagementDashboard() {
           appliedFilters.assigneeFilter !== 'all' ||
           appliedFilters.franchiseeFilter !== 'all' ||
           appliedFilters.companyStatusFilter !== 'all' ||
-          appliedFilters.maapPaymentFilter !== 'all') && (
+          appliedFilters.maapPaymentFilter !== 'all' ||
+          appliedFilters.invoiceScopeFilter !== 'overdue_only') && (
             <div className="px-5 py-2 bg-slate-50/80 border-b border-slate-100 flex flex-wrap items-center gap-2 text-xs">
               <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
                 Active Filters:
@@ -1563,6 +1602,21 @@ export default function DebtManagementDashboard() {
                       : 'Only MAAP Payments'}
                   </span>
                   <X className="w-3 h-3 text-amber-700" />
+                </button>
+              )}
+              {appliedFilters.invoiceScopeFilter !== 'overdue_only' && (
+                <button
+                  type="button"
+                  onClick={() => applyFilters((prev) => ({ ...prev, invoiceScopeFilter: 'overdue_only' }))}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-50 border border-sky-300 text-sky-900 font-semibold hover:bg-sky-100 cursor-pointer"
+                >
+                  <span>
+                    Scope:{' '}
+                    {appliedFilters.invoiceScopeFilter === 'within_terms_only'
+                      ? 'Within Terms Only'
+                      : 'Incl. Within Terms'}
+                  </span>
+                  <X className="w-3 h-3 text-sky-700" />
                 </button>
               )}
               <span className="ml-auto text-[11px] font-bold text-slate-600 tabular-nums">
@@ -1975,6 +2029,19 @@ export default function DebtManagementDashboard() {
                           <div className="text-[10px] text-slate-400 uppercase font-semibold tracking-wider">
                             inc GST
                           </div>
+                          {appliedFilters.invoiceScopeFilter !== 'overdue_only' &&
+                            (acc.withinTermsInvoices?.length || 0) > 0 && (
+                              <div className="text-[10px] font-semibold text-sky-700 font-mono mt-0.5">
+                                +$
+                                {(acc.withinTermsInvoices || [])
+                                  .reduce((s, i) => s + (Number(i.invoiceTotal) || 0), 0)
+                                  .toLocaleString('en-AU', {
+                                    minimumFractionDigits: 2,
+                                    maximumFractionDigits: 2,
+                                  })}{' '}
+                                within terms
+                              </div>
+                            )}
                         </td>
 
                         {/* Overdue Invoice ID(s) */}
@@ -2065,6 +2132,36 @@ export default function DebtManagementDashboard() {
                                 </button>
                               </div>
                             </div>
+                          ) : appliedFilters.invoiceScopeFilter !== 'overdue_only' &&
+                            acc.withinTermsInvoices &&
+                            acc.withinTermsInvoices.length > 0 ? (
+                            <div className="flex flex-col items-start gap-1">
+                              <div className="flex flex-wrap items-center gap-1.5 max-w-[250px]">
+                                {acc.withinTermsInvoices.slice(0, 2).map((inv) => (
+                                  <button
+                                    key={inv.id}
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      copyToClipboard(inv.invoiceDocumentID, inv.invoiceDocumentID);
+                                    }}
+                                    className="inline-flex items-center gap-1 font-mono text-[11px] font-bold text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-200 px-2 py-0.5 rounded-md cursor-pointer transition-colors"
+                                    title={`Within terms · Due ${inv.dueDate || '-'}`}
+                                  >
+                                    <Receipt className="w-2.5 h-2.5 text-sky-600" />
+                                    <span>{inv.invoiceDocumentID}</span>
+                                  </button>
+                                ))}
+                                {acc.withinTermsInvoices.length > 2 && (
+                                  <span className="text-[10px] font-bold text-sky-700 bg-sky-50 px-1.5 py-0.5 rounded border border-sky-200">
+                                    +{acc.withinTermsInvoices.length - 2} more
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[10px] text-sky-700 font-medium">
+                                {acc.withinTermsInvoices.length} within terms
+                              </div>
+                            </div>
                           ) : (
                             <span className="text-[11px] text-slate-400 italic font-mono">No invoice ID</span>
                           )}
@@ -2072,23 +2169,30 @@ export default function DebtManagementDashboard() {
 
                         {/* Aging Badge */}
                         <td className="py-3 px-4 whitespace-nowrap">
-                          <span
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border shadow-2xs ${getAgingBadgeClass(
-                              acc.agingBucket
-                            )}`}
-                          >
+                          {acc.overdueInvoicesCount === 0 && (acc.withinTermsInvoices?.length || 0) > 0 ? (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border bg-sky-50 text-sky-700 border-sky-200 shadow-2xs">
+                              <span className="w-1.5 h-1.5 rounded-full bg-sky-500" />
+                              <span>Within Terms</span>
+                            </span>
+                          ) : (
                             <span
-                              className={`w-1.5 h-1.5 rounded-full ${acc.agingBucket === '60+'
-                                ? 'bg-white animate-pulse'
-                                : acc.agingBucket === '31-60'
-                                  ? 'bg-rose-500'
-                                  : acc.agingBucket === '16-30'
-                                    ? 'bg-orange-500'
-                                    : 'bg-amber-500'
-                                }`}
-                            />
-                            <span>{acc.maxDaysOverdue}d overdue</span>
-                          </span>
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border shadow-2xs ${getAgingBadgeClass(
+                                acc.agingBucket
+                              )}`}
+                            >
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full ${acc.agingBucket === '60+'
+                                  ? 'bg-white animate-pulse'
+                                  : acc.agingBucket === '31-60'
+                                    ? 'bg-rose-500'
+                                    : acc.agingBucket === '16-30'
+                                      ? 'bg-orange-500'
+                                      : 'bg-amber-500'
+                                  }`}
+                              />
+                              <span>{acc.maxDaysOverdue}d overdue</span>
+                            </span>
+                          )}
                         </td>
 
                         {/* Invoice Terms */}

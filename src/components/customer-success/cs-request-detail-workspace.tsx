@@ -18,6 +18,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { SearchableSelect } from '@/components/ui/searchable-select';
+import { useExistingServices } from '@/hooks/use-existing-services';
 import { LossReasonPicker } from '@/components/loss-reason-picker';
 import { ServiceSelectionDialog } from '@/components/service-selection-dialog';
 import { CsRequestCommsPanel } from '@/components/customer-success/cs-request-comms-panel';
@@ -29,6 +31,7 @@ import { deactivateMailPlusCustomerForLead } from '@/services/mailplus-customer-
 import { logActivity } from '@/services/firebase';
 import { uploadAndAcceptManualScfAction } from '@/app/scf/[scfId]/actions';
 import { calculateMonthlyValue } from '@/lib/mrr';
+import { formatMultiCustomerLabel } from '@/lib/accounts-enquiry-helper';
 import type { CsOutreachEntry } from '@/lib/cs-request-comms-server';
 import {
   CSRequest,
@@ -51,6 +54,7 @@ import {
   FileCheck,
   Loader2,
   Mail,
+  Network,
   Paperclip,
   Plus,
   Sparkles,
@@ -64,16 +68,6 @@ import {
 } from 'lucide-react';
 
 const DAYS_OF_WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] as const;
-const COMMON_SERVICES = [
-  'AMPO',
-  'PMPO',
-  'EB',
-  'CB',
-  'Parcel Pickup',
-  'Express Lodgement',
-  'Weekly Banking',
-  'Registered Mail',
-];
 
 function calculateTotalMRR(services: ServiceSelection[]): number {
   return calculateMonthlyValue({ services, customerStatus: 'Won' }, true);
@@ -122,6 +116,22 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
   const [selectedServiceToAdd, setSelectedServiceToAdd] = useState('');
   const [customServiceName, setCustomServiceName] = useState('');
   const [isAddingCustomService, setIsAddingCustomService] = useState(false);
+  const { services: existingServices } = useExistingServices();
+
+  const serviceAddOptions = useMemo(() => {
+    return [
+      ...existingServices.map((s) => ({
+        value: s.name,
+        label: s.name,
+        sublabel: s.description,
+      })),
+      {
+        value: '__custom__',
+        label: 'Custom Service...',
+        sublabel: 'Enter a custom name',
+      },
+    ];
+  }, [existingServices]);
 
   // Cancellation / Save state
   const [selectedCancellationType, setSelectedCancellationType] = useState('Customer');
@@ -146,6 +156,7 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
   const [retentionExcerptNotes, setRetentionExcerptNotes] = useState('');
   const [complianceAffirmed, setComplianceAffirmed] = useState(false);
   const [proofAttachments, setProofAttachments] = useState<Array<{ name: string; url: string; size?: number; type?: string; uploadedAt?: string }>>([]);
+  const [uploadingRequestAttachments, setUploadingRequestAttachments] = useState(false);
 
   // Franchisee Notification Email state
   const [sendNotificationEmail, setSendNotificationEmail] = useState(true);
@@ -177,6 +188,7 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
   const [fullLeadForResell, setFullLeadForResell] = useState<Lead | null>(null);
   const [isResellDialogOpen, setIsResellDialogOpen] = useState(false);
   const [loadingResellLead, setLoadingResellLead] = useState(false);
+  const [multiCustomerChildCount, setMultiCustomerChildCount] = useState<number>(0);
 
   const loadWorkspaceData = useCallback(async () => {
     if (!requestId) return;
@@ -211,6 +223,34 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
         requestType: raw.requestType || 'cancellation',
         _sourceCollection: sourceCol,
       };
+
+      const targetCustomerId = String(item.leadId || item.prospectPlusId || '').trim();
+      if (targetCustomerId) {
+        try {
+          const ctxRes = await fetch(
+            `/api/accounts-enquiries/customer-context?leadId=${encodeURIComponent(targetCustomerId)}`
+          );
+          if (ctxRes.ok) {
+            const ctxData = await ctxRes.json();
+            if (ctxData?.success) {
+              if (ctxData.isMultiCustomer) {
+                item.isMultiCustomer = true;
+                item.multiCustomerRole = ctxData.multiCustomerRole;
+                item.parentCompanyId = ctxData.parentCompanyId;
+                item.parentCompanyName = ctxData.parentCompanyName;
+              } else {
+                item.isMultiCustomer = false;
+                item.multiCustomerRole = undefined;
+                item.parentCompanyId = undefined;
+                item.parentCompanyName = undefined;
+              }
+              setMultiCustomerChildCount(typeof ctxData.childCount === 'number' ? ctxData.childCount : 0);
+            }
+          }
+        } catch {
+          // Non-fatal
+        }
+      }
 
       setReqDoc(item);
       setOutreachHistory(Array.isArray(raw.outreachHistory) ? raw.outreachHistory : []);
@@ -411,6 +451,104 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
       const snap = await getDocs(q);
       await Promise.all(snap.docs.map((d) => updateDoc(d.ref, payload).catch(() => {})));
     } catch {}
+  };
+
+  const persistRequestAttachments = async (
+    updatedAttachments: Array<{ name: string; url: string; size?: number; type?: string; uploadedAt?: string }>
+  ) => {
+    if (!reqDoc) return;
+    await updateDoc(doc(firestore, reqDoc._sourceCollection || 'cs_requests', reqDoc.id), {
+      attachments: updatedAttachments,
+      updatedAt: new Date().toISOString(),
+    });
+
+    if (reqDoc.requestType === 'cancellation') {
+      await syncMirroredCancellation({ attachments: updatedAttachments });
+    }
+
+    if (reqDoc.leadId) {
+      for (const colName of ['companies', 'leads'] as const) {
+        const refDoc = doc(firestore, colName, reqDoc.leadId);
+        const snap = await getDoc(refDoc).catch(() => null);
+        if (snap?.exists()) {
+          await updateDoc(refDoc, { attachments: updatedAttachments }).catch(() => {});
+        }
+      }
+    }
+
+    setProofAttachments(updatedAttachments);
+    setReqDoc((prev) => (prev ? { ...prev, attachments: updatedAttachments } : prev));
+  };
+
+  const handleRequestAttachmentsUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0 || !reqDoc) return;
+
+    setUploadingRequestAttachments(true);
+    try {
+      const uploadedList = [...proofAttachments];
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        let fileUrl = '';
+
+        try {
+          const storageRef = ref(storage, `cs_requests/${reqDoc.leadId || reqDoc.id || 'general'}/${Date.now()}_${file.name}`);
+          await uploadBytes(storageRef, file);
+          fileUrl = await getDownloadURL(storageRef);
+        } catch (storageErr) {
+          console.warn('[Request Attachment Upload] Firebase Storage fallback to Base64:', storageErr);
+          fileUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result as string);
+            reader.onerror = reject;
+            reader.readAsDataURL(file);
+          });
+        }
+
+        uploadedList.push({
+          name: file.name,
+          url: fileUrl,
+          size: file.size,
+          type: file.type,
+          uploadedAt: new Date().toISOString(),
+        });
+      }
+
+      await persistRequestAttachments(uploadedList);
+      toast({
+        title: 'Attachments Uploaded',
+        description: `${files.length} file(s) added to this request.`,
+      });
+    } catch (err: any) {
+      console.error('Error uploading request attachments:', err);
+      toast({
+        variant: 'destructive',
+        title: 'Upload Failed',
+        description: err?.message || 'Failed to upload attachments.',
+      });
+    } finally {
+      setUploadingRequestAttachments(false);
+      if (e.target) e.target.value = '';
+    }
+  };
+
+  const handleRemoveRequestAttachment = async (index: number) => {
+    if (!reqDoc) return;
+    const updatedList = proofAttachments.filter((_, i) => i !== index);
+    try {
+      await persistRequestAttachments(updatedList);
+      toast({
+        title: 'Attachment Removed',
+        description: 'The attachment has been removed from this request.',
+      });
+    } catch (err: any) {
+      console.error('Error removing request attachment:', err);
+      toast({
+        variant: 'destructive',
+        title: 'Remove Failed',
+        description: err?.message || 'Failed to remove attachment.',
+      });
+    }
   };
 
   const handleOpenResellDialog = async () => {
@@ -1059,6 +1197,15 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
               <Badge variant="outline" className="bg-white text-slate-800 border-slate-300">
                 Status: {reqDoc.status}
               </Badge>
+              {reqDoc.isMultiCustomer && (
+                <Badge
+                  title={formatMultiCustomerLabel(reqDoc)}
+                  className="bg-violet-50 text-violet-700 border border-violet-200 hover:bg-violet-50 gap-1"
+                >
+                  <Network className="w-3 h-3" aria-hidden="true" />
+                  Multi-Customer
+                </Badge>
+              )}
               {reqDoc.source && (
                 <Badge variant="outline" className="bg-white text-slate-700 border-slate-300">
                   Source: {reqDoc.source.replace(/_/g, ' ')}
@@ -1067,6 +1214,37 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
             </div>
           }
         />
+
+        {reqDoc.isMultiCustomer && (
+          <div
+            role="status"
+            className="rounded-lg border border-violet-200 bg-violet-50/80 px-4 py-2.5 flex items-start gap-2.5"
+          >
+            <Network className="w-4 h-4 text-violet-700 shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold text-violet-950">
+                  Multi-Customer Account
+                </span>
+                <Badge className="bg-white text-violet-800 border border-violet-200 hover:bg-white text-[10px] font-medium">
+                  {formatMultiCustomerLabel(reqDoc)}
+                </Badge>
+                {multiCustomerChildCount > 0 && (
+                  <Badge className="bg-violet-100 text-violet-800 border border-violet-200 hover:bg-violet-100 text-[10px] font-medium">
+                    {multiCustomerChildCount} Linked {multiCustomerChildCount === 1 ? 'Site' : 'Sites'}
+                  </Badge>
+                )}
+              </div>
+              <p className="text-[11px] text-violet-800/90">
+                {reqDoc.multiCustomerRole === 'child' && reqDoc.parentCompanyName
+                  ? `Child site linked under parent account "${reqDoc.parentCompanyName}".`
+                  : reqDoc.multiCustomerRole === 'parent'
+                  ? 'Parent account for a multi-site customer group. Check whether this request impacts linked child sites.'
+                  : 'Flagged as a Multi-Site / Corporate customer.'}
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* 2-Column Operate Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -1111,28 +1289,68 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
                 </div>
               )}
 
-              {proofAttachments.length > 0 && (
-                <div className="space-y-1.5">
+              <div className="pt-1 space-y-2">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                     <Paperclip className="w-3.5 h-3.5 text-[#095c7b]" aria-hidden="true" />
-                    Attachments ({proofAttachments.length})
+                    Uploaded Attachments ({proofAttachments.length})
                   </span>
+                  <label
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#095c7b] text-white hover:bg-[#07475f] text-[11px] font-semibold transition-colors shadow-2xs ${
+                      uploadingRequestAttachments || submitting ? 'opacity-60 pointer-events-none' : 'cursor-pointer'
+                    }`}
+                  >
+                    {uploadingRequestAttachments ? (
+                      <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <UploadCloud className="w-3.5 h-3.5" aria-hidden="true" />
+                    )}
+                    <span>{uploadingRequestAttachments ? 'Uploading...' : 'Upload Attachments'}</span>
+                    <input
+                      type="file"
+                      multiple
+                      className="hidden"
+                      onChange={handleRequestAttachmentsUpload}
+                      disabled={uploadingRequestAttachments || submitting}
+                    />
+                  </label>
+                </div>
+                {proofAttachments.length > 0 ? (
                   <div className="flex flex-wrap gap-2">
                     {proofAttachments.map((att, idx) => (
-                      <a
+                      <div
                         key={`${att.url}-${idx}`}
-                        href={att.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs text-[#095c7b] font-medium"
+                        className="inline-flex items-center rounded-lg bg-white border border-slate-200 shadow-2xs overflow-hidden"
                       >
-                        <span>{att.name}</span>
-                        <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                      </a>
+                        <a
+                          href={att.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs text-[#095c7b] hover:bg-sky-50 font-medium transition-colors"
+                        >
+                          <Paperclip className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <span className="truncate max-w-[180px]">{att.name}</span>
+                          <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveRequestAttachment(idx)}
+                          disabled={uploadingRequestAttachments || submitting}
+                          title={`Remove ${att.name}`}
+                          aria-label={`Remove ${att.name}`}
+                          className="px-2 py-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 border-l border-slate-200 transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          <X className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
                     ))}
                   </div>
-                </div>
-              )}
+                ) : (
+                  <p className="text-[11px] text-slate-400 italic">
+                    No attachments uploaded yet. You can upload one or multiple files.
+                  </p>
+                )}
+              </div>
             </div>
 
             {/* Processing Form Card */}
@@ -1153,35 +1371,51 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <Label className="text-xs font-bold text-slate-800">Active / Requested Services</Label>
                       <div className="flex items-center gap-1.5">
-                        <Select
+                        <SearchableSelect
                           value={selectedServiceToAdd}
                           onValueChange={(val) => {
+                            if (!val) return;
                             if (val === '__custom__') {
                               setIsAddingCustomService(true);
                               setSelectedServiceToAdd('');
                             } else {
+                              const matched = existingServices.find(
+                                (s) => s.name.toLowerCase() === val.toLowerCase()
+                              );
+                              const defaultFreqParts = matched?.defaultFrequency
+                                ? matched.defaultFrequency
+                                    .split(',')
+                                    .map((d) => d.trim())
+                                    .filter((d): d is typeof DAYS_OF_WEEK[number] =>
+                                      (DAYS_OF_WEEK as readonly string[]).includes(d)
+                                    )
+                                : [];
+                              const frequency: any =
+                                matched?.defaultFrequency?.toLowerCase() === 'adhoc'
+                                  ? 'Adhoc'
+                                  : defaultFreqParts.length > 0
+                                    ? defaultFreqParts
+                                    : ['Mon'];
                               setEditServices((prev) => [
                                 ...prev,
-                                { name: val, rate: 0, frequency: ['Mon'], rateType: 'per_service' },
+                                {
+                                  name: val,
+                                  rate: matched?.defaultRate ?? 0,
+                                  frequency,
+                                  rateType: 'per_service',
+                                },
                               ]);
                               setSelectedServiceToAdd('');
                             }
                           }}
-                        >
-                          <SelectTrigger className="h-8 w-44 text-xs bg-white">
-                            <SelectValue placeholder="+ Add service..." />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {COMMON_SERVICES.map((s) => (
-                              <SelectItem key={s} value={s} className="text-xs">
-                                {s}
-                              </SelectItem>
-                            ))}
-                            <SelectItem value="__custom__" className="text-xs font-semibold">
-                              Custom Service...
-                            </SelectItem>
-                          </SelectContent>
-                        </Select>
+                          options={serviceAddOptions}
+                          sortAlphabetically={false}
+                          placeholder="+ Add service..."
+                          searchPlaceholder="Search services..."
+                          emptyMessage="No matching services"
+                          triggerClassName="h-8 w-56 text-xs bg-white"
+                          contentClassName="w-72"
+                        />
                       </div>
                     </div>
 

@@ -150,7 +150,7 @@ export function CustomerInvoiceTemplateSection({
 
   return (
     <>
-      <Card className="w-full border-teal-200/80 bg-white shadow-xs">
+      <Card className="w-full border-slate-200/80 bg-white shadow-xs">
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
           <div className="flex items-center gap-2.5">
             <span className="p-1.5 rounded-md bg-[#095c7b]/10 text-[#095c7b] border border-[#095c7b]/20">
@@ -158,7 +158,7 @@ export function CustomerInvoiceTemplateSection({
             </span>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <CardTitle className="text-sm font-bold text-slate-800">
+                <CardTitle className="text-base font-bold text-slate-900">
                   Customer Invoice Template
                 </CardTitle>
                 <Badge
@@ -335,10 +335,10 @@ export function CustomerInvoiceTemplateSection({
                             {line.rateType === 'monthly' ? ' (Monthly)' : ''}
                           </Badge>
                         </TableCell>
-                        <TableCell className="py-2.5 text-right font-mono font-medium text-slate-800">
+                        <TableCell className="py-2.5 text-right tabular-nums font-medium text-slate-800">
                           ${Number(line.rate || 0).toFixed(2)}
                         </TableCell>
-                        <TableCell className="py-2.5 text-right font-mono text-slate-700">
+                        <TableCell className="py-2.5 text-right tabular-nums text-slate-700">
                           {line.qty ?? 0}
                         </TableCell>
                         <TableCell className="py-2.5 text-center">

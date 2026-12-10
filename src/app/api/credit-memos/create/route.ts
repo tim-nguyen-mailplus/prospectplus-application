@@ -21,6 +21,8 @@ import {
 } from '@/lib/credit-memo-import-utils';
 import { createCreditMemoInNetSuite } from '@/services/netsuite-credit-memo-proxy';
 import { computeInvoiceDiff, logInvoiceActivity } from '@/lib/invoice-activity-server';
+import { isFuelSurchargeLineItem } from '@/lib/utils';
+import { DEFAULT_SURCHARGES_AND_FEES } from '@/lib/surcharges-fees-types';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -153,11 +155,20 @@ export async function POST(req: NextRequest) {
       .collection('invoices')
       .doc(invoiceDocId);
     const companyRef = db.collection('companies').doc(companyId);
+    const fuelSurchargeRef = db.collection('surcharges_and_fees').doc('fuel_surcharge');
 
-    const [invSnap, companySnap] = await Promise.all([
+    const [invSnap, companySnap, fuelSurchargeSnap] = await Promise.all([
       invRef.get(),
       companyRef.get(),
+      fuelSurchargeRef.get(),
     ]);
+
+    const defaultFuelSurchargeId =
+      DEFAULT_SURCHARGES_AND_FEES.find((s) => s.id === 'fuel_surcharge')?.netsuiteItemId || '10909';
+    const fsData = fuelSurchargeSnap.exists ? fuelSurchargeSnap.data() : undefined;
+    const rawFsNsId = String(fsData?.netsuiteItemId || '').trim();
+    const fuelSurchargeNetSuiteId =
+      rawFsNsId && /^\d+$/.test(rawFsNsId) ? rawFsNsId : defaultFuelSurchargeId;
 
     if (!invSnap.exists) {
       return NextResponse.json(
@@ -193,8 +204,17 @@ export async function POST(req: NextRequest) {
 
     let lineCounter = 0;
     for (const line of rawLines) {
-      const itemId = String(line?.itemId || '').trim();
-      const itemName = String(line?.itemName || itemId).trim();
+      const rawItemId = String(line?.itemId || '').trim();
+      const itemName = String(line?.itemName || rawItemId).trim();
+      const isFuelLine = isFuelSurchargeLineItem({
+        itemId: rawItemId,
+        itemName,
+        service: itemName,
+      });
+      const itemId =
+        isFuelLine && (!rawItemId || !/^\d+$/.test(rawItemId))
+          ? fuelSurchargeNetSuiteId
+          : rawItemId;
       const quantity = Number(line?.quantity);
       const rate = Number(line?.rate);
 

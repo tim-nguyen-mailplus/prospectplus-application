@@ -59,7 +59,9 @@ export async function createCreditMemoInNetSuite(
     const formattedLines: Array<{ itemId: string; qty?: string; rate?: string }> = [];
 
     for (const line of payload.lines || []) {
-      const itemId = String(line.itemId || '').trim();
+      const rawItemId = String(line.itemId || '').trim();
+      const itemId =
+        rawItemId.toLowerCase() === 'fuel_surcharge' ? '10909' : rawItemId;
       if (!itemId) {
         return {
           success: false,

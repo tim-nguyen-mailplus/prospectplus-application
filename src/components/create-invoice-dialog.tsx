@@ -1131,6 +1131,7 @@ export function CreateInvoiceWorkbench({
   const [fuelSurchargeLoading, setFuelSurchargeLoading] = useState<boolean>(false);
   const [fuelSurchargeSource, setFuelSurchargeSource] = useState<'company' | 'mailplus' | 'none'>('mailplus');
   const [fuelSurchargeSourceMonth, setFuelSurchargeSourceMonth] = useState<string>('');
+  const [fuelSurchargeExactMatch, setFuelSurchargeExactMatch] = useState<boolean>(true);
   const [liveServiceFuelSurcharge, setLiveServiceFuelSurcharge] = useState<string | undefined>(
     company.serviceFuelSurcharge
   );
@@ -3024,6 +3025,7 @@ export function CreateInvoiceWorkbench({
           setFuelSurchargePercent(data.resolvedRate);
           setFuelSurchargeSource('mailplus');
           setFuelSurchargeSourceMonth(data.matchedMonth || currentBillingMonth);
+          setFuelSurchargeExactMatch(Boolean(data.isExactMonthMatch));
         }
       })
       .catch(err => {
@@ -4614,6 +4616,9 @@ export function CreateInvoiceWorkbench({
         includeFuelSurcharge,
         fuelSurchargePercent,
         fuelSurchargeAmount,
+        fuelSurchargeSource,
+        fuelSurchargeSourceMonth,
+        fuelSurchargeExactMatch,
         capturedExtraIds: lines.flatMap(l => l.capturedExtraIds || []),
         requestorUid: user?.uid,
         requestorName: userProfile?.displayName || userProfile?.name || [userProfile?.firstName, userProfile?.lastName].filter(Boolean).join(' ').trim() || user?.displayName || user?.email || userProfile?.email || 'Administrator',

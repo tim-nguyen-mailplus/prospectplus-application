@@ -353,7 +353,25 @@ export async function duplicateLeadToCompaniesServer(leadId: string): Promise<vo
         const { generateSearchKeywords } = await import('@/lib/search/search-utils');
         const keywords = generateSearchKeywords({ ...(leadData || {}), id: leadId });
         const companyRef = db.collection('companies').doc(leadId);
-        await companyRef.set({ ...(leadData || {}), searchKeywords: keywords });
+        const existingCompanySnap = await companyRef.get();
+        const existingCompanyData = existingCompanySnap.exists ? existingCompanySnap.data() : undefined;
+        const signedUpAccountManager =
+            existingCompanyData?.signedUpAccountManager ||
+            leadData?.signedUpAccountManager ||
+            leadData?.accountManagerAssigned ||
+            leadData?.salesRepAssigned ||
+            undefined;
+        const signedDate =
+            existingCompanyData?.signedDate ||
+            leadData?.signedDate ||
+            leadData?.wonDate ||
+            new Date().toISOString();
+        await companyRef.set({
+            ...(leadData || {}),
+            ...(signedUpAccountManager ? { signedUpAccountManager } : {}),
+            signedDate,
+            searchKeywords: keywords,
+        });
 
         const collections = await leadRef.listCollections();
 

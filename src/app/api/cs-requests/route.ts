@@ -10,8 +10,12 @@ import { findLeadByIdOrInternalId } from '@/lib/lead-lookup';
 import { syncCsOutcomeToAccountsEnquiry } from '@/lib/accounts-enquiry-server';
 import { isValidEmailAddress } from '@/lib/staff-lookup-utils';
 import { guardAgainstExternalCancellationOverwrite } from '@/lib/netsuite-status-guard';
+import { resolveVerifiedMultiCustomerInfo } from '@/lib/multi-customer-server';
 
 const db = getFirestore(adminApp);
+
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 const AttachmentSchema = z.object({
   name: z.string().optional().default('Attachment'),
@@ -190,6 +194,18 @@ export async function POST(request: Request) {
     }
 
     // 5. Add document to cs_requests collection
+    const multiInfo = leadId
+      ? await resolveVerifiedMultiCustomerInfo(leadId).catch(() => ({ isMultiCustomer: false as const, role: undefined, parentCompanyId: undefined, parentCompanyName: undefined }))
+      : { isMultiCustomer: false as const, role: undefined, parentCompanyId: undefined, parentCompanyName: undefined };
+    const multiCustomerFields = multiInfo.isMultiCustomer
+      ? {
+          isMultiCustomer: true,
+          ...(multiInfo.role ? { multiCustomerRole: multiInfo.role } : {}),
+          ...(multiInfo.parentCompanyId ? { parentCompanyId: multiInfo.parentCompanyId } : {}),
+          ...(multiInfo.parentCompanyName ? { parentCompanyName: multiInfo.parentCompanyName } : {}),
+        }
+      : {};
+
     const csRequestsRef = db.collection('cs_requests');
     const csReqDoc = await csRequestsRef.add({
       source: 'public_portal',
@@ -199,6 +215,7 @@ export async function POST(request: Request) {
       prospectPlusId,
       netsuiteId: validated.netsuiteId || (existingLead as any)?.netsuiteId || '',
       companyName,
+      ...multiCustomerFields,
       contactName: validated.contactName || '',
       requestedBy: validated.requestedBy || validated.contactName || '',
       capturedBy: validated.capturedBy || validated.processedBy || 'Customer Portal',
@@ -240,6 +257,7 @@ export async function POST(request: Request) {
         prospectPlusId,
         netsuiteId: validated.netsuiteId || (existingLead as any)?.netsuiteId || '',
         companyName,
+        ...multiCustomerFields,
         contactName: validated.contactName || '',
         requestedBy: validated.requestedBy || validated.contactName || '',
         capturedBy: validated.capturedBy || validated.processedBy || 'Customer Portal',
@@ -278,7 +296,9 @@ export async function POST(request: Request) {
         date: requestedDate,
         notes: activityNote,
         author: intStaffStr,
-        syncedWithNetSuite: false
+        syncedWithNetSuite: false,
+        csRequestId: csReqDoc.id,
+        ...(attachments.length > 0 ? { attachments } : {}),
       });
     }
 
@@ -290,6 +310,7 @@ export async function POST(request: Request) {
         prospectPlusId,
         netsuiteId: validated.netsuiteId || (existingLead as any)?.netsuiteId || '',
         companyName,
+        ...multiCustomerFields,
         contactName: validated.contactName || '',
         requestedBy: validated.requestedBy || validated.contactName || '',
         capturedBy: validated.capturedBy || validated.processedBy || 'Internal Staff / Customer Portal',
@@ -526,14 +547,21 @@ export async function GET(request: Request) {
       (r) => String(r.status || '').trim() === 'Saved'
     );
 
-    return NextResponse.json({
-      success: true,
-      activeRequest: activeRequests[0] || null,
-      activeCancellationRequest,
-      processedCancellationRequest,
-      savedCancellationHistory,
-      requests: allRequests,
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        activeRequest: activeRequests[0] || null,
+        activeCancellationRequest,
+        processedCancellationRequest,
+        savedCancellationHistory,
+        requests: allRequests,
+      },
+      {
+        headers: {
+          'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+        },
+      }
+    );
   } catch (error: any) {
     console.error('[CS Requests GET Error]:', error);
     return NextResponse.json({ success: false, error: error?.message || 'Internal server error' }, { status: 500 });

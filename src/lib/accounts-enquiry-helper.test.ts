@@ -7,6 +7,7 @@ import {
   deriveSurchargeBilledEst,
   estimateMonthlyConcessionDollars,
   evaluateStraightToSarah,
+  formatMultiCustomerLabel,
   formatOwnerWithUserName,
   getEnquiryOwnerUserName,
   getStatusMetadata,
@@ -15,6 +16,7 @@ import {
   isOpenEnquiry,
   isWaitingOnCustomer,
   isWaitingOnFranchisee,
+  resolveMultiCustomerInfo,
 } from './accounts-enquiry-helper';
 import { AccountsEnquiry } from './accounts-enquiry-types';
 import { canDeleteAccountsEnquiry } from './lead-permissions';
@@ -378,4 +380,36 @@ test('getEnquiryOwnerUserName and formatOwnerWithUserName resolve and format use
   assert.equal(formatOwnerWithUserName('Accounts', 'Jane Doe'), 'Accounts (Jane Doe)');
   assert.equal(formatOwnerWithUserName('Accounts', 'Accounts'), 'Accounts');
   assert.equal(formatOwnerWithUserName('Accounts', undefined), 'Accounts');
+});
+
+test('resolveMultiCustomerInfo detects parent, child, multisite, and standard accounts', () => {
+  assert.deepEqual(resolveMultiCustomerInfo(null), { isMultiCustomer: false });
+  assert.deepEqual(resolveMultiCustomerInfo({ accountType: 'BAU' }), {
+    isMultiCustomer: false,
+    accountType: 'BAU',
+  });
+
+  const parent = resolveMultiCustomerInfo({ isParentLead: true, accountType: 'Corporate / Multisite' });
+  assert.equal(parent.isMultiCustomer, true);
+  assert.equal(parent.role, 'parent');
+  assert.equal(formatMultiCustomerLabel(parent), 'Multi-Customer (Parent Account)');
+
+  const parentByChildren = resolveMultiCustomerInfo({ accountType: 'BAU' }, 3);
+  assert.equal(parentByChildren.isMultiCustomer, true);
+  assert.equal(parentByChildren.role, 'parent');
+
+  const child = resolveMultiCustomerInfo({
+    parentCompanyId: 'parent-1',
+    parentCompanyName: 'Acme Corp',
+  });
+  assert.equal(child.isMultiCustomer, true);
+  assert.equal(child.role, 'child');
+  assert.equal(child.parentCompanyId, 'parent-1');
+  assert.equal(child.parentCompanyName, 'Acme Corp');
+  assert.equal(formatMultiCustomerLabel(child), 'Multi-Customer (Child Site of Acme Corp)');
+
+  const multisite = resolveMultiCustomerInfo({ bucket: 'multisite' });
+  assert.equal(multisite.isMultiCustomer, true);
+  assert.equal(multisite.role, 'multisite');
+  assert.equal(formatMultiCustomerLabel(multisite), 'Multi-Customer (Multi-Site / Corporate)');
 });

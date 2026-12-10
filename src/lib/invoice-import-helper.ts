@@ -1355,21 +1355,43 @@ export function buildInvoiceDocumentPayload(
     updatedAt: new Date().toISOString()
   };
 
-  // Preserve existing billingAddress or snapshot from company
-  if (existingData.billingAddress) {
+  // Preserve existing billingAddress unless its companyName mismatches the resolved company
+  const existingBillingName = String(
+    existingData.billingAddress?.companyName ||
+    existingData.billingAddress?.name ||
+    existingData.companyAddress?.companyName ||
+    existingData.companyAddress?.name ||
+    ''
+  ).trim().toLowerCase();
+  const billingNameMatchesCompany =
+    !existingBillingName ||
+    existingBillingName === resolvedCompanyName.trim().toLowerCase();
+
+  if (existingData.billingAddress && billingNameMatchesCompany) {
     payload.billingAddress = existingData.billingAddress;
     payload.companyAddress = existingData.companyAddress || existingData.billingAddress;
   } else if (companyData.address || companyData.billingAddress) {
     const addr = companyData.address || companyData.billingAddress || {};
+    const resolvedCompanyAbn = String(companyData.abn || companyData.custentity_abn || '').trim();
     payload.billingAddress = {
       companyName: resolvedCompanyName,
-      street1: addr.street1 || addr.street || '',
+      name: resolvedCompanyName,
+      poBox: addr.poBox || addr.box || null,
+      street1: addr.street1 || addr.street || addr.address1 || '',
+      street: addr.street || addr.street1 || addr.address1 || '',
+      street2: addr.street2 || addr.address2 || null,
       city: addr.city || addr.suburb || '',
+      suburb: addr.suburb || addr.city || '',
       state: addr.state || '',
-      postcode: addr.postcode || addr.postalCode || '',
-      abn: companyData.abn || companyData.custentity_abn || ''
+      postcode: addr.postcode || addr.postalCode || addr.zip || '',
+      postalCode: addr.postalCode || addr.postcode || addr.zip || '',
+      abn: resolvedCompanyAbn
     };
     payload.companyAddress = payload.billingAddress;
+    if (resolvedCompanyAbn) {
+      payload.abn = resolvedCompanyAbn;
+      payload.companyAbn = resolvedCompanyAbn;
+    }
   }
 
   return payload;
