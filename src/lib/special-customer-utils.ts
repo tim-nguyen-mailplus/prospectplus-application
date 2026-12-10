@@ -239,3 +239,58 @@ export function isEligibleOrNpCustomerForInvoicing(
   if (isNpPrefixedCustomer(leadOrCompany)) return true;
   return isEligibleForCustomerInvoicingList(leadOrCompany, lookupById);
 }
+
+export type PartnerProgramBucket = 'secure_cash' | 'neopost' | 'iron_mountain' | 'dashback';
+
+export const PARTNER_PROGRAM_BUCKETS: PartnerProgramBucket[] = [
+  'secure_cash',
+  'neopost',
+  'iron_mountain',
+  'dashback',
+];
+
+/**
+ * Resolves the canonical Partner Program bucket for a lead or company,
+ * covering Secure Cash, NeoPost, Iron Mountain, and Dashback.
+ */
+export function resolvePartnerProgramBucket(
+  leadOrCompany?: Partial<Lead> | any
+): PartnerProgramBucket | null {
+  if (!leadOrCompany) return null;
+
+  const bucket = String(leadOrCompany.bucket || leadOrCompany.leadBucket || '')
+    .toLowerCase()
+    .trim();
+  if (bucket === 'secure_cash' || bucket === 'securecash') return 'secure_cash';
+  if (bucket === 'neopost') return 'neopost';
+  if (bucket === 'iron_mountain' || bucket === 'ironmountain') return 'iron_mountain';
+  if (bucket === 'dashback') return 'dashback';
+
+  const specInfo = resolveSpecialCustomerInfo(leadOrCompany);
+  if (specInfo.isSpecial) {
+    if (specInfo.type === 'Secure Cash') return 'secure_cash';
+    if (specInfo.type === 'NeoPost') return 'neopost';
+  }
+
+  const channel = resolveCustomerPartnerChannel(leadOrCompany, {});
+  if (channel === 'Secure Cash') return 'secure_cash';
+  if (channel === 'NeoPost') return 'neopost';
+  if (channel === 'Iron Mountain') return 'iron_mountain';
+  if (channel === 'Dashback') return 'dashback';
+
+  return null;
+}
+
+/**
+ * Returns true if the lead or company belongs to a Partner Program
+ * (either as the Main/Parent account or as a linked End-Customer account).
+ */
+export function isPartnerProgramAccount(leadOrCompany?: Partial<Lead> | any): boolean {
+  if (!leadOrCompany) return false;
+  if (resolvePartnerProgramBucket(leadOrCompany) !== null) return true;
+  if (isSpecialCustomer(leadOrCompany)) return true;
+  if (Boolean(leadOrCompany.linkedSpecialAccountId || leadOrCompany.specialCustomerGroupId)) {
+    return true;
+  }
+  return false;
+}

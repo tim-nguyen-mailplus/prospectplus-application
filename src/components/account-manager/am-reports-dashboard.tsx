@@ -10,6 +10,7 @@ import { collection, query, where, getDocs, collectionGroup } from 'firebase/fir
 import { firestore } from '@/lib/firebase';
 import { Lead, UserProfile, Activity, Appointment, LeadStatus, Franchisee } from '@/lib/types';
 import { buildFranchiseeLookup, buildFranchiseeFilterOptions, resolveFranchiseeDisplayName } from '@/lib/franchisee-resolver';
+import { isPartnerProgramAccount } from '@/lib/special-customer-utils';
 import { calculateMonthlyValue as calculateMonthlyValueUtil } from '@/lib/mrr';
 import { isMarketingSpecialistRole } from '@/lib/lead-permissions';
 type ExtendedAppointment = Appointment & {
@@ -455,6 +456,8 @@ export default function AMReportsDashboard() {
     const [appliedAccountType, setAppliedAccountType] = useState<string[]>([]);
     const [appliedStatus, setAppliedStatus] = useState<string[]>([]);
     const [appliedCampaign, setAppliedCampaign] = useState<string>('all');
+    const [includePartnerPrograms, setIncludePartnerPrograms] = useState<boolean>(false);
+    const [appliedIncludePartnerPrograms, setAppliedIncludePartnerPrograms] = useState<boolean>(false);
     const [appliedActivityDateRange, setAppliedActivityDateRange] = useState<DateRange | undefined>({
         from: startOfMonth(new Date()),
         to: endOfMonth(new Date())
@@ -470,6 +473,7 @@ export default function AMReportsDashboard() {
             JSON.stringify(selectedAccountType) !== JSON.stringify(appliedAccountType) ||
             JSON.stringify(selectedStatus) !== JSON.stringify(appliedStatus) ||
             selectedCampaign !== appliedCampaign ||
+            includePartnerPrograms !== appliedIncludePartnerPrograms ||
             activityDateRange?.from?.getTime() !== appliedActivityDateRange?.from?.getTime() ||
             activityDateRange?.to?.getTime() !== appliedActivityDateRange?.to?.getTime() ||
             leadEnteredDateRange?.from?.getTime() !== appliedLeadEnteredDateRange?.from?.getTime() ||
@@ -483,6 +487,7 @@ export default function AMReportsDashboard() {
         selectedAccountType, appliedAccountType,
         selectedStatus, appliedStatus,
         selectedCampaign, appliedCampaign,
+        includePartnerPrograms, appliedIncludePartnerPrograms,
         activityDateRange, appliedActivityDateRange,
         leadEnteredDateRange, appliedLeadEnteredDateRange
     ]);
@@ -496,6 +501,7 @@ export default function AMReportsDashboard() {
         setAppliedAccountType(selectedAccountType);
         setAppliedStatus(selectedStatus);
         setAppliedCampaign(selectedCampaign);
+        setAppliedIncludePartnerPrograms(includePartnerPrograms);
         setAppliedActivityDateRange(activityDateRange);
         setAppliedLeadEnteredDateRange(leadEnteredDateRange);
     };
@@ -580,7 +586,7 @@ export default function AMReportsDashboard() {
             try {
                 const leadsRef = collection(firestore, 'leads');
                 const companiesRef = collection(firestore, 'companies');
-                const buckets = ['account_manager', 'inbound', 'customer_success', 'marketing', 'nurture', 'multisite'];
+                const buckets = ['account_manager', 'inbound', 'customer_success', 'marketing', 'nurture', 'multisite', 'secure_cash', 'neopost', 'iron_mountain', 'dashback'];
 
                 const qLeads = query(leadsRef, where('bucket', 'in', buckets));
                 const qCompanies = query(companiesRef);
@@ -712,7 +718,7 @@ export default function AMReportsDashboard() {
                     const wasInAm = l.bucketHistory?.some(bh => bh.oldBucket === 'account_manager' || bh.oldBucket === 'inbound' || bh.oldBucket === 'multisite');
                     const hasAnyAmActivity = l.activity?.some(act => amNames.includes(act.author || ''));
 
-                    const qualifiesForAmReport = isDirectlyAm || wasInAm || hasAnyAmActivity;
+                    const qualifiesForAmReport = isDirectlyAm || wasInAm || hasAnyAmActivity || isPartnerProgramAccount(l);
                     return qualifiesForAmReport;
                 });
 
@@ -819,7 +825,9 @@ export default function AMReportsDashboard() {
     };
 
     const uniqueFranchisees = useMemo(() => Array.from(new Set(leads.map(l => l.franchisee).filter(Boolean))), [leads]);
-    const STANDARD_AM_BUCKETS = ['account_manager', 'inbound', 'multisite', 'customer_success', 'marketing', 'nurture'];
+    const STANDARD_AM_BUCKETS = appliedIncludePartnerPrograms
+        ? ['account_manager', 'inbound', 'multisite', 'customer_success', 'marketing', 'nurture', 'secure_cash', 'neopost', 'iron_mountain', 'dashback']
+        : ['account_manager', 'inbound', 'multisite', 'customer_success', 'marketing', 'nurture'];
     const uniqueBuckets = useMemo(() => Array.from(new Set([...STANDARD_AM_BUCKETS, ...leads.map(l => l.bucket).filter(Boolean)])), [leads]);
     const uniqueLeadTypes = useMemo(() => Array.from(new Set(leads.map(l => l.leadType || 'Unknown'))), [leads]);
     const uniqueStatuses = useMemo(() => Array.from(new Set(leads.map(l => l.customerStatus || l.status).filter(Boolean))), [leads]);
@@ -829,6 +837,7 @@ export default function AMReportsDashboard() {
         return leads.filter(lead => {
             if (isTestLeadOrCompany(lead)) return false;
             if (isParentSuffixLeadOrCompany(lead)) return false;
+            if (!appliedIncludePartnerPrograms && isPartnerProgramAccount(lead)) return false;
 
             if (query) {
                 const compName = (lead.companyName || '').toLowerCase();
@@ -879,7 +888,7 @@ export default function AMReportsDashboard() {
 
             return true;
         });
-    }, [leads, appliedCompanyName, appliedAm, appliedFranchisee, franchiseeLookup, appliedBucket, appliedLeadType, appliedAccountType, appliedStatus, appliedLeadEnteredDateRange, appliedActivityDateRange, accountManagers]);
+    }, [leads, appliedCompanyName, appliedAm, appliedFranchisee, franchiseeLookup, appliedBucket, appliedLeadType, appliedAccountType, appliedStatus, appliedLeadEnteredDateRange, appliedActivityDateRange, accountManagers, appliedIncludePartnerPrograms]);
 
     const amStageAnalytics = useMemo(() => {
         const amFilter = appliedAm.length === 1 ? appliedAm[0] : 'all';
@@ -889,6 +898,7 @@ export default function AMReportsDashboard() {
     const amFilteredLeads = useMemo(() => {
         const query = appliedCompanyName.trim().toLowerCase();
         return leads.filter(lead => {
+            if (!appliedIncludePartnerPrograms && isPartnerProgramAccount(lead)) return false;
             if (query) {
                 const compName = (lead.companyName || '').toLowerCase();
                 const pId = (lead.prospectPlusId || '').toLowerCase();
@@ -916,7 +926,7 @@ export default function AMReportsDashboard() {
 
             return true;
         });
-    }, [leads, appliedCompanyName, appliedFranchisee, franchiseeLookup, appliedBucket, appliedLeadType, appliedAccountType, appliedCampaign, appliedStatus, appliedAm]);
+    }, [leads, appliedCompanyName, appliedFranchisee, franchiseeLookup, appliedBucket, appliedLeadType, appliedAccountType, appliedCampaign, appliedStatus, appliedAm, appliedIncludePartnerPrograms]);
 
     const prevMonthSummary = useMemo(() => {
         return calculatePrevMonthRealizationCohort(amFilteredLeads, invoices, appliedActivityDateRange || appliedLeadEnteredDateRange);
@@ -926,6 +936,7 @@ export default function AMReportsDashboard() {
         const query = appliedCompanyName.trim().toLowerCase();
         const baseFilteredLeadIds = new Set(
             leads.filter(lead => {
+                if (!appliedIncludePartnerPrograms && isPartnerProgramAccount(lead)) return false;
                 if (query) {
                     const compName = (lead.companyName || '').toLowerCase();
                     const pId = (lead.prospectPlusId || '').toLowerCase();
@@ -1054,7 +1065,7 @@ export default function AMReportsDashboard() {
             byDateScheduled: Object.entries(byDateScheduled).map(([date, count]) => ({ date, count })).sort((a, b) => a.date.localeCompare(b.date)),
             byDateCreated: Object.entries(byDateCreated).map(([date, count]) => ({ date, count })).sort((a, b) => a.date.localeCompare(b.date)),
         };
-    }, [allAppointments, leads, appliedCompanyName, appliedFranchisee, franchiseeLookup, appliedBucket, appliedLeadType, appliedStatus, appliedLeadEnteredDateRange, appliedActivityDateRange, appliedAm, accountManagers]);
+    }, [allAppointments, leads, appliedCompanyName, appliedFranchisee, franchiseeLookup, appliedBucket, appliedLeadType, appliedStatus, appliedLeadEnteredDateRange, appliedActivityDateRange, appliedAm, accountManagers, appliedIncludePartnerPrograms]);
 
     const normalizeAuthorName = (authorName: string, amNames: string[]) => {
         if (!authorName) return 'System';
@@ -1907,6 +1918,8 @@ export default function AMReportsDashboard() {
         setAppliedAccountType([]);
         setAppliedStatus([]);
         setAppliedCampaign('all');
+        setIncludePartnerPrograms(false);
+        setAppliedIncludePartnerPrograms(false);
         setAppliedActivityDateRange(undefined);
         setAppliedLeadEnteredDateRange(undefined);
     };
@@ -2652,6 +2665,17 @@ export default function AMReportsDashboard() {
                                 onSelectedChange={setSelectedBucket}
                                 placeholder="All Buckets..."
                             />
+                        </div>
+                        <div className="space-y-2 flex flex-col justify-end">
+                            <label className="flex items-center gap-2 h-9 px-3 rounded-md border border-slate-200 bg-white cursor-pointer select-none hover:bg-slate-50">
+                                <input
+                                    type="checkbox"
+                                    checked={includePartnerPrograms}
+                                    onChange={(e) => setIncludePartnerPrograms(e.target.checked)}
+                                    className="h-4 w-4 rounded border-slate-300 text-[#095c7b] focus:ring-[#095c7b]"
+                                />
+                                <span className="text-xs font-medium text-slate-700">Include Partner Programs</span>
+                            </label>
                         </div>
                         <div className="space-y-2">
                             <Label className="text-xs text-slate-500">Status</Label>

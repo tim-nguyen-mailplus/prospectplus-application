@@ -5,7 +5,11 @@ import {
   isEligibleForCustomerInvoicingList,
   isEligibleOrNpCustomerForInvoicing,
   isLinkedSecureCashEndCustomer,
+  resolvePartnerProgramBucket,
+  isPartnerProgramAccount,
 } from './special-customer-utils';
+import { isPartnerQuoteRestrictedForUser } from './lead-permissions';
+import { isExcludedCommissionCustomer } from './sales-commission-helper';
 
 describe('special-customer-utils Secure Cash invoicing eligibility', () => {
   it('excludes Secure Cash End Customer when linkedSpecialAccountName has SC - prefix', () => {
@@ -82,5 +86,56 @@ describe('special-customer-utils Secure Cash invoicing eligibility', () => {
     const lookup = new Map<string, any>([['999', standard]]);
     assert.equal(isEligibleForCustomerInvoicingList(standard, lookup), true);
     assert.equal(isEligibleOrNpCustomerForInvoicing(standard, lookup), true);
+  });
+});
+
+describe('partner program buckets, AM quote restrictions, and Dashback commission exclusion', () => {
+  it('resolves partner program buckets for all 4 programs (main and end-customer)', () => {
+    assert.equal(resolvePartnerProgramBucket({ bucket: 'secure_cash' }), 'secure_cash');
+    assert.equal(resolvePartnerProgramBucket({ bucket: 'neopost' }), 'neopost');
+    assert.equal(resolvePartnerProgramBucket({ bucket: 'iron_mountain' }), 'iron_mountain');
+    assert.equal(resolvePartnerProgramBucket({ bucket: 'dashback' }), 'dashback');
+
+    assert.equal(
+      isPartnerProgramAccount({
+        companyName: 'SC - Acme Dental',
+        specialCustomerType: 'Secure Cash',
+        specialBillingRole: 'Parent Company',
+      }),
+      true
+    );
+    assert.equal(
+      isPartnerProgramAccount({
+        companyName: 'Acme Dental',
+        linkedSpecialAccountId: '2001545',
+        bucket: 'secure_cash',
+        specialBillingRole: 'End Customer',
+      }),
+      true
+    );
+    assert.equal(isPartnerProgramAccount({ companyName: 'Regular Co', bucket: 'account_manager' }), false);
+  });
+
+  it('restricts Account Managers from quoting both main and end-customer partner accounts while allowing Admins', () => {
+    const amUser = { uid: 'am1', email: 'am@mailplus.com.au', activeRole: 'Account Manager', assignedRoles: ['Account Manager'] } as any;
+    const adminUser = { uid: 'adm1', email: 'admin@mailplus.com.au', activeRole: 'Admin', assignedRoles: ['Admin'] } as any;
+
+    const mainPartner = { id: 'p1', companyName: 'SC - Partner Co', bucket: 'secure_cash', specialBillingRole: 'Parent Company' };
+    const endPartner = { id: 'e1', companyName: 'Partner Co', bucket: 'secure_cash', linkedSpecialAccountId: 'p1', specialBillingRole: 'End Customer' };
+    const bauCompany = { id: 'b1', companyName: 'Standard Co', bucket: 'account_manager' };
+
+    assert.equal(isPartnerQuoteRestrictedForUser(mainPartner, amUser, false), true);
+    assert.equal(isPartnerQuoteRestrictedForUser(endPartner, amUser, false), true);
+    assert.equal(isPartnerQuoteRestrictedForUser(bauCompany, amUser, false), false);
+
+    assert.equal(isPartnerQuoteRestrictedForUser(mainPartner, adminUser, false), false);
+    assert.equal(isPartnerQuoteRestrictedForUser(endPartner, amUser, true), false);
+  });
+
+  it('excludes Dashback accounts from Sales Commission', () => {
+    assert.equal(isExcludedCommissionCustomer({ bucket: 'dashback', companyName: 'Hotel X' }), true);
+    assert.equal(isExcludedCommissionCustomer({ specialCustomerType: 'Dashback', companyName: 'Hotel X' }), true);
+    assert.equal(isExcludedCommissionCustomer({ companyName: 'Dashback - Hilton' }), true);
+    assert.equal(isExcludedCommissionCustomer({ bucket: 'account_manager', companyName: 'Regular Co' }), false);
   });
 });

@@ -114,7 +114,7 @@ import { rekeyLeadToNetSuite } from '@/services/rekey-lead'
 import { OrganiseOnboardingDialog } from '@/components/customer-success/organise-onboarding-dialog'
 import { ActiveServiceChangeDialog } from '@/components/customer-success/active-service-change-dialog'
 import { encryptLeadId } from '@/lib/localmile-security'
-import { isLeadActionableForUser, canReassignLead, canChangeBucket, isSaleDealsVisible, isAccountManagerUser, canFranchiseeAccessLead, canChangeFranchisee, isSignedCustomer, isLostCustomerOrLead, isSignedOrWonCompany, isFranchiseeRole, isAccountOrSalesManager, isDialerRole, isOutboundLead, canManageCompanyInvoicingRules, canAccessDebtManagement, canAccessAccountingAndFinance, canManageInvoiceTemplates, canEditSignedCustomerAddress, canEditOrDeleteSignedCustomerContacts, canEditSignedCustomerIdentity, getContactPortalAccess, canManageRtaCustomerStatus, isMarketingSpecialistRole } from '@/lib/lead-permissions'
+import { isLeadActionableForUser, canReassignLead, canChangeBucket, isSaleDealsVisible, isAccountManagerUser, canFranchiseeAccessLead, canChangeFranchisee, isSignedCustomer, isLostCustomerOrLead, isSignedOrWonCompany, isFranchiseeRole, isAccountOrSalesManager, isDialerRole, isOutboundLead, canManageCompanyInvoicingRules, canAccessDebtManagement, canAccessAccountingAndFinance, canManageInvoiceTemplates, canEditSignedCustomerAddress, canEditOrDeleteSignedCustomerContacts, canEditSignedCustomerIdentity, getContactPortalAccess, canManageRtaCustomerStatus, isMarketingSpecialistRole, isPartnerQuoteRestrictedForUser } from '@/lib/lead-permissions'
 import { isEligibleCustomerForBillingMonth, resolveCompanyCancellationYmd } from '@/lib/service-period-proration'
 import { AccessDenied } from '@/components/access-denied'
 import { checkHasAmpo, checkHasAmStreet, checkHasSofAddress, checkHasStreetAddress, isLpoEntity } from '@/lib/standing-order'
@@ -232,6 +232,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { ServiceSelectionDialog } from './service-selection-dialog'
+import { RequestPartnerQuoteItDialog } from './request-partner-quote-it-dialog'
 import { isMailPlusHeadOfficePhone, MAILPLUS_HEAD_OFFICE_PHONE_ERROR } from '@/lib/phone-utils'
 import { ReprocessNetSuite1900Dialog } from './reprocess-netsuite-1900-dialog'
 import { ReprocessNetSuiteCancellationDialog } from './reprocess-netsuite-cancellation-dialog'
@@ -2847,6 +2848,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [isNotifyUpsellDialogOpen, setIsNotifyUpsellDialogOpen] = useState(false);
   const [isDiscoveryLoading, setIsDiscoveryLoading] = useState(false);
   const [isServiceSelectionOpen, setIsServiceSelectionOpen] = useState(false);
+  const [isRequestPartnerQuoteItOpen, setIsRequestPartnerQuoteItOpen] = useState(false);
   const [isManageServicesOpen, setIsManageServicesOpen] = useState(false);
   const [serviceSelectionMode, setServiceSelectionMode] = useState<'Free Trial' | 'Signup' | 'Quote' | 'Resend SCF' | 'Confirm Signup' | 'Resell'>('Signup');
   const [isManualScfUploadOpen, setIsManualScfUploadOpen] = useState(false);
@@ -3686,6 +3688,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   }
 
   const isActionable = isLeadActionableForUser(lead, userProfile, isSuperAdmin);
+  const isPartnerQuoteRestricted = isPartnerQuoteRestrictedForUser(lead, userProfile, isSuperAdmin);
   const isUserRole = userProfile?.activeRole === 'user' || userProfile?.activeRole?.toLowerCase() === 'user' || userProfile?.role === 'user';
   const { isSessionActive, sessionLeadIds: sessionLeads, sessionReturnUrl, endSession, trackLeadVisit, removeLeadFromSession } = useDialingSession();
 
@@ -7172,7 +7175,17 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       </DropdownMenuItem>
     );
 
-    const quoteItem = !canBtn('btnLeadQuoteAndSignup') ? null : (
+    const quoteItem = !canBtn('btnLeadQuoteAndSignup') ? null : isPartnerQuoteRestricted ? (
+      <DropdownMenuItem
+        key="quote-it-request"
+        onSelect={(e) => {
+          e.preventDefault();
+          setIsRequestPartnerQuoteItOpen(true);
+        }}
+      >
+        <Mail className="mr-2 h-4 w-4" />Request Quote from MailPlus IT
+      </DropdownMenuItem>
+    ) : (
       <DropdownMenuItem
         key="quote"
         onSelect={(e) => {
@@ -11552,14 +11565,23 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                     );
                   })()}
 
-                  <LeadProducts lead={lead} onSendQuote={() => {
-                    if (!isCompanyProfile && isScfAcceptedForLead(lead)) {
-                      setIsAcceptedQuoteWarningOpen(true);
-                      return;
-                    }
-                    setServiceSelectionMode(isCompanyProfile ? 'Resell' : 'Quote');
-                    setIsServiceSelectionOpen(true);
-                  }} />
+                  <LeadProducts
+                    lead={lead}
+                    isQuoteRestricted={isPartnerQuoteRestricted}
+                    onRequestItQuote={() => setIsRequestPartnerQuoteItOpen(true)}
+                    onSendQuote={() => {
+                      if (isPartnerQuoteRestricted) {
+                        setIsRequestPartnerQuoteItOpen(true);
+                        return;
+                      }
+                      if (!isCompanyProfile && isScfAcceptedForLead(lead)) {
+                        setIsAcceptedQuoteWarningOpen(true);
+                        return;
+                      }
+                      setServiceSelectionMode(isCompanyProfile ? 'Resell' : 'Quote');
+                      setIsServiceSelectionOpen(true);
+                    }}
+                  />
                 </TabsContent>
               )}
               <TabsContent value="tasks" className="flex flex-col gap-6 mt-0">
@@ -13667,13 +13689,28 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                       {!isLpoNetworkBucket && (
                         <>
                           {canBtn('btnResellSendQuote') && (
-                            <Button
-                              className="w-full justify-start font-semibold bg-[#095c7b] text-white hover:bg-[#084c66] shadow-xs h-9 text-xs"
-                              variant="default"
-                              onClick={() => { requireLeadType(() => checkPrimary(async () => { await ensureFranchiseeIdField(); setServiceSelectionMode('Resell'); setIsServiceSelectionOpen(true); })); }}
-                            >
-                              <Briefcase className="mr-2 h-3.5 w-3.5" />Resell / Send New Quote
-                            </Button>
+                            isPartnerQuoteRestricted ? (
+                              <div className="space-y-1.5">
+                                <Button
+                                  className="w-full justify-start font-semibold bg-amber-600 text-white hover:bg-amber-700 shadow-xs h-9 text-xs"
+                                  variant="default"
+                                  onClick={() => setIsRequestPartnerQuoteItOpen(true)}
+                                >
+                                  <Mail className="mr-2 h-3.5 w-3.5" />Request Quote from MailPlus IT
+                                </Button>
+                                <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5 leading-snug">
+                                  Partner Program account — Account Managers cannot send quotes directly. Submit a quote request to MailPlus IT.
+                                </p>
+                              </div>
+                            ) : (
+                              <Button
+                                className="w-full justify-start font-semibold bg-[#095c7b] text-white hover:bg-[#084c66] shadow-xs h-9 text-xs"
+                                variant="default"
+                                onClick={() => { requireLeadType(() => checkPrimary(async () => { await ensureFranchiseeIdField(); setServiceSelectionMode('Resell'); setIsServiceSelectionOpen(true); })); }}
+                              >
+                                <Briefcase className="mr-2 h-3.5 w-3.5" />Resell / Send New Quote
+                              </Button>
+                            )
                           )}
                           {canBtn('btnSendMultisiteEmail') && (
                             <Button
@@ -14242,7 +14279,11 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                       lead.bucket === 'nurture' ? 'Nurture' :
                                         lead.bucket === 'marketing' ? 'Marketing' :
                                           lead.bucket === 'lpo_plus' ? 'LPO.Plus' :
-                                            lead.fieldSales ? 'Field Sales' : 'Outbound'
+                                            lead.bucket === 'secure_cash' ? 'Secure Cash' :
+                                              lead.bucket === 'neopost' ? 'NeoPost' :
+                                                lead.bucket === 'iron_mountain' ? 'Iron Mountain' :
+                                                  lead.bucket === 'dashback' ? 'Dashback' :
+                                                    lead.fieldSales ? 'Field Sales' : 'Outbound'
                           }
                         </Badge>
                         {isBucketCardOpen ? <ChevronUp className="h-4 w-4 text-slate-400" /> : <ChevronDown className="h-4 w-4 text-slate-400" />}
@@ -14269,6 +14310,10 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                               <SelectItem value="customer_success">Customer Success</SelectItem>
                               <SelectItem value="nurture">Nurture</SelectItem>
                               <SelectItem value="marketing">Marketing</SelectItem>
+                              <SelectItem value="secure_cash">Secure Cash</SelectItem>
+                              <SelectItem value="neopost">NeoPost</SelectItem>
+                              <SelectItem value="iron_mountain">Iron Mountain</SelectItem>
+                              <SelectItem value="dashback">Dashback</SelectItem>
                               <SelectItem value="lpo_plus" disabled={!isAccountOrSalesManager(userProfile, isSuperAdmin) && (lead.status === 'Lost' || lead.customerStatus === 'Lost' || lead.status === 'Lost Customer' || lead.customerStatus === 'Lost Customer' || lead.status?.toLowerCase().includes('lost') || lead.customerStatus?.toLowerCase().includes('lost'))}>LPO.Plus</SelectItem>
                             </SelectContent>
                           </Select>
@@ -14475,6 +14520,13 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       <LogNoteDialog lead={lead} onNoteLogged={handleNoteLogged} isOpen={isLogNoteOpen} onOpenChange={setIsLogNoteOpen} collectionName={isCompanyProfile ? 'companies' : 'leads'} />
       <EditNoteDialog lead={lead} note={noteToEdit} onNoteUpdated={handleNoteUpdated} isOpen={isEditNoteOpen} onOpenChange={setIsEditNoteOpen} collectionName={isCompanyProfile ? 'companies' : 'leads'} />
       <ServiceSelectionDialog isOpen={isServiceSelectionOpen} onOpenChange={setIsServiceSelectionOpen} lead={lead} mode={serviceSelectionMode} onSuccess={refreshLeadData} scfId={resendScfId} />
+      <RequestPartnerQuoteItDialog
+        isOpen={isRequestPartnerQuoteItOpen}
+        onOpenChange={setIsRequestPartnerQuoteItOpen}
+        lead={lead}
+        collectionName={isCompanyProfile ? 'companies' : 'leads'}
+        onSuccess={refreshLeadData}
+      />
       {canReprocessNetSuite1900 && (
         <ReprocessNetSuite1900Dialog
           isOpen={isReprocess1900Open}

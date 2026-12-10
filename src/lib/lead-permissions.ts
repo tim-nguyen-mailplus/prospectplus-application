@@ -1,4 +1,5 @@
 import { Contact, Lead, UserProfile } from '@/lib/types';
+import { isPartnerProgramAccount } from '@/lib/special-customer-utils';
 import {
   ALLOWED_CUSTOMER_INVOICING_EMAILS,
   ALLOWED_CUSTOMER_INVOICING_FRANCHISEES,
@@ -120,6 +121,44 @@ export function isAccountManagerUser(userProfile?: UserProfile | null): boolean 
   const assignedRoles = (userProfile.assignedRoles || []).map(r => r.toLowerCase().trim());
   const amRoles = ['account manager', 'account managers', 'account_manager', 'accountmanager', 'am'];
   return amRoles.includes(roleLower) || assignedRoles.some(r => amRoles.includes(r));
+}
+
+/**
+ * Returns true when an Account Manager (without Admin/SuperAdmin/Sales Manager/Head Office privileges)
+ * is viewing a Partner Program account (either Main/Parent or End Customer).
+ * AMs can view these companies, but cannot send quotes directly and must request from MailPlus IT.
+ */
+export function isPartnerQuoteRestrictedForUser(
+  leadOrCompany: Partial<Lead> | any,
+  userProfile?: UserProfile | null,
+  isSuperAdmin: boolean = false
+): boolean {
+  if (!leadOrCompany || !userProfile) return false;
+  if (!isPartnerProgramAccount(leadOrCompany)) return false;
+
+  if (isSuperAdmin || (userProfile as any)?.superAdmin || (userProfile as any)?.isSuperAdmin) {
+    return false;
+  }
+
+  const roleLower = (userProfile.activeRole || userProfile.role || '').toLowerCase().trim();
+  const assignedRoles = (userProfile.assignedRoles || []).map(r => String(r).toLowerCase().trim());
+  const unrestrictedRoles = [
+    'admin',
+    'superadmin',
+    'super user',
+    'sales manager',
+    'operations',
+    'operations manager',
+  ];
+
+  if (
+    unrestrictedRoles.includes(roleLower) ||
+    assignedRoles.some(r => unrestrictedRoles.includes(r))
+  ) {
+    return false;
+  }
+
+  return isAccountManagerUser(userProfile);
 }
 
 export function isAccountOrSalesManager(userProfile?: UserProfile | null, isSuperAdmin: boolean = false): boolean {

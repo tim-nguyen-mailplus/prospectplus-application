@@ -182,10 +182,18 @@ export async function POST(req: NextRequest) {
       const counterpartRole: SpecialBillingRole = isCurrentParent ? 'End Customer' : 'Parent Company';
       const counterpartName = formatSpecialCustomerName(cleanName, specialCustomerType, counterpartRole);
 
-      const targetBucket =
-        counterpartRole === 'Parent Company'
-          ? (specialCustomerType === 'Secure Cash' ? 'secure_cash' : 'neopost')
-          : (existingData.bucket || 'outbound');
+      const partnerBucket =
+        specialCustomerType === 'Secure Cash'
+          ? 'secure_cash'
+          : specialCustomerType === 'NeoPost'
+            ? 'neopost'
+            : specialCustomerType === 'Iron Mountain'
+              ? 'iron_mountain'
+              : specialCustomerType === 'Dashback'
+                ? 'dashback'
+                : (existingData.bucket || 'outbound');
+      // Both Parent Company and End Customer belong in the Partner Program bucket and need not be assigned to AMs
+      const targetBucket = partnerBucket;
 
       // Call NetSuite for the new counterpart
       const nsPayload = {
@@ -242,8 +250,8 @@ export async function POST(req: NextRequest) {
         franchiseeName: nsPayload.franchiseeName,
         franchisee_id: nsPayload.franchiseeInternalId,
         franchiseeInternalId: nsPayload.franchiseeInternalId,
-        salesRepAssigned: salesRepAssigned || existingData.salesRepAssigned || '',
-        accountManagerAssigned: accountManagerAssigned || existingData.accountManagerAssigned || '',
+        salesRepAssigned: '',
+        accountManagerAssigned: '',
         dialerAssigned: dialerAssigned || existingData.dialerAssigned || '',
         syncedWithNetSuite: true,
         createdAt: nowIso,
@@ -298,8 +306,18 @@ export async function POST(req: NextRequest) {
     const parentName = formatSpecialCustomerName(cleanName, specialCustomerType, 'Parent Company');
     const customerName = formatSpecialCustomerName(cleanName, specialCustomerType, 'End Customer');
 
-    const parentBucket = specialCustomerType === 'Secure Cash' ? 'secure_cash' : (specialCustomerType === 'NeoPost' ? 'neopost' : 'outbound');
-    const customerBucket = 'outbound';
+    const parentBucket =
+      specialCustomerType === 'Secure Cash'
+        ? 'secure_cash'
+        : specialCustomerType === 'NeoPost'
+          ? 'neopost'
+          : specialCustomerType === 'Iron Mountain'
+            ? 'iron_mountain'
+            : specialCustomerType === 'Dashback'
+              ? 'dashback'
+              : 'outbound';
+    // Both Parent Company and End Customer belong in the Partner Program bucket and are not assigned to AMs
+    const customerBucket = parentBucket;
 
     // 1. Call NetSuite for Parent-Billed Account (e.g. SC - Acme)
     const nsPayloadParent = {
@@ -316,8 +334,8 @@ export async function POST(req: NextRequest) {
       contact: contact || {},
       franchiseeInternalId: franchiseeInternalId || undefined,
       franchiseeName: franchiseeName || undefined,
-      salesRepAssigned: salesRepAssigned || undefined,
-      accountManagerAssigned: accountManagerAssigned || undefined,
+      salesRepAssigned: undefined,
+      accountManagerAssigned: undefined,
       dialerAssigned: dialerAssigned || undefined,
       initialNotes: `Special Customer (${specialCustomerType}) - Parent Billed Account. ${notes || ''}`.trim(),
     };
@@ -349,8 +367,8 @@ export async function POST(req: NextRequest) {
       contact: contact || {},
       franchiseeInternalId: franchiseeInternalId || undefined,
       franchiseeName: franchiseeName || undefined,
-      salesRepAssigned: salesRepAssigned || undefined,
-      accountManagerAssigned: accountManagerAssigned || undefined,
+      salesRepAssigned: undefined,
+      accountManagerAssigned: undefined,
       dialerAssigned: dialerAssigned || undefined,
       initialNotes: `Special Customer (${specialCustomerType}) - Direct End-Customer Billed Account. ${notes || ''}`.trim(),
     };
@@ -385,8 +403,8 @@ export async function POST(req: NextRequest) {
       franchiseeName: franchiseeName || franchisee || '',
       franchisee_id: franchiseeInternalId || '',
       franchiseeInternalId: franchiseeInternalId || '',
-      salesRepAssigned: salesRepAssigned || '',
-      accountManagerAssigned: accountManagerAssigned || '',
+      salesRepAssigned: '',
+      accountManagerAssigned: '',
       dialerAssigned: dialerAssigned || '',
       discoveryData: discoveryData || null,
       syncedWithNetSuite: true,

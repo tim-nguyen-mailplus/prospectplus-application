@@ -26,9 +26,16 @@ import { isFranchiseeRole } from '@/lib/lead-permissions';
 interface LeadProductsProps {
   lead?: Lead;
   onSendQuote?: () => void;
+  isQuoteRestricted?: boolean;
+  onRequestItQuote?: () => void;
 }
 
-export function LeadProducts({ lead, onSendQuote }: LeadProductsProps) {
+export function LeadProducts({
+  lead,
+  onSendQuote,
+  isQuoteRestricted = false,
+  onRequestItQuote,
+}: LeadProductsProps) {
   const { userProfile } = useAuth();
   const [products, setProducts] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -228,12 +235,18 @@ export function LeadProducts({ lead, onSendQuote }: LeadProductsProps) {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => onSendQuote ? onSendQuote() : setIsQuoteDialogOpen(true)}
+              onClick={() => {
+                if (isQuoteRestricted) {
+                  onRequestItQuote?.();
+                  return;
+                }
+                onSendQuote ? onSendQuote() : setIsQuoteDialogOpen(true);
+              }}
               className="gap-2"
-              disabled={loading || filteredProducts.length === 0 || userProfile?.activeRole === 'user'}
+              disabled={loading || filteredProducts.length === 0 || userProfile?.activeRole === 'user' || (isQuoteRestricted && !onRequestItQuote)}
             >
               <Send className="h-4 w-4" />
-              Send Quote
+              {isQuoteRestricted ? 'Request Quote (IT)' : 'Send Quote'}
             </Button>
           )}
           <Select value={pricePlan} onValueChange={setPricePlan}>

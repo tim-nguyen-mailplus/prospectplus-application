@@ -5184,6 +5184,74 @@ async function createScfRecord(leadId: string, data: any): Promise<string> {
         // Non-blocking audit link update
     }
 
+    // 4. Auto-assign Account Manager if an AM different from the lead's assigned AM sends out a quote/signup SCF
+    try {
+        const senderName = String(data.createdByName || data.createdBy || '').trim();
+        const senderEmail = String(data.createdByEmail || '').trim();
+        const modeStr = `${data.mode || ''} ${data.type || ''} ${data.scfType || ''}`.toLowerCase();
+        const isServiceOrEntityChange = Boolean(
+            data.isServiceChange ||
+            data.isChangeOfEntity ||
+            /service\s*change|change\s*of\s*service|add(?:ing)?\s*(?:new\s*)?service|change\s*of\s*entity/i.test(modeStr)
+        );
+        const isSarah = /\bsarah\b/i.test(senderName) || senderEmail.toLowerCase().includes('sarah.hart');
+
+        if (senderName && senderName !== 'Unknown User' && !isServiceOrEntityChange && !isSarah) {
+            const amRoleSet = new Set(['account manager', 'account managers', 'sales manager', 'am']);
+            const normRole = (r: unknown) => String(r || '').trim().toLowerCase().replace(/[_-]+/g, ' ');
+            let senderIsAm = false;
+            let resolvedAmName = senderName;
+            let resolvedAmUid: string | undefined;
+
+            const usersRef = collection(firestore, 'users');
+            const userSnap = senderEmail
+                ? await getDocs(query(usersRef, where('email', '==', senderEmail), limit(1)))
+                : await getDocs(query(usersRef, where('displayName', '==', senderName), limit(1)));
+
+            if (!userSnap.empty) {
+                const uDoc = userSnap.docs[0];
+                const u = uDoc.data() as any;
+                const roles = [u.role, u.activeRole, ...(Array.isArray(u.assignedRoles) ? u.assignedRoles : [])].map(normRole);
+                senderIsAm = roles.some((r) => amRoleSet.has(r));
+                if (u.displayName) resolvedAmName = String(u.displayName).trim();
+                resolvedAmUid = uDoc.id;
+            }
+
+            if (senderIsAm) {
+                const leadRef = doc(firestore, 'leads', leadId);
+                const compRef = doc(firestore, 'companies', leadId);
+                const [leadSnap, compSnap] = await Promise.all([
+                    getDoc(leadRef).catch(() => null),
+                    getDoc(compRef).catch(() => null),
+                ]);
+                const targetSnap = leadSnap?.exists() ? leadSnap : compSnap?.exists() ? compSnap : null;
+                const previousAm = String(targetSnap?.data()?.accountManagerAssigned || '').trim();
+
+                if (previousAm.toLowerCase() !== resolvedAmName.toLowerCase()) {
+                    const amUpdate: Record<string, any> = {
+                        accountManagerAssigned: resolvedAmName,
+                        updatedAt: now,
+                    };
+                    if (resolvedAmUid) amUpdate.accountManagerUid = resolvedAmUid;
+
+                    const updates: Promise<any>[] = [];
+                    if (leadSnap?.exists()) updates.push(updateDoc(leadRef, amUpdate).catch(() => {}));
+                    if (compSnap?.exists()) updates.push(updateDoc(compRef, amUpdate).catch(() => {}));
+                    await Promise.all(updates);
+
+                    await logActivity(leadId, {
+                        type: 'Note',
+                        notes: `Account Manager automatically updated from "${previousAm || 'Unassigned'}" to "${resolvedAmName}" because ${resolvedAmName} sent out the ${data.isResell ? 'resell' : 'quote / signup'} SCF (${docRef.id}).`,
+                        author: resolvedAmName,
+                        ...(senderEmail ? { email: senderEmail } : {}),
+                    }).catch(() => {});
+                }
+            }
+        }
+    } catch (amSyncErr) {
+        console.warn(`[createScfRecord] Non-blocking AM auto-sync failed for ${leadId}:`, amSyncErr);
+    }
+
     return docRef.id;
 }
 

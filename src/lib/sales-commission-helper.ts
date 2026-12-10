@@ -137,6 +137,20 @@ export function isExcludedCommissionCustomer(data: Record<string, any> | undefin
     return true;
   }
 
+  // Dashback
+  const specType = String(data.specialCustomerType || '').toLowerCase().trim();
+  if (
+    specType === 'dashback' ||
+    aType === 'dashback' ||
+    bucket === 'dashback' ||
+    source.includes('dashback') ||
+    campaign.includes('dashback') ||
+    name.includes('dashback') ||
+    /^\[?dashback\]?\s*[-:–—]/i.test(name)
+  ) {
+    return true;
+  }
+
   // LPO (LPO+, LPO Network, LPO Opportunities)
   const origBucket = String(data.originalBucket || '').toLowerCase().trim();
   const initBucket = String(data.initialAppointmentBucket || '').toLowerCase().trim();

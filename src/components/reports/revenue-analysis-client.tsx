@@ -25,6 +25,7 @@ import { Input } from '@/components/ui/input';
 import type { DateRange } from 'react-day-picker';
 import { cn, parseDateString, isManualActivity, isTestLeadOrCompany, isParentSuffixLeadOrCompany } from '@/lib/utils';
 import { buildFranchiseeLookup, buildFranchiseeFilterOptions } from '@/lib/franchisee-resolver';
+import { isPartnerProgramAccount } from '@/lib/special-customer-utils';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
 import { LeadStatusBadge } from '@/components/lead-status-badge';
@@ -37,6 +38,40 @@ import { getLeadInitialBucket } from '@/lib/lead-stage-analytics';
 import { AnimatedNumber, AnimatedMetric } from '@/components/ui/animated-number';
 import { format, startOfDay, endOfDay, startOfMonth, endOfMonth, subMonths, startOfWeek, endOfWeek, startOfYear, endOfYear, subWeeks, subDays } from 'date-fns';
 import { Bar, BarChart, ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid, Cell, LabelList } from 'recharts';
+
+export function resolveRevenueEffectiveAm(lead: Lead | any): string {
+  if (!lead) return 'Unassigned';
+  const scfs: any[] = Array.isArray(lead.scfs) ? lead.scfs : [];
+  const validScfs = scfs.filter((s) => {
+    if (!s) return false;
+    const st = String(s.status || '').trim().toLowerCase();
+    if (st === 'cancelled' || st === 'superseded') return false;
+    const modeStr = `${s.mode || ''} ${s.type || ''} ${s.scfType || ''}`.toLowerCase();
+    if (/service\s*change|change\s*of\s*service|add(?:ing)?\s*(?:new\s*)?service|change\s*of\s*entity/i.test(modeStr)) {
+      return false;
+    }
+    const author = String(s.createdByName || s.createdByEmail || '').trim().toLowerCase();
+    if (/\bsarah\b/i.test(author)) return false;
+    return Boolean(author);
+  });
+
+  if (validScfs.length > 0) {
+    const acceptedSet = new Set(['accepted', 'signed', 'quote accepted']);
+    validScfs.sort((a, b) => {
+      const aAcc = acceptedSet.has(String(a.status || '').toLowerCase()) || Boolean(a.acceptedAt || a.signedAt) ? 1 : 0;
+      const bAcc = acceptedSet.has(String(b.status || '').toLowerCase()) || Boolean(b.acceptedAt || b.signedAt) ? 1 : 0;
+      if (aAcc !== bAcc) return bAcc - aAcc;
+      const aTs = String(a.acceptedAt || a.signedAt || a.createdAt || '');
+      const bTs = String(b.acceptedAt || b.signedAt || b.createdAt || '');
+      return bTs.localeCompare(aTs);
+    });
+    const best = validScfs[0];
+    const authorName = String(best.createdByName || best.createdByEmail || '').trim();
+    if (authorName) return authorName;
+  }
+
+  return String(lead.signedUpAccountManager || lead.accountManagerAssigned || 'Unassigned').trim() || 'Unassigned';
+}
 
 export function isLpoLeadOrCompany(lead: Lead | any): boolean {
   if (!lead) return false;
@@ -591,6 +626,9 @@ export default function RevenueAnalysisClient() {
   const [selectedCampaign, setSelectedCampaign] = useState<string>('all');
   const [appliedCampaign, setAppliedCampaign] = useState<string>('all');
 
+  const [includePartnerPrograms, setIncludePartnerPrograms] = useState<boolean>(false);
+  const [appliedIncludePartnerPrograms, setAppliedIncludePartnerPrograms] = useState<boolean>(false);
+
   // Drilldown modal state
   const [drillDownData, setDrillDownData] = useState<{ title: string; leads: Lead[] } | null>(null);
   const [drillDownSearchQuery, setDrillDownSearchQuery] = useState('');
@@ -635,6 +673,7 @@ export default function RevenueAnalysisClient() {
       JSON.stringify(selectedAccountType) !== JSON.stringify(appliedAccountType) ||
       JSON.stringify(selectedStatus) !== JSON.stringify(appliedStatus) ||
       selectedCampaign !== appliedCampaign ||
+      includePartnerPrograms !== appliedIncludePartnerPrograms ||
       dateMatchMode !== appliedDateMatchMode ||
       signedUpDateRange?.from?.getTime() !== appliedSignedUpDateRange?.from?.getTime() ||
       signedUpDateRange?.to?.getTime() !== appliedSignedUpDateRange?.to?.getTime() ||
@@ -652,6 +691,7 @@ export default function RevenueAnalysisClient() {
     selectedAccountType, appliedAccountType,
     selectedStatus, appliedStatus,
     selectedCampaign, appliedCampaign,
+    includePartnerPrograms, appliedIncludePartnerPrograms,
     dateMatchMode, appliedDateMatchMode,
     signedUpDateRange, appliedSignedUpDateRange,
     quoteSentDateRange, appliedQuoteSentDateRange,
@@ -671,6 +711,7 @@ export default function RevenueAnalysisClient() {
     setAppliedAccountType(selectedAccountType);
     setAppliedStatus(selectedStatus);
     setAppliedCampaign(selectedCampaign);
+    setAppliedIncludePartnerPrograms(includePartnerPrograms);
   };
 
   const clearFilters = () => {
@@ -710,6 +751,8 @@ export default function RevenueAnalysisClient() {
     setAppliedStatus([]);
     setSelectedCampaign('all');
     setAppliedCampaign('all');
+    setIncludePartnerPrograms(false);
+    setAppliedIncludePartnerPrograms(false);
   };
 
   const getAmName = (am: UserProfile) => {
@@ -738,7 +781,7 @@ export default function RevenueAnalysisClient() {
 
         const leadsRef = collection(firestore, 'leads');
         const companiesRef = collection(firestore, 'companies');
-        const buckets = ['account_manager', 'inbound', 'customer_success', 'marketing', 'nurture', 'multisite'];
+        const buckets = ['account_manager', 'inbound', 'customer_success', 'marketing', 'nurture', 'multisite', 'secure_cash', 'neopost', 'iron_mountain', 'dashback'];
 
         const qLeads = query(leadsRef, where('bucket', 'in', buckets));
         const qCompanies = query(companiesRef);
@@ -808,7 +851,7 @@ export default function RevenueAnalysisClient() {
           if (isParentSuffixLeadOrCompany(l)) return false;
           const isDirectlyAm = l.bucket === 'account_manager' || l.bucket === 'inbound' || l.bucket === 'multisite';
           const wasInAm = l.bucketHistory?.some(bh => bh.oldBucket === 'account_manager' || bh.oldBucket === 'inbound' || bh.oldBucket === 'multisite');
-          return isDirectlyAm || wasInAm || !!l.accountManagerAssigned || (l as any).isCompany;
+          return isDirectlyAm || wasInAm || !!l.accountManagerAssigned || (l as any).isCompany || isPartnerProgramAccount(l);
         });
 
         const deduplicatedLeads = deduplicateRevenueLeads(filteredLeads);
@@ -1031,7 +1074,9 @@ export default function RevenueAnalysisClient() {
   }, [leads]);
 
   const uniqueFranchisees: string[] = useMemo(() => Array.from(new Set(leads.map(l => l.franchisee).filter(Boolean))) as string[], [leads]);
-  const STANDARD_AM_BUCKETS = ['account_manager', 'inbound', 'multisite', 'customer_success', 'marketing', 'nurture'];
+  const STANDARD_AM_BUCKETS = appliedIncludePartnerPrograms
+    ? ['account_manager', 'inbound', 'multisite', 'customer_success', 'marketing', 'nurture', 'secure_cash', 'neopost', 'iron_mountain', 'dashback']
+    : ['account_manager', 'inbound', 'multisite', 'customer_success', 'marketing', 'nurture'];
   const uniqueBuckets: string[] = useMemo(() => Array.from(new Set([...STANDARD_AM_BUCKETS, ...leads.map(l => l.bucket).filter(Boolean)])) as string[], [leads]);
   const uniqueLeadTypes: string[] = useMemo(() => Array.from(new Set(leads.map(l => l.leadType || 'Unknown'))), [leads]);
   const uniqueStatuses: string[] = useMemo(() => Array.from(new Set(leads.map(l => l.customerStatus || l.status).filter(Boolean))) as string[], [leads]);
@@ -1042,6 +1087,7 @@ export default function RevenueAnalysisClient() {
       if (isTestLeadOrCompany(lead)) return false;
       if (isLpoLeadOrCompany(lead)) return false;
       if (isParentSuffixLeadOrCompany(lead)) return false;
+      if (!appliedIncludePartnerPrograms && isPartnerProgramAccount(lead)) return false;
 
       if (query) {
         const compName = (lead.companyName || '').toLowerCase();
@@ -1117,6 +1163,7 @@ export default function RevenueAnalysisClient() {
     appliedAccountType,
     appliedStatus,
     appliedCampaign,
+    appliedIncludePartnerPrograms,
     appliedDateMatchMode,
     appliedSignedUpDateRange,
     appliedQuoteSentDateRange,
@@ -1188,7 +1235,7 @@ export default function RevenueAnalysisClient() {
         valueByBucket[bucket].value += val;
         valueByBucket[bucket].leadCount += 1;
 
-        const am = lead.accountManagerAssigned || 'Unassigned';
+        const am = resolveRevenueEffectiveAm(lead);
         if (!valueByAM[am]) valueByAM[am] = { value: 0, leadCount: 0 };
         valueByAM[am].value += val;
         valueByAM[am].leadCount += 1;
@@ -1202,7 +1249,7 @@ export default function RevenueAnalysisClient() {
         valueByLead.push({
           id: lead.id,
           name: lead.companyName || 'Unnamed Lead',
-          am: lead.accountManagerAssigned || 'Unassigned',
+          am: resolveRevenueEffectiveAm(lead),
           value: rawVal,
           status: status,
           leadType: leadType,
@@ -1316,7 +1363,7 @@ export default function RevenueAnalysisClient() {
         const bucketRaw = l.bucket || 'Unassigned';
         const bucket = String(bucketRaw).replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
         const leadType = l.leadType || 'Unknown';
-        const am = l.accountManagerAssigned || 'Unassigned';
+        const am = resolveRevenueEffectiveAm(l);
         const status = l.customerStatus || l.status || 'Quote Sent';
 
         let dateStr = '';
@@ -1421,7 +1468,7 @@ export default function RevenueAnalysisClient() {
         const bucketRaw = l.bucket || 'Unassigned';
         const bucket = String(bucketRaw).replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
         const leadType = l.leadType || 'Unknown';
-        const am = l.accountManagerAssigned || 'Unassigned';
+        const am = resolveRevenueEffectiveAm(l);
         const status = 'Signed';
 
         let dateSignedStr = '-';
@@ -1536,7 +1583,7 @@ export default function RevenueAnalysisClient() {
         const bucketRaw = l.bucket || 'Unassigned';
         const bucket = String(bucketRaw).replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
         const leadType = l.leadType || 'Unknown';
-        const am = l.accountManagerAssigned || 'Unassigned';
+        const am = resolveRevenueEffectiveAm(l);
         const status = l.customerStatus || l.status || 'Lost';
 
         lostList.push({
@@ -1877,6 +1924,19 @@ export default function RevenueAnalysisClient() {
                 onSelectedChange={setSelectedBucket}
                 placeholder="All Buckets..."
               />
+            </div>
+
+            {/* Partner Programs Toggle */}
+            <div className="space-y-1.5 flex flex-col justify-end">
+              <label className="flex items-center gap-2 h-9 px-3 rounded-md border border-slate-200 bg-white cursor-pointer select-none hover:bg-slate-50">
+                <input
+                  type="checkbox"
+                  checked={includePartnerPrograms}
+                  onChange={(e) => setIncludePartnerPrograms(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-[#095c7b] focus:ring-[#095c7b]"
+                />
+                <span className="text-xs font-medium text-slate-700">Include Partner Programs</span>
+              </label>
             </div>
 
             {/* Status Multi-select */}
@@ -2551,7 +2611,7 @@ export default function RevenueAnalysisClient() {
                     className="cursor-pointer"
                     onClick={(data) => {
                       if (data && data.am) {
-                        const matches = displayedLeads.filter(l => !isLostLead(l) && !isSignedLead(l) && (l.accountManagerAssigned || 'Unassigned') === data.am);
+                        const matches = displayedLeads.filter(l => !isLostLead(l) && !isSignedLead(l) && resolveRevenueEffectiveAm(l) === data.am);
                         setDrillDownData({ title: `Pipeline Leads - AM: ${data.am}`, leads: matches });
                       }
                     }}
@@ -3355,7 +3415,7 @@ export default function RevenueAnalysisClient() {
                 className="text-xs border-[#095c7b]/20 text-[#095c7b] hover:bg-[#095c7b]/10"
                 onClick={() => exportCustomDataToCsv(filteredDrillDownLeads.map(l => ({
                   'Company Name': l.companyName,
-                  'Account Manager': l.accountManagerAssigned || 'Unassigned',
+                  'Account Manager': resolveRevenueEffectiveAm(l),
                   'Bucket': l.bucket,
                   'Status': l.customerStatus || l.status,
                   'Calculated MRR ($)': calculateRawLeadValue(l).toFixed(2),
@@ -3440,7 +3500,13 @@ export default function RevenueAnalysisClient() {
                         </Badge>
                       </TableCell>
                       <TableCell className="text-slate-600">
-                        {lead.accountManagerAssigned || 'Unassigned'}
+                        <div>{resolveRevenueEffectiveAm(lead)}</div>
+                        {lead.accountManagerAssigned &&
+                          resolveRevenueEffectiveAm(lead) !== lead.accountManagerAssigned && (
+                            <div className="text-[10px] text-amber-700">
+                              Assigned: {lead.accountManagerAssigned}
+                            </div>
+                          )}
                       </TableCell>
                       <TableCell className="text-right font-bold text-emerald-600">
                         ${leadMrr.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
