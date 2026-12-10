@@ -275,6 +275,7 @@ export const APP_FEATURES: FeatureDefinition[] = [
   { id: 'lpoReporting', label: 'LPO.Plus Reporting', category: 'Partners', route: '/lpo-reporting', parentFeatureId: 'lpoLeads' },
   { id: 'scans', label: 'Scan Events', category: 'Products & Usage', route: '/scans' },
   { id: 'scanReporting', label: 'Scan Reporting', category: 'Products & Usage', route: '/scans/report', parentFeatureId: 'scans' },
+  { id: 'parcelStatistics', label: 'Parcel Statistics', category: 'Products & Usage', route: '/scans/parcel-insights', parentFeatureId: 'scans' },
   { id: 'topBarcodesUsers', label: 'Top Users', category: 'Products & Usage', route: '/scans/top-users' },
   { id: 'topBarcodesContactReport', label: 'Top Users Contact Report', category: 'Products & Usage', route: '/scans/top-users/contact-report', parentFeatureId: 'topBarcodesUsers' },
 
@@ -423,6 +424,7 @@ export const DEFAULT_MENU_CATALOG: DefaultMenuCatalogItem[] = [
 
   // Products & Usage
   { id: '/scans', defaultLabel: 'Scan Events', defaultHref: '/scans', defaultGroup: 'products-usage', iconName: 'Package', featureId: 'scans' },
+  { id: '/scans/parcel-insights', defaultLabel: 'Parcel Statistics', defaultHref: '/scans/parcel-insights', defaultGroup: 'products-usage', iconName: 'BarChart3', featureId: 'parcelStatistics' },
   { id: '/scans/top-users', defaultLabel: 'Top Users', defaultHref: '/scans/top-users', defaultGroup: 'products-usage', iconName: 'Star', featureId: 'topBarcodesUsers' },
   { id: '/scans/top-users/contact-report', defaultLabel: 'Top Users Contact Report', defaultHref: '/scans/top-users/contact-report', defaultGroup: 'products-usage', iconName: 'Phone', featureId: 'topBarcodesContactReport' },
 
@@ -455,10 +457,12 @@ export const DEFAULT_MENU_CATALOG: DefaultMenuCatalogItem[] = [
   { id: '/posthog-analytics', defaultLabel: 'PostHog Analytics', defaultHref: '/posthog-analytics', defaultGroup: 'analytics-reports', iconName: 'BarChart2', featureId: 'posthogReporting' },
   { id: '/multisite-reporting', defaultLabel: 'MultiSite Reporting', defaultHref: '/multisite-reporting', defaultGroup: 'analytics-reports', iconName: 'Network', featureId: 'multisiteReporting' },
   { id: '/admin/lifecycle-dashboard', defaultLabel: 'Lifecycle Dashboard', defaultHref: '/admin/lifecycle-dashboard', defaultGroup: 'analytics-reports', iconName: 'Activity' },
+  { id: '/localmile-trial-reporting', defaultLabel: 'LocalMile Trial Report', defaultHref: '/localmile-trial-reporting', defaultGroup: 'analytics-reports', iconName: 'Activity', featureId: 'reporting' },
   { id: '/account-manager/reports', defaultLabel: 'AM Reporting', defaultHref: '/account-manager/reports', defaultGroup: 'analytics-reports', iconName: 'BarChart3', featureId: 'amReporting' },
   { id: '/revenue-analysis', defaultLabel: 'Revenue Analysis', defaultHref: '/revenue-analysis', defaultGroup: 'analytics-reports', iconName: 'DollarSign', featureId: 'revenueAnalysis' },
   { id: '/admin/tickets/reporting', defaultLabel: 'Ticket Reporting', defaultHref: '/admin/tickets/reporting', defaultGroup: 'analytics-reports', iconName: 'BarChart2', featureId: 'ticketsReporting' },
   { id: '/scans/report', defaultLabel: 'Scan Reporting', defaultHref: '/scans/report', defaultGroup: 'analytics-reports', iconName: 'BarChart2', featureId: 'scanReporting' },
+  { id: '/scans/parcel-insights-analytics', defaultLabel: 'Parcel Statistics', defaultHref: '/scans/parcel-insights', defaultGroup: 'analytics-reports', iconName: 'BarChart3', featureId: 'parcelStatistics' },
   { id: '/field-activity-report', defaultLabel: 'Field Activity', defaultHref: '/field-activity-report', defaultGroup: 'analytics-reports', iconName: 'BarChart3', featureId: 'fieldActivityReport' },
   { id: '/admin/deployments', defaultLabel: 'Deployment History', defaultHref: '/admin/deployments', defaultGroup: 'analytics-reports', iconName: 'MapPin', featureId: 'deploymentHistory' },
 

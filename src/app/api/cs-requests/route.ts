@@ -13,6 +13,9 @@ import { guardAgainstExternalCancellationOverwrite } from '@/lib/netsuite-status
 
 const db = getFirestore(adminApp);
 
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
 const AttachmentSchema = z.object({
   name: z.string().optional().default('Attachment'),
   url: z.string().optional().default(''),
@@ -278,7 +281,9 @@ export async function POST(request: Request) {
         date: requestedDate,
         notes: activityNote,
         author: intStaffStr,
-        syncedWithNetSuite: false
+        syncedWithNetSuite: false,
+        csRequestId: csReqDoc.id,
+        ...(attachments.length > 0 ? { attachments } : {}),
       });
     }
 
@@ -526,14 +531,21 @@ export async function GET(request: Request) {
       (r) => String(r.status || '').trim() === 'Saved'
     );
 
-    return NextResponse.json({
-      success: true,
-      activeRequest: activeRequests[0] || null,
-      activeCancellationRequest,
-      processedCancellationRequest,
-      savedCancellationHistory,
-      requests: allRequests,
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        activeRequest: activeRequests[0] || null,
+        activeCancellationRequest,
+        processedCancellationRequest,
+        savedCancellationHistory,
+        requests: allRequests,
+      },
+      {
+        headers: {
+          'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+        },
+      }
+    );
   } catch (error: any) {
     console.error('[CS Requests GET Error]:', error);
     return NextResponse.json({ success: false, error: error?.message || 'Internal server error' }, { status: 500 });

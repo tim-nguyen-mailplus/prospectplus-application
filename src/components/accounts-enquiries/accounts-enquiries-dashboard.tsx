@@ -21,6 +21,7 @@ import {
 import {
   ENQUIRY_TYPE_LABELS,
   FINAL_CLOSED_STATUSES,
+  formatMultiCustomerLabel,
   formatOwnerWithUserName,
   getCustomerFollowUpDueInfo,
   getEnquiryOwnerUserName,
@@ -48,6 +49,7 @@ import {
   ExternalLink,
   Loader2,
   Mail,
+  Network,
   Paperclip,
   Percent,
   Phone,
@@ -1060,8 +1062,19 @@ export function AccountsEnquiriesDashboard() {
                               className={`cursor-pointer hover:bg-slate-100/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#095c7b] transition-colors ${meta.rowClass}`}
                             >
                               <td className="px-4 py-3">
-                                <div className="font-semibold text-slate-900">
-                                  {item.companyName}
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-semibold text-slate-900">
+                                    {item.companyName}
+                                  </span>
+                                  {item.isMultiCustomer && (
+                                    <Badge
+                                      title={formatMultiCustomerLabel(item)}
+                                      className="bg-violet-50 text-violet-700 border border-violet-200 hover:bg-violet-50 text-[10px] font-medium gap-1 px-1.5 py-0"
+                                    >
+                                      <Network className="h-2.5 w-2.5" aria-hidden="true" />
+                                      Multi-Customer
+                                    </Badge>
+                                  )}
                                 </div>
                                 <div className="text-xs text-slate-500 truncate max-w-[220px]">
                                   {item.summary}

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/services/firebase-server';
 import { evaluateInvoiceUnpaid } from '@/lib/debt-management-server';
+import { resolveMultiCustomerInfo } from '@/lib/accounts-enquiry-helper';
+import type { MultiCustomerRole } from '@/lib/accounts-enquiry-types';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,6 +20,11 @@ export interface CustomerSearchResultItem {
   matchedInvoiceNumber?: string;
   matchedInvoicePaid?: boolean;
   matchedInvoiceStatusLabel?: string;
+  isMultiCustomer?: boolean;
+  multiCustomerRole?: MultiCustomerRole;
+  parentCompanyId?: string;
+  parentCompanyName?: string;
+  accountType?: string;
 }
 
 function mapDocToResult(
@@ -31,6 +38,7 @@ function mapDocToResult(
   }
 ): CustomerSearchResultItem {
   const primaryContact = Array.isArray(data.contacts) ? data.contacts[0] : undefined;
+  const multiInfo = resolveMultiCustomerInfo(data);
   return {
     id,
     collection,
@@ -63,6 +71,15 @@ function mapDocToResult(
       data.serviceFuelSurchargeValue !== undefined && data.serviceFuelSurchargeValue !== null
         ? Number(data.serviceFuelSurchargeValue)
         : undefined,
+    ...(multiInfo.isMultiCustomer
+      ? {
+          isMultiCustomer: true,
+          multiCustomerRole: multiInfo.role,
+          ...(multiInfo.parentCompanyId ? { parentCompanyId: multiInfo.parentCompanyId } : {}),
+          ...(multiInfo.parentCompanyName ? { parentCompanyName: multiInfo.parentCompanyName } : {}),
+        }
+      : {}),
+    ...(multiInfo.accountType ? { accountType: multiInfo.accountType } : {}),
     ...(matchedInvoiceMeta
       ? {
         matchedInvoiceNumber: matchedInvoiceMeta.invoiceNo,
@@ -280,6 +297,22 @@ export async function GET(req: NextRequest) {
         'mrr',
         'avgMonthlySpend',
         'serviceFuelSurchargeValue',
+        'accountType',
+        'isMultiSiteParent',
+        'isParentLead',
+        'isParent',
+        'isMultisite',
+        'isMultiSite',
+        'isCorporateAccount',
+        'leadType',
+        'bucket',
+        'leadBucket',
+        'campaign',
+        'parentLeadId',
+        'parentCompanyId',
+        'parentProspectPlusId',
+        'parentCompanyName',
+        'multiSiteLocations',
       ];
 
       for (const col of ['companies', 'leads'] as const) {

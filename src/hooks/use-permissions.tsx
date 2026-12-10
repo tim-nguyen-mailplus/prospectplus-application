@@ -87,6 +87,7 @@ export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
   ],
   territoryMap: ['superadmin', 'admin', 'Franchisee', 'franchisee', 'Executive', 'executive', 'Outbound Admin', 'outbound admin', 'Customer Service', 'customer service', 'customer_service', 'Customer Success', 'customer success', 'customer_success', 'Operations', 'operations'],
   topBarcodesUsers: ['superadmin', 'Marketing Manager', 'Marketing Specialist', 'Customer Service', 'Customer Success', 'Sales Manager', 'Account Managers', 'Account Manager', 'Franchisee', 'franchisee'],
+  parcelStatistics: ['superadmin', 'admin', 'Executive', 'executive', 'Operations', 'operations', 'Operations Manager', 'Marketing Manager', 'Marketing Specialist', 'Customer Service', 'Customer Success', 'Sales Manager', 'Account Managers', 'Account Manager', 'Franchisee', 'franchisee'],
   lpoLeads: ['superadmin', 'operations', 'admin'],
   lpoOpportunities: ['superadmin', 'operations', 'admin', 'Marketing Specialist'],
   franchiseeVerification: ['admin', 'superadmin', 'Marketing Specialist'],

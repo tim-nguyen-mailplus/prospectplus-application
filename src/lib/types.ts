@@ -135,6 +135,14 @@ export interface Activity {
   franchiseeName?: string;
   relatedCompanyId?: string;
   relatedCompanyName?: string;
+  csRequestId?: string;
+  attachments?: Array<{
+    name: string;
+    url: string;
+    contentType?: string;
+    size?: number;
+    uploadedAt?: string;
+  }>;
 }
 
 export interface Note {

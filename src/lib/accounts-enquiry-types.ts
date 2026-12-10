@@ -193,6 +193,8 @@ export interface QueriedInvoiceLineItem {
   notes?: string;
 }
 
+export type MultiCustomerRole = 'parent' | 'child' | 'multisite';
+
 export interface AccountsEnquiry {
   id: string;
   leadId?: string;
@@ -205,6 +207,10 @@ export interface AccountsEnquiry {
   contactPhone: string;
   accountManager?: string;
   accountManagerEmail?: string;
+  isMultiCustomer?: boolean;
+  multiCustomerRole?: MultiCustomerRole;
+  parentCompanyId?: string;
+  parentCompanyName?: string;
 
   enquiryType: AccountsEnquiryType;
   enquiryTypes?: AccountsEnquiryType[];

@@ -49,6 +49,7 @@ import {
   ENQUIRY_TYPE_LABELS,
   estimateMonthlyConcessionDollars,
   FINAL_CLOSED_STATUSES,
+  formatMultiCustomerLabel,
   formatOwnerWithUserName,
   getEnquiryOwnerUserName,
   getEnquiryTypeLabel,
@@ -73,6 +74,7 @@ import {
   FileCheck2,
   Loader2,
   Mail,
+  Network,
   Phone,
   PhoneCall,
   Plus,
@@ -1189,9 +1191,20 @@ export function EnquiryDetailPanel({
         </div>
 
         <div className="flex items-start justify-between gap-3">
-          <h2 className="font-sans text-lg font-bold tracking-tight text-slate-900 leading-snug">
-            {enquiry.companyName}
-          </h2>
+          <div className="min-w-0 flex flex-wrap items-center gap-2">
+            <h2 className="font-sans text-lg font-bold tracking-tight text-slate-900 leading-snug">
+              {enquiry.companyName}
+            </h2>
+            {enquiry.isMultiCustomer && (
+              <Badge
+                title={formatMultiCustomerLabel(enquiry)}
+                className="bg-violet-50 text-violet-700 border border-violet-200 hover:bg-violet-50 text-[11px] font-medium gap-1"
+              >
+                <Network className="h-3 w-3" aria-hidden="true" />
+                {formatMultiCustomerLabel(enquiry)}
+              </Badge>
+            )}
+          </div>
           <Badge className={`${meta.badgeClass} shrink-0 font-medium`}>
             {meta.label}
           </Badge>

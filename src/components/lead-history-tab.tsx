@@ -42,6 +42,10 @@ import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filte
 import { useStagedFilters } from '@/hooks/use-staged-filters';
 import { cn, formatInTimezone, safeFormatDate } from '@/lib/utils';
 import type { Activity, EmailRecord, Lead, Note, Transcript } from '@/lib/types';
+import {
+  resolveActivityAttachments,
+  type CsRequestAttachmentSource,
+} from '@/lib/activity-attachments';
 import type { ReassignCallTarget } from '@/components/reassign-call-dialog';
 
 export type HistorySectionFilter = 'all' | 'notes' | 'calls' | 'activity' | 'emails' | 'bucket';
@@ -366,6 +370,7 @@ export interface LeadHistoryTabProps {
   onSetReassignCallTarget: (target: ReassignCallTarget) => void;
   onPreviewEmail: (email: EmailRecord) => void;
   onForwardEmail: (email: EmailRecord) => void;
+  csRequests?: CsRequestAttachmentSource[];
 }
 
 export function LeadHistoryTab({
@@ -395,6 +400,7 @@ export function LeadHistoryTab({
   onSetReassignCallTarget,
   onPreviewEmail,
   onForwardEmail,
+  csRequests,
 }: LeadHistoryTabProps) {
   const [historyFilter, setHistoryFilter] = useState<HistorySectionFilter>('all');
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
@@ -1106,6 +1112,11 @@ export function LeadHistoryTab({
                   const isLongText = (displayText || '').length > 180;
                   const expandKey = `activity-${a.id}`;
                   const isExpanded = Boolean(expandedIds[expandKey]);
+                  const activityAttachments = resolveActivityAttachments(
+                    a,
+                    csRequests,
+                    (lead as any)?.attachments
+                  );
 
                   return (
                     <div
@@ -1135,6 +1146,24 @@ export function LeadHistoryTab({
                               >
                                 {isExpanded ? 'Show less' : 'Show more'}
                               </button>
+                            )}
+                            {activityAttachments.length > 0 && (
+                              <div className="flex flex-wrap gap-1.5 mt-1.5">
+                                {activityAttachments.map((att, idx) => (
+                                  <a
+                                    key={`${a.id}-att-${idx}`}
+                                    href={att.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-sky-50 border border-sky-200 text-[#095c7b] hover:bg-sky-100/80 font-semibold text-[11px] transition-colors"
+                                    title={`Open ${att.name}`}
+                                  >
+                                    <FileText className="w-3 h-3 shrink-0" />
+                                    <span className="truncate max-w-[200px]">{att.name}</span>
+                                    <ExternalLink className="w-2.5 h-2.5 opacity-70 shrink-0" />
+                                  </a>
+                                ))}
+                              </div>
                             )}
                           </div>
 

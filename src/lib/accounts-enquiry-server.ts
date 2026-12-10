@@ -48,6 +48,8 @@ import {
   getStatusMetadata,
   isEligibleForThreeDayReminder,
   isOpenEnquiry,
+  MultiCustomerInfo,
+  resolveMultiCustomerInfo,
 } from './accounts-enquiry-helper';
 import {
   buildCustomEnquiryEmailHtml,
@@ -547,7 +549,64 @@ export async function listAccountsEnquiries(): Promise<AccountsEnquiry[]> {
 
   const reconciled = await reconcilePendingCsEnquiries(enquiries);
   await enrichInvoiceStatusForEnquiries(reconciled);
+  await enrichMultiCustomerForEnquiries(reconciled);
   return reconciled;
+}
+
+async function enrichMultiCustomerForEnquiries(
+  enquiries: AccountsEnquiry[]
+): Promise<void> {
+  const candidates = enquiries.filter(
+    (e) => Boolean(e.leadId) && e.isMultiCustomer === undefined
+  );
+  if (candidates.length === 0) return;
+
+  try {
+    // Prioritize open enquiries first so all active open enquiries are always enriched
+    const ordered = [
+      ...candidates.filter((e) => isOpenEnquiry(e)),
+      ...candidates.filter((e) => !isOpenEnquiry(e)),
+    ];
+    const uniqueLeadCols = Array.from(
+      new Set(
+        ordered.map((e) => `${e.targetCollection || 'companies'}:${e.leadId}`)
+      )
+    ).slice(0, 120);
+
+    const infoByKey = new Map<string, MultiCustomerInfo>();
+
+    await Promise.all(
+      uniqueLeadCols.map(async (key) => {
+        const [col, lId] = key.split(':');
+        try {
+          let snap = await adminDb.collection(col).doc(lId).get();
+          if (!snap.exists && col === 'companies') {
+            snap = await adminDb.collection('leads').doc(lId).get();
+          }
+          if (snap.exists) {
+            infoByKey.set(key, resolveMultiCustomerInfo(snap.data() || {}));
+          }
+        } catch {
+          // ignore
+        }
+      })
+    );
+
+    for (const item of candidates) {
+      const key = `${item.targetCollection || 'companies'}:${item.leadId}`;
+      const info = infoByKey.get(key);
+      if (info) {
+        item.isMultiCustomer = info.isMultiCustomer;
+        if (info.isMultiCustomer) {
+          if (info.role) item.multiCustomerRole = info.role;
+          if (info.parentCompanyId) item.parentCompanyId = info.parentCompanyId;
+          if (info.parentCompanyName) item.parentCompanyName = info.parentCompanyName;
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[accounts-enquiry-server] Multi-customer enrichment failed:', err);
+  }
 }
 
 async function enrichInvoiceStatusForEnquiries(
@@ -747,10 +806,12 @@ async function reconcilePendingCsEnquiries(
 export async function getAccountsEnquiryById(id: string): Promise<AccountsEnquiry | null> {
   const snap = await adminDb.collection(COLLECTION).doc(id).get();
   if (!snap.exists) return null;
-  return {
+  const enquiry: AccountsEnquiry = {
     id: snap.id,
     ...(snap.data() as Omit<AccountsEnquiry, 'id'>),
   };
+  await enrichMultiCustomerForEnquiries([enquiry]);
+  return enquiry;
 }
 
 export interface CustomerContactOption {
@@ -1358,6 +1419,7 @@ export async function createAccountsEnquiry(
   });
 
   const customerData = resolved.data;
+  const multiInfo = resolveMultiCustomerInfo(customerData);
   const primaryContact = Array.isArray(customerData?.contacts) ? customerData?.contacts[0] : undefined;
 
   const companyName = input.companyName?.trim() || customerData?.companyName || 'Unknown Customer';
@@ -1483,6 +1545,14 @@ export async function createAccountsEnquiry(
     ...(customerData?.accountManager ? { accountManager: customerData.accountManager } : {}),
     ...(customerData?.accountManagerEmail
       ? { accountManagerEmail: customerData.accountManagerEmail }
+      : {}),
+    ...(multiInfo.isMultiCustomer
+      ? {
+          isMultiCustomer: true,
+          ...(multiInfo.role ? { multiCustomerRole: multiInfo.role } : {}),
+          ...(multiInfo.parentCompanyId ? { parentCompanyId: multiInfo.parentCompanyId } : {}),
+          ...(multiInfo.parentCompanyName ? { parentCompanyName: multiInfo.parentCompanyName } : {}),
+        }
       : {}),
     enquiryType: primaryEnquiryType,
     enquiryTypes: selectedTypes,

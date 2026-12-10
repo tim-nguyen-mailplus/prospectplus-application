@@ -14,6 +14,7 @@ import { SpecialCustomerBanner } from '@/components/special-customer-banner'
 import { isSpecialCustomer, resolveSpecialCustomerInfo, getSpecialCustomerPrefix } from '@/lib/special-customer-utils'
 import { extractCancellationAttachments, getScheduledCancellationFinishInfo, isScheduledCancellationActive } from '@/lib/scheduled-cancellation-helper'
 import { RetentionHistoryCard } from '@/components/customer-success/retention-history-card'
+import { ServiceChangeHistoryCard } from '@/components/customer-success/service-change-history-card'
 import { LeadHistoryTab } from '@/components/lead-history-tab'
 import type { CompanyUninvoicedMonthReason, UninvoicedReasonCategory } from '@/lib/company-uninvoiced-months'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, Legend } from 'recharts'
@@ -450,31 +451,38 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [activeCancellationRequest, setActiveCancellationRequest] = useState<any | null>(null);
   const [processedCancellationRecord, setProcessedCancellationRecord] = useState<any | null>(null);
   const [savedCancellationHistory, setSavedCancellationHistory] = useState<any[]>([]);
+  const [csRequests, setCsRequests] = useState<any[]>([]);
   const [isWithdrawingCancelReq, setIsWithdrawingCancelReq] = useState(false);
   const [isActiveCsDialogOpen, setIsActiveCsDialogOpen] = useState(false);
+
+  const fetchActiveCs = useCallback(async (isMountedCheck?: () => boolean) => {
+    if (!lead?.id) return;
+    try {
+      const res = await fetch(
+        `/api/cs-requests?leadId=${encodeURIComponent(lead.id)}&prospectPlusId=${encodeURIComponent(lead.prospectPlusId || '')}`,
+        { cache: 'no-store' }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        if ((!isMountedCheck || isMountedCheck()) && data.success) {
+          setActiveCsRequest(data.activeRequest || null);
+          setActiveCancellationRequest(data.activeCancellationRequest || null);
+          setProcessedCancellationRecord(data.processedCancellationRequest || null);
+          setSavedCancellationHistory(Array.isArray(data.savedCancellationHistory) ? data.savedCancellationHistory : []);
+          setCsRequests(Array.isArray(data.requests) ? data.requests : []);
+        }
+      }
+    } catch (e) {
+      console.warn('[LeadProfile] Could not fetch active CS request:', e);
+    }
+  }, [lead?.id, lead?.prospectPlusId]);
 
   useEffect(() => {
     if (!lead?.id) return;
     let isMounted = true;
-    const fetchActiveCs = async () => {
-      try {
-        const res = await fetch(`/api/cs-requests?leadId=${encodeURIComponent(lead.id)}&prospectPlusId=${encodeURIComponent(lead.prospectPlusId || '')}`);
-        if (res.ok) {
-          const data = await res.json();
-          if (isMounted && data.success) {
-            setActiveCsRequest(data.activeRequest || null);
-            setActiveCancellationRequest(data.activeCancellationRequest || null);
-            setProcessedCancellationRecord(data.processedCancellationRequest || null);
-            setSavedCancellationHistory(Array.isArray(data.savedCancellationHistory) ? data.savedCancellationHistory : []);
-          }
-        }
-      } catch (e) {
-        console.warn('[LeadProfile] Could not fetch active CS request:', e);
-      }
-    };
-    fetchActiveCs();
+    fetchActiveCs(() => isMounted);
     return () => { isMounted = false; };
-  }, [lead?.id, lead?.prospectPlusId, lead?.serviceChangeRequested, lead?.cancellationRequested]);
+  }, [fetchActiveCs, lead?.serviceChangeRequested, lead?.cancellationRequested]);
 
   const handleDismissDuplicate = async () => {
     setIsDismissed(true);
@@ -3689,7 +3697,9 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     if (!lead.id) return;
     if (!silent) setIsRefreshing(true);
     try {
-      const updatedLead = await getLeadFromFirebase(lead.id, true);
+      const updatedLead = isCompanyProfile
+        ? (await getCompanyFromFirebase(lead.id, true)) || (await getLeadFromFirebase(lead.id, true))
+        : (await getLeadFromFirebase(lead.id, true)) || (await getCompanyFromFirebase(lead.id, true));
       if (updatedLead) {
         setLead(updatedLead);
         if (!silent) {
@@ -3699,6 +3709,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
           });
         }
       }
+      await fetchActiveCs();
     } catch (error) {
       console.error("Failed to refresh lead:", error);
       if (!silent) {
@@ -3711,7 +3722,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     } finally {
       if (!silent) setIsRefreshing(false);
     }
-  }, [lead.id, toast]);
+  }, [lead.id, isCompanyProfile, fetchActiveCs, toast]);
 
   useEffect(() => {
     if (!lead || !lead.id) return;
@@ -6907,6 +6918,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       }
       const updatedScfs = await getScfRecords(lead.id);
       setScfLinks(updatedScfs || []);
+      await fetchActiveCs();
     } catch (e) {
       console.error("Failed to refresh lead data:", e);
     }
@@ -8636,6 +8648,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                 {savedCancellationHistory.length > 0 && (
                   <RetentionHistoryCard savedRecords={savedCancellationHistory} />
                 )}
+                <ServiceChangeHistoryCard records={csRequests} />
                 {/* 1. Company Details Card (Prospect+ ID & Customer ID Always Visible) */}
                 <Card className="border-slate-200/80 shadow-xs overflow-hidden">
                   <CardHeader className="py-3.5 px-5 bg-slate-50/50 dark:bg-slate-900/30 border-b border-slate-100 flex flex-row flex-wrap items-center justify-between gap-2">
@@ -10482,10 +10495,6 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
 
                                     {/* ShipMate Actions */}
                                     {contact.shipmateStatus !== 'Activated' ? (
-                                      canBtn('btnGrantShipMate') && !isFranchiseeRole(userProfile) ? (
-                                        <Button
-                                          variant="outline"
-                                          size="sm"
                                           className="h-6 text-[11px] px-2 text-emerald-700 border-emerald-200 hover:bg-emerald-50 flex items-center gap-1 font-medium"
                                           disabled={grantingShipmateId === contact.id || checkingShipmateId === contact.id}
                                           onClick={() => handleGrantShipmateAccess(contact)}
@@ -11896,6 +11905,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                   onSetReassignCallTarget={setReassignCallTarget}
                   onPreviewEmail={setPreviewEmail}
                   onForwardEmail={setForwardEmail}
+                  csRequests={csRequests}
                 />
               </TabsContent>
 

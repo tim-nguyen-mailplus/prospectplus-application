@@ -6,6 +6,7 @@ import {
   AccountsEnquiryType,
   AccountsEnquiryTypeConfig,
   AccountsEnquiryTypeDefaultTrack,
+  MultiCustomerRole,
   StraightToSarahReason,
   WeeklyEnquiryReportMetrics,
 } from './accounts-enquiry-types';
@@ -1315,4 +1316,98 @@ export function wrapEnquiryEmailHtmlForPreview(html: string): string {
   </head>
   <body>${trimmed}</body>
 </html>`;
+}
+
+export interface MultiCustomerInfo {
+  isMultiCustomer: boolean;
+  role?: MultiCustomerRole;
+  parentCompanyId?: string;
+  parentCompanyName?: string;
+  accountType?: string;
+}
+
+/**
+ * Resolves whether a company/lead document represents a multi-customer (Multi-Site / Corporate / Parent / Child).
+ */
+export function resolveMultiCustomerInfo(
+  data: Record<string, any> | undefined | null,
+  childCount = 0
+): MultiCustomerInfo {
+  if (!data) return { isMultiCustomer: false };
+
+  const rawType = String(data.accountType || '').trim();
+  const rawTypeLower = rawType.toLowerCase();
+  const leadType = String(data.leadType || '').toLowerCase().trim();
+  const bucket = String(data.bucket || data.leadBucket || '').toLowerCase().trim();
+  const campaign = String(data.campaign || '').toLowerCase().trim();
+
+  const parentCompanyId =
+    String(data.parentCompanyId || data.parentLeadId || data.parentProspectPlusId || '').trim() ||
+    undefined;
+  const parentCompanyName = String(data.parentCompanyName || '').trim() || undefined;
+
+  const isParent = Boolean(
+    data.isMultiSiteParent === true ||
+      data.isParentLead === true ||
+      data.isParent === true ||
+      leadType === 'parent' ||
+      rawTypeLower === 'parent' ||
+      childCount > 0
+  );
+
+  const isChild = Boolean(parentCompanyId);
+
+  const isMultisiteAccount = Boolean(
+    isParent ||
+      isChild ||
+      rawType === 'Corporate / Multisite' ||
+      rawTypeLower === 'corporate / multisite' ||
+      rawTypeLower === 'corporate' ||
+      rawTypeLower === 'multisite' ||
+      data.isMultisite === true ||
+      data.isMultiSite === true ||
+      data.isCorporateAccount === true ||
+      leadType === 'corporate' ||
+      leadType === 'multisite' ||
+      bucket === 'multisite' ||
+      bucket === 'multi-site' ||
+      campaign === 'multisite' ||
+      campaign === 'multi-site' ||
+      campaign.includes('multi site') ||
+      (Array.isArray(data.multiSiteLocations) && data.multiSiteLocations.length > 0)
+  );
+
+  if (!isMultisiteAccount) {
+    return {
+      isMultiCustomer: false,
+      accountType: rawType || undefined,
+    };
+  }
+
+  const role: MultiCustomerRole = isParent ? 'parent' : isChild ? 'child' : 'multisite';
+
+  return {
+    isMultiCustomer: true,
+    role,
+    parentCompanyId,
+    parentCompanyName,
+    accountType: rawType || undefined,
+  };
+}
+
+export function formatMultiCustomerLabel(info: {
+  multiCustomerRole?: MultiCustomerRole;
+  role?: MultiCustomerRole;
+  parentCompanyName?: string;
+}): string {
+  const role = info.multiCustomerRole || info.role;
+  if (role === 'parent') {
+    return 'Multi-Customer (Parent Account)';
+  }
+  if (role === 'child') {
+    return info.parentCompanyName
+      ? `Multi-Customer (Child Site of ${info.parentCompanyName})`
+      : 'Multi-Customer (Child Site)';
+  }
+  return 'Multi-Customer (Multi-Site / Corporate)';
 }

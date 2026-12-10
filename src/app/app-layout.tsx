@@ -282,7 +282,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       if (path === '/appointment-reporting' || path === '/appointments/reporting') return 'analytics-reports';
       return 'ops-history';
     }
-    if (path.startsWith('/report-builder') || path.startsWith('/sales-snapshot') || path.startsWith('/reports') || path.startsWith('/revenue-analysis') || path.startsWith('/appointment-reporting') || path.startsWith('/outbound-dialer-performance') || path.startsWith('/inbound-reporting') || path.startsWith('/posthog-analytics') || path.startsWith('/marketing-analytics') || path.startsWith('/multisite-reporting') || path.startsWith('/admin/lifecycle-dashboard') || path.startsWith('/admin/franchisee-invoicing') || path.startsWith('/account-manager/reports') || path.startsWith('/customer-success/reporting') || path.startsWith('/customer-success/cancellation-reporting') || path.startsWith('/field-activity-report') || path.startsWith('/admin/deployments')) {
+    if (path.startsWith('/report-builder') || path.startsWith('/sales-snapshot') || path.startsWith('/reports') || path.startsWith('/revenue-analysis') || path.startsWith('/appointment-reporting') || path.startsWith('/outbound-dialer-performance') || path.startsWith('/inbound-reporting') || path.startsWith('/posthog-analytics') || path.startsWith('/marketing-analytics') || path.startsWith('/multisite-reporting') || path.startsWith('/admin/lifecycle-dashboard') || path.startsWith('/localmile-trial-reporting') || path.startsWith('/admin/franchisee-invoicing') || path.startsWith('/account-manager/reports') || path.startsWith('/customer-success/reporting') || path.startsWith('/customer-success/cancellation-reporting') || path.startsWith('/field-activity-report') || path.startsWith('/admin/deployments')) {
       return 'analytics-reports';
     }
     if (path.startsWith('/franchisee/leave-register') || path.startsWith('/franchisee/leave-coverage')) {
@@ -629,6 +629,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
     // Products & Usage
     '/scans': { label: 'Scan Events', category: 'Products & Usage', icon: Package, href: '/scans' },
+    '/scans/parcel-insights': { label: 'Parcel Statistics', category: 'Products & Usage', icon: BarChart3, href: '/scans/parcel-insights' },
     '/scans/top-users': { label: 'Top Users', category: 'Products & Usage', icon: Star, href: '/scans/top-users' },
     '/scans/top-users/contact-report': { label: 'Top Users Contact Report', category: 'Products & Usage', icon: Phone, href: '/scans/top-users/contact-report' },
 
@@ -660,6 +661,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/reports/missed-calls': { label: 'Aircall Missed Calls', category: 'Analytics & Reports', icon: PhoneMissed, href: '/reports/missed-calls' },
     '/multisite-reporting': { label: 'MultiSite Reporting', category: 'Analytics & Reports', icon: Network, href: '/multisite-reporting' },
     '/admin/lifecycle-dashboard': { label: 'Lifecycle Dashboard', category: 'Analytics & Reports', icon: Activity, href: '/admin/lifecycle-dashboard' },
+    '/localmile-trial-reporting': { label: 'LocalMile Trial Report', category: 'Analytics & Reports', icon: Activity, href: '/localmile-trial-reporting' },
     '/account-manager/reports': { label: 'AM Reporting', category: 'Analytics & Reports', icon: BarChart3, href: '/account-manager/reports' },
     '/revenue-analysis': { label: 'Revenue Analysis', category: 'Analytics & Reports', icon: DollarSign, href: '/revenue-analysis' },
     '/admin/tickets/reporting': { label: 'Ticket Reporting', category: 'Analytics & Reports', icon: BarChart2, href: '/admin/tickets/reporting' },
@@ -720,7 +722,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       if (pathname.startsWith('/signed-customers') || pathname.startsWith('/lost-customers')) {
         setExpandedStates(prev => ({ ...prev, 'customers': true }));
       }
-      if (pathname.startsWith('/sales-snapshot') || pathname.startsWith('/reports') || pathname.startsWith('/outbound-dialer-performance') || pathname.startsWith('/inbound-reporting') || pathname.startsWith('/multisite-reporting') || pathname.startsWith('/admin/lifecycle-dashboard')) {
+      if (pathname.startsWith('/sales-snapshot') || pathname.startsWith('/reports') || pathname.startsWith('/outbound-dialer-performance') || pathname.startsWith('/inbound-reporting') || pathname.startsWith('/multisite-reporting') || pathname.startsWith('/admin/lifecycle-dashboard') || pathname.startsWith('/localmile-trial-reporting')) {
         setExpandedStates(prev => ({ ...prev, 'sales-reports': true }));
       }
       if (pathname.startsWith('/account-manager/reports') || pathname.startsWith('/revenue-analysis') || pathname.startsWith('/customer-success/reporting') || pathname.startsWith('/field-activity-report') || pathname.startsWith('/admin/deployments')) {
@@ -1345,11 +1347,15 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         return items;
       }
       case 'products-usage': {
-        if (!canViewScans) return [];
-        const items: Array<{ href: string; label: string; icon: React.ElementType }> = [
-          { href: '/scans', label: 'Scan Events', icon: Package },
-        ];
-        if (canView('topBarcodesUsers') || isFranchiseeRole) {
+        if (!canViewScans && !canView('parcelStatistics') && !isFranchiseeRole) return [];
+        const items: Array<{ href: string; label: string; icon: React.ElementType }> = [];
+        if (canViewScans) {
+          items.push({ href: '/scans', label: 'Scan Events', icon: Package });
+        }
+        if (canView('parcelStatistics') || canViewScans || isFranchiseeRole) {
+          items.push({ href: '/scans/parcel-insights', label: 'Parcel Statistics', icon: BarChart3 });
+        }
+        if (canViewScans && (canView('topBarcodesUsers') || isFranchiseeRole)) {
           items.push({ href: '/scans/top-users', label: 'Top Users', icon: Star });
           if (!isFranchiseeRole) items.push({ href: '/scans/top-users/contact-report', label: 'Top Users Contact Report', icon: Phone });
         }
@@ -1404,6 +1410,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         if (isAdmin && !isMarketingSpecialist && !(userProfile?.activeRole === 'user' || userProfile?.activeRole === 'Outbound Admin')) {
           items.push({ href: '/admin/lifecycle-dashboard', label: 'Lifecycle Dashboard', icon: Activity });
         }
+        if (canViewReporting && !isFranchiseeRole) {
+          items.push({ href: '/localmile-trial-reporting', label: 'LocalMile Trial Report', icon: Activity });
+        }
         if (effectiveUid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2') {
           items.push({ href: '/admin/franchisee-invoicing', label: 'Franchisee Invoicing', icon: DollarSign });
         }
@@ -1414,6 +1423,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         if (canAccessAccountsEnquiriesReport) items.push({ href: '/admin/accounts-enquiries/reporting', label: 'Accounts Enquiries Report', icon: BarChart3 });
         if (canViewTickets) items.push({ href: '/admin/tickets/reporting', label: 'Ticket Reporting', icon: BarChart2 });
         if (canViewScans && !isMarketingSpecialist) items.push({ href: '/scans/report', label: 'Scan Reporting', icon: BarChart2 });
+        if (canView('parcelStatistics') || canViewScans || isFranchiseeRole) items.push({ href: '/scans/parcel-insights', label: 'Parcel Statistics', icon: BarChart3 });
         if (canView('fieldActivityReport') && !isFranchiseeRole) items.push({ href: '/field-activity-report', label: 'Field Activity', icon: BarChart3 });
         if (canView('deploymentHistory')) items.push({ href: '/admin/deployments', label: 'Deployment History', icon: MapPin });
         return items;
