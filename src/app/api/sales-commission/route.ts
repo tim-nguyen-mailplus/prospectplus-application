@@ -113,6 +113,11 @@ export async function GET(request: Request) {
     const serviceStartStartDate = (searchParams.get('serviceStartStartDate') || '').trim();
     const serviceStartEndDate = (searchParams.get('serviceStartEndDate') || '').trim();
 
+    const payoutMonthsParam = (searchParams.get('payoutMonths') || '').trim();
+    const selectedPayoutMonths = payoutMonthsParam
+      ? payoutMonthsParam.split(',').map((s) => s.trim()).filter(Boolean)
+      : [];
+
     const monthsParam = (searchParams.get('months') || '').trim();
     const monthSingleParam = (searchParams.get('month') || '').trim();
     const selectedMonths = monthsParam
@@ -336,10 +341,14 @@ export async function GET(request: Request) {
     // Build filter option sets from all signed records + active AM/Sales users
     const monthSet = new Set<string>();
     const serviceStartMonthSet = new Set<string>();
+    const payoutMonthSet = new Set<string>();
     const amSet = new Set<string>();
     for (const r of allRecords) {
       if (r.signedMonth) monthSet.add(r.signedMonth);
       if (r.serviceStartMonth) serviceStartMonthSet.add(r.serviceStartMonth);
+      if (r.invoiceSummary.commissionPayoutMonth) {
+        payoutMonthSet.add(r.invoiceSummary.commissionPayoutMonth);
+      }
       for (const candidate of [
         r.signedUpAccountManager,
         r.quoteSentBy,
@@ -378,12 +387,14 @@ export async function GET(request: Request) {
 
     const months = Array.from(monthSet).sort((a, b) => b.localeCompare(a));
     const serviceStartMonths = Array.from(serviceStartMonthSet).sort((a, b) => b.localeCompare(a));
+    const payoutMonths = Array.from(payoutMonthSet).sort((a, b) => b.localeCompare(a));
     const accountManagers = Array.from(amSet).sort((a, b) =>
       a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
     );
 
     // Apply user filters
     const selectedAmSet = new Set(selectedAms);
+    const selectedPayoutMonthSet = new Set(selectedPayoutMonths);
     const hasCustomServiceStart = selectedServiceStartMonths.includes('custom');
     const selectedServiceStartSet = new Set(selectedServiceStartMonths.filter((m) => m !== 'custom'));
     const hasCustomRange = selectedMonths.includes('custom');
@@ -424,6 +435,12 @@ export async function GET(request: Request) {
           return false;
         }
       }
+      if (selectedPayoutMonthSet.size > 0) {
+        const pm = r.invoiceSummary.commissionPayoutMonth;
+        if (!pm || !selectedPayoutMonthSet.has(pm)) {
+          return false;
+        }
+      }
       if (selectedAmSet.size > 0 && !selectedAmSet.has(r.signedUpAccountManager)) {
         return false;
       }
@@ -435,8 +452,13 @@ export async function GET(request: Request) {
       }
       if (selectedEligibilitySet.size > 0) {
         const timing = r.invoiceSummary.commissionTiming;
+        const qual = r.invoiceSummary.commissionQualification;
         const eligKey = r.invoiceSummary.commissionEligible ? 'eligible' : 'ineligible';
-        if (!selectedEligibilitySet.has(timing) && !selectedEligibilitySet.has(eligKey)) {
+        if (
+          !selectedEligibilitySet.has(timing) &&
+          !selectedEligibilitySet.has(qual) &&
+          !selectedEligibilitySet.has(eligKey)
+        ) {
           return false;
         }
       }
@@ -457,6 +479,7 @@ export async function GET(request: Request) {
       filterOptions: {
         months,
         serviceStartMonths,
+        payoutMonths,
         accountManagers,
       },
       generatedAt: new Date().toISOString(),

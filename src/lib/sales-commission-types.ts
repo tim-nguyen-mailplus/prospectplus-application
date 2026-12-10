@@ -1,6 +1,7 @@
 export type CommissionEventType = 'new_signup' | 'resell';
 export type MrrMatchStatus = 'matched' | 'higher' | 'lower' | 'no_invoices';
-export type CommissionTiming = 'start_month' | 'next_month' | 'not_invoiced';
+export type CommissionTiming = 'start_month' | 'next_month' | 'delayed_invoice' | 'not_invoiced';
+export type CommissionQualification = 'qualified_3m' | 'building_1_2m' | 'not_invoiced';
 
 export interface ServiceLineSummary {
   name: string;
@@ -20,7 +21,13 @@ export interface CompanyInvoiceSummary {
   eligibleInvoiceCount: number;
   commissionEligible: boolean;
   commissionTiming: CommissionTiming;
+  commissionQualification: CommissionQualification;
   commissionPayoutMonth: string | null;
+  firstInvoiceDate: string | null;
+  firstInvoiceMonth: string | null;
+  monthsAfterServiceStart: number | null;
+  invoicedMonths: string[];
+  invoicedMonthsCount: number;
   totalInvoicedExGst: number;
   latestServiceInvoiceExGst: number | null;
   mrrMatchStatus: MrrMatchStatus;
@@ -74,12 +81,16 @@ export interface AmCommissionRollup {
 export interface SalesCommissionSummary {
   totalCustomers: number;
   eligibleCount: number;
+  qualified3mCount: number;
+  building1to2mCount: number;
   startMonthCount: number;
   nextMonthCarryoverCount: number;
+  delayedInvoiceCount: number;
   notEligibleCount: number;
   totalResells: number;
   totalMrr: number;
   eligibleMrr: number;
+  qualified3mMrr: number;
   totalServices: number;
   discrepancyCount: number;
   byAccountManager: AmCommissionRollup[];
@@ -91,6 +102,7 @@ export interface SalesCommissionResponse {
   filterOptions: {
     months: string[];
     serviceStartMonths: string[];
+    payoutMonths: string[];
     accountManagers: string[];
   };
   generatedAt: string;

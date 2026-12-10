@@ -138,9 +138,35 @@ function runTests() {
   );
   assert.equal(lateInvRec.invoiceSummary.totalInvoices, 1);
   assert.equal(lateInvRec.invoiceSummary.eligibleInvoiceCount, 0);
-  assert.equal(lateInvRec.invoiceSummary.commissionTiming, 'not_invoiced');
-  assert.equal(lateInvRec.invoiceSummary.commissionPayoutMonth, null);
+  assert.equal(lateInvRec.invoiceSummary.commissionTiming, 'delayed_invoice');
+  assert.equal(lateInvRec.invoiceSummary.firstInvoiceMonth, '2026-11');
+  assert.equal(lateInvRec.invoiceSummary.monthsAfterServiceStart, 2);
+  assert.equal(lateInvRec.invoiceSummary.commissionPayoutMonth, '2026-11');
   assert.equal(lateInvRec.invoiceSummary.commissionEligible, false);
+  assert.equal(lateInvRec.invoiceSummary.invoicedMonthsCount, 1);
+  assert.equal(lateInvRec.invoiceSummary.commissionQualification, 'building_1_2m');
+
+  // 4d. 3 distinct invoiced months -> qualified_3m
+  const qual3mRec = buildSalesCommissionRecord(
+    '2056371',
+    {
+      entityId: '71233329',
+      companyName: 'Three Month Co',
+      customerStatus: 'Signed',
+      signedDate: '2026-09-01T00:00:00.000Z',
+      accountManagerAssigned: 'Kerina Helliwell',
+      services: [{ name: 'Daily Mail Pickup', rate: 15, frequency: ['Mon'], startDate: '2026-09-01' }],
+    },
+    null,
+    null,
+    [
+      { invoiceType: 'Service', isPaid: true, subtotalExGst: 64.95, invoiceDate: '2026-09-28' },
+      { invoiceType: 'Service', isPaid: true, subtotalExGst: 64.95, invoiceDate: '2026-10-28' },
+      { invoiceType: 'Service', isPaid: true, subtotalExGst: 64.95, invoiceDate: '2026-11-28' },
+    ]
+  );
+  assert.equal(qual3mRec.invoiceSummary.invoicedMonthsCount, 3);
+  assert.equal(qual3mRec.invoiceSummary.commissionQualification, 'qualified_3m');
 
   assert.equal(isNonCommissionScf({ createdByName: 'Sarah Hart', isResell: true }), true);
   assert.equal(isNonCommissionScf({ mode: 'Service Change', createdByName: 'Lee Russell' }), true);

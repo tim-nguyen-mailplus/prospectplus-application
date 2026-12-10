@@ -29,6 +29,7 @@ interface CommissionFilterState {
   serviceStartMonths: string[];
   serviceStartStartDate: string;
   serviceStartEndDate: string;
+  payoutMonths: string[];
   months: string[];
   startDate: string;
   endDate: string;
@@ -63,6 +64,7 @@ export function SalesCommissionClient() {
       serviceStartMonths: [currentMonth],
       serviceStartStartDate: '',
       serviceStartEndDate: '',
+      payoutMonths: [],
       months: [],
       startDate: '',
       endDate: '',
@@ -107,6 +109,9 @@ export function SalesCommissionClient() {
           if (filters.serviceStartEndDate) {
             params.set('serviceStartEndDate', filters.serviceStartEndDate);
           }
+        }
+        if (filters.payoutMonths.length > 0) {
+          params.set('payoutMonths', filters.payoutMonths.join(','));
         }
         if (filters.months.length > 0) {
           params.set('months', filters.months.join(','));
@@ -236,6 +241,14 @@ export function SalesCommissionClient() {
     ];
   }, [data?.filterOptions.months, currentMonth]);
 
+  const payoutMonthOptions = useMemo(() => {
+    const raw = new Set<string>(data?.filterOptions.payoutMonths || []);
+    raw.add(currentMonth);
+    return Array.from(raw)
+      .sort((a, b) => b.localeCompare(a))
+      .map((m) => ({ value: m, label: `${formatMonthLabel(m)} (${m})` }));
+  }, [data?.filterOptions.payoutMonths, currentMonth]);
+
   const amOptions = useMemo(() => {
     const list = data?.filterOptions.accountManagers || [];
     return list.map((am) => ({ value: am, label: am }));
@@ -244,12 +257,16 @@ export function SalesCommissionClient() {
   const summary = data?.summary || {
     totalCustomers: 0,
     eligibleCount: 0,
+    qualified3mCount: 0,
+    building1to2mCount: 0,
     startMonthCount: 0,
     nextMonthCarryoverCount: 0,
+    delayedInvoiceCount: 0,
     notEligibleCount: 0,
     totalResells: 0,
     totalMrr: 0,
     eligibleMrr: 0,
+    qualified3mMrr: 0,
     totalServices: 0,
     discrepancyCount: 0,
     byAccountManager: [],
@@ -384,9 +401,12 @@ export function SalesCommissionClient() {
             </label>
             <MultiSelectCombobox
               options={[
-                { value: 'start_month', label: 'Paid in Start Month' },
-                { value: 'next_month', label: 'Paid in Next Month (Carryover)' },
-                { value: 'not_invoiced', label: 'Not Eligible (No M0/M1 Inv)' },
+                { value: 'qualified_3m', label: '3+ Months Invoiced (Qualified)' },
+                { value: 'building_1_2m', label: '1–2 Months Invoiced (In Window)' },
+                { value: 'start_month', label: '1st Inv in Start Month (M0)' },
+                { value: 'next_month', label: '1st Inv in Next Month (M1)' },
+                { value: 'delayed_invoice', label: 'Delayed 1st Inv (+2+ Mo)' },
+                { value: 'not_invoiced', label: 'Uninvoiced (0 Invoices)' },
               ]}
               selected={draftFilters.eligibilities}
               onSelectedChange={(vals) => updateDraftFilter('eligibilities', vals)}
@@ -400,7 +420,24 @@ export function SalesCommissionClient() {
 
         <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-end justify-between gap-3.5">
           <div className="flex flex-wrap items-end gap-3.5 flex-1">
-            <div className="w-full sm:w-72 space-y-1.5">
+            <div className="w-full sm:w-64 space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <CalendarCheck2 className="h-3.5 w-3.5 text-[#095c7b]" />
+                <span>First Invoice / Payout Month</span>
+              </label>
+              <MultiSelectCombobox
+                options={payoutMonthOptions}
+                selected={draftFilters.payoutMonths}
+                onSelectedChange={(vals) => updateDraftFilter('payoutMonths', vals)}
+                placeholder="All Payout Months"
+                searchPlaceholder="Search payout month..."
+                sortAlphabetically={false}
+                showBulkActions
+                maxVisibleChips={2}
+              />
+            </div>
+
+            <div className="w-full sm:w-64 space-y-1.5">
               <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                 <Search className="h-3.5 w-3.5 text-[#095c7b]" />
                 <span>Customer Name or Entity ID</span>

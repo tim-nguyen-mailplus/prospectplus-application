@@ -4,6 +4,7 @@ import { isParentSuffixLeadOrCompany } from '@/lib/utils';
 import type {
   AmCommissionRollup,
   CommissionEventType,
+  CommissionQualification,
   CommissionTiming,
   CompanyInvoiceSummary,
   MrrMatchStatus,
@@ -434,6 +435,15 @@ export function getNextMonthYm(ym: string | null): string | null {
   return `${year}-${String(month + 1).padStart(2, '0')}`;
 }
 
+export function diffMonthsYm(fromYm: string | null, toYm: string | null): number | null {
+  if (!fromYm || !toYm || !/^\d{4}-\d{2}$/.test(fromYm) || !/^\d{4}-\d{2}$/.test(toYm)) {
+    return null;
+  }
+  const [fy, fm] = fromYm.split('-').map(Number);
+  const [ty, tm] = toYm.split('-').map(Number);
+  return (ty - fy) * 12 + (tm - fm);
+}
+
 export function resolveServiceStartDate(
   data: Record<string, any>,
   scf?: ScfAttributionMeta | null,
@@ -488,7 +498,13 @@ export function summarizeCompanyInvoices(
       eligibleInvoiceCount: 0,
       commissionEligible: false,
       commissionTiming: 'not_invoiced',
+      commissionQualification: 'not_invoiced',
       commissionPayoutMonth: null,
+      firstInvoiceDate: null,
+      firstInvoiceMonth: null,
+      monthsAfterServiceStart: null,
+      invoicedMonths: [],
+      invoicedMonthsCount: 0,
       totalInvoicedExGst: 0,
       latestServiceInvoiceExGst: null,
       mrrMatchStatus: 'no_invoices',
@@ -508,6 +524,9 @@ export function summarizeCompanyInvoices(
   let totalInvoicedExGst = 0;
   let latestServiceDate = '';
   let latestServiceInvoiceExGst: number | null = null;
+  let firstInvoiceDate: string | null = null;
+  let firstInvoiceMonth: string | null = null;
+  const invoicedMonthSet = new Set<string>();
 
   for (const inv of rawInvoices) {
     if (isInvoiceVoidOrDraft(inv)) continue;
@@ -530,6 +549,17 @@ export function summarizeCompanyInvoices(
       startMonthInvoiceCount += 1;
     } else if (nextMonth && invMonth === nextMonth) {
       nextMonthInvoiceCount += 1;
+    }
+
+    if (invMonth) {
+      invoicedMonthSet.add(invMonth);
+    }
+
+    if (invMonth && (!firstInvoiceMonth || invMonth < firstInvoiceMonth)) {
+      firstInvoiceMonth = invMonth;
+      firstInvoiceDate = invYmd;
+    } else if (!firstInvoiceDate && invYmd) {
+      firstInvoiceDate = invYmd;
     }
 
     totalInvoices += 1;
@@ -562,10 +592,23 @@ export function summarizeCompanyInvoices(
   } else if (nextMonthInvoiceCount > 0 && nextMonth) {
     commissionTiming = 'next_month';
     commissionPayoutMonth = nextMonth;
+  } else if (totalInvoices > 0) {
+    commissionTiming = 'delayed_invoice';
+    commissionPayoutMonth = firstInvoiceMonth;
   }
 
+  const invoicedMonths = Array.from(invoicedMonthSet).sort((a, b) => a.localeCompare(b));
+  const invoicedMonthsCount = invoicedMonths.length;
+  const commissionQualification: CommissionQualification =
+    invoicedMonthsCount >= 3
+      ? 'qualified_3m'
+      : invoicedMonthsCount >= 1
+        ? 'building_1_2m'
+        : 'not_invoiced';
+
+  const monthsAfterServiceStart = diffMonthsYm(startMonth, firstInvoiceMonth);
   const eligibleInvoiceCount = startMonthInvoiceCount + nextMonthInvoiceCount;
-  const commissionEligible = commissionTiming !== 'not_invoiced';
+  const commissionEligible = startMonthInvoiceCount > 0 || nextMonthInvoiceCount > 0;
 
   let mrrMatchStatus: MrrMatchStatus = 'no_invoices';
   let mrrVariance = 0;
@@ -594,7 +637,13 @@ export function summarizeCompanyInvoices(
     eligibleInvoiceCount,
     commissionEligible,
     commissionTiming,
+    commissionQualification,
     commissionPayoutMonth,
+    firstInvoiceDate,
+    firstInvoiceMonth,
+    monthsAfterServiceStart,
+    invoicedMonths,
+    invoicedMonthsCount,
     totalInvoicedExGst: Number(totalInvoicedExGst.toFixed(2)),
     latestServiceInvoiceExGst,
     mrrMatchStatus,
@@ -666,9 +715,13 @@ export function summarizeCommissionRecords(records: SalesCommissionRecord[]): Sa
   const byAmMap = new Map<string, AmCommissionRollup>();
   let totalMrr = 0;
   let eligibleMrr = 0;
+  let qualified3mMrr = 0;
   let eligibleCount = 0;
+  let qualified3mCount = 0;
+  let building1to2mCount = 0;
   let startMonthCount = 0;
   let nextMonthCarryoverCount = 0;
+  let delayedInvoiceCount = 0;
   let notEligibleCount = 0;
   let totalServices = 0;
   let totalResells = 0;
@@ -680,6 +733,13 @@ export function summarizeCommissionRecords(records: SalesCommissionRecord[]): Sa
     if (r.eventType === 'resell') totalResells += 1;
     if (r.hasAmDiscrepancy) discrepancyCount += 1;
 
+    if (r.invoiceSummary.commissionQualification === 'qualified_3m') {
+      qualified3mCount += 1;
+      qualified3mMrr += r.mrr;
+    } else if (r.invoiceSummary.commissionQualification === 'building_1_2m') {
+      building1to2mCount += 1;
+    }
+
     if (r.invoiceSummary.commissionTiming === 'start_month') {
       eligibleCount += 1;
       startMonthCount += 1;
@@ -688,6 +748,9 @@ export function summarizeCommissionRecords(records: SalesCommissionRecord[]): Sa
       eligibleCount += 1;
       nextMonthCarryoverCount += 1;
       eligibleMrr += r.mrr;
+    } else if (r.invoiceSummary.commissionTiming === 'delayed_invoice') {
+      delayedInvoiceCount += 1;
+      notEligibleCount += 1;
     } else {
       notEligibleCount += 1;
     }
@@ -720,12 +783,16 @@ export function summarizeCommissionRecords(records: SalesCommissionRecord[]): Sa
   return {
     totalCustomers: records.length,
     eligibleCount,
+    qualified3mCount,
+    building1to2mCount,
     startMonthCount,
     nextMonthCarryoverCount,
+    delayedInvoiceCount,
     notEligibleCount,
     totalResells,
     totalMrr: Number(totalMrr.toFixed(2)),
     eligibleMrr: Number(eligibleMrr.toFixed(2)),
+    qualified3mMrr: Number(qualified3mMrr.toFixed(2)),
     totalServices,
     discrepancyCount,
     byAccountManager,
@@ -769,6 +836,10 @@ export function buildCommissionCsv(records: SalesCommissionRecord[]): string {
     'Invoices Unpaid',
     'Service Invoices',
     'MP Product Invoices',
+    '1st Invoice Date',
+    '1st Invoice Month',
+    'Invoiced Months Count',
+    'Commission Qualified (3+ Mo)',
     'Commission Eligible (Same/Next Mo)',
     'MRR Match Status',
     'Lead Source',
@@ -789,7 +860,9 @@ export function buildCommissionCsv(records: SalesCommissionRecord[]): string {
       ? 'Start Month'
       : r.invoiceSummary.commissionTiming === 'next_month'
         ? 'Next Month Carryover'
-        : 'Not Invoiced',
+        : r.invoiceSummary.commissionTiming === 'delayed_invoice'
+          ? `Delayed (+${r.invoiceSummary.monthsAfterServiceStart ?? '?'} mo)`
+          : 'Not Invoiced',
     r.invoiceSummary.commissionPayoutMonth || '',
     r.signedUpAccountManager,
     r.quoteSentDate ? r.quoteSentDate.slice(0, 10) : '',
@@ -808,6 +881,10 @@ export function buildCommissionCsv(records: SalesCommissionRecord[]): string {
     r.invoiceSummary.unpaidInvoices,
     r.invoiceSummary.serviceInvoices,
     r.invoiceSummary.mpProductInvoices,
+    r.invoiceSummary.firstInvoiceDate || '',
+    r.invoiceSummary.firstInvoiceMonth || '',
+    r.invoiceSummary.invoicedMonthsCount,
+    r.invoiceSummary.commissionQualification === 'qualified_3m' ? 'Yes' : 'No',
     r.invoiceSummary.commissionEligible ? 'Yes' : 'No',
     r.invoiceSummary.mrrMatchStatus,
     r.customerSource,

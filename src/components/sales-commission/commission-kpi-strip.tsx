@@ -29,7 +29,7 @@ export function CommissionKpiStrip({
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
       <div className="bg-white rounded-xl border border-slate-200/80 px-4 py-3.5 shadow-sm">
         <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-          <span>Service-Started Accounts</span>
+          <span>Accounts in View</span>
           <Building2 className="h-4 w-4 text-[#095c7b]" />
         </div>
         <div className="mt-1.5 text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
@@ -42,27 +42,27 @@ export function CommissionKpiStrip({
 
       <div className="bg-white rounded-xl border border-slate-200/80 px-4 py-3.5 shadow-sm">
         <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-          <span>Commission-Eligible MRR</span>
+          <span>3+ Mo Qualified MRR</span>
           <DollarSign className="h-4 w-4 text-[#10b981]" />
         </div>
         <div className="mt-1.5 text-2xl font-bold tracking-tight text-[#095c7b] tabular-nums">
-          {isLoading ? '—' : currencyFmt.format(summary.eligibleMrr)}
+          {isLoading ? '—' : currencyFmt.format(summary.qualified3mMrr)}
         </div>
         <p className="mt-1 text-xs text-slate-500 tabular-nums">
-          {summary.eligibleCount} of {summary.totalCustomers} eligible · Total {currencyFmt.format(summary.totalMrr)}
+          {summary.qualified3mCount} qualified (3+ mo) · {summary.building1to2mCount} in 1–2 mo window
         </p>
       </div>
 
       <div className="bg-white rounded-xl border border-slate-200/80 px-4 py-3.5 shadow-sm">
         <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-          <span>Invoice Payout Timing</span>
+          <span>1st Invoice Timing</span>
           <CalendarCheck2 className="h-4 w-4 text-[#095c7b]" />
         </div>
         <div className="mt-1.5 text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
           {isLoading ? '—' : `${summary.startMonthCount} / ${summary.nextMonthCarryoverCount}`}
         </div>
         <p className="mt-1 text-xs text-slate-500 tabular-nums">
-          {summary.startMonthCount} start mo · {summary.nextMonthCarryoverCount} next-mo carryover · {summary.notEligibleCount} uninvoiced
+          {summary.startMonthCount} start · {summary.nextMonthCarryoverCount} +1 mo · {summary.delayedInvoiceCount} +2+ mo · {summary.notEligibleCount - summary.delayedInvoiceCount} none
         </p>
       </div>
 
