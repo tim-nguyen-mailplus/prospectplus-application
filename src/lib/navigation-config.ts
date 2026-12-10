@@ -237,6 +237,7 @@ export const APP_FEATURES: FeatureDefinition[] = [
   { id: 'accountManagerOverview', label: 'AM Overview', category: 'Sales & CRM', route: '/account-manager/overview', parentFeatureId: 'accountManagerPipeline' },
   { id: 'accountManagerPipeline', label: 'AM Pipeline', category: 'Sales & CRM', route: '/account-manager/pipeline' },
   { id: 'signedCustomers', label: 'Signed Customers', category: 'Sales & CRM', route: '/signed-customers' },
+  { id: 'salesCommissionSignups', label: 'Sales Commission Signups', category: 'Sales & CRM', route: '/sales-commission' },
   { id: 'companyProfile', label: 'Company Profile', category: 'Sales & CRM', route: '/companies/[id]' },
   { id: 'lostCustomers', label: 'Lost Customers', category: 'Sales & CRM', route: '/lost-customers', parentFeatureId: 'signedCustomers' },
 
@@ -387,6 +388,7 @@ export const DEFAULT_MENU_CATALOG: DefaultMenuCatalogItem[] = [
   { id: '/account-manager/pipeline', defaultLabel: 'AM Pipeline', defaultHref: '/account-manager/pipeline', defaultGroup: 'sales-crm', iconName: 'ListTodo', featureId: 'accountManagerPipeline' },
   { id: '/multisites', defaultLabel: 'MultiSites', defaultHref: '/multisites', defaultGroup: 'sales-crm', iconName: 'Network', featureId: 'multisiteReporting' },
   { id: '/signed-customers', defaultLabel: 'Signed Customers', defaultHref: '/signed-customers', defaultGroup: 'sales-crm', iconName: 'Star', featureId: 'signedCustomers' },
+  { id: '/sales-commission', defaultLabel: 'Sales Commission Signups', defaultHref: '/sales-commission', defaultGroup: 'sales-crm', iconName: 'DollarSign', featureId: 'salesCommissionSignups' },
   { id: '/lost-customers', defaultLabel: 'Lost Customers', defaultHref: '/lost-customers', defaultGroup: 'sales-crm', iconName: 'UserX', featureId: 'lostCustomers' },
 
   // Customer Success

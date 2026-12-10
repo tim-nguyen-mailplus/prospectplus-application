@@ -184,7 +184,8 @@ export function InvoiceDetailsDialog({
   const [editAdminFeeRate, setEditAdminFeeRate] = useState(9.0);
   const [catalogItems, setCatalogItems] = useState<ServiceCatalogItem[]>([]);
 
-  const isHistoricalLocked = isHistoricalLockedInvoice(localInvoice || invoice);
+  const activeInvoice = localInvoice || invoice;
+  const isHistoricalLocked = isHistoricalLockedInvoice(activeInvoice);
   const isInvoiceLocked = Boolean(
     isLocked ||
     (localInvoice as any)?.isLocked ||
@@ -464,8 +465,6 @@ export function InvoiceDetailsDialog({
       isMounted = false;
     };
   }, [isOpen, isEditing]);
-
-  const activeInvoice = localInvoice || invoice;
 
   const startEditMode = () => {
     if (!activeInvoice) return;

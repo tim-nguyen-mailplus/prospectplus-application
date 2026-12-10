@@ -10495,6 +10495,10 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
 
                                     {/* ShipMate Actions */}
                                     {contact.shipmateStatus !== 'Activated' ? (
+                                      canBtn('btnGrantShipMate') && !isFranchiseeRole(userProfile) ? (
+                                        <Button
+                                          variant="outline"
+                                          size="sm"
                                           className="h-6 text-[11px] px-2 text-emerald-700 border-emerald-200 hover:bg-emerald-50 flex items-center gap-1 font-medium"
                                           disabled={grantingShipmateId === contact.id || checkingShipmateId === contact.id}
                                           onClick={() => handleGrantShipmateAccess(contact)}

@@ -5572,8 +5572,24 @@ async function duplicateLeadToCompanies(
             existingCompanySnap.exists() && existingCompanySnap.data()?.signupItNotificationSentAt
         );
 
-        // 1. Copy the main document to companies
-        await setDoc(companyRef, prepareForFirestore(leadData));
+        // 1. Copy the main document to companies, preserving initial signup AM & signedDate
+        const existingCompanyData = existingCompanySnap.exists() ? existingCompanySnap.data() : undefined;
+        const signedUpAccountManager =
+            existingCompanyData?.signedUpAccountManager ||
+            leadData?.signedUpAccountManager ||
+            leadData?.accountManagerAssigned ||
+            leadData?.salesRepAssigned ||
+            undefined;
+        const signedDate =
+            existingCompanyData?.signedDate ||
+            leadData?.signedDate ||
+            leadData?.wonDate ||
+            new Date().toISOString();
+        await setDoc(companyRef, prepareForFirestore({
+            ...leadData,
+            ...(signedUpAccountManager ? { signedUpAccountManager } : {}),
+            signedDate,
+        }));
 
         // 2. Define the subcollections to copy
         const subcollections = [

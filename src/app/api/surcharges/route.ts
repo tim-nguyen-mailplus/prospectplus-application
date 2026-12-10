@@ -63,12 +63,12 @@ export async function GET(req: NextRequest) {
         resolvedRate = rates[directMatchKey];
         matchedMonth = directMatchKey;
         matchedMonthKey = parseMonthLabelToKey(directMatchKey) || reqKey;
-        isExactMonthMatch = scraped.scrapedFromLive || (Boolean(reqKey) && storedRates[reqKey]?.source === 'website_scrape') || (Boolean(reqKey) && storedRates[reqKey]?.source === 'manual');
+        isExactMonthMatch = scraped.scrapedFromLive || (Boolean(reqKey) && (storedRates[reqKey] as any)?.source === 'website_scrape') || (Boolean(reqKey) && (storedRates[reqKey] as any)?.source === 'manual');
       } else if (reqKey && storedRates[reqKey]) {
         resolvedRate = storedRates[reqKey].rate;
         matchedMonth = storedRates[reqKey].monthLabel || formatMonthKeyToLabel(reqKey);
         matchedMonthKey = reqKey;
-        isExactMonthMatch = storedRates[reqKey]?.source !== 'fallback';
+        isExactMonthMatch = (storedRates[reqKey] as any)?.source !== 'fallback';
       } else {
         // Fallback to latest available rate or minimum floor
         resolvedRate = latestRate || minimumFloor;

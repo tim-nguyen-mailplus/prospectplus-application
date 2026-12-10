@@ -76,6 +76,7 @@ export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
   archivedLeads: ['admin', 'Marketing Manager', 'Marketing Specialist', 'Lead Gen Admin', 'Dashback', 'Sales Manager', 'Account Managers', 'Account Manager', 'account managers', 'dialers', 'Dialer', 'user', 'Outbound Admin'],
   deploymentHistory: ['Sales Manager', 'Field Sales Admin'],
   signedCustomers: ['Marketing Manager', 'Marketing Specialist', 'Lead Gen Admin', 'Franchisee', 'Account Managers', 'Account Manager', 'account managers', 'Customer Success', 'Sales Manager', 'Customer Service', 'Operations', 'operations', 'Operations Manager', 'operations manager'],
+  salesCommissionSignups: ['admin', 'superadmin', 'Sales Manager', 'sales manager', 'sales_manager', 'Finance Manager', 'Finanace Manager', 'finance manager', 'finance_manager'],
   scans: ['superadmin', 'Customer Success', 'Account Managers', 'Account Manager', 'account managers', 'Sales Manager', 'Marketing Manager', 'Marketing Specialist', 'Customer Service', 'Franchisee', 'franchisee'],
   historyAppointments: ['Marketing Manager', 'Marketing Specialist', 'user', 'Outbound Admin', 'Lead Gen Admin', 'Dashback', 'Account Managers', 'Account Manager', 'account managers'], // history but not Field Sales/Franchisee
   historyCallsTranscripts: ['Marketing Manager', 'Marketing Specialist', 'user', 'Outbound Admin', 'Lead Gen Admin', 'Dashback', 'Account Managers', 'Account Manager', 'account managers'], // history but not Field Sales/Franchisee/Field Sales Admin

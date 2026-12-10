@@ -405,7 +405,7 @@ export async function POST(req: NextRequest) {
         await logInvoiceActivity(db, {
           companyId: compId,
           invoiceId: invId,
-          type: 'Updated',
+          type: 'Update',
           source: 'app_ui',
           notes: `Recalculated Fuel Surcharge for ${published.monthLabel}: ${oldFuelPercent.toFixed(2)}% → ${newFuelPercent.toFixed(2)}%. Total $${oldInvoiceTotal.toFixed(2)} → $${invoiceTotalNumber.toFixed(2)} (synced to NetSuite).`,
           author: requestorName || uData?.displayName || uData?.name || 'Administrator',
