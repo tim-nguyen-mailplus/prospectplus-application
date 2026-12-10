@@ -777,7 +777,7 @@ async function handleInvoiceUpdate(req: NextRequest) {
           String(s.name || '').toLowerCase().includes('admin fee') ||
           String(s.netsuiteItemName || '').toLowerCase().includes('admin fee')
       );
-      const adminFeeItemId = adminFeeService?.netsuiteItemId || adminFeeService?.id || '10909';
+      const adminFeeItemId = adminFeeService?.netsuiteItemId || adminFeeService?.id || '8729';
 
       activeAdminFeeRows.forEach((r) => {
         const qtyNum = parseFloat(String(r.qty || '1')) || 1;

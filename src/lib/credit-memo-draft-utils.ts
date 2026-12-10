@@ -141,7 +141,7 @@ export function buildCreditLineDrafts(
       code: item.itemCode || item.code,
     });
     const defaultFuelItemId =
-      DEFAULT_SURCHARGES_AND_FEES.find((s) => s.id === 'fuel_surcharge')?.netsuiteItemId || '10909';
+      DEFAULT_SURCHARGES_AND_FEES.find((s) => s.id === 'fuel_surcharge')?.netsuiteItemId || '9565';
     const resolvedItemId =
       isFuelLine && (!rawItemId || !/^\d+$/.test(rawItemId))
         ? defaultFuelItemId

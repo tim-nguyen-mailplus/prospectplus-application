@@ -164,7 +164,7 @@ export async function POST(req: NextRequest) {
     ]);
 
     const defaultFuelSurchargeId =
-      DEFAULT_SURCHARGES_AND_FEES.find((s) => s.id === 'fuel_surcharge')?.netsuiteItemId || '10909';
+      DEFAULT_SURCHARGES_AND_FEES.find((s) => s.id === 'fuel_surcharge')?.netsuiteItemId || '9565';
     const fsData = fuelSurchargeSnap.exists ? fuelSurchargeSnap.data() : undefined;
     const rawFsNsId = String(fsData?.netsuiteItemId || '').trim();
     const fuelSurchargeNetSuiteId =

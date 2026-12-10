@@ -707,7 +707,7 @@ export async function POST(req: NextRequest) {
         String(s.name || '').toLowerCase().includes('admin fee') ||
         String(s.netsuiteItemName || '').toLowerCase().includes('admin fee')
       );
-      const adminFeeItemId = adminFeeService?.netsuiteItemId || adminFeeService?.id || '10909';
+      const adminFeeItemId = adminFeeService?.netsuiteItemId || adminFeeService?.id || '8729';
 
       adminFeeRows.forEach((r: any) => {
         const q = typeof r.qty === 'number' ? r.qty : parseFloat(String(r.qty || '1'));

@@ -719,6 +719,7 @@ export function isAccountAdminFeeLineItem(item: any): boolean {
     .trim();
 
   return (
+    id === '8729' ||
     id === '10909' ||
     code === 'admin fee' ||
     code === 'account admin fee' ||
@@ -831,7 +832,7 @@ export function getInvoiceLineItems(invoice: any): NormalizedInvoiceLineItem[] {
         itemsList.push({
           service: 'Account Administration Fee',
           itemName: 'Account Administration Fee',
-          itemId: '10909',
+          itemId: '8729',
           qty: qtyNum,
           rate: rateNum,
           totalAmount: Number((qtyNum * rateNum).toFixed(2)),

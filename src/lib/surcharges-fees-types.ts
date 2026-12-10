@@ -30,7 +30,7 @@ export const DEFAULT_SURCHARGES_AND_FEES: SurchargeFeeItemDoc[] = [
     name: 'Fuel Surcharge',
     code: 'Fuel Surcharge',
     netsuiteItemName: 'Fuel Surcharge',
-    netsuiteItemId: '10909',
+    netsuiteItemId: '9565',
     calculationType: 'percentage',
     defaultRate: null,
     gstApplicable: 'Yes',
@@ -48,6 +48,7 @@ export const DEFAULT_SURCHARGES_AND_FEES: SurchargeFeeItemDoc[] = [
     name: 'Account Administration Fee',
     code: 'Admin Fee',
     netsuiteItemName: 'Account Administration Fee',
+    netsuiteItemId: '8729',
     calculationType: 'fixed',
     defaultRate: null,
     gstApplicable: 'Yes',
@@ -71,7 +72,9 @@ const BUILTIN_SURCHARGE_NAMES_LOWER = new Set([
 
 const BUILTIN_SURCHARGE_IDS_LOWER = new Set([
   'fuel_surcharge',
+  '9565',
   '10909',
+  '8729',
   'account_administration_fee',
 ]);
 
