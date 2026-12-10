@@ -10,6 +10,7 @@ import { findLeadByIdOrInternalId } from '@/lib/lead-lookup';
 import { syncCsOutcomeToAccountsEnquiry } from '@/lib/accounts-enquiry-server';
 import { isValidEmailAddress } from '@/lib/staff-lookup-utils';
 import { guardAgainstExternalCancellationOverwrite } from '@/lib/netsuite-status-guard';
+import { resolveMultiCustomerInfo } from '@/lib/accounts-enquiry-helper';
 
 const db = getFirestore(adminApp);
 
@@ -193,6 +194,16 @@ export async function POST(request: Request) {
     }
 
     // 5. Add document to cs_requests collection
+    const multiInfo = resolveMultiCustomerInfo(existingLead as Record<string, any> | undefined);
+    const multiCustomerFields = multiInfo.isMultiCustomer
+      ? {
+          isMultiCustomer: true,
+          ...(multiInfo.role ? { multiCustomerRole: multiInfo.role } : {}),
+          ...(multiInfo.parentCompanyId ? { parentCompanyId: multiInfo.parentCompanyId } : {}),
+          ...(multiInfo.parentCompanyName ? { parentCompanyName: multiInfo.parentCompanyName } : {}),
+        }
+      : {};
+
     const csRequestsRef = db.collection('cs_requests');
     const csReqDoc = await csRequestsRef.add({
       source: 'public_portal',
@@ -202,6 +213,7 @@ export async function POST(request: Request) {
       prospectPlusId,
       netsuiteId: validated.netsuiteId || (existingLead as any)?.netsuiteId || '',
       companyName,
+      ...multiCustomerFields,
       contactName: validated.contactName || '',
       requestedBy: validated.requestedBy || validated.contactName || '',
       capturedBy: validated.capturedBy || validated.processedBy || 'Customer Portal',
@@ -243,6 +255,7 @@ export async function POST(request: Request) {
         prospectPlusId,
         netsuiteId: validated.netsuiteId || (existingLead as any)?.netsuiteId || '',
         companyName,
+        ...multiCustomerFields,
         contactName: validated.contactName || '',
         requestedBy: validated.requestedBy || validated.contactName || '',
         capturedBy: validated.capturedBy || validated.processedBy || 'Customer Portal',
@@ -295,6 +308,7 @@ export async function POST(request: Request) {
         prospectPlusId,
         netsuiteId: validated.netsuiteId || (existingLead as any)?.netsuiteId || '',
         companyName,
+        ...multiCustomerFields,
         contactName: validated.contactName || '',
         requestedBy: validated.requestedBy || validated.contactName || '',
         capturedBy: validated.capturedBy || validated.processedBy || 'Internal Staff / Customer Portal',

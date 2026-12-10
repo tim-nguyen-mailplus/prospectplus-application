@@ -14,6 +14,7 @@ import { getMergedCancellationHierarchy, CANCELLATION_TYPE_OPTIONS } from '@/lib
 import { deactivateLocalMileAccessForLead } from '@/services/localmile-deactivation';
 import { deactivateMailPlusCustomerForLead } from '@/services/mailplus-customer-deactivation';
 import { Lead, CSRequest, ServiceSelection, RETENTION_STRATEGIES, RetentionStrategy } from '@/lib/types';
+import { formatMultiCustomerLabel } from '@/lib/accounts-enquiry-helper';
 import { batchResolveFranchisees } from '@/lib/customer-franchisee-resolver';
 import { filterValidCSRequests } from '@/lib/customer-success/filter-valid-cs-requests';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -66,6 +67,7 @@ import {
   Paperclip,
   TrendingUp,
   Mail,
+  Network,
   ArrowUpRight,
   ArrowDownRight,
   Equal,
@@ -915,6 +917,44 @@ export default function CSRequestsDashboard() {
 
       // Filter out requests for deleted or non-existent leads/companies
       const validRequests = await filterValidCSRequests(firestore, merged);
+
+      // Enrich multi-customer flags for any requests (cancellation or service change)
+      const lookupIds = Array.from(
+        new Set(
+          validRequests
+            .filter((r) => r.isMultiCustomer === undefined)
+            .map((r) => String(r.leadId || r.prospectPlusId || '').trim())
+            .filter(Boolean)
+        )
+      );
+      if (lookupIds.length > 0) {
+        try {
+          const mcRes = await fetch('/api/cs-requests/multi-customer-lookup', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ leadIds: lookupIds }),
+          });
+          if (mcRes.ok) {
+            const mcData = await mcRes.json();
+            const mcMap = mcData?.results || {};
+            validRequests.forEach((r) => {
+              if (r.isMultiCustomer !== undefined) return;
+              const key = String(r.leadId || r.prospectPlusId || '').trim();
+              const info = key ? mcMap[key] : undefined;
+              if (info) {
+                r.isMultiCustomer = Boolean(info.isMultiCustomer);
+                if (info.isMultiCustomer) {
+                  if (info.role) r.multiCustomerRole = info.role;
+                  if (info.parentCompanyId) r.parentCompanyId = info.parentCompanyId;
+                  if (info.parentCompanyName) r.parentCompanyName = info.parentCompanyName;
+                }
+              }
+            });
+          }
+        } catch {
+          // Non-fatal: continue without blocking dashboard load
+        }
+      }
 
       // Sort: Pending first, then by requestedDate desc
       validRequests.sort((a, b) => {
@@ -3054,6 +3094,15 @@ export default function CSRequestsDashboard() {
                                 <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" aria-hidden="true" />
                               </Link>
                               <div className="flex flex-wrap items-center gap-1.5">
+                                {req.isMultiCustomer && (
+                                  <span
+                                    title={formatMultiCustomerLabel(req)}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-violet-50 text-violet-700 border border-violet-200 text-[10.5px] font-semibold"
+                                  >
+                                    <Network className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                    Multi-Customer
+                                  </span>
+                                )}
                                 {req.franchisee && req.franchisee !== 'Unassigned' && (
                                   <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-sky-50 text-[#095c7b] border border-sky-200/80 text-[10.5px] font-semibold">
                                     {req.franchisee}

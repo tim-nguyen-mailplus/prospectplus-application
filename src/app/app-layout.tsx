@@ -72,6 +72,7 @@ import {
   canAccessAskProspectPlus,
   canAccessDebtManagement,
   canAccessDebtReporting,
+  canAccessMissingFuelSurcharge,
   canAccessMenuAndPageAccess,
   canAccessAmLeaveSettings,
   canAccessAmCalendars,
@@ -1473,6 +1474,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       'financialReporting',
       'debtManagement',
       'debtReporting',
+      'missingFuelSurcharge',
       'customerInvoicing',
       'lpoLeads',
     ]);
@@ -3130,6 +3132,14 @@ const isBlockedForUserRole = (
       return !canViewFeature('debtReporting');
     }
     return !canAccessDebtReporting(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
+  }
+
+  // Strictly lock Missing Fuel Surcharge page (Admins, SuperAdmins, Finance Managers)
+  if (path === '/admin/missing-fuel-surcharge' || path.startsWith('/admin/missing-fuel-surcharge/')) {
+    if (canViewFeature) {
+      return !canViewFeature('missingFuelSurcharge');
+    }
+    return !canAccessMissingFuelSurcharge(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
   }
 
   // Strictly lock Customer Invoicing

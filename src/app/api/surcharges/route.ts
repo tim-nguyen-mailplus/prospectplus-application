@@ -47,10 +47,13 @@ export async function GET(req: NextRequest) {
     // Resolve rate for requested month if provided
     let resolvedRate = latestRate || 28.6;
     let matchedMonth = latestMonth;
+    let matchedMonthKey = scraped.latest.monthKey || parseMonthLabelToKey(latestMonth) || '';
+    const requestedMonthKey = requestedMonth ? (parseMonthLabelToKey(requestedMonth) || '') : '';
+    let isExactMonthMatch = false;
 
     if (requestedMonth) {
       const normalizedReq = requestedMonth.toLowerCase().trim();
-      const reqKey = parseMonthLabelToKey(requestedMonth);
+      const reqKey = requestedMonthKey;
 
       const directMatchKey = Object.keys(rates).find(
         k => k.toLowerCase().trim() === normalizedReq
@@ -59,12 +62,17 @@ export async function GET(req: NextRequest) {
       if (directMatchKey) {
         resolvedRate = rates[directMatchKey];
         matchedMonth = directMatchKey;
+        matchedMonthKey = parseMonthLabelToKey(directMatchKey) || reqKey;
+        isExactMonthMatch = scraped.scrapedFromLive || (Boolean(reqKey) && storedRates[reqKey]?.source === 'website_scrape') || (Boolean(reqKey) && storedRates[reqKey]?.source === 'manual');
       } else if (reqKey && storedRates[reqKey]) {
         resolvedRate = storedRates[reqKey].rate;
         matchedMonth = storedRates[reqKey].monthLabel || formatMonthKeyToLabel(reqKey);
+        matchedMonthKey = reqKey;
+        isExactMonthMatch = storedRates[reqKey]?.source !== 'fallback';
       } else {
         // Fallback to latest available rate or minimum floor
         resolvedRate = latestRate || minimumFloor;
+        isExactMonthMatch = false;
       }
     }
 
@@ -77,8 +85,11 @@ export async function GET(req: NextRequest) {
       },
       minimumFloor,
       requestedMonth: requestedMonth || null,
+      requestedMonthKey: requestedMonthKey || null,
       resolvedRate,
       matchedMonth,
+      matchedMonthKey: matchedMonthKey || null,
+      isExactMonthMatch,
     });
   } catch (err: any) {
     console.error('[API /api/surcharges] Error processing surcharges:', err);

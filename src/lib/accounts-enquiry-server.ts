@@ -2298,6 +2298,14 @@ export async function escalateEnquiryToSarah(
       prospectPlusId: enquiry.leadId || '',
       netsuiteId: enquiry.netsuiteId || '',
       companyName: enquiry.companyName,
+      ...(enquiry.isMultiCustomer
+        ? {
+            isMultiCustomer: true,
+            ...(enquiry.multiCustomerRole ? { multiCustomerRole: enquiry.multiCustomerRole } : {}),
+            ...(enquiry.parentCompanyId ? { parentCompanyId: enquiry.parentCompanyId } : {}),
+            ...(enquiry.parentCompanyName ? { parentCompanyName: enquiry.parentCompanyName } : {}),
+          }
+        : {}),
       contactName: enquiry.contactName || '',
       requestedBy: enquiry.contactName || 'Customer',
       capturedBy: input.actor,

@@ -191,6 +191,9 @@ export async function POST(req: NextRequest) {
       includeFuelSurcharge,
       fuelSurchargePercent,
       fuelSurchargeAmount,
+      fuelSurchargeSource,
+      fuelSurchargeSourceMonth,
+      fuelSurchargeExactMatch,
       billingAddress,
       companyAbn,
       requestorUid,
@@ -834,6 +837,34 @@ export async function POST(req: NextRequest) {
       'Administrator'
     ).trim();
 
+    const rawFuelSvcSetting = String(companyData.serviceFuelSurcharge || '').trim().toLowerCase();
+    const rawFuelValSetting = companyData.serviceFuelSurchargeValue;
+    const isCompanyFixedFuel =
+      companyData.fixedFuelSurcharge === true ||
+      (companyData.fixedFuelSurcharge !== false &&
+        rawFuelValSetting !== undefined &&
+        rawFuelValSetting !== null &&
+        String(rawFuelValSetting).trim() !== '');
+
+    let resolvedFuelSurchargeStatus: 'applied' | 'missing_website_rate' | 'fixed' | 'exempt' = 'applied';
+    if (!includeFuelSurcharge || rawFuelSvcSetting === 'no') {
+      resolvedFuelSurchargeStatus = 'exempt';
+    } else if (isCompanyFixedFuel || fuelSurchargeSource === 'company') {
+      resolvedFuelSurchargeStatus = 'fixed';
+    } else if (fuelSurchargeExactMatch === false) {
+      resolvedFuelSurchargeStatus = 'missing_website_rate';
+    } else if (resolvedBillingMonth) {
+      try {
+        const rateSnap = await db.collection('surcharge_rates').doc(resolvedBillingMonth).get();
+        const rateData = rateSnap.exists ? rateSnap.data() : null;
+        if (!rateSnap.exists || rateData?.source === 'fallback') {
+          resolvedFuelSurchargeStatus = 'missing_website_rate';
+        }
+      } catch {
+        // Ignore lookup failure; default to applied
+      }
+    }
+
     const firestoreInvoiceDoc = {
       id: String(invoiceId),
       documentId: String(invoiceId),
@@ -882,6 +913,16 @@ export async function POST(req: NextRequest) {
       includeFuelSurcharge: Boolean(includeFuelSurcharge),
       fuelSurchargePercent: safeFuelSurchargePercent,
       fuelSurchargeAmount: safeFuelSurchargeAmount,
+      fuelSurchargeStatus: resolvedFuelSurchargeStatus,
+      fuelSurchargeRateSource:
+        resolvedFuelSurchargeStatus === 'fixed'
+          ? 'fixed'
+          : resolvedFuelSurchargeStatus === 'missing_website_rate'
+            ? 'fallback'
+            : resolvedFuelSurchargeStatus === 'exempt'
+              ? 'none'
+              : 'website',
+      ...(fuelSurchargeSourceMonth ? { fuelSurchargeSourceMonth: String(fuelSurchargeSourceMonth) } : {}),
       source: 'prospectplus_app',
       appCreated: true,
       createdByUser: {

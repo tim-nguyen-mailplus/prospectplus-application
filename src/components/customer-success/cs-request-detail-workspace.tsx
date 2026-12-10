@@ -30,6 +30,7 @@ import { deactivateMailPlusCustomerForLead } from '@/services/mailplus-customer-
 import { logActivity } from '@/services/firebase';
 import { uploadAndAcceptManualScfAction } from '@/app/scf/[scfId]/actions';
 import { calculateMonthlyValue } from '@/lib/mrr';
+import { formatMultiCustomerLabel } from '@/lib/accounts-enquiry-helper';
 import type { CsOutreachEntry } from '@/lib/cs-request-comms-server';
 import {
   CSRequest,
@@ -52,6 +53,7 @@ import {
   FileCheck,
   Loader2,
   Mail,
+  Network,
   Paperclip,
   Plus,
   Sparkles,
@@ -184,6 +186,7 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
   const [fullLeadForResell, setFullLeadForResell] = useState<Lead | null>(null);
   const [isResellDialogOpen, setIsResellDialogOpen] = useState(false);
   const [loadingResellLead, setLoadingResellLead] = useState(false);
+  const [multiCustomerChildCount, setMultiCustomerChildCount] = useState<number>(0);
 
   const loadWorkspaceData = useCallback(async () => {
     if (!requestId) return;
@@ -218,6 +221,31 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
         requestType: raw.requestType || 'cancellation',
         _sourceCollection: sourceCol,
       };
+
+      const targetCustomerId = String(item.leadId || item.prospectPlusId || '').trim();
+      if (targetCustomerId) {
+        try {
+          const ctxRes = await fetch(
+            `/api/accounts-enquiries/customer-context?leadId=${encodeURIComponent(targetCustomerId)}`
+          );
+          if (ctxRes.ok) {
+            const ctxData = await ctxRes.json();
+            if (ctxData?.success) {
+              if (ctxData.isMultiCustomer) {
+                item.isMultiCustomer = true;
+                if (ctxData.multiCustomerRole) item.multiCustomerRole = ctxData.multiCustomerRole;
+                if (ctxData.parentCompanyId) item.parentCompanyId = ctxData.parentCompanyId;
+                if (ctxData.parentCompanyName) item.parentCompanyName = ctxData.parentCompanyName;
+              } else if (item.isMultiCustomer === undefined) {
+                item.isMultiCustomer = false;
+              }
+              setMultiCustomerChildCount(typeof ctxData.childCount === 'number' ? ctxData.childCount : 0);
+            }
+          }
+        } catch {
+          // Non-fatal
+        }
+      }
 
       setReqDoc(item);
       setOutreachHistory(Array.isArray(raw.outreachHistory) ? raw.outreachHistory : []);
@@ -1066,6 +1094,15 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
               <Badge variant="outline" className="bg-white text-slate-800 border-slate-300">
                 Status: {reqDoc.status}
               </Badge>
+              {reqDoc.isMultiCustomer && (
+                <Badge
+                  title={formatMultiCustomerLabel(reqDoc)}
+                  className="bg-violet-50 text-violet-700 border border-violet-200 hover:bg-violet-50 gap-1"
+                >
+                  <Network className="w-3 h-3" aria-hidden="true" />
+                  Multi-Customer
+                </Badge>
+              )}
               {reqDoc.source && (
                 <Badge variant="outline" className="bg-white text-slate-700 border-slate-300">
                   Source: {reqDoc.source.replace(/_/g, ' ')}
@@ -1074,6 +1111,37 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
             </div>
           }
         />
+
+        {reqDoc.isMultiCustomer && (
+          <div
+            role="status"
+            className="rounded-lg border border-violet-200 bg-violet-50/80 px-4 py-2.5 flex items-start gap-2.5"
+          >
+            <Network className="w-4 h-4 text-violet-700 shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold text-violet-950">
+                  Multi-Customer Account
+                </span>
+                <Badge className="bg-white text-violet-800 border border-violet-200 hover:bg-white text-[10px] font-medium">
+                  {formatMultiCustomerLabel(reqDoc)}
+                </Badge>
+                {multiCustomerChildCount > 0 && (
+                  <Badge className="bg-violet-100 text-violet-800 border border-violet-200 hover:bg-violet-100 text-[10px] font-medium">
+                    {multiCustomerChildCount} Linked {multiCustomerChildCount === 1 ? 'Site' : 'Sites'}
+                  </Badge>
+                )}
+              </div>
+              <p className="text-[11px] text-violet-800/90">
+                {reqDoc.multiCustomerRole === 'child' && reqDoc.parentCompanyName
+                  ? `Child site linked under parent account "${reqDoc.parentCompanyName}".`
+                  : reqDoc.multiCustomerRole === 'parent'
+                  ? 'Parent account for a multi-site customer group. Check whether this request impacts linked child sites.'
+                  : 'Flagged as a Multi-Site / Corporate customer.'}
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* 2-Column Operate Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

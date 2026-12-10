@@ -38,6 +38,7 @@ import {
   Download,
   Clock,
   ShieldCheck,
+  RefreshCw,
 } from 'lucide-react';
 import { buildDebtInvoicePdfDataUri, printDebtInvoicePdf } from '@/lib/debt-invoice-pdf';
 import type { Invoice } from '@/lib/types';
@@ -60,6 +61,7 @@ import { useInvoicePdfPermission } from '@/hooks/use-invoice-pdf-permission';
 import {
   canAccessAccountingAndFinance,
   canEditLockedHeadOfficeInvoice,
+  canAccessMissingFuelSurcharge,
 } from '@/lib/lead-permissions';
 import {
   canCreateCustomerInvoice,
@@ -173,6 +175,7 @@ export function InvoiceDetailsDialog({
   // Edit mode state
   const [isEditing, setIsEditing] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
+  const [isRecalculatingFs, setIsRecalculatingFs] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
   const [editLines, setEditLines] = useState<EditableInvoiceLine[]>([]);
   const [removedOriginalLines, setRemovedOriginalLines] = useState<EditableInvoiceLine[]>([]);
@@ -203,6 +206,63 @@ export function InvoiceDetailsDialog({
     (!isInvoiceLocked ||
       canEditLockedHeadOfficeInvoice(userProfile, isSuperAdmin, isHeadOfficeOwned));
   const canViewAccounting = canAccessAccountingAndFinance(userProfile, isSuperAdmin, user?.uid);
+  const canRecalculateFs =
+    !isHistoricalLocked &&
+    canAccessMissingFuelSurcharge(userProfile, isSuperAdmin, user?.uid) &&
+    Boolean((activeInvoice as any)?.includeFuelSurcharge) &&
+    (activeInvoice as any)?.fuelSurchargeStatus === 'missing_website_rate';
+
+  const handleRecalculateFuelSurcharge = async () => {
+    const compId = String((activeInvoice as any)?.companyId || companyId || '').trim();
+    const invId = String((activeInvoice as any)?.id || (activeInvoice as any)?.invoiceInternalID || '').trim();
+    if (!compId || !invId) return;
+
+    setIsRecalculatingFs(true);
+    try {
+      const res = await fetch('/api/invoices/recalculate-fuel-surcharge', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          companyId: compId,
+          invoiceId: invId,
+          requestorUid: userProfile?.uid || user?.uid,
+          requestorName: userProfile?.displayName || userProfile?.name || 'Administrator',
+          requestorRole: userProfile?.activeRole || userProfile?.role || 'Admin',
+          requestorEmail: user?.email || userProfile?.email || '',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data?.error || 'Could not recalculate Fuel Surcharge.');
+      }
+
+      const r = Array.isArray(data.results) ? data.results[0] : null;
+      const nextInv = {
+        ...(activeInvoice as any),
+        ...(r?.newFuelSurchargePercent !== undefined ? { fuelSurchargePercent: r.newFuelSurchargePercent } : {}),
+        ...(r?.newFuelSurchargeAmount !== undefined ? { fuelSurchargeAmount: r.newFuelSurchargeAmount } : {}),
+        ...(r?.newInvoiceTotal !== undefined ? { invoiceTotal: r.newInvoiceTotal, totalIncGst: r.newInvoiceTotal } : {}),
+        fuelSurchargeStatus: 'applied',
+      };
+      setLocalInvoice(nextInv);
+      onInvoiceUpdated?.(nextInv);
+
+      toast({
+        title: 'Fuel Surcharge Recalculated',
+        description: r
+          ? `Updated FS from ${Number(r.oldFuelSurchargePercent || 0).toFixed(2)}% to ${Number(r.newFuelSurchargePercent || 0).toFixed(2)}% and synced to NetSuite.`
+          : 'Invoice updated and synced to NetSuite.',
+      });
+    } catch (err: any) {
+      toast({
+        title: 'Recalculation Failed',
+        description: err?.message || 'Failed to recalculate Fuel Surcharge.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsRecalculatingFs(false);
+    }
+  };
 
   useEffect(() => {
     setLocalInvoice(invoice);
@@ -1824,6 +1884,24 @@ export function InvoiceDetailsDialog({
                 <a href={activeInvoice.invoiceURL} target="_blank" rel="noopener noreferrer">
                   <ExternalLink className="h-4 w-4" /> NetSuite Link
                 </a>
+              </Button>
+            )}
+
+            {canRecalculateFs && !isEditing && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isRecalculatingFs}
+                onClick={handleRecalculateFuelSurcharge}
+                className="gap-1.5 text-xs font-semibold text-amber-700 border-amber-300 bg-amber-50 hover:bg-amber-100"
+              >
+                {isRecalculatingFs ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-3.5 w-3.5" />
+                )}
+                Recalculate FS
               </Button>
             )}
 

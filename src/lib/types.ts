@@ -191,6 +191,10 @@ export interface Appointment {
   createdAt?: string;
   franchisee?: string;
   franchiseeName?: string;
+  isMultiCustomer?: boolean;
+  multiCustomerRole?: 'parent' | 'child' | 'multisite';
+  parentCompanyId?: string;
+  parentCompanyName?: string;
   franchiseeUserName?: string;
   franchiseeEmail?: string;
   userName?: string;
@@ -2170,6 +2174,10 @@ export interface CSRequest {
   requestType: CSRequestType;
   franchisee?: string;
   franchiseeName?: string;
+  isMultiCustomer?: boolean;
+  multiCustomerRole?: 'parent' | 'child' | 'multisite';
+  parentCompanyId?: string;
+  parentCompanyName?: string;
   
   // Contact details
   contactName?: string;

@@ -16,6 +16,7 @@ import {
   canAccessFinancialReporting,
   canAccessDebtManagement,
   canAccessDebtReporting,
+  canAccessMissingFuelSurcharge,
   canAccessAccountsEnquiriesReporting,
   isExcludedAccountingUser,
 } from '@/lib/lead-permissions';
@@ -106,6 +107,7 @@ export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
   ],
   debtManagement: ['admin', 'superadmin', 'super user', 'Finance', 'Debt Management', 'Finance Manager', 'Finanace Manager'],
   debtReporting: ['admin', 'superadmin', 'super user', 'Finance', 'Debt Management', 'Finance Manager', 'Finanace Manager'],
+  missingFuelSurcharge: ['admin', 'superadmin', 'Finance Manager', 'Finanace Manager'],
   accountsEnquiriesReporting: ['admin', 'superadmin', 'super user', 'Finance Manager', 'Finanace Manager', 'Customer Success', 'Marketing Manager', 'Sales Manager'],
   runSchedules: ['admin', 'superadmin', 'Operations', 'operations', 'Operations Manager', 'operations manager', 'Franchisee', 'franchisee', 'Marketing Specialist'],
   askProspectPlus: [
@@ -630,6 +632,9 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
     }
     if (feature === 'debtReporting') {
       return canAccessDebtReporting(userProfile, isSuper, userProfile.uid);
+    }
+    if (feature === 'missingFuelSurcharge') {
+      return canAccessMissingFuelSurcharge(userProfile, isSuper, userProfile.uid);
     }
     if (feature === 'accountsEnquiriesReporting') {
       return canAccessAccountsEnquiriesReporting(userProfile, isSuper);
