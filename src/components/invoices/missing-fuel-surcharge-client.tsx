@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { addMonths, format, parse, subMonths } from 'date-fns';
 import {
   AlertTriangle,
   Building2,
@@ -63,26 +64,37 @@ interface MissingFsFranchiseeGroup {
   invoices: MissingFsInvoice[];
 }
 
-interface AvailableMonthOption {
-  monthKey: string;
-  monthLabel: string;
-  isPublishedOnWebsite: boolean;
-  websiteRate: number | null;
-}
-
 interface FilterState {
   month: string;
   franchiseeId: string;
 }
 
-const INITIAL_FILTERS: FilterState = {
-  month: 'all',
-  franchiseeId: 'all',
-};
+function getDefaultBillingMonth(): string {
+  const now = new Date();
+  const targetDate = now.getDate() <= 14 ? subMonths(now, 1) : now;
+  return format(targetDate, 'yyyy-MM');
+}
+
+function formatBillingMonthLabel(yearMonth: string): string {
+  try {
+    const parsed = parse(`${yearMonth}-01`, 'yyyy-MM-dd', new Date());
+    return format(parsed, 'MMMM yyyy');
+  } catch {
+    return yearMonth;
+  }
+}
 
 export default function MissingFuelSurchargeClient() {
   const { user, userProfile } = useAuth();
   const { toast } = useToast();
+
+  const initialFilters = useMemo<FilterState>(
+    () => ({
+      month: getDefaultBillingMonth(),
+      franchiseeId: 'all',
+    }),
+    []
+  );
 
   const {
     draftFilters,
@@ -92,12 +104,14 @@ export default function MissingFuelSurchargeClient() {
     resetFilters,
     hasUnappliedFilters,
     hasActiveFilters,
-  } = useStagedFilters<FilterState>(INITIAL_FILTERS);
+  } = useStagedFilters<FilterState>(initialFilters);
 
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [franchisees, setFranchisees] = useState<MissingFsFranchiseeGroup[]>([]);
-  const [availableMonths, setAvailableMonths] = useState<AvailableMonthOption[]>([]);
+  const [websiteRates, setWebsiteRates] = useState<
+    Record<string, { monthKey: string; monthLabel: string; rate: number; isPublishedOnWebsite: boolean }>
+  >({});
   const [allFranchisees, setAllFranchisees] = useState<Array<{ id: string; name: string }>>([]);
   const [totalInvoices, setTotalInvoices] = useState<number>(0);
   const [totalReadyToRecalculate, setTotalReadyToRecalculate] = useState<number>(0);
@@ -142,7 +156,7 @@ export default function MissingFuelSurchargeClient() {
           ? data.franchisees
           : [];
         setFranchisees(groups);
-        setAvailableMonths(Array.isArray(data.availableMonths) ? data.availableMonths : []);
+        setWebsiteRates(data.websiteRates && typeof data.websiteRates === 'object' ? data.websiteRates : {});
         setAllFranchisees(Array.isArray(data.allFranchisees) ? data.allFranchisees : []);
         setTotalInvoices(Number(data.totalInvoices || 0));
         setTotalReadyToRecalculate(Number(data.totalReadyToRecalculate || 0));
@@ -175,17 +189,31 @@ export default function MissingFuelSurchargeClient() {
     fetchMissingFsData(appliedFilters);
   }, [appliedFilters, fetchMissingFsData, user?.uid, userProfile?.uid]);
 
+  // Same month options & ordering as Customer Invoicing (last 12 months + current + next month)
   const monthOptions: SearchableSelectOption[] = useMemo(() => {
-    const base: SearchableSelectOption[] = [{ value: 'all', label: 'All Billing Months' }];
-    for (const m of availableMonths) {
-      base.push({
-        value: m.monthKey,
-        label: m.monthLabel,
-        badge: m.isPublishedOnWebsite && m.websiteRate !== null ? `${m.websiteRate.toFixed(2)}% Set` : 'Not Set',
-      });
+    const now = new Date();
+    const list: Array<{ value: string; label: string }> = [];
+    for (let offset = -11; offset <= 1; offset++) {
+      const d = addMonths(now, offset);
+      list.push({ value: format(d, 'yyyy-MM'), label: format(d, 'MMMM yyyy') });
     }
-    return base;
-  }, [availableMonths]);
+    if (draftFilters.month && !list.some((m) => m.value === draftFilters.month)) {
+      list.push({ value: draftFilters.month, label: formatBillingMonthLabel(draftFilters.month) });
+    }
+    return list
+      .sort((a, b) => b.value.localeCompare(a.value))
+      .map((m) => {
+        const rateInfo = websiteRates[m.value];
+        return {
+          value: m.value,
+          label: m.label,
+          badge:
+            rateInfo?.isPublishedOnWebsite && typeof rateInfo.rate === 'number'
+              ? `${rateInfo.rate.toFixed(2)}% Set`
+              : 'Not Set',
+        };
+      });
+  }, [draftFilters.month, websiteRates]);
 
   const franchiseeOptions: SearchableSelectOption[] = useMemo(() => {
     const sorted = [...allFranchisees].sort((a, b) =>
