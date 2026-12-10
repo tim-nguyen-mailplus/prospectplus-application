@@ -15,6 +15,8 @@ export interface CompanyInvoiceSummary {
   unpaidInvoices: number;
   serviceInvoices: number;
   mpProductInvoices: number;
+  eligibleInvoiceCount: number;
+  commissionEligible: boolean;
   totalInvoicedExGst: number;
   latestServiceInvoiceExGst: number | null;
   mrrMatchStatus: MrrMatchStatus;

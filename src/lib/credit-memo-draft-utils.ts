@@ -1,5 +1,6 @@
 import type { Invoice } from '@/lib/types';
 import { getInvoiceLineItems, isFuelSurchargeLineItem } from '@/lib/utils';
+import { DEFAULT_SURCHARGES_AND_FEES } from '@/lib/surcharges-fees-types';
 import { resolveServiceCatalogItem, type ServiceCatalogItem } from '@/lib/invoice-services-catalog';
 import {
   extractMonthKeyFromDate,
@@ -125,13 +126,26 @@ export function buildCreditLineDrafts(
       catalogItems
     );
 
-    const resolvedItemId = String(
+    const rawItemId = String(
       item.itemId ||
         item.netsuiteItemId ||
         catalogMatch?.netsuiteItemId ||
         catalogMatch?.itemId ||
         ''
     ).trim();
+
+    const isFuelLine = isFuelSurchargeLineItem({
+      itemId: rawItemId,
+      itemName,
+      service: itemName,
+      code: item.itemCode || item.code,
+    });
+    const defaultFuelItemId =
+      DEFAULT_SURCHARGES_AND_FEES.find((s) => s.id === 'fuel_surcharge')?.netsuiteItemId || '10909';
+    const resolvedItemId =
+      isFuelLine && (!rawItemId || !/^\d+$/.test(rawItemId))
+        ? defaultFuelItemId
+        : rawItemId;
 
     const qtyNum = Number(item.qty ?? item.quantity ?? 1) || 0;
     const rateNum = Number(item.rate ?? item.unitPrice ?? item.itemRate ?? 0) || 0;

@@ -1,5 +1,6 @@
 import { calculateMonthlyValue } from '@/lib/mrr';
 import { resolveSpecialCustomerInfo } from '@/lib/special-customer-utils';
+import { isParentSuffixLeadOrCompany } from '@/lib/utils';
 import type {
   AmCommissionRollup,
   CommissionEventType,
@@ -26,14 +27,51 @@ export interface ScfAttributionMeta {
   isResell?: boolean;
   processCommission?: boolean;
   status?: string;
+  mode?: string;
+  type?: string;
+  scfType?: string;
+  isServiceChange?: boolean;
+  isChangeOfEntity?: boolean;
   sentAt?: any;
   acceptedAt?: any;
   signedAt?: any;
   createdAt?: any;
 }
 
+export function isSarahAuthor(nameOrEmail: unknown): boolean {
+  const s = String(nameOrEmail || '').trim().toLowerCase();
+  if (!s) return false;
+  return /\bsarah\b/i.test(s) || s.includes('sarah.hart');
+}
+
+export function isNonCommissionScf(scf: ScfAttributionMeta | undefined | null): boolean {
+  if (!scf) return false;
+  if (scf.isServiceChange === true || scf.isChangeOfEntity === true) return true;
+
+  const modeStr = [scf.mode, scf.type, scf.scfType]
+    .map((v) => String(v || '').trim().toLowerCase())
+    .join(' ');
+  if (
+    /service\s*change|change\s*of\s*service|add(?:ing)?\s*(?:new\s*)?service|change\s*of\s*entity|entity\s*change/i.test(
+      modeStr
+    )
+  ) {
+    return true;
+  }
+
+  // Exclude resells / service changes / any SCF action done by Sarah
+  if (isSarahAuthor(scf.createdByName) || isSarahAuthor(scf.createdByEmail)) {
+    return true;
+  }
+
+  return false;
+}
+
 export function isExcludedCommissionCustomer(data: Record<string, any> | undefined): boolean {
   if (!data) return false;
+  if (isParentSuffixLeadOrCompany(data)) {
+    return true;
+  }
   const special = resolveSpecialCustomerInfo(data);
   if (special.isSpecial) {
     return true;
@@ -96,7 +134,51 @@ export function isExcludedCommissionCustomer(data: Record<string, any> | undefin
     return true;
   }
 
+  // LPO (LPO+, LPO Network, LPO Opportunities)
+  const origBucket = String(data.originalBucket || '').toLowerCase().trim();
+  const initBucket = String(data.initialAppointmentBucket || '').toLowerCase().trim();
+  if (
+    data.isLpoLead === true ||
+    Boolean(data.lpoPlusStatus) ||
+    (Array.isArray(data.linkedLPOFranchisees) && data.linkedLPOFranchisees.length > 0) ||
+    aType === 'lpo' ||
+    aType === 'lpo_plus' ||
+    aType === 'lpo plus' ||
+    aType === 'lpo.plus' ||
+    bucket.startsWith('lpo') ||
+    origBucket.startsWith('lpo') ||
+    initBucket.startsWith('lpo') ||
+    source === '491777' ||
+    /\blpo\b|lpo_plus|lpo\.plus|lpo_network/i.test(source) ||
+    /\blpo\b|lpo_plus|lpo\.plus|lpo_network/i.test(campaign) ||
+    /^\[?(?:lpo|lpo\.plus|lpo\s*plus)\]?\s*[-:–—\s/]/i.test(name) ||
+    /^lpo\b/i.test(name)
+  ) {
+    return true;
+  }
+
   return false;
+}
+
+export function isProspectPlusSignup(
+  data: Record<string, any> | undefined,
+  scf?: ScfAttributionMeta | null
+): boolean {
+  if (!data) return false;
+  if (scf) return true;
+  return Boolean(
+    data.scfAcceptedAt ||
+      data.signedDate ||
+      data.dateSigned ||
+      data.wonDate ||
+      data.customerSignedDate ||
+      data.dateLocalmileAccepted ||
+      data.localMileAcceptedAt ||
+      data.convertedAt ||
+      data.tncAcceptedAt ||
+      data.termsAccepted === true ||
+      data.signedUpAccountManager
+  );
 }
 
 export function isSignedCommissionCompany(data: Record<string, any> | undefined): boolean {
@@ -234,9 +316,10 @@ export function resolveSignupAccountManager(
   const currentAm = String(companyData.accountManagerAssigned || '').trim();
   const salesRep = String(companyData.salesRepAssigned || '').trim();
   const leadAm = String(leadData?.accountManagerAssigned || '').trim();
-  const scfAuthor = String(scf?.createdByName || scf?.createdByEmail || '').trim();
-  const isResell = Boolean(scf?.isResell);
-  const processResellCommission = Boolean(scf?.processCommission);
+  const scfAuthorRaw = String(scf?.createdByName || scf?.createdByEmail || '').trim();
+  const scfAuthor = isSarahAuthor(scfAuthorRaw) ? '' : scfAuthorRaw;
+  const isResell = Boolean(scf?.isResell) && !isNonCommissionScf(scf);
+  const processResellCommission = Boolean(scf?.processCommission) && !isNonCommissionScf(scf);
 
   const quoteSentBy = scfAuthor || salesRep || '';
   const resellBy = isResell ? scfAuthor : '';
@@ -340,6 +423,15 @@ function parseInvoiceExGst(inv: RawInvoiceMeta): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+export function getNextMonthYm(ym: string | null): string | null {
+  if (!ym || !/^\d{4}-\d{2}$/.test(ym)) return null;
+  const [year, month] = ym.split('-').map(Number);
+  if (month === 12) {
+    return `${year + 1}-01`;
+  }
+  return `${year}-${String(month + 1).padStart(2, '0')}`;
+}
+
 export function summarizeCompanyInvoices(
   rawInvoices: RawInvoiceMeta[] | undefined,
   signedDateIso: string | null,
@@ -352,6 +444,8 @@ export function summarizeCompanyInvoices(
       unpaidInvoices: 0,
       serviceInvoices: 0,
       mpProductInvoices: 0,
+      eligibleInvoiceCount: 0,
+      commissionEligible: false,
       totalInvoicedExGst: 0,
       latestServiceInvoiceExGst: null,
       mrrMatchStatus: 'no_invoices',
@@ -360,6 +454,8 @@ export function summarizeCompanyInvoices(
   }
 
   const signupYmd = signedDateIso ? signedDateIso.slice(0, 10) : null;
+  const signupMonth = signedDateIso ? signedDateIso.slice(0, 7) : null;
+  const nextMonth = getNextMonthYm(signupMonth);
   const todayYmd = new Date().toISOString().slice(0, 10);
 
   let totalInvoices = 0;
@@ -367,6 +463,7 @@ export function summarizeCompanyInvoices(
   let unpaidInvoices = 0;
   let serviceInvoices = 0;
   let mpProductInvoices = 0;
+  let eligibleInvoiceCount = 0;
   let totalInvoicedExGst = 0;
   let latestServiceDate = '';
   let latestServiceInvoiceExGst: number | null = null;
@@ -381,6 +478,15 @@ export function summarizeCompanyInvoices(
     if (invYmd) {
       if (signupYmd && invYmd < signupYmd) continue;
       if (invYmd > todayYmd) continue;
+    }
+
+    const invMonth =
+      (inv.billingMonth && /^\d{4}-\d{2}$/.test(String(inv.billingMonth).trim())
+        ? String(inv.billingMonth).trim()
+        : null) || (invYmd ? invYmd.slice(0, 7) : null);
+
+    if (signupMonth && invMonth && (invMonth === signupMonth || invMonth === nextMonth)) {
+      eligibleInvoiceCount += 1;
     }
 
     totalInvoices += 1;
@@ -427,6 +533,8 @@ export function summarizeCompanyInvoices(
     unpaidInvoices,
     serviceInvoices,
     mpProductInvoices,
+    eligibleInvoiceCount,
+    commissionEligible: eligibleInvoiceCount > 0,
     totalInvoicedExGst: Number(totalInvoicedExGst.toFixed(2)),
     latestServiceInvoiceExGst,
     mrrMatchStatus,
@@ -557,6 +665,7 @@ export function buildCommissionCsv(records: SalesCommissionRecord[]): string {
     'Invoices Unpaid',
     'Service Invoices',
     'MP Product Invoices',
+    'Commission Eligible (Same/Next Mo)',
     'MRR Match Status',
     'Lead Source',
   ];
@@ -587,6 +696,7 @@ export function buildCommissionCsv(records: SalesCommissionRecord[]): string {
     r.invoiceSummary.unpaidInvoices,
     r.invoiceSummary.serviceInvoices,
     r.invoiceSummary.mpProductInvoices,
+    r.invoiceSummary.commissionEligible ? 'Yes' : 'No',
     r.invoiceSummary.mrrMatchStatus,
     r.customerSource,
   ]);

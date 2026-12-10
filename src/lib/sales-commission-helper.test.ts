@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import {
   buildCommissionCsv,
   buildSalesCommissionRecord,
+  isNonCommissionScf,
+  isProspectPlusSignup,
   isSignedCommissionCompany,
   resolveSignupAccountManager,
   summarizeCommissionRecords,
@@ -20,6 +22,15 @@ function runTests() {
   assert.equal(isSignedCommissionCompany({ customerStatus: 'Signed', bucket: 'iron_mountain' }), false);
   assert.equal(isSignedCommissionCompany({ customerStatus: 'Signed', accountType: 'NeoPost' }), false);
   assert.equal(isSignedCommissionCompany({ customerStatus: 'Signed', companyName: 'NeoPost - Melbourne' }), false);
+  assert.equal(isSignedCommissionCompany({ customerStatus: 'Signed', bucket: 'lpo_network' }), false);
+  assert.equal(isSignedCommissionCompany({ customerStatus: 'Signed', originalBucket: 'lpo_plus' }), false);
+  assert.equal(isSignedCommissionCompany({ customerStatus: 'Signed', companyName: 'LPO - Blacktown City Council' }), false);
+  assert.equal(isSignedCommissionCompany({ customerStatus: 'Signed', isLpoLead: true }), false);
+  assert.equal(isSignedCommissionCompany({ customerStatus: 'Signed', companyName: 'I-Med Radiology - Parent' }), false);
+
+  assert.equal(isProspectPlusSignup({ customerStatus: 'Signed' }, null), false);
+  assert.equal(isProspectPlusSignup({ customerStatus: 'Signed', scfAcceptedAt: '2026-10-01T00:00:00.000Z' }, null), true);
+  assert.equal(isProspectPlusSignup({ customerStatus: 'Signed' }, { createdByName: 'Lee Russell' }), true);
 
   // 2. Discrepancy detection when company AM differs from lead/salesRep AM
   const disc = resolveSignupAccountManager(
@@ -84,7 +95,33 @@ function runTests() {
   assert.equal(rec.invoiceSummary.unpaidInvoices, 1);
   assert.equal(rec.invoiceSummary.serviceInvoices, 1);
   assert.equal(rec.invoiceSummary.mpProductInvoices, 1);
+  assert.equal(rec.invoiceSummary.eligibleInvoiceCount, 2);
+  assert.equal(rec.invoiceSummary.commissionEligible, true);
   assert.equal(rec.invoiceSummary.mrrMatchStatus, 'matched');
+
+  // 4b. Invoice 2+ months after signup -> not commission eligible
+  const lateInvRec = buildSalesCommissionRecord(
+    '2056369',
+    {
+      entityId: '71233327',
+      companyName: 'Late Invoice Co',
+      customerStatus: 'Signed',
+      signedDate: '2026-09-10T00:00:00.000Z',
+      accountManagerAssigned: 'Lee Russell',
+      services: [{ name: 'Daily Mail Pickup', rate: 15, frequency: ['Mon'] }],
+    },
+    null,
+    null,
+    [{ invoiceType: 'Service', isPaid: true, subtotalExGst: 64.95, invoiceDate: '2026-11-15' }]
+  );
+  assert.equal(lateInvRec.invoiceSummary.totalInvoices, 1);
+  assert.equal(lateInvRec.invoiceSummary.eligibleInvoiceCount, 0);
+  assert.equal(lateInvRec.invoiceSummary.commissionEligible, false);
+
+  assert.equal(isNonCommissionScf({ createdByName: 'Sarah Hart', isResell: true }), true);
+  assert.equal(isNonCommissionScf({ mode: 'Service Change', createdByName: 'Lee Russell' }), true);
+  assert.equal(isNonCommissionScf({ isChangeOfEntity: true, createdByName: 'Lee Russell' }), true);
+  assert.equal(isNonCommissionScf({ createdByName: 'Lee Russell', isResell: true }), false);
 
   // 5. Quote Sent By & Resell attribution
   const resellRec = buildSalesCommissionRecord(

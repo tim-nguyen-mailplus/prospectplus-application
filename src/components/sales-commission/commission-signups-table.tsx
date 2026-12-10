@@ -4,6 +4,8 @@ import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   ArrowUpDown,
   Check,
   CheckCircle2,
@@ -27,7 +29,12 @@ import type { SalesCommissionRecord } from '@/lib/sales-commission-types';
 import { ServiceBreakdownPopover } from '@/components/sales-commission/service-breakdown-popover';
 import { cn } from '@/lib/utils';
 
-type SortField = 'signedDate' | 'quoteSentDate' | 'companyName' | 'signedUpAccountManager' | 'mrr';
+type SortField =
+  | 'signedDate'
+  | 'companyName'
+  | 'currentAccountManager'
+  | 'signedUpAccountManager'
+  | 'mrr';
 type SortDir = 'asc' | 'desc';
 
 interface CommissionSignupsTableProps {
@@ -77,11 +84,13 @@ export function CommissionSignupsTable({
         case 'signedDate':
           cmp = (a.signedDate || '').localeCompare(b.signedDate || '');
           break;
-        case 'quoteSentDate':
-          cmp = (a.quoteSentDate || '').localeCompare(b.quoteSentDate || '');
-          break;
         case 'companyName':
           cmp = a.companyName.localeCompare(b.companyName, undefined, { sensitivity: 'base' });
+          break;
+        case 'currentAccountManager':
+          cmp = a.currentAccountManager.localeCompare(b.currentAccountManager, undefined, {
+            sensitivity: 'base',
+          });
           break;
         case 'signedUpAccountManager':
           cmp = a.signedUpAccountManager.localeCompare(b.signedUpAccountManager, undefined, {
@@ -96,6 +105,11 @@ export function CommissionSignupsTable({
     });
     return copy;
   }, [records, sortField, sortDir]);
+
+  const totalMrr = useMemo(
+    () => sortedRecords.reduce((sum, r) => sum + r.mrr, 0),
+    [sortedRecords]
+  );
 
   const toggleSort = (field: SortField) => {
     if (sortField === field) {
@@ -117,31 +131,38 @@ export function CommissionSignupsTable({
     }
   };
 
-  const renderSortHeader = (label: string, field: SortField, alignRight = false) => (
-    <button
-      type="button"
-      onClick={() => toggleSort(field)}
-      className={cn(
-        'inline-flex items-center gap-1 font-semibold text-xs text-slate-700 hover:text-[#095c7b] transition-colors',
-        alignRight && 'ml-auto'
-      )}
-    >
-      <span>{label}</span>
-      <ArrowUpDown
+  const renderSortHeader = (label: string, field: SortField, alignRight = false) => {
+    const isActive = sortField === field;
+    return (
+      <button
+        type="button"
+        onClick={() => toggleSort(field)}
         className={cn(
-          'h-3.5 w-3.5',
-          sortField === field ? 'text-[#095c7b]' : 'text-slate-400'
+          'inline-flex items-center gap-1 font-semibold text-[11px] uppercase tracking-wider text-slate-500 hover:text-[#095c7b] transition-colors whitespace-nowrap',
+          isActive && 'text-[#095c7b]',
+          alignRight && 'ml-auto'
         )}
-      />
-    </button>
-  );
+      >
+        <span>{label}</span>
+        {isActive ? (
+          sortDir === 'asc' ? (
+            <ArrowUp className="h-3 w-3 text-[#095c7b]" />
+          ) : (
+            <ArrowDown className="h-3 w-3 text-[#095c7b]" />
+          )
+        ) : (
+          <ArrowUpDown className="h-3 w-3 text-slate-400" />
+        )}
+      </button>
+    );
+  };
 
   if (isLoading) {
     return (
       <div className="bg-white rounded-xl border border-slate-200/80 shadow-sm overflow-hidden">
         <div className="p-4 space-y-3">
           {Array.from({ length: 8 }).map((_, idx) => (
-            <div key={idx} className="h-11 rounded-lg bg-slate-100 animate-pulse" />
+            <div key={idx} className="h-12 rounded-lg bg-slate-100 animate-pulse" />
           ))}
         </div>
       </div>
@@ -150,12 +171,12 @@ export function CommissionSignupsTable({
 
   if (sortedRecords.length === 0) {
     return (
-      <div className="bg-white rounded-xl border border-slate-200/80 shadow-sm p-10 text-center">
+      <div className="bg-white rounded-xl border border-slate-200/80 shadow-sm p-12 text-center">
         <p className="text-sm font-semibold text-slate-800">
           No signed companies match these filters
         </p>
         <p className="text-xs text-slate-500 mt-1">
-          Try clearing the month, account manager, or customer name search to view all signups.
+          Try clearing the period, account manager, or customer name search to view all signups.
         </p>
         <Button
           type="button"
@@ -174,41 +195,43 @@ export function CommissionSignupsTable({
     <div className="bg-white rounded-xl border border-slate-200/80 shadow-sm overflow-hidden">
       <div className="overflow-x-auto">
         <Table>
-          <TableHeader className="bg-slate-50/90 border-b border-slate-200">
-            <TableRow>
-              <TableHead className="min-w-[240px]">
+          <TableHeader className="bg-slate-50/95 border-b border-slate-200">
+            <TableRow className="hover:bg-transparent">
+              <TableHead className="min-w-[230px] py-3">
                 {renderSortHeader('Customer', 'companyName')}
               </TableHead>
-              <TableHead className="w-[115px]">
-                <span className="font-semibold text-xs text-slate-700">Status</span>
+              <TableHead className="w-[125px] py-3">
+                <span className="font-semibold text-[11px] uppercase tracking-wider text-slate-500">
+                  Status
+                </span>
               </TableHead>
-              <TableHead className="w-[125px]">
-                {renderSortHeader('Signed Date', 'signedDate')}
+              <TableHead className="min-w-[165px] py-3">
+                {renderSortHeader('Current AM', 'currentAccountManager')}
               </TableHead>
-              <TableHead className="min-w-[165px]">
-                {renderSortHeader('Quote Sent', 'quoteSentDate')}
+              <TableHead className="min-w-[190px] py-3">
+                {renderSortHeader('Signed Up', 'signedDate')}
               </TableHead>
-              <TableHead className="min-w-[230px]">
-                {renderSortHeader('Commission Owner (Quote / Signup / Resell)', 'signedUpAccountManager')}
+              <TableHead className="min-w-[230px] py-3">
+                <span className="font-semibold text-[11px] uppercase tracking-wider text-slate-500">
+                  Services
+                </span>
               </TableHead>
-              <TableHead className="min-w-[260px]">
-                <span className="font-semibold text-xs text-slate-700">Services Signed Up</span>
-              </TableHead>
-              <TableHead className="w-[130px] text-right">
+              <TableHead className="w-[120px] py-3 text-right">
                 {renderSortHeader('MRR (Ex-GST)', 'mrr', true)}
               </TableHead>
-              <TableHead className="min-w-[205px]">
-                <span className="font-semibold text-xs text-slate-700">Invoices & MRR Check</span>
+              <TableHead className="min-w-[185px] py-3">
+                <span className="font-semibold text-[11px] uppercase tracking-wider text-slate-500">
+                  Invoices & MRR
+                </span>
               </TableHead>
-              <TableHead className="min-w-[150px]">
-                <span className="font-semibold text-xs text-slate-700">Lead Source</span>
-              </TableHead>
-              <TableHead className="w-[120px] text-right">
-                <span className="font-semibold text-xs text-slate-700">Audit</span>
+              <TableHead className="w-[105px] py-3 text-right">
+                <span className="font-semibold text-[11px] uppercase tracking-wider text-slate-500">
+                  Audit
+                </span>
               </TableHead>
             </TableRow>
           </TableHeader>
-          <TableBody>
+          <TableBody className="divide-y divide-slate-100">
             {sortedRecords.map((row) => {
               const amChoices = Array.from(
                 new Set(
@@ -216,94 +239,101 @@ export function CommissionSignupsTable({
                     ...accountManagerOptions,
                     row.signedUpAccountManager,
                     row.currentAccountManager,
+                    row.quoteSentBy,
+                    row.resellBy,
                     row.salesRepAssigned,
                     row.leadAccountManager,
                   ].filter((v) => v && v !== 'Unassigned')
                 )
               ).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
 
+              const isUnassignedCurrent =
+                !row.currentAccountManager || row.currentAccountManager === 'Unassigned';
+
               return (
                 <TableRow
                   key={row.companyId}
-                  className={cn(
-                    'hover:bg-slate-50/80 transition-colors',
-                    row.hasAmDiscrepancy && 'bg-amber-50/35'
-                  )}
+                  className="bg-white hover:bg-slate-50/75 transition-colors"
                 >
-                  <TableCell className="align-top py-3">
-                    <div className="flex items-start gap-2">
-                      <div className="min-w-0">
-                        <Link
-                          href={`/companies/${row.companyId}`}
-                          className="font-semibold text-sm text-[#095c7b] hover:underline inline-flex items-center gap-1"
-                        >
-                          <span className="truncate max-w-[230px]">{row.companyName}</span>
-                          <ExternalLink className="h-3 w-3 shrink-0 opacity-70" />
-                        </Link>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
-                          <span className="font-mono bg-slate-100 px-1.5 py-0.5 rounded text-slate-700">
-                            {row.entityId}
-                          </span>
-                          {row.franchisee && (
-                            <span>
-                              {row.franchisee}
-                              {row.state ? ` · ${row.state}` : ''}
-                            </span>
-                          )}
-                        </div>
-                      </div>
+                  {/* 1. Customer */}
+                  <TableCell className="align-top py-3.5">
+                    <Link
+                      href={`/companies/${row.companyId}`}
+                      className="font-semibold text-sm text-[#095c7b] hover:underline inline-flex items-center gap-1 leading-snug"
+                    >
+                      <span className="truncate max-w-[220px]" title={row.companyName}>
+                        {row.companyName}
+                      </span>
+                      <ExternalLink className="h-3 w-3 shrink-0 opacity-60" />
+                    </Link>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                      <span className="font-mono bg-slate-100 px-1.5 py-0.5 rounded text-slate-700">
+                        {row.entityId}
+                      </span>
+                      {row.franchisee && (
+                        <span className="truncate max-w-[140px]">
+                          {row.franchisee}
+                          {row.state ? ` · ${row.state}` : ''}
+                        </span>
+                      )}
                     </div>
                   </TableCell>
 
-                  <TableCell className="align-top py-3">
-                    <Badge
-                      variant="outline"
-                      className={cn(
-                        'text-[11px] font-medium whitespace-nowrap',
-                        row.customerStatus.toLowerCase().includes('trial')
-                          ? 'bg-amber-50 text-amber-800 border-amber-200'
-                          : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                      )}
-                    >
-                      {row.customerStatus}
-                    </Badge>
-                  </TableCell>
-
-                  <TableCell className="align-top py-3 text-xs text-slate-700 tabular-nums whitespace-nowrap">
-                    <div>{formatDisplayDate(row.signedDate)}</div>
-                    <div className="mt-1 flex items-center gap-1">
+                  {/* 2. Status & Event Type */}
+                  <TableCell className="align-top py-3.5">
+                    <div className="flex flex-col items-start gap-1">
                       <Badge
                         variant="outline"
                         className={cn(
-                          'text-[10px] px-1.5 py-0',
-                          row.eventType === 'resell'
-                            ? 'bg-sky-50 text-[#095c7b] border-sky-200'
-                            : 'bg-slate-50 text-slate-600 border-slate-200'
+                          'text-[11px] font-medium whitespace-nowrap',
+                          row.customerStatus.toLowerCase().includes('trial')
+                            ? 'bg-amber-50 text-amber-800 border-amber-200'
+                            : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        )}
+                      >
+                        {row.customerStatus}
+                      </Badge>
+                      <span
+                        className={cn(
+                          'text-[11px] font-medium',
+                          row.eventType === 'resell' ? 'text-[#095c7b]' : 'text-slate-500'
                         )}
                       >
                         {row.eventType === 'resell' ? 'Resell' : 'New Signup'}
-                      </Badge>
+                      </span>
                     </div>
                   </TableCell>
 
-                  <TableCell className="align-top py-3 text-xs text-slate-700">
-                    <div className="tabular-nums font-medium text-slate-800 whitespace-nowrap">
-                      {formatDisplayDate(row.quoteSentDate)}
+                  {/* 3. Current AM (primary prominence) */}
+                  <TableCell className="align-top py-3.5">
+                    <div
+                      className={cn(
+                        'text-sm font-semibold leading-snug',
+                        isUnassignedCurrent ? 'text-slate-400 italic font-normal' : 'text-slate-900'
+                      )}
+                    >
+                      {row.currentAccountManager}
                     </div>
-                    <div className="mt-0.5 text-[11px] text-slate-500 truncate max-w-[160px]">
-                      {row.quoteSentBy ? `By ${row.quoteSentBy}` : '—'}
+                    <div className="mt-0.5 text-[11px] text-slate-500 truncate max-w-[155px]">
+                      {row.customerSource || 'Direct / Unspecified'}
                     </div>
                   </TableCell>
 
-                  <TableCell className="align-top py-3">
+                  {/* 4. Signed Up (Who & When + Audit badge) */}
+                  <TableCell
+                    className={cn(
+                      'align-top py-3.5',
+                      row.hasAmDiscrepancy && 'bg-amber-50/45'
+                    )}
+                  >
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="font-semibold text-sm text-slate-900">
+                      <span className="text-sm font-semibold text-slate-900 leading-snug">
                         {row.signedUpAccountManager}
                       </span>
                       {row.isAmLocked ? (
                         <Badge
                           variant="outline"
-                          className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px] px-1.5 py-0 gap-1"
+                          className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px] px-1.5 py-0 gap-0.5"
                         >
                           <Lock className="h-2.5 w-2.5" />
                           Locked
@@ -311,46 +341,25 @@ export function CommissionSignupsTable({
                       ) : row.hasAmDiscrepancy ? (
                         <Badge
                           variant="outline"
-                          className="bg-amber-50 text-amber-800 border-amber-200 text-[10px] px-1.5 py-0 gap-1"
+                          className="bg-amber-100/80 text-amber-900 border-amber-300 text-[10px] px-1.5 py-0 gap-0.5"
                         >
                           <AlertTriangle className="h-2.5 w-2.5" />
                           Differs
                         </Badge>
                       ) : (
-                        <Badge
-                          variant="outline"
-                          className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px] px-1.5 py-0 gap-1"
-                        >
-                          <CheckCircle2 className="h-2.5 w-2.5" />
-                          Match
-                        </Badge>
+                        <CheckCircle2
+                          className="h-3.5 w-3.5 text-emerald-600 shrink-0"
+                          aria-label="Matches current AM"
+                        />
                       )}
                     </div>
-                    {(row.quoteSentBy || row.resellBy) && (
-                      <div className="mt-1 text-[11px] text-slate-600 space-x-2">
-                        {row.quoteSentBy && (
-                          <span>
-                            Quote: <span className="font-medium text-slate-800">{row.quoteSentBy}</span>
-                          </span>
-                        )}
-                        {row.resellBy && (
-                          <span>
-                            · Resell: <span className="font-medium text-[#095c7b]">{row.resellBy}</span>
-                          </span>
-                        )}
-                      </div>
-                    )}
-                    {row.hasAmDiscrepancy && (
-                      <div className="mt-0.5 text-[11px] text-amber-800">
-                        Current AM: <span className="font-medium">{row.currentAccountManager}</span>
-                        {row.leadAccountManager && row.leadAccountManager !== row.currentAccountManager
-                          ? ` · Lead: ${row.leadAccountManager}`
-                          : ''}
-                      </div>
-                    )}
+                    <div className="mt-0.5 text-[11px] text-slate-500 tabular-nums whitespace-nowrap">
+                      {formatDisplayDate(row.signedDate)}
+                    </div>
                   </TableCell>
 
-                  <TableCell className="align-top py-3">
+                  {/* 6. Services */}
+                  <TableCell className="align-top py-3.5">
                     <ServiceBreakdownPopover
                       companyName={row.companyName}
                       services={row.services}
@@ -358,32 +367,57 @@ export function CommissionSignupsTable({
                     />
                   </TableCell>
 
-                  <TableCell className="align-top py-3 text-right font-semibold text-sm text-slate-900 tabular-nums whitespace-nowrap">
+                  {/* 7. MRR */}
+                  <TableCell className="align-top py-3.5 text-right font-bold text-sm text-slate-900 tabular-nums whitespace-nowrap">
                     {currencyFmt.format(row.mrr)}
                   </TableCell>
 
-                  <TableCell className="align-top py-3 text-xs">
+                  {/* 8. Invoices & MRR Check */}
+                  <TableCell className="align-top py-3.5 text-xs">
                     {row.invoiceSummary.totalInvoices === 0 ? (
-                      <div className="text-slate-400 italic">No invoices raised</div>
+                      <div className="space-y-1">
+                        <span className="text-[11px] text-slate-400 italic block">No invoices raised</span>
+                        <Badge
+                          variant="outline"
+                          className="bg-slate-50 text-slate-500 border-slate-200 text-[10px] px-1.5 py-0"
+                        >
+                          Not Eligible
+                        </Badge>
+                      </div>
                     ) : (
                       <div className="space-y-1">
-                        <div className="flex items-center gap-1.5 flex-wrap tabular-nums">
+                        <div className="flex items-center gap-1 flex-wrap tabular-nums text-[12px]">
                           <span className="font-semibold text-slate-800">
                             {row.invoiceSummary.totalInvoices} raised
                           </span>
+                          <span className="text-slate-300">·</span>
                           <span className="text-emerald-700 font-medium">
-                            · {row.invoiceSummary.paidInvoices} paid
+                            {row.invoiceSummary.paidInvoices} paid
                           </span>
                           {row.invoiceSummary.unpaidInvoices > 0 && (
-                            <span className="text-amber-700 font-medium">
-                              / {row.invoiceSummary.unpaidInvoices} unpaid
-                            </span>
+                            <>
+                              <span className="text-slate-300">/</span>
+                              <span className="text-amber-700 font-medium">
+                                {row.invoiceSummary.unpaidInvoices} unpaid
+                              </span>
+                            </>
                           )}
                         </div>
-                        <div className="text-[11px] text-slate-500 tabular-nums">
-                          Svc: {row.invoiceSummary.serviceInvoices} · MP Prod: {row.invoiceSummary.mpProductInvoices}
-                        </div>
-                        <div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[11px] text-slate-500 tabular-nums">
+                            Svc {row.invoiceSummary.serviceInvoices} · MP {row.invoiceSummary.mpProductInvoices}
+                          </span>
+                          <Badge
+                            variant="outline"
+                            className={cn(
+                              'text-[10px] px-1.5 py-0',
+                              row.invoiceSummary.commissionEligible
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-slate-50 text-slate-500 border-slate-200'
+                            )}
+                          >
+                            {row.invoiceSummary.commissionEligible ? 'Eligible' : 'Not Eligible'}
+                          </Badge>
                           {row.invoiceSummary.mrrMatchStatus === 'matched' ? (
                             <Badge
                               variant="outline"
@@ -405,11 +439,8 @@ export function CommissionSignupsTable({
                     )}
                   </TableCell>
 
-                  <TableCell className="align-top py-3 text-xs text-slate-600">
-                    {row.customerSource || '—'}
-                  </TableCell>
-
-                  <TableCell className="align-top py-3 text-right">
+                  {/* 9. Audit Action */}
+                  <TableCell className="align-top py-3.5 text-right">
                     <Popover
                       open={editingCompanyId === row.companyId}
                       onOpenChange={(open) => {
@@ -431,15 +462,16 @@ export function CommissionSignupsTable({
                             row.hasAmDiscrepancy && 'bg-[#095c7b] hover:bg-[#07475f] text-white'
                           )}
                         >
-                          {row.isAmLocked ? 'Change' : 'Confirm AM'}
+                          {row.isAmLocked ? 'Change' : 'Confirm'}
                         </Button>
                       </PopoverTrigger>
                       <PopoverContent align="end" className="w-72 p-3 bg-white">
                         <div className="text-xs font-semibold text-slate-900 mb-1">
-                          Lock Signup Account Manager
+                          Lock Commission Attribution
                         </div>
                         <p className="text-[11px] text-slate-500 mb-2.5">
-                          Confirm who signed up <span className="font-medium text-slate-700">{row.companyName}</span> for commission attribution.
+                          Confirm who gets commission for{' '}
+                          <span className="font-medium text-slate-700">{row.companyName}</span>.
                         </p>
                         <SearchableSelect
                           value={selectedAm}
@@ -482,6 +514,18 @@ export function CommissionSignupsTable({
             })}
           </TableBody>
         </Table>
+      </div>
+
+      {/* Table Footer Summary */}
+      <div className="bg-slate-50/90 border-t border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+        <span className="tabular-nums">
+          Showing <span className="font-semibold text-slate-900">{sortedRecords.length}</span>{' '}
+          {sortedRecords.length === 1 ? 'company' : 'companies'}
+        </span>
+        <span className="tabular-nums">
+          Total MRR (Ex-GST):{' '}
+          <span className="font-bold text-[#095c7b]">{currencyFmt.format(totalMrr)}</span>
+        </span>
       </div>
     </div>
   );

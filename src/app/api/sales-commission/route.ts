@@ -5,6 +5,9 @@ import { adminApp } from '@/lib/firebase-admin';
 import type { UserProfile } from '@/lib/types';
 import {
   buildSalesCommissionRecord,
+  isNonCommissionScf,
+  isProspectPlusSignup,
+  isSarahAuthor,
   isSignedCommissionCompany,
   summarizeCommissionRecords,
   toIsoDateString,
@@ -103,7 +106,13 @@ export async function GET(request: Request) {
 
   try {
     const { searchParams } = new URL(request.url);
-    const monthFilter = (searchParams.get('month') || 'all').trim();
+    const monthsParam = (searchParams.get('months') || '').trim();
+    const monthSingleParam = (searchParams.get('month') || '').trim();
+    const selectedMonths = monthsParam
+      ? monthsParam.split(',').map((s) => s.trim()).filter(Boolean)
+      : monthSingleParam && monthSingleParam !== 'all'
+        ? [monthSingleParam]
+        : [];
     const startDateFilter = (searchParams.get('startDate') || '').trim();
     const endDateFilter = (searchParams.get('endDate') || '').trim();
     const amListParam = (searchParams.get('accountManagers') || '').trim();
@@ -115,6 +124,14 @@ export async function GET(request: Request) {
         : [];
     const customerFilter = (searchParams.get('customer') || '').trim().toLowerCase();
     const discrepanciesOnly = searchParams.get('discrepanciesOnly') === 'true';
+    const eventTypesParam = (searchParams.get('eventTypes') || searchParams.get('eventType') || '').trim();
+    const selectedEventTypes = eventTypesParam && eventTypesParam !== 'all'
+      ? eventTypesParam.split(',').map((s) => s.trim()).filter(Boolean)
+      : [];
+    const eligibilitiesParam = (searchParams.get('eligibilities') || searchParams.get('eligibility') || '').trim();
+    const selectedEligibilities = eligibilitiesParam && eligibilitiesParam !== 'all'
+      ? eligibilitiesParam.split(',').map((s) => s.trim()).filter(Boolean)
+      : [];
 
     const db = getFirestore(adminApp);
 
@@ -143,6 +160,8 @@ export async function GET(request: Request) {
         'dateLocalmileAccepted',
         'localMileAcceptedAt',
         'convertedAt',
+        'tncAcceptedAt',
+        'termsAccepted',
         'createdAt',
         'dateLeadEntered',
         'quoteSentAt',
@@ -162,6 +181,11 @@ export async function GET(request: Request) {
         'linkedSpecialAccountName',
         'bucket',
         'leadBucket',
+        'originalBucket',
+        'initialAppointmentBucket',
+        'isLpoLead',
+        'lpoPlusStatus',
+        'linkedLPOFranchisees',
         'campaign',
         'campaignName'
       )
@@ -202,7 +226,22 @@ export async function GET(request: Request) {
           const acceptedStatuses = new Set(['accepted', 'signed', 'quote accepted']);
           const scfSnap = await db
             .collectionGroup('scfs')
-            .select('createdByName', 'createdByEmail', 'isResell', 'processCommission', 'status', 'sentAt', 'acceptedAt', 'signedAt', 'createdAt')
+            .select(
+              'createdByName',
+              'createdByEmail',
+              'isResell',
+              'processCommission',
+              'status',
+              'mode',
+              'type',
+              'scfType',
+              'isServiceChange',
+              'isChangeOfEntity',
+              'sentAt',
+              'acceptedAt',
+              'signedAt',
+              'createdAt'
+            )
             .get();
 
           for (const scfDoc of scfSnap.docs) {
@@ -211,6 +250,7 @@ export async function GET(request: Request) {
             const d = scfDoc.data() as ScfAttributionMeta;
             const st = String(d.status || '').trim().toLowerCase();
             if (!acceptedStatuses.has(st) && !d.acceptedAt && !d.signedAt) continue;
+            if (isNonCommissionScf(d)) continue;
             const existing = scfByEntityId.get(parentId);
             const newTs = toIsoDateString(d.acceptedAt || d.signedAt || d.createdAt) || '';
             const oldTs = existing ? toIsoDateString(existing.acceptedAt || existing.signedAt || existing.createdAt) || '' : '';
@@ -261,15 +301,18 @@ export async function GET(request: Request) {
       })(),
     ]);
 
-    const allRecords: SalesCommissionRecord[] = signedDocs.map((doc) =>
-      buildSalesCommissionRecord(
-        doc.id,
-        doc.data(),
-        leadDataById.get(doc.id),
-        scfByEntityId.get(doc.id),
-        invoicesByCompanyId.get(doc.id)
+    const allRecords: SalesCommissionRecord[] = signedDocs
+      .filter((doc) => isProspectPlusSignup(doc.data(), scfByEntityId.get(doc.id)))
+      .map((doc) =>
+        buildSalesCommissionRecord(
+          doc.id,
+          doc.data(),
+          leadDataById.get(doc.id),
+          scfByEntityId.get(doc.id),
+          invoicesByCompanyId.get(doc.id)
+        )
       )
-    );
+      .filter((r) => !isSarahAuthor(r.signedUpAccountManager) && !isSarahAuthor(r.resellBy));
 
     // Sort newest signedDate first, then companyName
     allRecords.sort((a, b) => {
@@ -291,7 +334,7 @@ export async function GET(request: Request) {
         r.salesRepAssigned,
         r.currentAccountManager,
       ]) {
-        if (candidate && candidate !== 'Unassigned') {
+        if (candidate && candidate !== 'Unassigned' && !isSarahAuthor(candidate)) {
           amSet.add(candidate);
         }
       }
@@ -320,27 +363,48 @@ export async function GET(request: Request) {
       console.warn('Users lookup failed in /api/sales-commission:', usersErr);
     }
 
-    const months = Array.from(monthSet).sort((a, b) => a.localeCompare(b));
+    const months = Array.from(monthSet).sort((a, b) => b.localeCompare(a));
     const accountManagers = Array.from(amSet).sort((a, b) =>
       a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
     );
 
     // Apply user filters
     const selectedAmSet = new Set(selectedAms);
+    const hasCustomRange = selectedMonths.includes('custom');
+    const selectedMonthSet = new Set(selectedMonths.filter((m) => m !== 'custom'));
+    const selectedEventTypeSet = new Set(selectedEventTypes);
+    const selectedEligibilitySet = new Set(selectedEligibilities);
+
     const filteredRecords = allRecords.filter((r) => {
-      if (monthFilter === 'custom') {
-        const ymd = r.signedDate ? r.signedDate.slice(0, 10) : '';
-        if (!ymd) return false;
-        if (startDateFilter && ymd < startDateFilter) return false;
-        if (endDateFilter && ymd > endDateFilter) return false;
-      } else if (monthFilter && monthFilter !== 'all' && r.signedMonth !== monthFilter) {
-        return false;
+      if (selectedMonthSet.size > 0 || hasCustomRange) {
+        const matchesMonth = Boolean(r.signedMonth && selectedMonthSet.has(r.signedMonth));
+        let matchesCustom = false;
+        if (hasCustomRange) {
+          const ymd = r.signedDate ? r.signedDate.slice(0, 10) : '';
+          if (ymd) {
+            const afterStart = !startDateFilter || ymd >= startDateFilter;
+            const beforeEnd = !endDateFilter || ymd <= endDateFilter;
+            matchesCustom = afterStart && beforeEnd;
+          }
+        }
+        if (!matchesMonth && !matchesCustom) {
+          return false;
+        }
       }
       if (selectedAmSet.size > 0 && !selectedAmSet.has(r.signedUpAccountManager)) {
         return false;
       }
       if (discrepanciesOnly && !r.hasAmDiscrepancy) {
         return false;
+      }
+      if (selectedEventTypeSet.size > 0 && !selectedEventTypeSet.has(r.eventType)) {
+        return false;
+      }
+      if (selectedEligibilitySet.size > 0) {
+        const eligKey = r.invoiceSummary.commissionEligible ? 'eligible' : 'ineligible';
+        if (!selectedEligibilitySet.has(eligKey)) {
+          return false;
+        }
       }
       if (customerFilter) {
         const matchesName = r.companyName.toLowerCase().includes(customerFilter);
