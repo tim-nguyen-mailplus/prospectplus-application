@@ -233,11 +233,14 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
             if (ctxData?.success) {
               if (ctxData.isMultiCustomer) {
                 item.isMultiCustomer = true;
-                if (ctxData.multiCustomerRole) item.multiCustomerRole = ctxData.multiCustomerRole;
-                if (ctxData.parentCompanyId) item.parentCompanyId = ctxData.parentCompanyId;
-                if (ctxData.parentCompanyName) item.parentCompanyName = ctxData.parentCompanyName;
-              } else if (item.isMultiCustomer === undefined) {
+                item.multiCustomerRole = ctxData.multiCustomerRole;
+                item.parentCompanyId = ctxData.parentCompanyId;
+                item.parentCompanyName = ctxData.parentCompanyName;
+              } else {
                 item.isMultiCustomer = false;
+                item.multiCustomerRole = undefined;
+                item.parentCompanyId = undefined;
+                item.parentCompanyName = undefined;
               }
               setMultiCustomerChildCount(typeof ctxData.childCount === 'number' ? ctxData.childCount : 0);
             }

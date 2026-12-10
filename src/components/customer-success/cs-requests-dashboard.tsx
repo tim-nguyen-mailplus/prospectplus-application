@@ -922,7 +922,6 @@ export default function CSRequestsDashboard() {
       const lookupIds = Array.from(
         new Set(
           validRequests
-            .filter((r) => r.isMultiCustomer === undefined)
             .map((r) => String(r.leadId || r.prospectPlusId || '').trim())
             .filter(Boolean)
         )
@@ -938,16 +937,21 @@ export default function CSRequestsDashboard() {
             const mcData = await mcRes.json();
             const mcMap = mcData?.results || {};
             validRequests.forEach((r) => {
-              if (r.isMultiCustomer !== undefined) return;
               const key = String(r.leadId || r.prospectPlusId || '').trim();
               const info = key ? mcMap[key] : undefined;
               if (info) {
                 r.isMultiCustomer = Boolean(info.isMultiCustomer);
                 if (info.isMultiCustomer) {
-                  if (info.role) r.multiCustomerRole = info.role;
-                  if (info.parentCompanyId) r.parentCompanyId = info.parentCompanyId;
-                  if (info.parentCompanyName) r.parentCompanyName = info.parentCompanyName;
+                  r.multiCustomerRole = info.role;
+                  r.parentCompanyId = info.parentCompanyId;
+                  r.parentCompanyName = info.parentCompanyName;
+                } else {
+                  r.multiCustomerRole = undefined;
+                  r.parentCompanyId = undefined;
+                  r.parentCompanyName = undefined;
                 }
+              } else {
+                r.isMultiCustomer = false;
               }
             });
           }

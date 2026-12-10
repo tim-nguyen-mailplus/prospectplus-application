@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/services/firebase-server';
 import { listAccountsEnquiries } from '@/lib/accounts-enquiry-server';
-import { isOpenEnquiry, resolveMultiCustomerInfo } from '@/lib/accounts-enquiry-helper';
+import { isOpenEnquiry } from '@/lib/accounts-enquiry-helper';
+import { resolveVerifiedMultiCustomerInfo } from '@/lib/multi-customer-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -77,49 +78,10 @@ export async function GET(req: NextRequest) {
       listAccountsEnquiries(),
     ]);
 
-    let childCount = 0;
-    let resolvedParentName: string | undefined;
-
-    if (customerDoc) {
-      const [compChildren1, compChildren2, leadChildren1, leadChildren2] = await Promise.all([
-        adminDb.collection('companies').where('parentCompanyId', '==', customerDoc.id).select().get().catch(() => null),
-        adminDb.collection('companies').where('parentLeadId', '==', customerDoc.id).select().get().catch(() => null),
-        adminDb.collection('leads').where('parentCompanyId', '==', customerDoc.id).select().get().catch(() => null),
-        adminDb.collection('leads').where('parentLeadId', '==', customerDoc.id).select().get().catch(() => null),
-      ]);
-
-      const childIds = new Set<string>();
-      for (const snap of [compChildren1, compChildren2, leadChildren1, leadChildren2]) {
-        if (snap && !snap.empty) {
-          snap.docs.forEach((d) => {
-            if (d.id !== customerDoc.id) childIds.add(d.id);
-          });
-        }
-      }
-      childCount = childIds.size;
-
-      const parentId = String(
-        customerDoc.data.parentCompanyId ||
-          customerDoc.data.parentLeadId ||
-          customerDoc.data.parentProspectPlusId ||
-          ''
-      ).trim();
-
-      if (parentId && !customerDoc.data.parentCompanyName) {
-        const parentSnap =
-          (await adminDb.collection('companies').doc(parentId).get().catch(() => null)) ||
-          (await adminDb.collection('leads').doc(parentId).get().catch(() => null));
-        if (parentSnap?.exists) {
-          const pData = parentSnap.data() || {};
-          resolvedParentName = String(pData.companyName || pData.name || '').trim() || undefined;
-        }
-      }
-    }
-
-    const multiInfo = resolveMultiCustomerInfo(customerDoc?.data, childCount);
-    if (resolvedParentName && !multiInfo.parentCompanyName) {
-      multiInfo.parentCompanyName = resolvedParentName;
-    }
+    const multiInfo = customerDoc
+      ? await resolveVerifiedMultiCustomerInfo(customerDoc.id)
+      : { isMultiCustomer: false, childCount: 0 };
+    const childCount = multiInfo.childCount ?? 0;
 
     const effectiveLeadId = customerDoc?.id || leadId;
     const effectiveNsId =

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/services/firebase-server';
 import { evaluateInvoiceUnpaid } from '@/lib/debt-management-server';
-import { resolveMultiCustomerInfo } from '@/lib/accounts-enquiry-helper';
+import { batchResolveVerifiedMultiCustomerInfo } from '@/lib/multi-customer-server';
 import type { MultiCustomerRole } from '@/lib/accounts-enquiry-types';
 
 export const dynamic = 'force-dynamic';
@@ -38,7 +38,6 @@ function mapDocToResult(
   }
 ): CustomerSearchResultItem {
   const primaryContact = Array.isArray(data.contacts) ? data.contacts[0] : undefined;
-  const multiInfo = resolveMultiCustomerInfo(data);
   return {
     id,
     collection,
@@ -71,15 +70,7 @@ function mapDocToResult(
       data.serviceFuelSurchargeValue !== undefined && data.serviceFuelSurchargeValue !== null
         ? Number(data.serviceFuelSurchargeValue)
         : undefined,
-    ...(multiInfo.isMultiCustomer
-      ? {
-          isMultiCustomer: true,
-          multiCustomerRole: multiInfo.role,
-          ...(multiInfo.parentCompanyId ? { parentCompanyId: multiInfo.parentCompanyId } : {}),
-          ...(multiInfo.parentCompanyName ? { parentCompanyName: multiInfo.parentCompanyName } : {}),
-        }
-      : {}),
-    ...(multiInfo.accountType ? { accountType: multiInfo.accountType } : {}),
+    ...(data.accountType ? { accountType: String(data.accountType) } : {}),
     ...(matchedInvoiceMeta
       ? {
         matchedInvoiceNumber: matchedInvoiceMeta.invoiceNo,
@@ -350,7 +341,23 @@ export async function GET(req: NextRequest) {
     }
 
     const results = Array.from(resultsMap.values()).slice(0, 12);
-    return NextResponse.json({ success: true, results });
+    const verifiedMultiMap = await batchResolveVerifiedMultiCustomerInfo(
+      results.map((r) => r.id)
+    ).catch(() => new Map());
+
+    const enrichedResults = results.map((r) => {
+      const info = verifiedMultiMap.get(r.id);
+      if (!info?.isMultiCustomer) return r;
+      return {
+        ...r,
+        isMultiCustomer: true,
+        multiCustomerRole: info.role,
+        ...(info.parentCompanyId ? { parentCompanyId: info.parentCompanyId } : {}),
+        ...(info.parentCompanyName ? { parentCompanyName: info.parentCompanyName } : {}),
+      };
+    });
+
+    return NextResponse.json({ success: true, results: enrichedResults });
   } catch (error: any) {
     console.error('[GET /api/accounts-enquiries/customer-search] Error:', error);
     return NextResponse.json(

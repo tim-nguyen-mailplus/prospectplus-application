@@ -10,7 +10,7 @@ import { findLeadByIdOrInternalId } from '@/lib/lead-lookup';
 import { syncCsOutcomeToAccountsEnquiry } from '@/lib/accounts-enquiry-server';
 import { isValidEmailAddress } from '@/lib/staff-lookup-utils';
 import { guardAgainstExternalCancellationOverwrite } from '@/lib/netsuite-status-guard';
-import { resolveMultiCustomerInfo } from '@/lib/accounts-enquiry-helper';
+import { resolveVerifiedMultiCustomerInfo } from '@/lib/multi-customer-server';
 
 const db = getFirestore(adminApp);
 
@@ -194,7 +194,9 @@ export async function POST(request: Request) {
     }
 
     // 5. Add document to cs_requests collection
-    const multiInfo = resolveMultiCustomerInfo(existingLead as Record<string, any> | undefined);
+    const multiInfo = leadId
+      ? await resolveVerifiedMultiCustomerInfo(leadId).catch(() => ({ isMultiCustomer: false as const, role: undefined, parentCompanyId: undefined, parentCompanyName: undefined }))
+      : { isMultiCustomer: false as const, role: undefined, parentCompanyId: undefined, parentCompanyName: undefined };
     const multiCustomerFields = multiInfo.isMultiCustomer
       ? {
           isMultiCustomer: true,

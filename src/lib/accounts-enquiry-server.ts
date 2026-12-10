@@ -6,6 +6,7 @@ import { sendCSRequestNotificationEmail } from '@/lib/cancellation-email';
 import { sendCompanyCustomerUpdateToNetSuite, sendContactToNetSuite } from '@/services/netsuite';
 import { syncRecordNoteToNetSuite } from '@/lib/netsuite-note-sync';
 import { recordCustomerFuelSurchargeChange } from '@/lib/fuel-surcharge-history-server';
+import { batchResolveVerifiedMultiCustomerInfo, resolveVerifiedMultiCustomerInfo } from '@/lib/multi-customer-server';
 import { getFranchiseeInfoForLead } from '@/lib/cancellation-franchisee-email';
 import { evaluateInvoiceUnpaid } from '@/lib/debt-management-server';
 import { getInvoiceLineItems } from '@/lib/utils';
@@ -48,8 +49,6 @@ import {
   getStatusMetadata,
   isEligibleForThreeDayReminder,
   isOpenEnquiry,
-  MultiCustomerInfo,
-  resolveMultiCustomerInfo,
 } from './accounts-enquiry-helper';
 import {
   buildCustomEnquiryEmailHtml,
@@ -556,51 +555,42 @@ export async function listAccountsEnquiries(): Promise<AccountsEnquiry[]> {
 async function enrichMultiCustomerForEnquiries(
   enquiries: AccountsEnquiry[]
 ): Promise<void> {
-  const candidates = enquiries.filter(
-    (e) => Boolean(e.leadId) && e.isMultiCustomer === undefined
-  );
-  if (candidates.length === 0) return;
+  const withLeadId = enquiries.filter((e) => Boolean(e.leadId));
+  for (const item of enquiries) {
+    if (!item.leadId) {
+      item.isMultiCustomer = false;
+      item.multiCustomerRole = undefined;
+      item.parentCompanyId = undefined;
+      item.parentCompanyName = undefined;
+    }
+  }
+  if (withLeadId.length === 0) return;
 
   try {
-    // Prioritize open enquiries first so all active open enquiries are always enriched
+    // Prioritize open enquiries first so all active open enquiries are always verified
     const ordered = [
-      ...candidates.filter((e) => isOpenEnquiry(e)),
-      ...candidates.filter((e) => !isOpenEnquiry(e)),
+      ...withLeadId.filter((e) => isOpenEnquiry(e)),
+      ...withLeadId.filter((e) => !isOpenEnquiry(e)),
     ];
-    const uniqueLeadCols = Array.from(
-      new Set(
-        ordered.map((e) => `${e.targetCollection || 'companies'}:${e.leadId}`)
-      )
+    const uniqueLeadIds = Array.from(
+      new Set(ordered.map((e) => String(e.leadId).trim()).filter(Boolean))
     ).slice(0, 120);
 
-    const infoByKey = new Map<string, MultiCustomerInfo>();
+    const infoById = await batchResolveVerifiedMultiCustomerInfo(uniqueLeadIds);
 
-    await Promise.all(
-      uniqueLeadCols.map(async (key) => {
-        const [col, lId] = key.split(':');
-        try {
-          let snap = await adminDb.collection(col).doc(lId).get();
-          if (!snap.exists && col === 'companies') {
-            snap = await adminDb.collection('leads').doc(lId).get();
-          }
-          if (snap.exists) {
-            infoByKey.set(key, resolveMultiCustomerInfo(snap.data() || {}));
-          }
-        } catch {
-          // ignore
-        }
-      })
-    );
-
-    for (const item of candidates) {
-      const key = `${item.targetCollection || 'companies'}:${item.leadId}`;
-      const info = infoByKey.get(key);
+    for (const item of withLeadId) {
+      const lId = String(item.leadId || '').trim();
+      const info = lId ? infoById.get(lId) : undefined;
       if (info) {
         item.isMultiCustomer = info.isMultiCustomer;
         if (info.isMultiCustomer) {
-          if (info.role) item.multiCustomerRole = info.role;
-          if (info.parentCompanyId) item.parentCompanyId = info.parentCompanyId;
-          if (info.parentCompanyName) item.parentCompanyName = info.parentCompanyName;
+          item.multiCustomerRole = info.role;
+          item.parentCompanyId = info.parentCompanyId;
+          item.parentCompanyName = info.parentCompanyName;
+        } else {
+          item.multiCustomerRole = undefined;
+          item.parentCompanyId = undefined;
+          item.parentCompanyName = undefined;
         }
       }
     }
@@ -1419,7 +1409,9 @@ export async function createAccountsEnquiry(
   });
 
   const customerData = resolved.data;
-  const multiInfo = resolveMultiCustomerInfo(customerData);
+  const multiInfo = resolved.leadId
+    ? await resolveVerifiedMultiCustomerInfo(resolved.leadId).catch(() => ({ isMultiCustomer: false as const, role: undefined, parentCompanyId: undefined, parentCompanyName: undefined }))
+    : { isMultiCustomer: false as const, role: undefined, parentCompanyId: undefined, parentCompanyName: undefined };
   const primaryContact = Array.isArray(customerData?.contacts) ? customerData?.contacts[0] : undefined;
 
   const companyName = input.companyName?.trim() || customerData?.companyName || 'Unknown Customer';
@@ -2290,6 +2282,9 @@ export async function escalateEnquiryToSarah(
   // Feed directly into `cs_requests` collection (so it appears on the CS Requests page)
   let csRequestDocId = enquiry.csRequestDocId || '';
   if (!csRequestDocId) {
+    const csMultiInfo = enquiry.leadId
+      ? await resolveVerifiedMultiCustomerInfo(enquiry.leadId).catch(() => ({ isMultiCustomer: false as const, role: undefined, parentCompanyId: undefined, parentCompanyName: undefined }))
+      : { isMultiCustomer: false as const, role: undefined, parentCompanyId: undefined, parentCompanyName: undefined };
     const csReqDoc = await adminDb.collection('cs_requests').add({
       source: 'accounts_enquiries',
       requestType,
@@ -2298,12 +2293,12 @@ export async function escalateEnquiryToSarah(
       prospectPlusId: enquiry.leadId || '',
       netsuiteId: enquiry.netsuiteId || '',
       companyName: enquiry.companyName,
-      ...(enquiry.isMultiCustomer
+      ...(csMultiInfo.isMultiCustomer
         ? {
             isMultiCustomer: true,
-            ...(enquiry.multiCustomerRole ? { multiCustomerRole: enquiry.multiCustomerRole } : {}),
-            ...(enquiry.parentCompanyId ? { parentCompanyId: enquiry.parentCompanyId } : {}),
-            ...(enquiry.parentCompanyName ? { parentCompanyName: enquiry.parentCompanyName } : {}),
+            ...(csMultiInfo.role ? { multiCustomerRole: csMultiInfo.role } : {}),
+            ...(csMultiInfo.parentCompanyId ? { parentCompanyId: csMultiInfo.parentCompanyId } : {}),
+            ...(csMultiInfo.parentCompanyName ? { parentCompanyName: csMultiInfo.parentCompanyName } : {}),
           }
         : {}),
       contactName: enquiry.contactName || '',
