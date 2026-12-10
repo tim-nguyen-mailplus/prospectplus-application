@@ -210,6 +210,36 @@ function runTests() {
   assert.ok(csv.includes('Resell'));
   assert.ok(csv.includes('373.75'));
 
+  // 7. Signup email sender aligns both Current AM and Signed Up (overrides auto-snapshotted AM)
+  const emailAttributed = resolveSignupAccountManager(
+    {
+      signedUpAccountManager: 'Lee Russell',
+      accountManagerAssigned: "Michael O'Halloran",
+      salesRepAssigned: 'Lee Russell',
+    },
+    null,
+    null,
+    "Michael O'Halloran"
+  );
+  assert.equal(emailAttributed.signedUpAccountManager, "Michael O'Halloran");
+  assert.equal(emailAttributed.currentAccountManager, "Michael O'Halloran");
+  assert.equal(emailAttributed.hasAmDiscrepancy, false);
+
+  // 8. Explicit manual override (signedUpAccountManagerUpdatedAt) wins over signupEmailSender
+  const manualOverride = resolveSignupAccountManager(
+    {
+      signedUpAccountManager: 'Lee Russell',
+      signedUpAccountManagerUpdatedAt: '2026-12-11T00:00:00.000Z',
+      accountManagerAssigned: "Michael O'Halloran",
+    },
+    null,
+    null,
+    "Michael O'Halloran"
+  );
+  assert.equal(manualOverride.signedUpAccountManager, 'Lee Russell');
+  assert.equal(manualOverride.currentAccountManager, 'Lee Russell');
+  assert.equal(manualOverride.isAmLocked, true);
+
   console.log('All sales-commission-helper tests passed!');
 }
 

@@ -306,17 +306,20 @@ export function extractServiceLines(services: any): ServiceLineSummary[] {
 
 /**
  * Resolves the authoritative commission owner from:
- * 1. Locked `signedUpAccountManager`
- * 2. Resell processor (`scf.createdByName` when `scf.isResell`)
- * 3. Quote sender (`scf.createdByName`)
- * 4. Lead AM (`lead.accountManagerAssigned`)
- * 5. Company `salesRepAssigned`
- * 6. Current `company.accountManagerAssigned`
+ * 1. Explicit manual override (`signedUpAccountManager` with `signedUpAccountManagerUpdatedAt`)
+ * 2. Who sent the signup email (`signupEmailSender`)
+ * 3. Locked `signedUpAccountManager`
+ * 4. Resell processor (`scf.createdByName` when `scf.isResell`)
+ * 5. Quote sender (`scf.createdByName`)
+ * 6. Lead AM (`lead.accountManagerAssigned`)
+ * 7. Company `salesRepAssigned`
+ * 8. Current `company.accountManagerAssigned`
  */
 export function resolveSignupAccountManager(
   companyData: Record<string, any>,
   leadData?: Record<string, any> | null,
-  scf?: ScfAttributionMeta | null
+  scf?: ScfAttributionMeta | null,
+  signupEmailSender?: string | null
 ): {
   signedUpAccountManager: string;
   quoteSentBy: string;
@@ -330,6 +333,8 @@ export function resolveSignupAccountManager(
   isAmLocked: boolean;
 } {
   const lockedAm = String(companyData.signedUpAccountManager || '').trim();
+  const manualOverrideAm = companyData.signedUpAccountManagerUpdatedAt ? lockedAm : '';
+  const resolvedEmailSender = String(signupEmailSender || '').trim();
   const currentAm = String(companyData.accountManagerAssigned || '').trim();
   const salesRep = String(companyData.salesRepAssigned || '').trim();
   const leadAm = String(leadData?.accountManagerAssigned || '').trim();
@@ -344,6 +349,8 @@ export function resolveSignupAccountManager(
 
   const isAmLocked = Boolean(lockedAm);
   const signedUpAccountManager =
+    manualOverrideAm ||
+    resolvedEmailSender ||
     lockedAm ||
     (isResell && resellBy ? resellBy : '') ||
     scfAuthor ||
@@ -352,12 +359,21 @@ export function resolveSignupAccountManager(
     currentAm ||
     'Unassigned';
 
+  // Keep Current AM and Signed Up aligned on the Sales Commission page when
+  // attributed via manual override or the signup email sender.
+  const currentAccountManager =
+    manualOverrideAm ||
+    resolvedEmailSender ||
+    currentAm ||
+    'Unassigned';
+
   const comparableNonEmpty = new Set(
-    [signedUpAccountManager, currentAm, leadAm, quoteSentBy, salesRep].filter(
+    [signedUpAccountManager, currentAccountManager, leadAm, quoteSentBy, salesRep].filter(
       (v) => v && v !== 'Unassigned'
     )
   );
-  const hasAmDiscrepancy = !isAmLocked && comparableNonEmpty.size > 1;
+  const hasAmDiscrepancy =
+    !isAmLocked && !resolvedEmailSender && comparableNonEmpty.size > 1;
 
   return {
     signedUpAccountManager,
@@ -365,7 +381,7 @@ export function resolveSignupAccountManager(
     resellBy,
     eventType,
     processResellCommission,
-    currentAccountManager: currentAm || 'Unassigned',
+    currentAccountManager,
     salesRepAssigned: salesRep,
     leadAccountManager: leadAm,
     hasAmDiscrepancy,
@@ -670,12 +686,13 @@ export function buildSalesCommissionRecord(
   companyData: Record<string, any>,
   leadData?: Record<string, any> | null,
   scf?: ScfAttributionMeta | null,
-  rawInvoices?: RawInvoiceMeta[]
+  rawInvoices?: RawInvoiceMeta[],
+  signupEmailSender?: string | null
 ): SalesCommissionRecord {
   const { signedDate, signedMonth } = resolveSignedDate(companyData, scf);
   const { serviceStartDate, serviceStartMonth } = resolveServiceStartDate(companyData, scf, signedDate);
   const quoteSentDate = resolveQuoteSentDate(companyData, scf);
-  const am = resolveSignupAccountManager(companyData, leadData, scf);
+  const am = resolveSignupAccountManager(companyData, leadData, scf, signupEmailSender);
   const services = extractServiceLines(companyData.services);
   const computedMrr = calculateMonthlyValue(companyData, true);
   const mrr =

@@ -183,6 +183,10 @@ export async function GET(request: Request) {
         'scfSentAt',
         'dateQuoteSent',
         'signedUpAccountManager',
+        'signedUpAccountManagerUpdatedAt',
+        'convertedBy',
+        'convertedByEmail',
+        'convertedByUid',
         'accountManagerAssigned',
         'salesRepAssigned',
         'services',
@@ -230,9 +234,16 @@ export async function GET(request: Request) {
       }
     }
 
-    // Fetch accepted/signed SCFs and company invoices in parallel via collectionGroup
+    // Fetch accepted/signed SCFs, company invoices, signup email deliveries, and users in parallel
     const scfByEntityId = new Map<string, ScfAttributionMeta>();
     const invoicesByCompanyId = new Map<string, RawInvoiceMeta[]>();
+    const signupDeliveryByCompanyId = new Map<
+      string,
+      { email: string; uid: string; sentAt: string }
+    >();
+    const userByEmail = new Map<string, string>();
+    const userByUid = new Map<string, string>();
+    const directoryAmNames = new Set<string>();
     const signedIdSet = new Set(signedDocs.map((d) => d.id));
 
     await Promise.all([
@@ -315,17 +326,190 @@ export async function GET(request: Request) {
           console.warn('CollectionGroup invoices query failed in /api/sales-commission:', invErr);
         }
       })(),
+      (async () => {
+        try {
+          const signupSnap = await db
+            .collection('campaign_deliveries')
+            .where('trackingCategory', '==', 'signup')
+            .select('leadId', 'customFrom', 'notifyUserEmail', 'notifyUserId', 'sentAt')
+            .get();
+
+          for (const delDoc of signupSnap.docs) {
+            const d = delDoc.data() as any;
+            const leadId = String(d.leadId || '').trim();
+            if (!leadId || !signedIdSet.has(leadId)) continue;
+            const email = String(d.customFrom || d.notifyUserEmail || '').trim();
+            const uid = String(d.notifyUserId || '').trim();
+            if (!email && !uid) continue;
+            const sentAt = toIsoDateString(d.sentAt) || '';
+            const existing = signupDeliveryByCompanyId.get(leadId);
+            if (!existing || sentAt >= existing.sentAt) {
+              signupDeliveryByCompanyId.set(leadId, { email, uid, sentAt });
+            }
+          }
+        } catch (delErr) {
+          console.warn('Signup deliveries lookup failed in /api/sales-commission:', delErr);
+        }
+      })(),
+      (async () => {
+        try {
+          const usersSnap = await db
+            .collection('users')
+            .select('displayName', 'firstName', 'lastName', 'email', 'role', 'activeRole', 'assignedRoles', 'disabled')
+            .get();
+          const amRoleKeywords = ['account manager', 'account managers', 'sales manager', 'am'];
+          for (const uDoc of usersSnap.docs) {
+            const u = uDoc.data() as any;
+            const fullName =
+              String(u.displayName || '').trim() ||
+              [u.firstName, u.lastName].filter(Boolean).join(' ').trim();
+            const emailLower = String(u.email || '').trim().toLowerCase();
+            if (fullName) {
+              userByUid.set(uDoc.id, fullName);
+              if (emailLower) userByEmail.set(emailLower, fullName);
+            }
+            if (u.disabled === true) continue;
+            const roles = [
+              u.role,
+              u.activeRole,
+              ...(Array.isArray(u.assignedRoles) ? u.assignedRoles : []),
+            ].map(normalizeRole);
+            if (roles.some((r) => amRoleKeywords.includes(r)) && fullName) {
+              directoryAmNames.add(fullName);
+            }
+          }
+        } catch (usersErr) {
+          console.warn('Users lookup failed in /api/sales-commission:', usersErr);
+        }
+      })(),
     ]);
 
-    const allRecords: SalesCommissionRecord[] = signedDocs
-      .filter((doc) => isProspectPlusSignup(doc.data(), scfByEntityId.get(doc.id)))
+    const resolveSenderDisplayName = (
+      rawEmailOrName?: unknown,
+      rawUid?: unknown,
+      fallbackName?: unknown
+    ): string => {
+      const uidStr = String(rawUid || '').trim();
+      if (uidStr && userByUid.has(uidStr)) {
+        const name = userByUid.get(uidStr)!;
+        if (!isSarahAuthor(name)) return name;
+      }
+      const raw = String(rawEmailOrName || '').trim();
+      if (raw) {
+        const bracketMatch = raw.match(/<([^>]+)>/);
+        const extractedEmail = (bracketMatch ? bracketMatch[1] : raw).trim().toLowerCase();
+        if (extractedEmail.includes('@') && userByEmail.has(extractedEmail)) {
+          const name = userByEmail.get(extractedEmail)!;
+          if (!isSarahAuthor(name)) return name;
+        }
+        if (!raw.includes('@') && !isSarahAuthor(raw)) {
+          return raw;
+        }
+      }
+      const fb = String(fallbackName || '').trim();
+      if (fb && !fb.includes('@') && !isSarahAuthor(fb)) {
+        return fb;
+      }
+      return '';
+    };
+
+    const prospectPlusDocs = signedDocs.filter((doc) =>
+      isProspectPlusSignup(doc.data(), scfByEntityId.get(doc.id))
+    );
+
+    const signupEmailSenderByCompanyId = new Map<string, string>();
+    const missingDeliveryIds: string[] = [];
+
+    for (const doc of prospectPlusDocs) {
+      const del = signupDeliveryByCompanyId.get(doc.id);
+      const resolved = del ? resolveSenderDisplayName(del.email, del.uid) : '';
+      if (resolved) {
+        signupEmailSenderByCompanyId.set(doc.id, resolved);
+      } else {
+        missingDeliveryIds.push(doc.id);
+      }
+    }
+
+    // Check `companies/{id}/emails` for a signup / IT signup notification email before
+    // falling back to `convertedBy` (who did the conversion/Won process).
+    if (missingDeliveryIds.length > 0) {
+      const EMAIL_BATCH = 25;
+      for (let i = 0; i < missingDeliveryIds.length; i += EMAIL_BATCH) {
+        const batchIds = missingDeliveryIds.slice(i, i + EMAIL_BATCH);
+        await Promise.all(
+          batchIds.map(async (companyId) => {
+            try {
+              const emailsSnap = await db
+                .collection('companies')
+                .doc(companyId)
+                .collection('emails')
+                .select('sender', 'subject', 'category', 'sentAt')
+                .get();
+
+              let bestSender = '';
+              let bestPriority = 0;
+              let bestSentAt = '';
+
+              for (const emailDoc of emailsSnap.docs) {
+                const e = emailDoc.data() as any;
+                const category = String(e.category || '').trim().toLowerCase();
+                const subject = String(e.subject || '').trim();
+                const isSignupEmail =
+                  category === 'it_signup_notification' ||
+                  /\b(sign\s*up|signup|welcome|onboarding|service\s+agreement)\b/i.test(subject);
+                if (!isSignupEmail) continue;
+
+                const senderName = resolveSenderDisplayName(e.sender);
+                if (!senderName) continue;
+
+                // Customer-facing signup email (priority 2) > internal IT signup notification (priority 1)
+                const priority = category === 'it_signup_notification' ? 1 : 2;
+                const sentAt = toIsoDateString(e.sentAt) || '';
+                if (
+                  priority > bestPriority ||
+                  (priority === bestPriority && sentAt >= bestSentAt)
+                ) {
+                  bestPriority = priority;
+                  bestSentAt = sentAt;
+                  bestSender = senderName;
+                }
+              }
+
+              if (bestSender) {
+                signupEmailSenderByCompanyId.set(companyId, bestSender);
+              }
+            } catch {
+              // Ignore per-company email lookup errors
+            }
+          })
+        );
+      }
+    }
+
+    // Fallback to `convertedBy` (who performed the Won/signup conversion process)
+    for (const doc of prospectPlusDocs) {
+      if (signupEmailSenderByCompanyId.has(doc.id)) continue;
+      const data = doc.data();
+      const leadData = leadDataById.get(doc.id);
+      const convertedSender = resolveSenderDisplayName(
+        data.convertedByEmail || leadData?.convertedByEmail,
+        data.convertedByUid || leadData?.convertedByUid,
+        data.convertedBy || leadData?.convertedBy
+      );
+      if (convertedSender) {
+        signupEmailSenderByCompanyId.set(doc.id, convertedSender);
+      }
+    }
+
+    const allRecords: SalesCommissionRecord[] = prospectPlusDocs
       .map((doc) =>
         buildSalesCommissionRecord(
           doc.id,
           doc.data(),
           leadDataById.get(doc.id),
           scfByEntityId.get(doc.id),
-          invoicesByCompanyId.get(doc.id)
+          invoicesByCompanyId.get(doc.id),
+          signupEmailSenderByCompanyId.get(doc.id)
         )
       )
       .filter((r) => !isSarahAuthor(r.signedUpAccountManager) && !isSarahAuthor(r.resellBy));
@@ -362,27 +546,8 @@ export async function GET(request: Request) {
       }
     }
 
-    try {
-      const usersSnap = await db
-        .collection('users')
-        .select('displayName', 'role', 'activeRole', 'assignedRoles', 'disabled')
-        .get();
-      const amRoleKeywords = ['account manager', 'account managers', 'sales manager', 'am'];
-      for (const uDoc of usersSnap.docs) {
-        const u = uDoc.data() as any;
-        if (u.disabled === true) continue;
-        const roles = [
-          u.role,
-          u.activeRole,
-          ...(Array.isArray(u.assignedRoles) ? u.assignedRoles : []),
-        ].map(normalizeRole);
-        if (roles.some((r) => amRoleKeywords.includes(r))) {
-          const name = String(u.displayName || '').trim();
-          if (name) amSet.add(name);
-        }
-      }
-    } catch (usersErr) {
-      console.warn('Users lookup failed in /api/sales-commission:', usersErr);
+    for (const name of directoryAmNames) {
+      amSet.add(name);
     }
 
     const months = Array.from(monthSet).sort((a, b) => b.localeCompare(a));
