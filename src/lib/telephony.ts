@@ -135,7 +135,9 @@ export function getRepresentativePhoneNumber(
 }
 
 /**
- * Initiates an outbound call by opening the native application protocol.
+ * Initiates an outbound call.
+ * - For Telcode with a configured `telcodeUserId` (extension), triggers Telcode's REST click-to-dial endpoint (`POST /api/telcode/outbound-call`).
+ * - Otherwise opens the native application URI protocol (`aircall:` / `dialpad:` / `telcode:`).
  */
 export function initiateOutboundCall(
   phoneNumber: string,
@@ -143,6 +145,44 @@ export function initiateOutboundCall(
   globalDefault: TelephonyProviderType = 'aircall'
 ): void {
   if (typeof window === 'undefined' || !phoneNumber) return;
+
+  const provider =
+    typeof providerOrUser === 'string'
+      ? providerOrUser
+      : resolveUserTelephonyProvider(providerOrUser, globalDefault);
+
+  const extension =
+    providerOrUser && typeof providerOrUser === 'object'
+      ? String(providerOrUser.telcodeUserId || '').trim()
+      : '';
+
+  if (provider === 'telcode' && extension) {
+    const cleanDigits = phoneNumber.trim().replace(/[^\d+]/g, '');
+    if (!cleanDigits || cleanDigits === '+') return;
+
+    void import('@/lib/auth-fetch')
+      .then(({ authFetch }) =>
+        authFetch('/api/telcode/outbound-call', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            extension,
+            number: cleanDigits,
+          }),
+        })
+      )
+      .then(async (res) => {
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          console.error('[Telcode Click-to-Dial] Failed:', err?.message || err?.error || res.status);
+        }
+      })
+      .catch((err) => {
+        console.error('[Telcode Click-to-Dial] Network error:', err);
+      });
+    return;
+  }
+
   const uri = getDialerUri(phoneNumber, providerOrUser, globalDefault);
   if (uri) {
     window.open(uri, '_self');

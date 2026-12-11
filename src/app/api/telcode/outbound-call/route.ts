@@ -9,10 +9,14 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json().catch(() => ({}));
-    const { toNumber, fromNumber, fromUserId, leadId, companyId } = body;
+    const toNumber = String(body.toNumber || body.number || '').trim();
+    const extension = String(body.extension || body.fromUserId || '').trim();
 
-    if (!toNumber || typeof toNumber !== 'string') {
-      return NextResponse.json({ success: false, message: 'Missing toNumber' }, { status: 400 });
+    if (!toNumber) {
+      return NextResponse.json({ success: false, message: 'Missing destination number (toNumber / number)' }, { status: 400 });
+    }
+    if (!extension) {
+      return NextResponse.json({ success: false, message: 'Missing rep Telcode extension (extension / fromUserId)' }, { status: 400 });
     }
 
     const settings = await getTelephonySettingsServer();
@@ -21,14 +25,9 @@ export async function POST(req: NextRequest) {
     }
 
     const result = await initiateTelcodeOutboundCall({
-      toNumber: toNumber.trim(),
-      fromNumber: typeof fromNumber === 'string' ? fromNumber.trim() : undefined,
-      fromUserId: typeof fromUserId === 'string' ? fromUserId.trim() : undefined,
-      metadata: {
-        initiatedByEmail: user.email || user.uid,
-        ...(leadId ? { leadId } : {}),
-        ...(companyId ? { companyId } : {}),
-      },
+      toNumber,
+      extension,
+      idempotencyKey: typeof body.idempotencyKey === 'string' ? body.idempotencyKey : undefined,
     });
 
     return NextResponse.json(result, { status: result.success ? 200 : 400 });

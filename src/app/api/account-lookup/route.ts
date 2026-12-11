@@ -6,6 +6,8 @@ import { getAuth } from 'firebase-admin/auth';
 import { resolveImpersonatedUid } from '@/lib/api-auth';
 import { scoreSearchResult, normalizeForSearchMatch } from '@/lib/search/search-utils';
 import { findAllLeadsByPhoneNumberServer } from '@/services/firebase-server';
+import { getTelephonySettingsServer } from '@/services/telephony-server';
+import { fetchTelcodeCall } from '@/services/telephony/telcode-provider';
 
 export const dynamic = 'force-dynamic';
 
@@ -239,12 +241,12 @@ export async function GET(req: NextRequest) {
     }
 
     const strippedInvId = q.replace(/^INV/i, '').trim();
-    const strippedAircallId = q.replace(/^(aircall|call)[\s\-_:]*/i, '').trim();
+    const strippedAircallId = q.replace(/^(telcode|aircall|call)[\s\-_:]*/i, '').trim();
 
     const possibleAircallIds = Array.from(new Set([
       strippedAircallId,
       digitsOnly,
-      extractedId.replace(/^(aircall|call)[\s\-_:]*/i, '').trim(),
+      extractedId.replace(/^(telcode|aircall|call)[\s\-_:]*/i, '').trim(),
       q.trim(),
     ])).filter(id => id.length >= 2 && !id.includes('/'));
 
@@ -725,8 +727,8 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // 7. AirCall Call ID / Activity Queries
-    if (type === 'all' || type === 'id' || type === 'aircall') {
+    // 7. Call ID / Activity Queries (Telcode, Dialpad, AirCall)
+    if (type === 'all' || type === 'id' || type === 'aircall' || type === 'telcode' || type === 'call') {
       if (q.length >= 2) {
         for (const callId of possibleAircallIds) {
           // Direct document ID lookups for unassigned calls
@@ -1029,13 +1031,52 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // Live AirCall API fallback if no local call record was linked yet
-    const shouldTryAirCallApi = (type === 'aircall' || (type === 'all' && callParentFetchItems.length === 0)) && possibleAircallIds.length > 0;
-    if (shouldTryAirCallApi) {
+    // Live Telephony API fallback (Telcode first, then AirCall if enabled)
+    const shouldTryCallApi = (type === 'aircall' || type === 'telcode' || type === 'call' || (type === 'all' && callParentFetchItems.length === 0)) && possibleAircallIds.length > 0;
+    if (shouldTryCallApi) {
+      const teleSettings = await getTelephonySettingsServer();
+      if (teleSettings.telcode?.enabled !== false) {
+        for (const cId of possibleAircallIds) {
+          try {
+            const tcCall = await fetchTelcodeCall(cId);
+            if (tcCall) {
+              const phone = tcCall.direction === 'outbound'
+                ? (tcCall.to || tcCall.callee_number || tcCall.destination)
+                : (tcCall.from || tcCall.caller_number || tcCall.caller);
+              const callDetails = {
+                callId: String(tcCall.call_id || tcCall.id || cId),
+                date: tcCall.started_at ? new Date(tcCall.started_at).toISOString() : null,
+                notes: tcCall.summary || `Telcode ${tcCall.direction || ''} call`,
+                duration: formatDuration(tcCall.duration_seconds ?? tcCall.duration ?? 0),
+                author: tcCall.agent_name || 'Telcode',
+                telephonyProvider: 'telcode',
+                telephonyStatus: tcCall.status || '',
+                recordingUrl: tcCall.recording_url || null,
+              };
+              if (phone) {
+                const phoneMatches = await findAllLeadsByPhoneNumberServer(phone);
+                for (const pm of phoneMatches) {
+                  const colName = pm.type;
+                  const colType = pm.type.startsWith('lead') ? 'lead' : 'company';
+                  callParentFetchItems.push({
+                    ref: db.collection(colName).doc(pm.id),
+                    type: colType,
+                    matchedCallId: String(cId),
+                    callDetails,
+                  });
+                }
+              }
+            }
+          } catch (tcErr) {
+            console.warn('[Telcode API Lookup] Error fetching call by ID:', tcErr);
+          }
+        }
+      }
+
       const apiId = (process.env.AIRCALL_API_ID || process.env.NEXT_PUBLIC_AIRCALL_API_ID || '').trim().replace(/^["']|["']$/g, '');
       const apiToken = (process.env.AIRCALL_API_TOKEN || process.env.NEXT_PUBLIC_AIRCALL_API_TOKEN || '').trim().replace(/^["']|["']$/g, '');
 
-      if (apiId && apiToken) {
+      if (teleSettings.aircall?.enabled !== false && apiId && apiToken && callParentFetchItems.length === 0) {
         const credentials = Buffer.from(`${apiId}:${apiToken}`).toString('base64');
         for (const cId of possibleAircallIds) {
           if (/^\d{4,15}$/.test(cId)) {

@@ -46,7 +46,7 @@ export async function getTelephonySettingsServer(forceFresh = false): Promise<Te
           webhookSecret: data.telcode?.webhookSecret || process.env.TELCODE_WEBHOOK_SECRET || process.env.WEBHOOK_SECRET || '',
           webhookId: data.telcode?.webhookId || '',
           dialerScheme: data.telcode?.dialerScheme || 'telcode',
-          outboundMode: data.telcode?.outboundMode || 'uri',
+          outboundMode: data.telcode?.outboundMode || 'api',
           allowedIps: Array.isArray(data.telcode?.allowedIps)
             ? data.telcode.allowedIps
             : (process.env.TELCODE_ALLOWED_IPS || '').split(',').map((s) => s.trim()).filter(Boolean),
@@ -77,7 +77,7 @@ export async function getTelephonySettingsServer(forceFresh = false): Promise<Te
           baseUrl: process.env.TELCODE_API_BASE_URL || '',
           webhookSecret: process.env.TELCODE_WEBHOOK_SECRET || process.env.WEBHOOK_SECRET || '',
           dialerScheme: 'telcode',
-          outboundMode: 'uri',
+          outboundMode: 'api',
           allowedIps: (process.env.TELCODE_ALLOWED_IPS || '').split(',').map((s) => s.trim()).filter(Boolean),
         },
         updatedAt: new Date().toISOString(),
@@ -106,7 +106,7 @@ export async function getTelephonySettingsServer(forceFresh = false): Promise<Te
         baseUrl: process.env.TELCODE_API_BASE_URL || '',
         webhookSecret: process.env.TELCODE_WEBHOOK_SECRET || process.env.WEBHOOK_SECRET || '',
         dialerScheme: 'telcode',
-        outboundMode: 'uri',
+        outboundMode: 'api',
         allowedIps: (process.env.TELCODE_ALLOWED_IPS || '').split(',').map((s) => s.trim()).filter(Boolean),
       },
       updatedAt: new Date().toISOString(),

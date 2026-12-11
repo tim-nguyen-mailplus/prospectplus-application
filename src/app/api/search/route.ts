@@ -656,11 +656,13 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // Live AirCall API fallback if nothing found locally
+    // Live Telephony API fallback if nothing found locally
     if (callMatches.length === 0 && possibleAircallIds.length > 0) {
+      const { getTelephonySettingsServer } = await import('@/services/telephony-server');
+      const teleSettings = await getTelephonySettingsServer();
       const apiId = (process.env.AIRCALL_API_ID || process.env.NEXT_PUBLIC_AIRCALL_API_ID || '').trim().replace(/^["']|["']$/g, '');
       const apiToken = (process.env.AIRCALL_API_TOKEN || process.env.NEXT_PUBLIC_AIRCALL_API_TOKEN || '').trim().replace(/^["']|["']$/g, '');
-      if (apiId && apiToken) {
+      if (teleSettings.aircall?.enabled !== false && apiId && apiToken) {
         const credentials = Buffer.from(`${apiId}:${apiToken}`).toString('base64');
         for (const cId of possibleAircallIds) {
           if (/^\d{4,15}$/.test(cId)) {

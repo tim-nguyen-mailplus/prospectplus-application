@@ -12,6 +12,7 @@ export interface TelcodeWebhookSyncResult {
   ignored?: boolean;
   test?: boolean;
   message: string;
+  reference?: string;
   callId?: string;
   matchedLeadId?: string;
   collectionType?: string;
@@ -34,8 +35,14 @@ function formatDuration(seconds: number | undefined | null): string {
  * Resolves a Telcode user/agent to a ProspectPlus user profile.
  */
 async function resolveTelcodeRep(payload: Record<string, any>) {
-  const agentId = payload.agent_id || payload.user_id || payload.telcode_user_id || '';
-  const agentEmail = payload.agent_email || payload.user_email || payload.email || '';
+  const agentId =
+    payload.user?.extension ||
+    payload.answered_by ||
+    payload.agent_id ||
+    payload.user_id ||
+    payload.telcode_user_id ||
+    '';
+  const agentEmail = payload.user?.email || payload.agent_email || payload.user_email || payload.email || '';
   const agentNumber = payload.agent_number || payload.line_number || '';
 
   try {
@@ -112,19 +119,31 @@ export async function syncTelcodeWebhookPayload(
     overrideTarget?: { leadId: string; collectionType?: string; activityId?: string };
   }
 ): Promise<TelcodeWebhookSyncResult> {
-  const unwrapped =
-    payload?.data && typeof payload.data === 'object' && !payload.call_id && !payload.id
-      ? (payload.data as Record<string, any>)
-      : payload;
-  const callId = String(unwrapped.call_id || unwrapped.callId || unwrapped.id || payload.call_id || payload.id || '').trim();
   const isTest =
+    payload?.type === 'webhook.test' ||
     payload?.test === true ||
     payload?.test === 'true' ||
-    unwrapped?.test === true ||
-    unwrapped?.test === 'true';
+    payload?.data?.test === true ||
+    payload?.data?.test === 'true';
 
-  // 1. Handle Connector Studio "Test Send the finished call" payloads
+  const dataBlock = payload?.data && typeof payload.data === 'object' ? payload.data : null;
+  const aiDetails = payload?.details && typeof payload.details === 'object' ? payload.details : null;
+  const aiAgentName = typeof payload?.agent === 'string' ? payload.agent.trim() : '';
+  const webhookSource = typeof payload?.source === 'string' ? payload.source.trim() : '';
+  const unwrapped: Record<string, any> =
+    (dataBlock?.call && typeof dataBlock.call === 'object' ? dataBlock.call : null) ||
+    (dataBlock?.example && typeof dataBlock.example === 'object' ? dataBlock.example : null) ||
+    (dataBlock && (dataBlock.call_id || dataBlock.caller || dataBlock.destination || dataBlock.direction)
+      ? dataBlock
+      : null) ||
+    (payload?.call && typeof payload.call === 'object' ? payload.call : null) ||
+    payload;
+
+  const callId = String(unwrapped.call_id || unwrapped.callId || unwrapped.id || payload.call_id || payload.id || '').trim();
+
+  // 1. Handle Settings > Webhooks ("webhook.test") & Connector Studio ("test": true) payloads
   if (isTest) {
+    console.log('[Telcode Webhook] Test payload received:', JSON.stringify({ callId: callId || null, payload, headers: meta?.headers || {} }));
     try {
       await db.collection('telcode_webhook_test_logs').add({
         receivedAt: new Date().toISOString(),
@@ -171,17 +190,32 @@ export async function syncTelcodeWebhookPayload(
     };
   }
 
-  const rawDirection = String(payload.direction || payload.call_direction || 'inbound').toLowerCase();
+  const rawDirection = String(unwrapped.direction || unwrapped.call_direction || 'inbound').toLowerCase();
   const direction: 'inbound' | 'outbound' = rawDirection.includes('out') ? 'outbound' : 'inbound';
 
-  const fromNumber = String(payload.from || payload.caller || payload.caller_number || payload.from_number || '').trim();
-  const toNumber = String(payload.to || payload.destination || payload.callee || payload.callee_number || payload.to_number || '').trim();
+  const fromNumber = String(
+    unwrapped.from ||
+      unwrapped.caller ||
+      unwrapped.caller_number ||
+      unwrapped.from_number ||
+      aiDetails?.callback_number ||
+      ''
+  ).trim();
+  const toNumber = String(
+    unwrapped.to ||
+      unwrapped.destination ||
+      unwrapped.callee ||
+      unwrapped.callee_number ||
+      unwrapped.called_number ||
+      unwrapped.to_number ||
+      ''
+  ).trim();
   const externalNumber = direction === 'outbound' ? (toNumber || fromNumber) : (fromNumber || toNumber);
 
-  const durationSeconds = Number(payload.duration_seconds ?? payload.duration ?? 0) || 0;
-  const recordingUrl = String(payload.recording_url || payload.recordingUrl || payload.recording || '').trim();
-  const recordingId = payload.recording_id || (payload.has_recording ? payload.id : undefined);
-  let telcodeAnalysis = payload.analysis || null;
+  const durationSeconds = Number(unwrapped.duration_seconds ?? unwrapped.duration ?? 0) || 0;
+  const recordingUrl = String(unwrapped.recording_url || unwrapped.recordingUrl || unwrapped.recording || '').trim();
+  const recordingId = unwrapped.recording_id || (unwrapped.has_recording ? unwrapped.id : undefined);
+  let telcodeAnalysis = unwrapped.analysis || null;
   if (!telcodeAnalysis && recordingId) {
     const analysisResp = await fetchTelcodeRecordingAnalysis(recordingId);
     if (analysisResp?.analysed && analysisResp.analysis) {
@@ -189,23 +223,32 @@ export async function syncTelcodeWebhookPayload(
     }
   }
 
-  const summary = String(payload.summary || payload.ai_summary || telcodeAnalysis?.summary || '').trim();
-  const transcriptText = typeof payload.transcript === 'string'
-    ? payload.transcript.trim()
-    : typeof payload.transcription === 'string'
-      ? payload.transcription.trim()
+  const summary = String(unwrapped.summary || unwrapped.ai_summary || telcodeAnalysis?.summary || '').trim();
+  const transcriptText = typeof unwrapped.transcript === 'string'
+    ? unwrapped.transcript.trim()
+    : typeof unwrapped.transcription === 'string'
+      ? unwrapped.transcription.trim()
       : '';
-  const status = String(payload.status || payload.disposition || payload.outcome || telcodeAnalysis?.outcome || 'completed').trim();
-  const timestampIso = payload.ended_at || payload.started_at || payload.timestamp || new Date().toISOString();
+  const status = String(unwrapped.status || unwrapped.disposition || unwrapped.outcome || telcodeAnalysis?.outcome || 'completed').trim();
+  const timestampIso = unwrapped.ended_at || unwrapped.started_at || unwrapped.timestamp || payload.created_at || new Date().toISOString();
 
-  const rep = await resolveTelcodeRep(payload);
-  const authorName = rep?.displayName || String(payload.agent_name || 'Telcode').trim();
+  const rep = await resolveTelcodeRep(unwrapped);
+  const authorName = rep?.displayName || String(unwrapped.user?.name || unwrapped.agent_name || aiAgentName || 'Telcode').trim();
   const authorEmail = rep?.email || undefined;
 
+  const aiMetaParts = aiDetails
+    ? [
+        aiDetails.call_reason ? `Reason: ${aiDetails.call_reason}` : '',
+        aiDetails.message_team ? `Team: ${aiDetails.message_team}` : '',
+        aiDetails.priority ? `Priority: ${aiDetails.priority}` : '',
+      ].filter(Boolean)
+    : [];
+
   const noteParts = [
-    `${direction === 'outbound' ? 'Outbound' : 'Inbound'} Telcode call (${status})`,
+    `${direction === 'outbound' ? 'Outbound' : 'Inbound'} ${aiAgentName ? `${aiAgentName}` : 'Telcode'} call (${status})`,
     externalNumber ? `with ${externalNumber}` : '',
     durationSeconds > 0 ? `• Duration: ${formatDuration(durationSeconds)}` : '',
+    aiMetaParts.length > 0 ? `\n${aiMetaParts.join(' • ')}` : '',
     summary ? `\nSummary: ${summary}` : '',
   ].filter(Boolean);
 
@@ -228,7 +271,12 @@ export async function syncTelcodeWebhookPayload(
     ...(recordingId ? { telcodeRecordingId: recordingId } : {}),
     ...(telcodeAnalysis ? { telcodeAnalysis } : {}),
     ...(transcriptText ? { transcript: transcriptText } : {}),
-    event: payload.event || 'call.ended',
+    ...(aiAgentName ? { aiAgentName } : {}),
+    ...(webhookSource ? { webhookSource } : {}),
+    ...(aiDetails ? { aiAgentDetails: aiDetails } : {}),
+    event: payload.type || payload.event || 'call.completed',
+    ...(unwrapped.service_name ? { serviceName: unwrapped.service_name } : {}),
+    ...(typeof unwrapped.internal === 'boolean' ? { internalCall: unwrapped.internal } : {}),
     rawTelcodePayload: payload,
   };
 
@@ -301,6 +349,7 @@ export async function syncTelcodeWebhookPayload(
       }
       return {
         success: true,
+        reference: `telcode_${callId}`,
         callId,
         matchedLeadId: primary.id,
         collectionType: col,
@@ -314,6 +363,7 @@ export async function syncTelcodeWebhookPayload(
       await db.collection('franchisees').doc(fran.id).collection('activity').doc(`telcode_${callId}`).set(activityData);
       return {
         success: true,
+        reference: `telcode_${callId}`,
         callId,
         matchedLeadId: fran.id,
         collectionType: 'franchisees',
@@ -330,6 +380,7 @@ export async function syncTelcodeWebhookPayload(
 
   return {
     success: true,
+    reference: `telcode_${callId}`,
     callId,
     collectionType: 'unassigned_calls',
     message: `Saved unmatched Telcode call ${callId} to unassigned_calls.`,

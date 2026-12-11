@@ -3,7 +3,7 @@ import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
 import { requireAdminOrSuperAdmin } from '@/lib/api-auth';
-import { generateInboundCallsReport, InboundCallsReportResponse } from '@/services/aircall-reporting-server';
+import { generateUnifiedCallsReport, type UnifiedCallsReportResponse } from '@/services/unified-calls-reporting-server';
 import * as admin from 'firebase-admin';
 
 export const dynamic = 'force-dynamic';
@@ -91,12 +91,16 @@ export async function POST(request: Request) {
 
     const { startEpoch: fromSeconds, endEpoch: toSeconds, targetStart, targetEnd } = getSydneyDayRange(dateString);
 
-    // 1. Fetch Inbound Calls via Aircall API + Lead Enrichment in parallel
-    let inboundReport: InboundCallsReportResponse | null = null;
+    // 1. Fetch Inbound Calls via Unified Telephony Reporting (Telcode, Dialpad, AirCall)
+    let inboundReport: UnifiedCallsReportResponse | null = null;
     try {
-      inboundReport = await generateInboundCallsReport(fromSeconds, toSeconds);
+      inboundReport = await generateUnifiedCallsReport({
+        fromSeconds,
+        toSeconds,
+        direction: 'inbound',
+      });
     } catch (inboundErr) {
-      console.warn('[Calls Report] Failed to fetch live Aircall inbound report:', inboundErr);
+      console.warn('[Calls Report] Failed to fetch live unified inbound report:', inboundErr);
     }
 
     // 2. Query all activities of type "Call" (Outbound / Activity Calls)
@@ -307,17 +311,25 @@ export async function POST(request: Request) {
     // INBOUND CALLS DATA AGGREGATION
     // ==========================================
     const inboundSummary = inboundReport?.summary || {
+      totalCalls: 0,
       totalInbound: 0,
-      totalAnswered: 0,
-      answeredRate: 0,
-      totalMissed: 0,
+      totalOutbound: 0,
+      inboundAnswered: 0,
+      inboundMissed: 0,
+      outboundConnected: 0,
+      outboundUnanswered: 0,
+      answerRate: 0,
       missedRate: 0,
       inHoursMissed: 0,
       outOfHoursMissed: 0,
-      matchedLeadsCount: 0,
-      unmatchedCount: 0,
       unreturnedCount: 0,
       resolvedCount: 0,
+      followupRate: 0,
+      totalDurationSeconds: 0,
+      avgDurationSeconds: 0,
+      avgResponseTimeMinutes: 0,
+      matchedLeadsCount: 0,
+      activeTelephonyUsersCount: 0,
     };
 
     // Group Inbound Calls by Agent / Recipient ("To Who")
@@ -331,7 +343,7 @@ export async function POST(request: Request) {
     }> = {};
 
     (inboundReport?.calls || []).forEach(call => {
-      const user = call.aircallUser?.name || 'Team Line / Unassigned';
+      const user = call.userName || 'Team Line / Unassigned';
       if (!inboundByUser[user]) {
         inboundByUser[user] = {
           user,
@@ -349,8 +361,8 @@ export async function POST(request: Request) {
       } else {
         inboundByUser[user].missed++;
       }
-      if (call.aircallNumberName) {
-        inboundByUser[user].lines.add(call.aircallNumberName);
+      if (call.lineName) {
+        inboundByUser[user].lines.add(call.lineName);
       }
     });
 
@@ -379,20 +391,20 @@ export async function POST(request: Request) {
       }).join('');
 
     // Inbound Calls by Phone Line Breakdown
-    const inboundLineBreakdownRowsHtml = (inboundReport?.numbersBreakdown || [])
-      .filter(n => n.totalInbound > 0)
+    const inboundLineBreakdownRowsHtml = (inboundReport?.linesBreakdown || [])
+      .filter(n => n.inboundTotal > 0)
       .map(n => {
-        const answeredRate = n.totalInbound > 0 ? Math.round((n.totalAnswered / n.totalInbound) * 100) : 0;
+        const answeredRate = n.inboundTotal > 0 ? Math.round((n.inboundAnswered / n.inboundTotal) * 100) : 0;
         return `
         <tr style="border-bottom: 1px solid #edf2f7;">
           <td style="padding: 10px 12px; font-size: 13px; color: #2d3748; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
             <strong>${n.name}</strong>
             ${n.digits ? `<div style="font-size: 11px; color: #718096; margin-top: 2px;">${n.digits}</div>` : ''}
           </td>
-          <td style="padding: 10px 12px; font-size: 13px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${n.assignedUser || 'Team Line'}</td>
-          <td align="center" style="padding: 10px 12px; font-size: 13px; color: #2d3748; font-weight: 700; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${n.totalInbound}</td>
-          <td align="center" style="padding: 10px 12px; font-size: 13px; color: #16a34a; font-weight: 700; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${n.totalAnswered}</td>
-          <td align="center" style="padding: 10px 12px; font-size: 13px; color: ${n.totalMissed > 0 ? '#dc2626' : '#718096'}; font-weight: 700; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${n.totalMissed}</td>
+          <td style="padding: 10px 12px; font-size: 13px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${n.assignedUserName || 'Team Line'}</td>
+          <td align="center" style="padding: 10px 12px; font-size: 13px; color: #2d3748; font-weight: 700; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${n.inboundTotal}</td>
+          <td align="center" style="padding: 10px 12px; font-size: 13px; color: #16a34a; font-weight: 700; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${n.inboundAnswered}</td>
+          <td align="center" style="padding: 10px 12px; font-size: 13px; color: ${n.inboundMissed > 0 ? '#dc2626' : '#718096'}; font-weight: 700; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${n.inboundMissed}</td>
           <td align="right" style="padding: 10px 12px; font-size: 13px; color: ${answeredRate >= 80 ? '#16a34a' : answeredRate >= 50 ? '#d97706' : '#dc2626'}; font-weight: 700; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${answeredRate}%</td>
         </tr>`;
       }).join('');
@@ -408,12 +420,12 @@ export async function POST(request: Request) {
       }).format(new Date(c.startedAt));
 
       const contactDisplay = c.matchedLead?.companyName 
-        ? `<strong>${c.matchedLead.companyName}</strong> <span style="color: #718096; font-size: 11px;">(${c.callerNumber})</span>`
-        : `<strong>${c.callerNumber}</strong>`;
+        ? `<strong>${c.matchedLead.companyName}</strong> <span style="color: #718096; font-size: 11px;">(${c.callerOrRecipientNumber})</span>`
+        : `<strong>${c.callerOrRecipientNumber}</strong>`;
 
-      const recipientDisplay = c.aircallUser?.name 
-        ? `${c.aircallUser.name} <span style="color: #718096; font-size: 11px;">(${c.aircallNumberName})</span>`
-        : c.aircallNumberName;
+      const recipientDisplay = c.userName 
+        ? `${c.userName} <span style="color: #718096; font-size: 11px;">(${c.lineName})</span>`
+        : c.lineName;
 
       return `
       <tr style="border-bottom: 1px solid #edf2f7;">
@@ -517,13 +529,13 @@ export async function POST(request: Request) {
                     </td>
                     <td width="25%" style="padding: 10px 8px; background-color: #f0fdf4; border: 1px solid #bbf7d0; border-left: 0;">
                       <div style="font-size: 10px; color: #15803d; text-transform: uppercase; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">Inbound Answered</div>
-                      <div style="font-size: 18px; font-weight: 700; color: #16a34a; font-family: 'Inter', system-ui, -apple-system, sans-serif; margin-top: 4px;">${inboundSummary.totalAnswered}</div>
-                      <div style="font-size: 10px; color: #15803d; margin-top: 2px;">${inboundSummary.answeredRate}% answered</div>
+                      <div style="font-size: 18px; font-weight: 700; color: #16a34a; font-family: 'Inter', system-ui, -apple-system, sans-serif; margin-top: 4px;">${inboundSummary.inboundAnswered}</div>
+                      <div style="font-size: 10px; color: #15803d; margin-top: 2px;">${inboundSummary.answerRate}% answered</div>
                     </td>
-                    <td width="25%" style="padding: 10px 8px; background-color: ${inboundSummary.totalMissed > 0 ? '#fef2f2' : '#f8fafc'}; border-radius: 0 6px 0 0; border: 1px solid ${inboundSummary.totalMissed > 0 ? '#fecaca' : '#edf2f7'}; border-left: 0;">
-                      <div style="font-size: 10px; color: ${inboundSummary.totalMissed > 0 ? '#b91c1c' : '#718096'}; text-transform: uppercase; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">Inbound Missed</div>
-                      <div style="font-size: 18px; font-weight: 700; color: ${inboundSummary.totalMissed > 0 ? '#dc2626' : '#718096'}; font-family: 'Inter', system-ui, -apple-system, sans-serif; margin-top: 4px;">${inboundSummary.totalMissed}</div>
-                      <div style="font-size: 10px; color: ${inboundSummary.totalMissed > 0 ? '#b91c1c' : '#718096'}; margin-top: 2px;">${inboundSummary.inHoursMissed} in-hrs</div>
+                    <td width="25%" style="padding: 10px 8px; background-color: ${inboundSummary.inboundMissed > 0 ? '#fef2f2' : '#f8fafc'}; border-radius: 0 6px 0 0; border: 1px solid ${inboundSummary.inboundMissed > 0 ? '#fecaca' : '#edf2f7'}; border-left: 0;">
+                      <div style="font-size: 10px; color: ${inboundSummary.inboundMissed > 0 ? '#b91c1c' : '#718096'}; text-transform: uppercase; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">Inbound Missed</div>
+                      <div style="font-size: 18px; font-weight: 700; color: ${inboundSummary.inboundMissed > 0 ? '#dc2626' : '#718096'}; font-family: 'Inter', system-ui, -apple-system, sans-serif; margin-top: 4px;">${inboundSummary.inboundMissed}</div>
+                      <div style="font-size: 10px; color: ${inboundSummary.inboundMissed > 0 ? '#b91c1c' : '#718096'}; margin-top: 2px;">${inboundSummary.inHoursMissed} in-hrs</div>
                     </td>
                   </tr>
                 </table>
@@ -564,7 +576,7 @@ export async function POST(request: Request) {
                 </div>
                 `}
 
-                ${(inboundReport?.numbersBreakdown || []).filter(n => n.totalInbound > 0).length > 0 ? `
+                ${(inboundReport?.linesBreakdown || []).filter(n => n.inboundTotal > 0).length > 0 ? `
                 <!-- Inbound Calls by Phone Line Table -->
                 <h4 style="margin: 20px 0 10px; font-size: 14px; color: #1a202c; border-bottom: 1px solid #edf2f7; padding-bottom: 6px; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">Inbound Calls by Line / Number</h4>
                 <table width="100%" border="0" cellpadding="0" cellspacing="0" style="border-collapse: collapse; margin-bottom: 25px;">

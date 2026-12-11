@@ -51,6 +51,8 @@ export interface TelcodeCallRecord {
   status: string;
   from?: string;
   to?: string;
+  caller?: string;
+  destination?: string;
   caller_number?: string;
   callee_number?: string;
   agent_id?: string;
@@ -142,29 +144,34 @@ export async function testTelcodeConnection(
 }
 
 /**
- * Initiates an outbound call via Telcode REST API (used when outboundMode === 'api').
+ * Initiates an outbound call via Telcode REST API (POST /v1/calls).
+ * Rings the rep's Telcode extension and connects to the destination number.
  */
 export async function initiateTelcodeOutboundCall(params: {
   toNumber: string;
-  fromNumber?: string;
-  fromUserId?: string;
-  metadata?: Record<string, any>;
+  extension: string;
+  idempotencyKey?: string;
 }): Promise<{ success: boolean; callId?: string; error?: string; raw?: any }> {
   const headers = getTelcodeAuthHeaders();
   if (!headers) {
     return { success: false, error: 'Telcode API key is not configured.' };
   }
+  if (!params.extension) {
+    return { success: false, error: 'Rep Telcode extension (telcodeUserId) is required to initiate an outbound call.' };
+  }
 
   const baseUrl = getTelcodeBaseUrl();
+  const idempotencyKey = params.idempotencyKey || crypto.randomUUID();
   try {
     const res = await fetch(`${baseUrl}/calls`, {
       method: 'POST',
-      headers,
+      headers: {
+        ...headers,
+        'Idempotency-Key': idempotencyKey,
+      },
       body: JSON.stringify({
-        to: params.toNumber,
-        from: params.fromNumber || undefined,
-        user_id: params.fromUserId || undefined,
-        metadata: params.metadata || undefined,
+        extension: params.extension,
+        number: params.toNumber,
       }),
     });
     const data = await res.json().catch(() => ({}));
@@ -175,7 +182,8 @@ export async function initiateTelcodeOutboundCall(params: {
         raw: data,
       };
     }
-    const callId = String(data?.call_id || data?.id || data?.data?.call_id || data?.data?.id || '').trim() || undefined;
+    const callId =
+      String(data?.call_id || data?.id || data?.data?.call_id || data?.data?.id || '').trim() || undefined;
     return { success: true, callId, raw: data };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Error initiating Telcode outbound call' };

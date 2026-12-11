@@ -53,28 +53,29 @@ export async function handleTelcodeWebhook(req: NextRequest, pathSecret?: string
   }
 
   try {
+    const headerSnapshot: Record<string, string> = {};
+    for (const key of [
+      'webhook-id',
+      'webhook-timestamp',
+      'webhook-signature',
+      'svix-id',
+      'svix-timestamp',
+      'svix-signature',
+      'x-webhook-signature',
+      'x-signature',
+      'user-agent',
+    ]) {
+      const val = req.headers.get(key);
+      if (val) headerSnapshot[key] = val;
+    }
+    console.log('[Telcode Webhook] Incoming:', JSON.stringify({ headers: headerSnapshot, payload }));
+
     const isTest =
+      payload?.type === 'webhook.test' ||
       payload?.test === true ||
       payload?.test === 'true' ||
       payload?.data?.test === true ||
       payload?.data?.test === 'true';
-    const headerSnapshot: Record<string, string> = {};
-    if (isTest) {
-      for (const key of [
-        'webhook-id',
-        'webhook-timestamp',
-        'webhook-signature',
-        'svix-id',
-        'svix-timestamp',
-        'svix-signature',
-        'x-webhook-signature',
-        'x-signature',
-        'user-agent',
-      ]) {
-        const val = req.headers.get(key);
-        if (val) headerSnapshot[key] = val;
-      }
-    }
     const result = await syncTelcodeWebhookPayload(
       payload,
       isTest ? { headers: headerSnapshot } : undefined

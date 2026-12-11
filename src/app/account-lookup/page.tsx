@@ -428,7 +428,7 @@ export default function AccountLookupPage() {
                 : 'bg-white border-[#e3e8e0] hover:border-[#17414d] text-[#4a5a50]'
             }`}
           >
-            AirCall ID
+            Call ID
           </button>
 
           <button
