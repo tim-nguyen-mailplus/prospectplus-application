@@ -431,8 +431,82 @@ export const FilterSchema = z.object({
   value: z.any()
 });
 
+export const AskToolNameSchema = z.enum([
+  'next_best_action',
+  'generate_email_draft',
+  'talking_points',
+  'company_insights',
+  'deep_lead_research',
+]);
+export type AskToolName = z.infer<typeof AskToolNameSchema>;
+
+export const AskActionTypeSchema = z.enum([
+  'add_debt_note',
+  'add_cs_request_note',
+  'add_record_note',
+  'create_task',
+]);
+export type AskActionType = z.infer<typeof AskActionTypeSchema>;
+
+export const AskToolRequestSchema = z.object({
+  toolName: AskToolNameSchema,
+  targetName: z.string().optional(),
+  targetId: z.string().optional(),
+  targetCollection: z.enum(['leads', 'companies']).optional(),
+  websiteUrl: z.string().optional(),
+  customInstruction: z.string().optional(),
+});
+
+export const AskActionRequestSchema = z.object({
+  actionType: AskActionTypeSchema,
+  targetCollection: z.enum(['companies', 'leads', 'cs_requests']).optional(),
+  targetId: z.string().optional(),
+  targetName: z.string().optional(),
+  note: z.string().optional(),
+  outcome: z.string().optional(),
+  promiseToPayDate: z.string().optional(),
+  nextCallbackDate: z.string().optional(),
+  promisedAmount: z.number().optional(),
+  taskTitle: z.string().optional(),
+  dueDate: z.string().optional(),
+});
+
+export interface AskPageContext {
+  pathname: string;
+  section?: 'lead' | 'company' | 'debt_management' | 'cs_request' | 'lpo_lead' | 'ticket' | 'general';
+  entityType?: 'leads' | 'companies' | 'cs_requests' | 'lpo_leads' | 'tickets';
+  entityId?: string;
+  companyId?: string;
+  leadId?: string;
+  requestId?: string;
+  recordTitle?: string;
+}
+
+export interface AskToolResult {
+  toolName: AskToolName;
+  targetName?: string;
+  targetId?: string;
+  targetCollection?: 'leads' | 'companies';
+  data: Record<string, any>;
+}
+
+export interface AskPendingAction {
+  actionType: AskActionType;
+  targetCollection: 'companies' | 'leads' | 'cs_requests';
+  targetId: string;
+  targetName: string;
+  note?: string;
+  outcome?: string;
+  promiseToPayDate?: string;
+  nextCallbackDate?: string;
+  promisedAmount?: number;
+  taskTitle?: string;
+  dueDate?: string;
+  contextHint?: string;
+}
+
 export const QuerySpecSchema = z.object({
-  intent: z.enum(['list', 'count', 'aggregate']),
+  intent: z.enum(['list', 'count', 'aggregate', 'tool', 'action']),
   collection: z.enum(ALLOWED_COLLECTIONS),
   filters: z.array(FilterSchema),
   sort: z.object({
@@ -449,6 +523,8 @@ export const QuerySpecSchema = z.object({
   aggregateOp: z.enum(['count', 'sum', 'avg', 'am_stage_breakdown', 'multisite_child_invoices']).optional(),
   aggregateField: z.string().optional(),
   chartType: z.enum(['bar', 'pie', 'line', 'table', 'none']).optional(),
+  toolRequest: AskToolRequestSchema.optional(),
+  actionRequest: AskActionRequestSchema.optional(),
   humanSummary: z.string(),
   insights: z.string().optional(),
   suggestedFollowUps: z.array(z.string()).optional()
@@ -614,6 +690,8 @@ export interface AskChatMessage {
     chartType?: 'bar' | 'pie' | 'line' | 'table' | 'none';
     humanSummary: string;
     insights?: string;
+    toolResult?: AskToolResult;
+    pendingAction?: AskPendingAction;
     invoiceSummary?: {
       title: string;
       subtitle: string;
@@ -674,6 +752,13 @@ export interface AskChatSession {
  * Validates the spec against the allow-listed fields in code.
  */
 export function validateQuerySpec(spec: QuerySpec): boolean {
+  if (spec.intent === 'tool') {
+    return Boolean(spec.toolRequest?.toolName);
+  }
+  if (spec.intent === 'action') {
+    return Boolean(spec.actionRequest?.actionType);
+  }
+
   const allowedFields = COLLECTION_FIELDS[spec.collection] as readonly string[];
   if (!allowedFields) return false;
 
@@ -722,6 +807,7 @@ export function validateQuerySpec(spec: QuerySpec): boolean {
  * or is a bounded count/aggregate query for the 'leads' collection.
  */
 export function isQuerySpecSafe(spec: QuerySpec): boolean {
+  if (spec.intent === 'tool' || spec.intent === 'action') return true;
   if (spec.collection !== 'leads') return true;
 
   // Count and aggregate queries are bounded in route.ts

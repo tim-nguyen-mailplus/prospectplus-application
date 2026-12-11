@@ -38,7 +38,8 @@ import { AskChartView } from "@/components/ask/ask-chart-view";
 import { generateExecutiveReportPdf } from "@/components/ask/report-pdf-generator";
 import { QuickTaskDialog } from "@/components/ask/quick-task-dialog";
 import { RecordPreviewDrawer } from "@/components/ask/record-preview-drawer";
-import { AskSearchDiagnostic } from "@/lib/ask/query-spec";
+import { AskToolResultCard, AskConfirmationCard } from "@/components/ask/ask-action-cards";
+import { AskPendingAction, AskSearchDiagnostic, AskToolResult } from "@/lib/ask/query-spec";
 
 export interface InvoiceLocationSummary {
   name: string;
@@ -74,7 +75,7 @@ export interface InvoiceSummaryData {
 
 interface ResultsViewProps {
   collection: string;
-  intent: "list" | "count" | "aggregate";
+  intent: "list" | "count" | "aggregate" | "tool" | "action";
   rows?: any[];
   columns?: string[];
   value?: any;
@@ -82,6 +83,8 @@ interface ResultsViewProps {
   humanSummary: string;
   insights?: string;
   invoiceSummary?: InvoiceSummaryData;
+  toolResult?: AskToolResult;
+  pendingAction?: AskPendingAction;
   spec?: any;
   questionText?: string;
   suggestedFollowUps?: string[];
@@ -178,6 +181,8 @@ export function ResultsView({
   humanSummary,
   insights,
   invoiceSummary,
+  toolResult,
+  pendingAction,
   spec,
   questionText,
   suggestedFollowUps = [],
@@ -819,7 +824,7 @@ export function ResultsView({
       </div>
 
       {/* 3b. Zero-Result Diagnostic & "Teach AI How to Find This" Banner */}
-      {((intent === "count" && value === 0) || (intent !== "count" && rows.length === 0)) && (
+      {intent !== "tool" && intent !== "action" && ((intent === "count" && value === 0) || (intent !== "count" && rows.length === 0)) && (
         <div className="bg-amber-50/90 border border-amber-200 rounded-xl p-4 flex flex-col gap-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div className="flex items-start gap-2.5">
@@ -871,8 +876,12 @@ export function ResultsView({
         </div>
       )}
 
-      {/* 4. Main Data Rendering (Count, Chart, or Table) */}
-      {intent === "count" ? (
+      {/* 4. Main Data Rendering (Tool, Action, Count, Chart, or Table) */}
+      {intent === "tool" && toolResult ? (
+        <AskToolResultCard toolResult={toolResult} />
+      ) : intent === "action" && pendingAction ? (
+        <AskConfirmationCard pendingAction={pendingAction} />
+      ) : intent === "count" ? (
         <Card className="max-w-xs bg-white border-slate-200 shadow-2xs">
           <CardHeader className="pb-1 pt-3 px-4 border-b border-slate-100">
             <CardTitle className="text-[11px] text-slate-500 uppercase tracking-wider font-bold">

@@ -613,6 +613,8 @@ export function AskClient() {
                         humanSummary={msg.result.humanSummary}
                         insights={msg.result.insights}
                         invoiceSummary={msg.result.invoiceSummary}
+                        toolResult={msg.result.toolResult}
+                        pendingAction={msg.result.pendingAction}
                         spec={msg.result.spec}
                         questionText={precedingUserQuestion}
                         suggestedFollowUps={msg.result.suggestedFollowUps}

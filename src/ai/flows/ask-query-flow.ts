@@ -30,6 +30,7 @@ const AskQueryInputSchema = z.object({
       correction: z.string(),
     })).optional(),
   }).optional(),
+  pageContextSummary: z.string().optional(),
 });
 
 export type AskQueryInput = z.infer<typeof AskQueryInputSchema>;
@@ -229,6 +230,34 @@ CHART TYPE RECOMMENDATION RULES:
   - Set chartType to 'table'.
 - If intent is "count":
   - Set chartType to 'none'.
+- If intent is "tool" or "action":
+  - Set chartType to 'none' and filters to [].
+
+PAGE-CONTEXT AWARENESS:
+- If "Current Page Context" is provided below, and the user refers to "this account", "this company", "this lead", "this request", "this customer", or omits a target name when asking for a tool or note/task action, automatically use the ID, collection, and name from Current Page Context!
+- If the user is on a Debt Management page (section: debt_management) and asks to "add a note" or "log a call note" (or mentions payment promise / callback / dispute / voicemail), use actionType: 'add_debt_note' with targetCollection: 'companies' and the companyId from Current Page Context.
+- If the user is on a CS Request / Cancellation page (section: cs_request) and asks to "add a note" or "log a CS note", use actionType: 'add_cs_request_note' with targetCollection: 'cs_requests' and the requestId from Current Page Context.
+
+AI ASSISTANT TOOLS (intent: 'tool'):
+Use intent: 'tool' (with collection: 'leads' or 'companies', filters: [], chartType: 'none') when the user asks for AI analysis, research, or drafting rather than a database table/count:
+1. 'next_best_action': Suggest the next best sales/AM action for a lead or company (e.g. "What's the next best action for this lead?", "Next best action for Acme Pty Ltd").
+2. 'generate_email_draft': Draft an email reply/follow-up for a lead or company (e.g. "Draft a follow-up email for this account", "Write an email to Acme about parcel rates"). Put any specific topic/angle in toolRequest.customInstruction.
+3. 'talking_points': Generate cold-call/sales talking points for a lead or company (e.g. "Give me talking points for this lead").
+4. 'company_insights': Scan a company's website URL for shipping/logistics insights (e.g. "Analyze website example.com.au", "Get website insights for this company"). Set toolRequest.websiteUrl if a URL is given.
+5. 'deep_lead_research': Run deep lead research & cold-call battlecard (decision makers, carriers detected, social footprint) for a lead/company (e.g. "Run deep research on Acme", "Build a battlecard for this lead").
+
+CONFIRMATION-GATED CRM ACTIONS (intent: 'action'):
+Use intent: 'action' (with collection: 'companies' | 'leads' | 'cs_requests', filters: [], chartType: 'none') when the user explicitly asks to ADD/LOG a note or CREATE a task. These always require user confirmation before saving:
+1. 'add_debt_note': Log a debt management call/collection note (e.g. "Add debt note: spoke with Mary, promised to pay $1,200 on Friday", "Log a note on this debt account: left voicemail").
+   - Set actionRequest.actionType = 'add_debt_note', targetCollection = 'companies', targetId (if known from context), targetName (company name), note (the note body).
+   - Map outcome to one of: 'Spoke - Payment Promised' | 'Spoke - Payment Disputed' | 'Spoke - Customer Hardship' | 'Left Voicemail' | 'Sent Email / SMS' | 'No Answer' | 'Contact Left / Wrong Number' | 'Escalated to CS' | 'Fee Concession Applied' | 'General Note'.
+   - Extract promiseToPayDate / nextCallbackDate (YYYY-MM-DD) or promisedAmount (number) if mentioned.
+2. 'add_cs_request_note': Add a note to a Customer Success / Cancellation / Service Change request (e.g. "Add CS note: customer confirmed they want to pause for 2 weeks", "Add note to this CS request: called and left message").
+   - Set actionRequest.actionType = 'add_cs_request_note', targetCollection = 'cs_requests', targetId (if known from context), targetName (company or request name), note.
+3. 'add_record_note': Add a general note to a Lead or Company record (e.g. "Add note to this lead: prefers afternoon calls").
+   - Set actionRequest.actionType = 'add_record_note', targetCollection = 'leads' or 'companies', targetId, targetName, note.
+4. 'create_task': Create a follow-up task (e.g. "Create a task to call Acme tomorrow", "Remind me to follow up on this account on Monday").
+   - Set actionRequest.actionType = 'create_task', targetCollection = 'leads' or 'companies', targetId, targetName, taskTitle, dueDate (YYYY-MM-DD if known), note.
 
 INSIGHTS & FOLLOW-UP SUGGESTIONS:
 - Set "insights" to a short, executive 1-sentence analytical takeaway.
@@ -243,6 +272,11 @@ User Context:
 - Email: {{{userProfile.email}}}
 - Active Role: {{{userProfile.activeRole}}}
 - Franchisee: {{{userProfile.franchisee}}}
+{{#if pageContextSummary}}
+
+Current Page Context:
+{{{pageContextSummary}}}
+{{/if}}
 
 Question: {{{question}}}`;
 

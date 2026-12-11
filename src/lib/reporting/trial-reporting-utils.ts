@@ -7,6 +7,7 @@ export type TrialStage =
   | 'Interested (Not Started)';
 
 export type SourceChannel = 'Website' | 'Outbound' | 'Other';
+export type AccessPath = 'Free Trial' | 'Direct / Post-Sign Access';
 
 export interface TrialReportRecord {
   id: string;
@@ -34,6 +35,24 @@ export interface TrialReportRecord {
   endReasonCategory: string;
   state: string;
   city: string;
+  tncAccepted: boolean;
+  tncAcceptedAt: string | null;
+  registrationSentAt: string | null;
+  daysSinceEntered: number | null;
+  daysToFirstJob: number | null;
+  daysToSignUp: number | null;
+  daysAccessToTnc: number | null;
+  daysAccessToFirstJob: number | null;
+  daysLastJobToOutcome: number | null;
+  avgDaysBetweenJobs: number | null;
+  medianDaysBetweenJobs: number | null;
+  daysJob1ToJob2: number | null;
+  daysJob2ToJob3: number | null;
+  nudgeCount: number;
+  quoteSent: boolean;
+  scfAccepted: boolean;
+  weeklyParcels: string;
+  accessPath: AccessPath;
 }
 
 export const SIGNED_STATUSES = new Set([
@@ -120,6 +139,11 @@ export const TRIAL_SELECT_FIELDS = [
   'lpoPlusStatus',
   'specialCustomerType',
   'accountType',
+  'localMileNudgeCount',
+  'discoveryData',
+  'rate',
+  'pmpoRate',
+  'createLocalMileAccount',
 ];
 
 export function parseDateIso(val: any): string | null {
@@ -144,6 +168,61 @@ export function parseDateIso(val: any): string | null {
     return isNaN(d.getTime()) ? null : d.toISOString();
   }
   return null;
+}
+
+export function computeDaysBetween(startIso: string | null, endIso: string | null): number | null {
+  if (!startIso || !endIso) return null;
+  const s = new Date(startIso).getTime();
+  const e = new Date(endIso).getTime();
+  if (isNaN(s) || isNaN(e) || e < s) return null;
+  return Math.round(((e - s) / (1000 * 60 * 60 * 24)) * 10) / 10;
+}
+
+export function classifyAccessPath(
+  data: any,
+  opts: {
+    status: string;
+    isSignedUp: boolean;
+    signedUpAt: string | null;
+    registrationSentAt: string | null;
+    trialStartedAt: string | null;
+  }
+): AccessPath {
+  const statusLower = opts.status.toLowerCase();
+  const hasExplicitTrialStatus =
+    statusLower === 'localmile opportunity' ||
+    statusLower === 'localmile pending' ||
+    statusLower === 'trialing localmile' ||
+    statusLower === 'localmile trial' ||
+    statusLower === 'localmile trial stopped' ||
+    statusLower === 'trialing shipmate' ||
+    statusLower === 'shipmate trial' ||
+    statusLower === 'shipmate trial stopped' ||
+    statusLower === 'free trial';
+
+  // If signed up BEFORE registration or first trial job (>1 hour gap), access was granted post-signup
+  if (opts.isSignedUp && opts.signedUpAt) {
+    const signedMs = new Date(opts.signedUpAt).getTime();
+    const regMs = opts.registrationSentAt ? new Date(opts.registrationSentAt).getTime() : null;
+    const startMs = opts.trialStartedAt ? new Date(opts.trialStartedAt).getTime() : null;
+    const earliestTrialMs =
+      regMs && startMs ? Math.min(regMs, startMs) : regMs || startMs;
+    if (earliestTrialMs && !isNaN(signedMs) && signedMs + 60 * 60 * 1000 < earliestTrialMs) {
+      return 'Direct / Post-Sign Access';
+    }
+  }
+
+  // Direct signup with createLocalMileAccount checked and no Free Trial workflow markers
+  if (
+    data.createLocalMileAccount === true &&
+    data.isFiveFreeCollections !== true &&
+    !hasExplicitTrialStatus &&
+    data.localMileTrialsRemaining === undefined
+  ) {
+    return 'Direct / Post-Sign Access';
+  }
+
+  return 'Free Trial';
 }
 
 export function sanitizeString(val: any, maxLength = 300): string {
@@ -374,6 +453,86 @@ export function extractReasonFromActivities(activities: any[]): string {
     }
   }
   return '';
+}
+
+export interface JobCadenceStats {
+  avgDaysBetweenJobs: number | null;
+  medianDaysBetweenJobs: number | null;
+  daysJob1ToJob2: number | null;
+  daysJob2ToJob3: number | null;
+  firstJobIso: string | null;
+  lastJobIso: string | null;
+}
+
+export async function fetchJobCadenceForRecords(
+  db: Firestore,
+  targets: { id: string; isCompanyDoc: boolean }[],
+  subcollectionName: 'localMileJobs' | 'shipMateJobs'
+): Promise<Map<string, JobCadenceStats>> {
+  const cadenceMap = new Map<string, JobCadenceStats>();
+  const BATCH_SIZE = 25;
+
+  for (let i = 0; i < targets.length; i += BATCH_SIZE) {
+    const batch = targets.slice(i, i + BATCH_SIZE);
+    await Promise.all(
+      batch.map(async ({ id, isCompanyDoc }) => {
+        try {
+          const colName = isCompanyDoc ? 'companies' : 'leads';
+          let snap = await db.collection(colName).doc(id).collection(subcollectionName).get();
+          if (snap.empty && isCompanyDoc) {
+            snap = await db.collection('leads').doc(id).collection(subcollectionName).get();
+          }
+          if (snap.empty) return;
+
+          const timestamps = snap.docs
+            .map(d => {
+              const data = d.data();
+              return parseDateIso(data.createdAt || data.dateCreated || data.jobCreatedAt);
+            })
+            .filter((t): t is string => t !== null)
+            .map(t => new Date(t).getTime())
+            .filter(ms => !isNaN(ms))
+            .sort((a, b) => a - b);
+
+          if (timestamps.length === 0) return;
+
+          const firstJobIso = new Date(timestamps[0]).toISOString();
+          const lastJobIso = new Date(timestamps[timestamps.length - 1]).toISOString();
+
+          const gaps: number[] = [];
+          for (let j = 1; j < timestamps.length; j++) {
+            const diffDays = Math.round(((timestamps[j] - timestamps[j - 1]) / (1000 * 60 * 60 * 24)) * 10) / 10;
+            if (diffDays >= 0) gaps.push(diffDays);
+          }
+
+          let avgDaysBetweenJobs: number | null = null;
+          let medianDaysBetweenJobs: number | null = null;
+          if (gaps.length > 0) {
+            avgDaysBetweenJobs = Math.round((gaps.reduce((a, b) => a + b, 0) / gaps.length) * 10) / 10;
+            const sortedGaps = [...gaps].sort((a, b) => a - b);
+            const mid = Math.floor(sortedGaps.length / 2);
+            medianDaysBetweenJobs =
+              sortedGaps.length % 2 === 0
+                ? Math.round(((sortedGaps[mid - 1] + sortedGaps[mid]) / 2) * 10) / 10
+                : sortedGaps[mid];
+          }
+
+          cadenceMap.set(id, {
+            avgDaysBetweenJobs,
+            medianDaysBetweenJobs,
+            daysJob1ToJob2: gaps.length >= 1 ? gaps[0] : null,
+            daysJob2ToJob3: gaps.length >= 2 ? gaps[1] : null,
+            firstJobIso,
+            lastJobIso,
+          });
+        } catch {
+          // ignore individual subcollection read errors
+        }
+      })
+    );
+  }
+
+  return cadenceMap;
 }
 
 export async function fetchEndReasonsForRecords(

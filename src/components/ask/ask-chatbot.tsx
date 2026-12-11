@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/hooks/use-auth";
-import { Sparkles, X, Send, Info, GraduationCap, HelpCircle, RotateCcw } from "lucide-react";
+import { Sparkles, X, Send, Info, GraduationCap, HelpCircle, RotateCcw, Compass } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ResultsView } from "@/components/ask/results-view";
@@ -12,6 +12,39 @@ import { AskQueryCoach, LiveQueryHintBar } from "@/components/ask/ask-query-coac
 import { canAccessAskProspectPlus } from "@/lib/lead-permissions";
 import { AiThinkingWave } from "@/components/ai-thinking-wave";
 import { CopyButton } from "@/components/ui/copy-button";
+import type { AskPageContext } from "@/lib/ask/query-spec";
+
+function buildPageContext(pathname: string | null): AskPageContext | null {
+  if (!pathname) return null;
+  const clean = pathname.split("?")[0];
+  const segments = clean.split("/").filter(Boolean);
+
+  if (segments[0] === "admin" && segments[1] === "debt-management" && segments[2] && !["overview", "allocations"].includes(segments[2])) {
+    const companyId = decodeURIComponent(segments[2]);
+    return { pathname: clean, section: "debt_management", entityType: "companies", entityId: companyId, companyId };
+  }
+  if (segments[0] === "customer-success" && segments[1] === "requests" && segments[2]) {
+    const requestId = decodeURIComponent(segments[2]);
+    return { pathname: clean, section: "cs_request", entityType: "cs_requests", entityId: requestId, requestId };
+  }
+  if (segments[0] === "leads" && segments[1]) {
+    const leadId = decodeURIComponent(segments[1]);
+    return { pathname: clean, section: "lead", entityType: "leads", entityId: leadId, leadId };
+  }
+  if (segments[0] === "companies" && segments[1]) {
+    const companyId = decodeURIComponent(segments[1]);
+    return { pathname: clean, section: "company", entityType: "companies", entityId: companyId, companyId };
+  }
+  if (segments[0] === "lpo-leads" && segments[1]) {
+    const id = decodeURIComponent(segments[1]);
+    return { pathname: clean, section: "lpo_lead", entityType: "lpo_leads", entityId: id };
+  }
+  if (segments[0] === "tickets" && segments[1]) {
+    const id = decodeURIComponent(segments[1]);
+    return { pathname: clean, section: "ticket", entityType: "tickets", entityId: id };
+  }
+  return { pathname: clean, section: "general" };
+}
 
 interface Message {
   id: string;
@@ -42,6 +75,8 @@ export function AskChatbot() {
   ]);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  const pageContext = useMemo(() => buildPageContext(pathname), [pathname]);
 
   useEffect(() => {
     if (isOpen) {
@@ -92,7 +127,13 @@ export function AskChatbot() {
         body: JSON.stringify({
           question: trimmed,
           conversationHistory,
-          previousSpec
+          previousSpec,
+          pageContext: pageContext
+            ? {
+                ...pageContext,
+                recordTitle: typeof document !== "undefined" ? document.title : undefined,
+              }
+            : undefined,
         })
       });
 
@@ -175,7 +216,11 @@ export function AskChatbot() {
             </div>
             <div>
               <h3 className="font-serif font-semibold text-base leading-tight">Ask Prospect+ Assistant</h3>
-              <p className="text-[10px] text-sky-200">34 Live Collections • Natural-Language Analytics</p>
+              <p className="text-[10px] text-sky-200">
+                {pageContext?.entityId
+                  ? `Page-Aware • ${pageContext.section?.replace("_", " ").toUpperCase()}`
+                  : "CRM Analytics, AI Tools & Actions"}
+              </p>
             </div>
           </div>
           <div className="flex items-center gap-1">
@@ -225,6 +270,85 @@ export function AskChatbot() {
             </button>
           </div>
         </div>
+
+        {/* Active Page Context Bar */}
+        {pageContext?.entityId && (
+          <div className="px-4 py-2 bg-sky-50 border-b border-sky-200/80 flex flex-col gap-1.5 shrink-0">
+            <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#095c7b]">
+              <Compass className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>
+                Context active:{" "}
+                <strong className="capitalize">
+                  {pageContext.section?.replace("_", " ")}
+                </strong>{" "}
+                ({pageContext.entityId})
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {pageContext.section === "debt_management" && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuestion("Add debt note: ");
+                      setTimeout(() => inputRef.current?.focus(), 0);
+                    }}
+                    className="text-[10px] bg-white hover:bg-sky-100 text-[#095c7b] border border-sky-200 px-2 py-0.5 rounded-full cursor-pointer"
+                  >
+                    + Add Debt Note
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSend("Draft a payment reminder email for this account")}
+                    className="text-[10px] bg-white hover:bg-sky-100 text-[#095c7b] border border-sky-200 px-2 py-0.5 rounded-full cursor-pointer"
+                  >
+                    Draft Reminder Email
+                  </button>
+                </>
+              )}
+              {pageContext.section === "cs_request" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuestion("Add CS note: ");
+                    setTimeout(() => inputRef.current?.focus(), 0);
+                  }}
+                  className="text-[10px] bg-white hover:bg-sky-100 text-[#095c7b] border border-sky-200 px-2 py-0.5 rounded-full cursor-pointer"
+                >
+                  + Add CS Request Note
+                </button>
+              )}
+              {(pageContext.section === "lead" || pageContext.section === "company") && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleSend("What is the next best action for this account?")}
+                    className="text-[10px] bg-white hover:bg-sky-100 text-[#095c7b] border border-sky-200 px-2 py-0.5 rounded-full cursor-pointer"
+                  >
+                    Next Best Action
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSend("Draft a follow-up email for this account")}
+                    className="text-[10px] bg-white hover:bg-sky-100 text-[#095c7b] border border-sky-200 px-2 py-0.5 rounded-full cursor-pointer"
+                  >
+                    Draft Email
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuestion("Add note to this account: ");
+                      setTimeout(() => inputRef.current?.focus(), 0);
+                    }}
+                    className="text-[10px] bg-white hover:bg-sky-100 text-[#095c7b] border border-sky-200 px-2 py-0.5 rounded-full cursor-pointer"
+                  >
+                    + Add Note
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Content Panel */}
         <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-4 bg-[#d0dfcd]/45">
@@ -288,6 +412,8 @@ export function AskChatbot() {
                       humanSummary={msg.result.humanSummary}
                       insights={msg.result.insights}
                       invoiceSummary={msg.result.invoiceSummary}
+                      toolResult={msg.result.toolResult}
+                      pendingAction={msg.result.pendingAction}
                       spec={msg.result.spec}
                       questionText={precedingUserQuestion}
                       suggestedFollowUps={msg.result.suggestedFollowUps}

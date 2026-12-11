@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { PageHeader } from '@/components/ui/page-header';
 import { useExportAccess } from '@/hooks/use-export-access';
@@ -51,6 +51,11 @@ import {
   ChevronLeft,
   ChevronRight,
   Layers,
+  FileDown,
+  Timer,
+  FileCheck2,
+  Package,
+  AlertTriangle,
 } from 'lucide-react';
 import { format, parseISO, isValid } from 'date-fns';
 import type { TrialReportRecord } from '@/lib/reporting/trial-reporting-utils';
@@ -117,6 +122,8 @@ export function TrialReportingClient({
   const [sortField, setSortField] = useState<SortField>('dateLeadEntered');
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
   const [currentPage, setCurrentPage] = useState(1);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const metricsPdfRef = useRef<HTMLDivElement>(null);
   const pageSize = 25;
 
   const {
@@ -129,6 +136,7 @@ export function TrialReportingClient({
     hasActiveFilters,
   } = useStagedFilters({
     searchQuery: '',
+    accessPath: 'Free Trial' as 'all' | 'Free Trial' | 'Direct / Post-Sign Access',
     sourceChannel: 'all' as 'all' | 'Website' | 'Outbound' | 'Other',
     stage: 'all' as 'all' | 'Interested (Not Started)' | 'Active Trial' | 'Ended / Stopped' | 'Signed Up' | 'started_any',
     endReasonCategory: 'all',
@@ -204,13 +212,14 @@ export function TrialReportingClient({
   }, [records]);
 
   const baseFilteredRecords = useMemo(() => {
-    const { searchQuery, sourceChannel, franchisee, assignee, dateField, dateFrom, dateTo } = appliedFilters;
+    const { searchQuery, accessPath, sourceChannel, franchisee, assignee, dateField, dateFrom, dateTo } = appliedFilters;
 
     const q = searchQuery.trim().toLowerCase();
     const fromDate = dateFrom ? new Date(`${dateFrom}T00:00:00`) : null;
     const toDate = dateTo ? new Date(`${dateTo}T23:59:59.999`) : null;
 
     return records.filter(r => {
+      if (accessPath !== 'all' && r.accessPath !== accessPath) return false;
       if (sourceChannel !== 'all' && r.sourceChannel !== sourceChannel) return false;
       if (franchisee !== 'all' && r.franchisee !== franchisee) return false;
       if (assignee !== 'all' && r.assignee !== assignee) return false;
@@ -319,7 +328,7 @@ export function TrialReportingClient({
   const channelComparison = useMemo(() => {
     const channels: Array<'Website' | 'Outbound' | 'Other'> = ['Website', 'Outbound', 'Other'];
     return channels.map(ch => {
-      const subset = baseFilteredRecords.filter(r => r.sourceChannel === ch);
+      const subset = tableRecords.filter(r => r.sourceChannel === ch);
       const interested = subset.length;
       const notStarted = subset.filter(r => r.currentStage === 'Interested (Not Started)').length;
       const started = subset.filter(r => r.hasStarted).length;
@@ -343,10 +352,10 @@ export function TrialReportingClient({
         startedToSignUpRate,
       };
     });
-  }, [baseFilteredRecords]);
+  }, [tableRecords]);
 
   const endReasonsBreakdown = useMemo(() => {
-    const endedLeads = baseFilteredRecords.filter(r => r.hasEnded);
+    const endedLeads = tableRecords.filter(r => r.hasEnded);
     const map = new Map<string, { category: string; count: number; samples: string[] }>();
 
     for (const r of endedLeads) {
@@ -366,7 +375,317 @@ export function TrialReportingClient({
         ...item,
         percentage: totalEnded > 0 ? ((item.count / totalEnded) * 100).toFixed(1) : '0.0',
       }));
-  }, [baseFilteredRecords]);
+  }, [tableRecords]);
+
+  // Velocity & Activation KPIs
+  const velocityMetrics = useMemo(() => {
+    const tncCount = tableRecords.filter(r => r.tncAccepted).length;
+    const tncRate = tableRecords.length > 0 ? ((tncCount / tableRecords.length) * 100).toFixed(1) : '0.0';
+
+    const firstJobDays = tableRecords
+      .map(r => r.daysToFirstJob)
+      .filter((d): d is number => d !== null);
+    const avgDaysToFirstJob =
+      firstJobDays.length > 0 ? (firstJobDays.reduce((a, b) => a + b, 0) / firstJobDays.length).toFixed(1) : '—';
+
+    const signUpDays = tableRecords
+      .map(r => r.daysToSignUp)
+      .filter((d): d is number => d !== null);
+    const avgDaysToSignUp =
+      signUpDays.length > 0 ? (signUpDays.reduce((a, b) => a + b, 0) / signUpDays.length).toFixed(1) : '—';
+
+    const stalledOver7Days = tableRecords.filter(
+      r => r.currentStage === 'Interested (Not Started)' && (r.daysSinceEntered ?? 0) >= 7
+    ).length;
+
+    return {
+      tncCount,
+      tncRate,
+      avgDaysToFirstJob,
+      avgDaysToSignUp,
+      stalledOver7Days,
+    };
+  }, [tableRecords]);
+
+  // Onboarding & Inter-Job Cadence Metrics
+  const cadenceMetrics = useMemo(() => {
+    const calcStats = (vals: number[]) => {
+      if (vals.length === 0) return { avg: '—', median: '—', count: 0 };
+      const avg = (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1);
+      const sorted = [...vals].sort((a, b) => a - b);
+      const mid = Math.floor(sorted.length / 2);
+      const medianVal = sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid];
+      return { avg, median: medianVal.toFixed(1), count: vals.length };
+    };
+
+    const accessToTnc = calcStats(
+      tableRecords.map(r => r.daysAccessToTnc).filter((d): d is number => d !== null)
+    );
+    const accessToFirstJob = calcStats(
+      tableRecords.map(r => r.daysAccessToFirstJob).filter((d): d is number => d !== null)
+    );
+    const betweenJobs = calcStats(
+      tableRecords.map(r => r.avgDaysBetweenJobs).filter((d): d is number => d !== null)
+    );
+    const job1ToJob2 = calcStats(
+      tableRecords.map(r => r.daysJob1ToJob2).filter((d): d is number => d !== null)
+    );
+    const job2ToJob3 = calcStats(
+      tableRecords.map(r => r.daysJob2ToJob3).filter((d): d is number => d !== null)
+    );
+    const lastJobToSignUp = calcStats(
+      tableRecords
+        .filter(r => r.isSignedUp)
+        .map(r => r.daysLastJobToOutcome)
+        .filter((d): d is number => d !== null)
+    );
+    const lastJobToEnd = calcStats(
+      tableRecords
+        .filter(r => r.hasEnded)
+        .map(r => r.daysLastJobToOutcome)
+        .filter((d): d is number => d !== null)
+    );
+
+    return {
+      accessToTnc,
+      accessToFirstJob,
+      betweenJobs,
+      job1ToJob2,
+      job2ToJob3,
+      lastJobToSignUp,
+      lastJobToEnd,
+    };
+  }, [tableRecords]);
+
+  // Activation Speed Distribution (Access Granted -> 1st Job)
+  const activationSpeedBuckets = useMemo(() => {
+    const buckets = [
+      { label: '≤ 24 Hours', count: 0 },
+      { label: '1–3 Days', count: 0 },
+      { label: '4–7 Days', count: 0 },
+      { label: '8–14 Days', count: 0 },
+      { label: '15+ Days', count: 0 },
+    ];
+    for (const r of tableRecords) {
+      const d = r.daysAccessToFirstJob;
+      if (d === null) continue;
+      if (d <= 1) buckets[0].count += 1;
+      else if (d <= 3) buckets[1].count += 1;
+      else if (d <= 7) buckets[2].count += 1;
+      else if (d <= 14) buckets[3].count += 1;
+      else buckets[4].count += 1;
+    }
+    return buckets;
+  }, [tableRecords]);
+
+  // Post-Trial Commercial Funnel & Nudge Effectiveness
+  const postTrialFunnelAndNudges = useMemo(() => {
+    const started = tableRecords.filter(r => r.hasStarted);
+    const quoteSent = tableRecords.filter(r => r.quoteSent).length;
+    const scfAccepted = tableRecords.filter(r => r.scfAccepted).length;
+    const signedUp = tableRecords.filter(r => r.isSignedUp).length;
+
+    const nudge0List = tableRecords.filter(r => r.nudgeCount === 0);
+    const nudge1PlusList = tableRecords.filter(r => r.nudgeCount > 0);
+
+    const summarizeNudge = (list: TrialReportRecord[]) => {
+      const total = list.length;
+      const st = list.filter(r => r.hasStarted).length;
+      const su = list.filter(r => r.isSignedUp).length;
+      return {
+        total,
+        started: st,
+        signedUp: su,
+        startRate: total > 0 ? ((st / total) * 100).toFixed(1) : '0.0',
+        signUpRate: total > 0 ? ((su / total) * 100).toFixed(1) : '0.0',
+      };
+    };
+
+    return {
+      funnelData: [
+        { stage: 'Filtered Leads', count: tableRecords.length },
+        { stage: 'Started Trial', count: started.length },
+        { stage: 'Quote Sent', count: quoteSent },
+        { stage: 'SCF Accepted', count: scfAccepted },
+        { stage: 'Signed Up', count: signedUp },
+      ],
+      nudge0: summarizeNudge(nudge0List),
+      nudge1Plus: summarizeNudge(nudge1PlusList),
+    };
+  }, [tableRecords]);
+
+  // Top 10 Franchisees Performance
+  const franchiseePerformance = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        franchisee: string;
+        interested: number;
+        zeroJob: number;
+        started: number;
+        ended: number;
+        signedUp: number;
+        firstJobDays: number[];
+      }
+    >();
+    for (const r of tableRecords) {
+      const key = r.franchisee || 'Unassigned';
+      const entry = map.get(key) || {
+        franchisee: key,
+        interested: 0,
+        zeroJob: 0,
+        started: 0,
+        ended: 0,
+        signedUp: 0,
+        firstJobDays: [],
+      };
+      entry.interested += 1;
+      if (!r.hasStarted && !r.hasEnded && !r.isSignedUp && r.jobCount === 0) entry.zeroJob += 1;
+      if (r.hasStarted) entry.started += 1;
+      if (r.hasEnded) entry.ended += 1;
+      if (r.isSignedUp) entry.signedUp += 1;
+      if (r.daysAccessToFirstJob !== null) entry.firstJobDays.push(r.daysAccessToFirstJob);
+      map.set(key, entry);
+    }
+    return Array.from(map.values())
+      .sort((a, b) => b.interested - a.interested)
+      .slice(0, 10)
+      .map(row => ({
+        franchisee: row.franchisee,
+        interested: row.interested,
+        zeroJob: row.zeroJob,
+        started: row.started,
+        ended: row.ended,
+        signedUp: row.signedUp,
+        avgDaysTo1stJob:
+          row.firstJobDays.length > 0
+            ? `${(row.firstJobDays.reduce((a, b) => a + b, 0) / row.firstJobDays.length).toFixed(1)}d`
+            : '—',
+        signUpRate: row.interested > 0 ? ((row.signedUp / row.interested) * 100).toFixed(1) : '0.0',
+      }));
+  }, [tableRecords]);
+
+  // Access Granted / Interested with 0 Jobs Created Report
+  const zeroJobReport = useMemo(() => {
+    const zeroJobLeads = tableRecords.filter(
+      r => !r.hasStarted && !r.hasEnded && !r.isSignedUp && r.jobCount === 0
+    );
+    const total = zeroJobLeads.length;
+    const website = zeroJobLeads.filter(r => r.sourceChannel === 'Website').length;
+    const outbound = zeroJobLeads.filter(r => r.sourceChannel === 'Outbound').length;
+    const other = zeroJobLeads.filter(r => r.sourceChannel === 'Other').length;
+    const tncAccepted = zeroJobLeads.filter(r => r.tncAccepted).length;
+    const tncPending = total - tncAccepted;
+
+    const agingBuckets = [
+      { bucket: '0–3 Days', count: 0 },
+      { bucket: '4–7 Days', count: 0 },
+      { bucket: '8–14 Days', count: 0 },
+      { bucket: '15+ Days (Stalled)', count: 0 },
+    ];
+    for (const r of zeroJobLeads) {
+      const d = r.daysSinceEntered ?? 0;
+      if (d <= 3) agingBuckets[0].count += 1;
+      else if (d <= 7) agingBuckets[1].count += 1;
+      else if (d <= 14) agingBuckets[2].count += 1;
+      else agingBuckets[3].count += 1;
+    }
+
+    const byAssigneeMap = new Map<string, number>();
+    for (const r of zeroJobLeads) {
+      const a = r.assignee || 'Unassigned';
+      byAssigneeMap.set(a, (byAssigneeMap.get(a) || 0) + 1);
+    }
+    const topAssignees = Array.from(byAssigneeMap.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 5);
+
+    return {
+      total,
+      website,
+      outbound,
+      other,
+      tncAccepted,
+      tncPending,
+      agingBuckets,
+      topAssignees,
+    };
+  }, [tableRecords]);
+
+  // Monthly Cohort Trend (Interested vs Started vs Signed Up)
+  const monthlyTrend = useMemo(() => {
+    const map = new Map<string, { monthKey: string; label: string; interested: number; started: number; signedUp: number; ended: number }>();
+    for (const r of tableRecords) {
+      if (!r.dateLeadEntered) continue;
+      const d = parseISO(r.dateLeadEntered);
+      if (!isValid(d)) continue;
+      const monthKey = format(d, 'yyyy-MM');
+      const label = format(d, 'MMM yy');
+      const entry = map.get(monthKey) || { monthKey, label, interested: 0, started: 0, signedUp: 0, ended: 0 };
+      entry.interested += 1;
+      if (r.hasStarted) entry.started += 1;
+      if (r.isSignedUp) entry.signedUp += 1;
+      if (r.hasEnded) entry.ended += 1;
+      map.set(monthKey, entry);
+    }
+    return Array.from(map.values())
+      .sort((a, b) => a.monthKey.localeCompare(b.monthKey))
+      .slice(-12);
+  }, [tableRecords]);
+
+  // Jobs Used vs Sign-Up Conversion Rate
+  const jobsUsedConversion = useMemo(() => {
+    const buckets = [
+      { label: '0 Jobs', total: 0, signedUp: 0 },
+      { label: '1 Job', total: 0, signedUp: 0 },
+      { label: '2–3 Jobs', total: 0, signedUp: 0 },
+      { label: '4–5 Jobs', total: 0, signedUp: 0 },
+      { label: '6+ Jobs', total: 0, signedUp: 0 },
+    ];
+    for (const r of tableRecords) {
+      const j = r.jobCount || 0;
+      const idx = j === 0 ? 0 : j === 1 ? 1 : j <= 3 ? 2 : j <= 5 ? 3 : 4;
+      buckets[idx].total += 1;
+      if (r.isSignedUp) buckets[idx].signedUp += 1;
+    }
+    return buckets.map(b => ({
+      ...b,
+      conversionRate: b.total > 0 ? Number(((b.signedUp / b.total) * 100).toFixed(1)) : 0,
+    }));
+  }, [tableRecords]);
+
+  // Assignee / Account Manager Performance
+  const assigneePerformance = useMemo(() => {
+    const map = new Map<
+      string,
+      { assignee: string; interested: number; zeroJob: number; started: number; ended: number; signedUp: number }
+    >();
+    for (const r of tableRecords) {
+      const key = r.assignee || 'Unassigned';
+      const entry = map.get(key) || {
+        assignee: key,
+        interested: 0,
+        zeroJob: 0,
+        started: 0,
+        ended: 0,
+        signedUp: 0,
+      };
+      entry.interested += 1;
+      if (!r.hasStarted && !r.hasEnded && !r.isSignedUp && r.jobCount === 0) entry.zeroJob += 1;
+      if (r.hasStarted) entry.started += 1;
+      if (r.hasEnded) entry.ended += 1;
+      if (r.isSignedUp) entry.signedUp += 1;
+      map.set(key, entry);
+    }
+    return Array.from(map.values())
+      .sort((a, b) => b.interested - a.interested)
+      .slice(0, 10)
+      .map(row => ({
+        ...row,
+        signUpRate: row.interested > 0 ? ((row.signedUp / row.interested) * 100).toFixed(1) : '0.0',
+      }));
+  }, [tableRecords]);
 
   const handleSort = (field: SortField) => {
     if (sortField === field) {
@@ -378,8 +697,10 @@ export function TrialReportingClient({
   };
 
   const handleQuickStageFilter = (stageVal: typeof draftFilters.stage) => {
-    const next = { ...draftFilters, stage: stageVal };
-    updateDraftFilter('stage', stageVal);
+    const nextStage =
+      stageVal !== 'all' && appliedFilters.stage === stageVal ? ('all' as typeof draftFilters.stage) : stageVal;
+    const next = { ...draftFilters, stage: nextStage };
+    updateDraftFilter('stage', nextStage);
     applyFilters(next);
   };
 
@@ -458,6 +779,7 @@ ${topReasonsText}`;
     const headers = [
       'Company Name',
       'ProspectPlus ID',
+      'Access Path',
       'Source Channel',
       'Source Detail',
       'Current Stage',
@@ -473,6 +795,10 @@ ${topReasonsText}`;
       'Trial Started At',
       'Trial Ended At',
       'Signed Up At',
+      'Access to 1st Job (Days)',
+      'Avg Days Between Jobs',
+      '1st to 2nd Job (Days)',
+      'Nudge Count',
       'End Reason Category',
       'End Reason Details',
       'City',
@@ -482,6 +808,7 @@ ${topReasonsText}`;
     const rows = sortedRecords.map(r => [
       r.companyName,
       r.prospectPlusId,
+      r.accessPath,
       r.sourceChannel,
       r.sourceDetail,
       r.currentStage,
@@ -497,6 +824,10 @@ ${topReasonsText}`;
       formatDateDisplay(r.trialStartedAt),
       formatDateDisplay(r.trialEndedAt),
       formatDateDisplay(r.signedUpAt),
+      r.daysAccessToFirstJob ?? '',
+      r.avgDaysBetweenJobs ?? '',
+      r.daysJob1ToJob2 ?? '',
+      r.nudgeCount,
       r.endReasonCategory,
       r.endReason,
       r.city,
@@ -520,6 +851,100 @@ ${topReasonsText}`;
       title: 'CSV Exported',
       description: `Exported ${sortedRecords.length} ${productName} Free Trial records.`,
     });
+  };
+
+  const handleExportMetricsPdf = async () => {
+    if (!metricsPdfRef.current) return;
+    setIsExportingPdf(true);
+    try {
+      const { jsPDF } = await import('jspdf');
+      const html2canvas = (await import('html2canvas-pro')).default;
+
+      const canvas = await html2canvas(metricsPdfRef.current, {
+        scale: 2,
+        useCORS: true,
+        backgroundColor: '#d0dfcd',
+        logging: false,
+      });
+
+      const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+      const pageWidth = pdf.internal.pageSize.getWidth();
+      const pageHeight = pdf.internal.pageSize.getHeight();
+      const margin = 10;
+      const usableWidth = pageWidth - margin * 2;
+      const headerHeight = 16;
+
+      const imgWidth = usableWidth;
+      const imgHeight = (canvas.height * imgWidth) / canvas.width;
+
+      const firstPageUsableHeight = pageHeight - margin * 2 - headerHeight;
+      const subsequentPageUsableHeight = pageHeight - margin * 2;
+
+      const drawHeader = () => {
+        pdf.setFontSize(14);
+        pdf.setTextColor(26, 61, 51);
+        pdf.text(`${reportTitle} — Metrics & Graphs`, margin, margin + 5);
+        pdf.setFontSize(9);
+        pdf.setTextColor(90, 100, 110);
+        const dateLabel =
+          appliedFilters.dateFrom || appliedFilters.dateTo
+            ? `Range: ${appliedFilters.dateFrom || 'Start'} to ${appliedFilters.dateTo || 'Present'} (${appliedFilters.dateField})`
+            : 'Range: All Time';
+        pdf.text(
+          `${dateLabel}   |   Source: ${appliedFilters.sourceChannel === 'all' ? 'All Channels' : appliedFilters.sourceChannel}   |   Generated: ${format(new Date(), 'dd MMM yyyy HH:mm')}`,
+          margin,
+          margin + 11
+        );
+      };
+
+      // Slice canvas into clean pages
+      let sourceY = 0;
+      let pageIndex = 0;
+      const pxPerMm = canvas.width / imgWidth;
+
+      while (sourceY < canvas.height) {
+        if (pageIndex > 0) pdf.addPage();
+        const availMm = pageIndex === 0 ? firstPageUsableHeight : subsequentPageUsableHeight;
+        const sliceHeightPx = Math.min(canvas.height - sourceY, Math.floor(availMm * pxPerMm));
+
+        const pageCanvas = document.createElement('canvas');
+        pageCanvas.width = canvas.width;
+        pageCanvas.height = sliceHeightPx;
+        const ctx = pageCanvas.getContext('2d');
+        if (ctx) {
+          ctx.fillStyle = '#d0dfcd';
+          ctx.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
+          ctx.drawImage(canvas, 0, sourceY, canvas.width, sliceHeightPx, 0, 0, canvas.width, sliceHeightPx);
+        }
+
+        if (pageIndex === 0) {
+          drawHeader();
+        }
+
+        const sliceImgData = pageCanvas.toDataURL('image/png');
+        const sliceMmHeight = sliceHeightPx / pxPerMm;
+        const yOffset = pageIndex === 0 ? margin + headerHeight : margin;
+        pdf.addImage(sliceImgData, 'PNG', margin, yOffset, imgWidth, sliceMmHeight);
+
+        sourceY += sliceHeightPx;
+        pageIndex += 1;
+      }
+
+      pdf.save(`${csvFilePrefix}-metrics-graphs-${format(new Date(), 'yyyy-MM-dd')}.pdf`);
+      toast({
+        title: 'PDF Exported',
+        description: `${productName} metrics and graphs saved as PDF.`,
+      });
+    } catch (error: any) {
+      console.error('Failed to export PDF:', error);
+      toast({
+        variant: 'destructive',
+        title: 'PDF Export Failed',
+        description: error.message || 'Could not generate PDF.',
+      });
+    } finally {
+      setIsExportingPdf(false);
+    }
   };
 
   if (isLoading) {
@@ -561,11 +986,21 @@ ${topReasonsText}`;
               <Button
                 variant="outline"
                 size="sm"
+                onClick={handleExportMetricsPdf}
+                disabled={isExportingPdf}
+                className="bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
+              >
+                <FileDown className="h-4 w-4 mr-1.5" />
+                {isExportingPdf ? 'Generating PDF...' : 'Export PDF (Graphs)'}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
                 onClick={() => window.print()}
                 className="bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
               >
                 <Printer className="h-4 w-4 mr-1.5" />
-                Print / PDF
+                Print
               </Button>
               <Button
                 size="sm"
@@ -619,6 +1054,22 @@ ${topReasonsText}`;
                   onKeyDown={e => onFilterKeyDown(e, () => applyFilters())}
                   className="bg-white border-slate-200 h-9 text-sm"
                 />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                  <Layers className="h-3.5 w-3.5 text-slate-400" />
+                  Access Path
+                </label>
+                <SearchableSelect
+                  value={draftFilters.accessPath}
+                  onValueChange={val => updateDraftFilter('accessPath', val as any)}
+                  placeholder="Free Trial Only"
+                >
+                  <SearchableSelectItem value="Free Trial">Free Trial Only</SearchableSelectItem>
+                  <SearchableSelectItem value="Direct / Post-Sign Access">Direct / Post-Sign Access</SearchableSelectItem>
+                  <SearchableSelectItem value="all">All Access Paths</SearchableSelectItem>
+                </SearchableSelect>
               </div>
 
               <div className="space-y-1">
@@ -771,6 +1222,8 @@ ${topReasonsText}`;
           </CardContent>
         </Card>
 
+        {/* Exportable Metrics & Graphs Container */}
+        <div ref={metricsPdfRef} className="space-y-6">
         {/* Executive Summary KPI Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
           <Card
@@ -952,7 +1405,7 @@ ${topReasonsText}`;
             <CardHeader className="pb-2">
               <CardTitle className="text-lg font-semibold text-slate-900 flex items-center gap-2">
                 <AlertCircle className="h-5 w-5 text-rose-600" />
-                Why Trials Ended ({kpis.ended} total)
+                Why Trials Ended ({tableRecords.filter(r => r.hasEnded).length} total)
               </CardTitle>
               <CardDescription>
                 Categorized reasons from trial stop logs, status reasons, and cancellation notes. Click a row to filter.
@@ -1020,6 +1473,423 @@ ${topReasonsText}`;
               )}
             </CardContent>
           </Card>
+        </div>
+
+        {/* Velocity & Activation Metrics Strip */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <Card className="bg-white border-slate-200/80 shadow-sm">
+            <CardContent className="p-4 flex items-center justify-between">
+              <div>
+                <p className="text-xs font-semibold text-slate-500 uppercase">T&amp;C Accepted Rate</p>
+                <p className="text-2xl font-bold text-slate-900 mt-1">{velocityMetrics.tncRate}%</p>
+                <p className="text-xs text-slate-500 mt-0.5">{velocityMetrics.tncCount} of {kpis.totalInterested} accepted</p>
+              </div>
+              <FileCheck2 className="h-7 w-7 text-[#095c7b]/70" />
+            </CardContent>
+          </Card>
+
+          <Card className="bg-white border-slate-200/80 shadow-sm">
+            <CardContent className="p-4 flex items-center justify-between">
+              <div>
+                <p className="text-xs font-semibold text-slate-500 uppercase">Avg Days to 1st Job</p>
+                <p className="text-2xl font-bold text-slate-900 mt-1">
+                  {velocityMetrics.avgDaysToFirstJob === '—' ? '—' : `${velocityMetrics.avgDaysToFirstJob}d`}
+                </p>
+                <p className="text-xs text-slate-500 mt-0.5">Lead entry → first trial job</p>
+              </div>
+              <Timer className="h-7 w-7 text-indigo-600/70" />
+            </CardContent>
+          </Card>
+
+          <Card className="bg-white border-slate-200/80 shadow-sm">
+            <CardContent className="p-4 flex items-center justify-between">
+              <div>
+                <p className="text-xs font-semibold text-slate-500 uppercase">Avg Days to Sign Up</p>
+                <p className="text-2xl font-bold text-slate-900 mt-1">
+                  {velocityMetrics.avgDaysToSignUp === '—' ? '—' : `${velocityMetrics.avgDaysToSignUp}d`}
+                </p>
+                <p className="text-xs text-slate-500 mt-0.5">Trial start → Won / Signed</p>
+              </div>
+              <CheckCircle2 className="h-7 w-7 text-emerald-600/70" />
+            </CardContent>
+          </Card>
+
+          <Card
+            onClick={() => handleQuickStageFilter('Interested (Not Started)')}
+            className="bg-white border-slate-200/80 shadow-sm cursor-pointer hover:shadow-md transition-all"
+          >
+            <CardContent className="p-4 flex items-center justify-between">
+              <div>
+                <p className="text-xs font-semibold text-slate-500 uppercase">Stalled &gt;7 Days (0 Jobs)</p>
+                <p className="text-2xl font-bold text-amber-700 mt-1">{velocityMetrics.stalledOver7Days}</p>
+                <p className="text-xs text-slate-500 mt-0.5">Access/interest, 0 jobs created</p>
+              </div>
+              <AlertTriangle className="h-7 w-7 text-amber-600/80" />
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Access Granted — 0 Jobs Created Report */}
+        <Card className="bg-white border-slate-200/80 shadow-sm">
+          <CardHeader className="pb-2">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <CardTitle className="text-lg font-semibold text-slate-900 flex items-center gap-2">
+                  <Package className="h-5 w-5 text-amber-600" />
+                  Access Granted — No Job Created Yet ({zeroJobReport.total})
+                </CardTitle>
+                <CardDescription>
+                  Leads with {productName} trial access or interest that have created 0 jobs so far (excluding ended/signed accounts).
+                </CardDescription>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => handleQuickStageFilter('Interested (Not Started)')}
+                className="text-xs border-amber-300 text-amber-800 hover:bg-amber-50 print:hidden"
+              >
+                View {zeroJobReport.total} in Table
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent className="grid grid-cols-1 lg:grid-cols-3 gap-6 pt-2">
+            {/* Summary Breakdown */}
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/70">
+                  <p className="text-[11px] font-semibold text-slate-500 uppercase">By Source</p>
+                  <div className="mt-1.5 space-y-1 text-xs">
+                    <div className="flex justify-between">
+                      <span className="text-sky-700 font-medium">Website:</span>
+                      <span className="font-bold">{zeroJobReport.website}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-amber-700 font-medium">Outbound:</span>
+                      <span className="font-bold">{zeroJobReport.outbound}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-600 font-medium">Other:</span>
+                      <span className="font-bold">{zeroJobReport.other}</span>
+                    </div>
+                  </div>
+                </div>
+                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/70">
+                  <p className="text-[11px] font-semibold text-slate-500 uppercase">Onboarding Status</p>
+                  <div className="mt-1.5 space-y-1 text-xs">
+                    <div className="flex justify-between">
+                      <span className="text-emerald-700 font-medium">T&amp;C Accepted:</span>
+                      <span className="font-bold">{zeroJobReport.tncAccepted}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-600 font-medium">Pending T&amp;C:</span>
+                      <span className="font-bold">{zeroJobReport.tncPending}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/70">
+                <p className="text-[11px] font-semibold text-slate-500 uppercase mb-1.5">Top Assignees with 0-Job Leads</p>
+                {zeroJobReport.topAssignees.length > 0 ? (
+                  <div className="space-y-1 text-xs">
+                    {zeroJobReport.topAssignees.map(a => (
+                      <div key={a.name} className="flex justify-between">
+                        <span className="text-slate-700 truncate max-w-[180px]">{a.name}</span>
+                        <span className="font-semibold text-slate-900">{a.count}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-slate-400 italic">None</p>
+                )}
+              </div>
+            </div>
+
+            {/* Aging Chart */}
+            <div className="lg:col-span-2 h-[220px]">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={zeroJobReport.agingBuckets} margin={{ top: 10, right: 16, left: 0, bottom: 5 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <XAxis dataKey="bucket" tick={{ fontSize: 12 }} />
+                  <YAxis tick={{ fontSize: 12 }} allowDecimals={false} />
+                  <Tooltip />
+                  <Bar dataKey="count" name="0-Job Leads" fill="#d97706" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Monthly Trend & Jobs Used Conversion Charts */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <Card className="bg-white border-slate-200/80 shadow-sm">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-lg font-semibold text-slate-900">
+                Monthly Cohort Trend
+              </CardTitle>
+              <CardDescription>
+                Monthly volume of Interested, Started, Ended, and Signed Up leads (by Date Entered).
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {monthlyTrend.length > 0 ? (
+                <div className="h-[250px] w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={monthlyTrend} margin={{ top: 10, right: 16, left: 0, bottom: 5 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                      <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                      <YAxis tick={{ fontSize: 12 }} allowDecimals={false} />
+                      <Tooltip />
+                      <Legend wrapperStyle={{ fontSize: '12px' }} />
+                      <Bar dataKey="interested" name="Interested" fill="#095c7b" radius={[3, 3, 0, 0]} />
+                      <Bar dataKey="started" name="Started" fill="#4f46e5" radius={[3, 3, 0, 0]} />
+                      <Bar dataKey="signedUp" name="Signed Up" fill="#059669" radius={[3, 3, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              ) : (
+                <div className="h-[250px] flex items-center justify-center text-sm text-slate-500 italic">
+                  No dated records available for trend chart.
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card className="bg-white border-slate-200/80 shadow-sm">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-lg font-semibold text-slate-900">
+                Trial Engagement vs. Sign-Up Conversion
+              </CardTitle>
+              <CardDescription>
+                How the number of {jobColumnLabel.toLowerCase()} completed during trial impacts final sign-up rate (%).
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="h-[250px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={jobsUsedConversion} margin={{ top: 10, right: 16, left: 0, bottom: 5 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                    <XAxis dataKey="label" tick={{ fontSize: 12 }} />
+                    <YAxis yAxisId="left" tick={{ fontSize: 12 }} allowDecimals={false} />
+                    <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 12 }} unit="%" domain={[0, 100]} />
+                    <Tooltip />
+                    <Legend wrapperStyle={{ fontSize: '12px' }} />
+                    <Bar yAxisId="left" dataKey="total" name="Total Leads" fill="#095c7b" radius={[3, 3, 0, 0]} />
+                    <Bar yAxisId="left" dataKey="signedUp" name="Signed Up" fill="#059669" radius={[3, 3, 0, 0]} />
+                    <Bar yAxisId="right" dataKey="conversionRate" name="Sign-Up Rate %" fill="#f59e0b" radius={[3, 3, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Assignee Performance Summary */}
+        <Card className="bg-white border-slate-200/80 shadow-sm">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-lg font-semibold text-slate-900 flex items-center gap-2">
+              <UserCheck className="h-5 w-5 text-[#095c7b]" />
+              Assignee / Account Manager Performance (Top 10)
+            </CardTitle>
+            <CardDescription>
+              Breakdown of trial volume, 0-job unactivated leads, started trials, ended trials, and sign-ups by owner.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="p-0">
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader className="bg-slate-50 border-y">
+                  <TableRow>
+                    <TableHead className="text-xs font-semibold">Assignee</TableHead>
+                    <TableHead className="text-xs font-semibold text-right">Interested</TableHead>
+                    <TableHead className="text-xs font-semibold text-right">0-Job (Unactivated)</TableHead>
+                    <TableHead className="text-xs font-semibold text-right">Started</TableHead>
+                    <TableHead className="text-xs font-semibold text-right">Ended</TableHead>
+                    <TableHead className="text-xs font-semibold text-right">Signed Up</TableHead>
+                    <TableHead className="text-xs font-semibold text-right">Sign-Up %</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {assigneePerformance.map(row => (
+                    <TableRow key={row.assignee}>
+                      <TableCell className="text-xs font-medium text-slate-800">{row.assignee}</TableCell>
+                      <TableCell className="text-xs text-right font-semibold">{row.interested}</TableCell>
+                      <TableCell className="text-xs text-right text-amber-700 font-medium">{row.zeroJob}</TableCell>
+                      <TableCell className="text-xs text-right text-indigo-700">{row.started}</TableCell>
+                      <TableCell className="text-xs text-right text-rose-600">{row.ended}</TableCell>
+                      <TableCell className="text-xs text-right text-emerald-700 font-semibold">{row.signedUp}</TableCell>
+                      <TableCell className="text-xs text-right font-semibold text-emerald-700">{row.signUpRate}%</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Onboarding & Inter-Job Cadence Metrics */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <Card className="bg-white border-slate-200/80 shadow-sm">
+            <CardContent className="p-4">
+              <p className="text-xs font-semibold text-slate-500 uppercase">Access → T&amp;C Accepted</p>
+              <p className="text-2xl font-bold text-slate-900 mt-1">
+                {cadenceMetrics.accessToTnc.avg === '—' ? '—' : `${cadenceMetrics.accessToTnc.avg}d`}
+              </p>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Median: {cadenceMetrics.accessToTnc.median === '—' ? '—' : `${cadenceMetrics.accessToTnc.median}d`} (n={cadenceMetrics.accessToTnc.count})
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card className="bg-white border-slate-200/80 shadow-sm">
+            <CardContent className="p-4">
+              <p className="text-xs font-semibold text-slate-500 uppercase">Access Granted → 1st Job</p>
+              <p className="text-2xl font-bold text-indigo-700 mt-1">
+                {cadenceMetrics.accessToFirstJob.avg === '—' ? '—' : `${cadenceMetrics.accessToFirstJob.avg}d`}
+              </p>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Median: {cadenceMetrics.accessToFirstJob.median === '—' ? '—' : `${cadenceMetrics.accessToFirstJob.median}d`} (n={cadenceMetrics.accessToFirstJob.count})
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card className="bg-white border-slate-200/80 shadow-sm">
+            <CardContent className="p-4">
+              <p className="text-xs font-semibold text-slate-500 uppercase">Time Between Jobs</p>
+              <p className="text-2xl font-bold text-[#095c7b] mt-1">
+                {cadenceMetrics.betweenJobs.avg === '—' ? '—' : `${cadenceMetrics.betweenJobs.avg}d`}
+              </p>
+              <p className="text-xs text-slate-500 mt-0.5">
+                1st→2nd: {cadenceMetrics.job1ToJob2.avg === '—' ? '—' : `${cadenceMetrics.job1ToJob2.avg}d`} • 2nd→3rd: {cadenceMetrics.job2ToJob3.avg === '—' ? '—' : `${cadenceMetrics.job2ToJob3.avg}d`}
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card className="bg-white border-slate-200/80 shadow-sm">
+            <CardContent className="p-4">
+              <p className="text-xs font-semibold text-slate-500 uppercase">Last Job → Outcome</p>
+              <p className="text-2xl font-bold text-emerald-700 mt-1">
+                {cadenceMetrics.lastJobToSignUp.avg === '—' ? '—' : `${cadenceMetrics.lastJobToSignUp.avg}d`}
+              </p>
+              <p className="text-xs text-slate-500 mt-0.5">
+                To Sign-Up • To End: {cadenceMetrics.lastJobToEnd.avg === '—' ? '—' : `${cadenceMetrics.lastJobToEnd.avg}d`}
+              </p>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Activation Speed & Commercial Funnel / Nudge Impact */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <Card className="bg-white border-slate-200/80 shadow-sm">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-lg font-semibold text-slate-900">
+                Activation Speed (Access Granted → 1st Job)
+              </CardTitle>
+              <CardDescription>
+                How quickly trialists create their first job once given portal access.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="h-[240px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={activationSpeedBuckets} margin={{ top: 10, right: 16, left: 0, bottom: 5 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                    <XAxis dataKey="label" tick={{ fontSize: 12 }} />
+                    <YAxis tick={{ fontSize: 12 }} allowDecimals={false} />
+                    <Tooltip />
+                    <Bar dataKey="count" name="Activated Trials" fill="#4f46e5" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="bg-white border-slate-200/80 shadow-sm">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-lg font-semibold text-slate-900">
+                Commercial Funnel &amp; Nudge Effectiveness
+              </CardTitle>
+              <CardDescription>
+                Post-trial quote/SCF progression and impact of trial nudges on activation &amp; sign-ups.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="h-[175px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={postTrialFunnelAndNudges.funnelData} margin={{ top: 10, right: 16, left: 0, bottom: 5 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                    <XAxis dataKey="stage" tick={{ fontSize: 11 }} />
+                    <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
+                    <Tooltip />
+                    <Bar dataKey="count" name="Leads" fill="#095c7b" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/70 text-xs">
+                  <p className="font-semibold text-slate-700">0 Nudges Sent ({postTrialFunnelAndNudges.nudge0.total})</p>
+                  <p className="text-slate-600 mt-1">
+                    Started: <span className="font-bold">{postTrialFunnelAndNudges.nudge0.startRate}%</span> • Signed Up:{' '}
+                    <span className="font-bold text-emerald-700">{postTrialFunnelAndNudges.nudge0.signUpRate}%</span>
+                  </p>
+                </div>
+                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/70 text-xs">
+                  <p className="font-semibold text-slate-700">1+ Nudges Sent ({postTrialFunnelAndNudges.nudge1Plus.total})</p>
+                  <p className="text-slate-600 mt-1">
+                    Started: <span className="font-bold">{postTrialFunnelAndNudges.nudge1Plus.startRate}%</span> • Signed Up:{' '}
+                    <span className="font-bold text-emerald-700">{postTrialFunnelAndNudges.nudge1Plus.signUpRate}%</span>
+                  </p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Franchisee Performance Summary */}
+        <Card className="bg-white border-slate-200/80 shadow-sm">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-lg font-semibold text-slate-900 flex items-center gap-2">
+              <Building2 className="h-5 w-5 text-[#095c7b]" />
+              Franchisee Performance (Top 10)
+            </CardTitle>
+            <CardDescription>
+              Trial volume, 0-job unactivated leads, average activation speed, and sign-up rate by franchisee.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="p-0">
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader className="bg-slate-50 border-y">
+                  <TableRow>
+                    <TableHead className="text-xs font-semibold">Franchisee</TableHead>
+                    <TableHead className="text-xs font-semibold text-right">Interested</TableHead>
+                    <TableHead className="text-xs font-semibold text-right">0-Job (Unactivated)</TableHead>
+                    <TableHead className="text-xs font-semibold text-right">Started</TableHead>
+                    <TableHead className="text-xs font-semibold text-right">Avg Access → 1st Job</TableHead>
+                    <TableHead className="text-xs font-semibold text-right">Ended</TableHead>
+                    <TableHead className="text-xs font-semibold text-right">Signed Up</TableHead>
+                    <TableHead className="text-xs font-semibold text-right">Sign-Up %</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {franchiseePerformance.map(row => (
+                    <TableRow key={row.franchisee}>
+                      <TableCell className="text-xs font-medium text-slate-800">{row.franchisee}</TableCell>
+                      <TableCell className="text-xs text-right font-semibold">{row.interested}</TableCell>
+                      <TableCell className="text-xs text-right text-amber-700 font-medium">{row.zeroJob}</TableCell>
+                      <TableCell className="text-xs text-right text-indigo-700">{row.started}</TableCell>
+                      <TableCell className="text-xs text-right text-slate-600">{row.avgDaysTo1stJob}</TableCell>
+                      <TableCell className="text-xs text-right text-rose-600">{row.ended}</TableCell>
+                      <TableCell className="text-xs text-right text-emerald-700 font-semibold">{row.signedUp}</TableCell>
+                      <TableCell className="text-xs text-right font-semibold text-emerald-700">{row.signUpRate}%</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </CardContent>
+        </Card>
         </div>
 
         {/* Detailed Lead-Level Table */}
@@ -1109,7 +1979,18 @@ ${topReasonsText}`;
                               {r.companyName}
                               <ExternalLink className="h-3 w-3 opacity-60 print:hidden" />
                             </Link>
-                            <div className="text-[11px] text-slate-400">{r.status}</div>
+                            <div className="text-[11px] text-slate-400 flex items-center gap-1.5 mt-0.5">
+                              <span>{r.status}</span>
+                              <span
+                                className={
+                                  r.accessPath === 'Direct / Post-Sign Access'
+                                    ? 'px-1.5 py-0 rounded bg-purple-50 text-purple-700 border border-purple-200 font-medium'
+                                    : 'px-1.5 py-0 rounded bg-teal-50 text-teal-700 border border-teal-200 font-medium'
+                                }
+                              >
+                                {r.accessPath === 'Direct / Post-Sign Access' ? 'Direct Access' : 'Free Trial'}
+                              </span>
+                            </div>
                           </TableCell>
                           <TableCell className="text-xs">
                             <Badge

@@ -9,8 +9,14 @@ import {
   getSydneyDateBoundaries,
   buildSearchDiagnostic,
   QuerySpec,
-  UserAiTrainingConfig
+  UserAiTrainingConfig,
+  AskPageContext
 } from '@/lib/ask/query-spec';
+import {
+  resolvePageContext,
+  executeAssistantTool,
+  preparePendingAction
+} from '@/lib/ask/assistant-tools';
 import { canAccessAskProspectPlus } from '@/lib/lead-permissions';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
 import { resolveImpersonatedUid } from '@/lib/api-auth';
@@ -656,10 +662,17 @@ export async function POST(request: NextRequest) {
 
     // 3. Parse Request Body
     const body = await request.json();
-    const { question, conversationHistory, previousSpec } = body;
+    const { question, conversationHistory, previousSpec, pageContext } = body as {
+      question?: string;
+      conversationHistory?: any[];
+      previousSpec?: any;
+      pageContext?: AskPageContext | null;
+    };
     if (!question || typeof question !== 'string') {
       return NextResponse.json({ error: 'Question is required' }, { status: 400 });
     }
+
+    const resolvedPageCtx = await resolvePageContext(db, pageContext);
 
     let spec: QuerySpec;
     try {
@@ -679,7 +692,8 @@ export async function POST(request: NextRequest) {
           defaultChartType: trainingConfig.defaultChartType || 'bar',
           customVocabulary: mergedVocabulary,
           corrections: mergedCorrections
-        }
+        },
+        pageContextSummary: resolvedPageCtx?.summary || undefined,
       });
     } catch (flowErr: any) {
       console.error('Genkit askQueryFlow failed:', flowErr);
@@ -717,6 +731,46 @@ export async function POST(request: NextRequest) {
           'Quotes sent this month'
         ]
       }, { status: 200 });
+    }
+
+    // 4b. Handle AI Assistant Tool Execution (`intent === 'tool'`)
+    if (spec.intent === 'tool' && spec.toolRequest) {
+      try {
+        const toolResponse = await executeAssistantTool(db, spec, resolvedPageCtx);
+        return NextResponse.json({
+          spec,
+          toolResult: toolResponse.toolResult,
+          humanSummary: toolResponse.humanSummary,
+          insights: toolResponse.insights,
+          suggestedFollowUps: toolResponse.suggestedFollowUps,
+          chartType: 'none',
+        });
+      } catch (toolErr: any) {
+        return NextResponse.json(
+          { error: toolErr?.message || 'Failed to run assistant tool.' },
+          { status: 200 }
+        );
+      }
+    }
+
+    // 4c. Handle Confirmation-Gated CRM Actions (`intent === 'action'`) — never mutates here!
+    if (spec.intent === 'action' && spec.actionRequest) {
+      try {
+        const prepared = await preparePendingAction(db, spec, resolvedPageCtx);
+        return NextResponse.json({
+          spec,
+          pendingAction: prepared.pendingAction,
+          humanSummary: prepared.humanSummary,
+          insights: spec.insights,
+          suggestedFollowUps: spec.suggestedFollowUps,
+          chartType: 'none',
+        });
+      } catch (actionErr: any) {
+        return NextResponse.json(
+          { error: actionErr?.message || 'Could not prepare CRM action.' },
+          { status: 200 }
+        );
+      }
     }
 
     // 5. Normalize field aliases on spec

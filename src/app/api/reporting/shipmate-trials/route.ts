@@ -5,11 +5,14 @@ import {
   TRIAL_SELECT_FIELDS,
   SIGNED_STATUSES,
   parseDateIso,
+  computeDaysBetween,
   sanitizeString,
   isExcludedNonTrialEntity,
   classifySourceChannel,
+  classifyAccessPath,
   categorizeEndReason,
   fetchEndReasonsForRecords,
+  fetchJobCadenceForRecords,
   type TrialReportRecord,
   type TrialStage,
 } from '@/lib/reporting/trial-reporting-utils';
@@ -80,7 +83,7 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const forceRefresh = searchParams.get('refresh') === 'true';
 
-    const cached = memoryCacheMap.get('shipmate_trials_v1');
+    const cached = memoryCacheMap.get('shipmate_trials_v4');
     if (!forceRefresh && cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
       return NextResponse.json(cached.data);
     }
@@ -118,6 +121,7 @@ export async function GET(req: NextRequest) {
     }
 
     const endedTargets: { id: string; isCompanyDoc: boolean }[] = [];
+    const startedTargets: { id: string; isCompanyDoc: boolean }[] = [];
 
     const preliminaries = Array.from(recordMap.values()).map(({ id, data, isCompanyDoc }) => {
       const status = sanitizeString(data.customerStatus || data.status || 'New');
@@ -147,11 +151,17 @@ export async function GET(req: NextRequest) {
       if (hasEnded) {
         endedTargets.push({ id, isCompanyDoc });
       }
+      if (hasStarted || shipMateJobs > 0) {
+        startedTargets.push({ id, isCompanyDoc });
+      }
 
       return { id, data, isCompanyDoc, status, isSignedUp, hasStarted, hasEnded, shipMateJobs };
     });
 
-    const activityReasonMap = await fetchEndReasonsForRecords(db, endedTargets);
+    const [activityReasonMap, jobCadenceMap] = await Promise.all([
+      fetchEndReasonsForRecords(db, endedTargets),
+      fetchJobCadenceForRecords(db, startedTargets, 'shipMateJobs'),
+    ]);
 
     const records: TrialReportRecord[] = preliminaries.map(
       ({ id, data, isCompanyDoc, status, isSignedUp, hasStarted, hasEnded, shipMateJobs }) => {
@@ -186,6 +196,20 @@ export async function GET(req: NextRequest) {
           sanitizeString(data.fieldRepAssigned) ||
           'Unassigned';
 
+        const cadence = jobCadenceMap.get(id);
+        const dateLeadEntered =
+          parseDateIso(data.dateLeadEntered) ||
+          parseDateIso(data.createdAt) ||
+          parseDateIso(data.dateCreated);
+        const trialStartedAt = cadence?.firstJobIso || parseDateIso(data.trialStartedAt);
+        const lastJobAt = cadence?.lastJobIso || trialStartedAt;
+        const trialEndedAt = parseDateIso(data.trialCancelledAt);
+        const signedUpAt =
+          parseDateIso(data.signedUpAt) ||
+          parseDateIso(data.scfAcceptedAt) ||
+          parseDateIso(data.convertedAt);
+        const nowIso = new Date().toISOString();
+
         return {
           id,
           companyName: sanitizeString(data.companyName, 140) || 'Unnamed Company',
@@ -204,20 +228,38 @@ export async function GET(req: NextRequest) {
           assignee,
           jobCount: shipMateJobs,
           trialsRemaining: null,
-          dateLeadEntered:
-            parseDateIso(data.dateLeadEntered) ||
-            parseDateIso(data.createdAt) ||
-            parseDateIso(data.dateCreated),
-          trialStartedAt: parseDateIso(data.trialStartedAt),
-          trialEndedAt: parseDateIso(data.trialCancelledAt),
-          signedUpAt:
-            parseDateIso(data.signedUpAt) ||
-            parseDateIso(data.scfAcceptedAt) ||
-            parseDateIso(data.convertedAt),
+          dateLeadEntered,
+          trialStartedAt,
+          trialEndedAt,
+          signedUpAt,
           endReason,
           endReasonCategory,
           state: sanitizeString(data.state),
           city: sanitizeString(data.city),
+          tncAccepted: Boolean(hasStarted || isSignedUp),
+          tncAcceptedAt: null,
+          registrationSentAt: null,
+          daysSinceEntered: computeDaysBetween(dateLeadEntered, nowIso),
+          daysToFirstJob: computeDaysBetween(dateLeadEntered, trialStartedAt),
+          daysToSignUp: computeDaysBetween(trialStartedAt || dateLeadEntered, signedUpAt),
+          daysAccessToTnc: null,
+          daysAccessToFirstJob: computeDaysBetween(dateLeadEntered, trialStartedAt),
+          daysLastJobToOutcome: computeDaysBetween(lastJobAt, signedUpAt || trialEndedAt),
+          avgDaysBetweenJobs: cadence?.avgDaysBetweenJobs ?? null,
+          medianDaysBetweenJobs: cadence?.medianDaysBetweenJobs ?? null,
+          daysJob1ToJob2: cadence?.daysJob1ToJob2 ?? null,
+          daysJob2ToJob3: cadence?.daysJob2ToJob3 ?? null,
+          nudgeCount: typeof data.localMileNudgeCount === 'number' ? data.localMileNudgeCount : 0,
+          quoteSent: Boolean(data.quoteSentAt),
+          scfAccepted: Boolean(data.scfAcceptedAt),
+          weeklyParcels: sanitizeString(data.discoveryData?.weeklyParcels),
+          accessPath: classifyAccessPath(data, {
+            status,
+            isSignedUp,
+            signedUpAt,
+            registrationSentAt: null,
+            trialStartedAt,
+          }),
         };
       }
     );
@@ -228,7 +270,7 @@ export async function GET(req: NextRequest) {
       totalRecords: records.length,
     };
 
-    memoryCacheMap.set('shipmate_trials_v1', {
+    memoryCacheMap.set('shipmate_trials_v4', {
       timestamp: Date.now(),
       data: payload,
     });
