@@ -12,19 +12,27 @@ function getClientIp(req: NextRequest): string {
 
 export async function handleTelcodeWebhook(req: NextRequest, pathSecret?: string) {
   const settings = await getTelephonySettingsServer();
-  const configuredSecret =
-    settings.telcode?.webhookSecret ||
-    process.env.TELCODE_WEBHOOK_SECRET ||
-    process.env.WEBHOOK_SECRET ||
-    '';
+  const validSecrets = [
+    settings.telcode?.webhookSecret,
+    process.env.TELCODE_WEBHOOK_SECRET,
+    process.env.WEBHOOK_SECRET,
+  ]
+    .map((s) => (typeof s === 'string' ? s.trim() : ''))
+    .filter(Boolean);
 
-  const token =
+  const token = (
     pathSecret ||
     req.nextUrl.searchParams.get('token') ||
     req.headers.get('x-webhook-token') ||
-    '';
+    ''
+  ).trim();
 
-  if (!configuredSecret || token !== configuredSecret) {
+  if (validSecrets.length === 0 || !token || !validSecrets.includes(token)) {
+    console.warn('[Telcode Webhook] Unauthorized request', {
+      hasToken: Boolean(token),
+      tokenLength: token.length,
+      validSecretCount: validSecrets.length,
+    });
     return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
   }
 
