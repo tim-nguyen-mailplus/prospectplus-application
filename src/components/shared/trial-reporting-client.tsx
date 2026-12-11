@@ -94,6 +94,17 @@ function formatDateDisplay(iso: string | null): string {
   }
 }
 
+function formatDateCsv(iso: string | null): string {
+  if (!iso) return '';
+  try {
+    const d = parseISO(iso);
+    if (!isValid(d)) return '';
+    return format(d, 'yyyy-MM-dd');
+  } catch {
+    return '';
+  }
+}
+
 function escapeCsvCell(val: unknown): string {
   const s = val === null || val === undefined ? '' : String(val);
   if (s.includes('"') || s.includes(',') || s.includes('\n')) {
@@ -820,10 +831,10 @@ ${topReasonsText}`;
       r.trialsRemaining ?? '',
       r.franchisee,
       r.assignee,
-      formatDateDisplay(r.dateLeadEntered),
-      formatDateDisplay(r.trialStartedAt),
-      formatDateDisplay(r.trialEndedAt),
-      formatDateDisplay(r.signedUpAt),
+      formatDateCsv(r.dateLeadEntered),
+      formatDateCsv(r.trialStartedAt),
+      formatDateCsv(r.trialEndedAt),
+      formatDateCsv(r.signedUpAt),
       r.daysAccessToFirstJob ?? '',
       r.avgDaysBetweenJobs ?? '',
       r.daysJob1ToJob2 ?? '',
@@ -839,7 +850,7 @@ ${topReasonsText}`;
       ...rows.map(row => row.map(escapeCsvCell).join(',')),
     ].join('\n');
 
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
