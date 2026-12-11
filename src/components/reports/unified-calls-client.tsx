@@ -210,7 +210,7 @@ export default function UnifiedCallsClient({
   defaultStatus = 'all',
   defaultTab = 'users',
   pageTitle = 'Call Intelligence & Reporting',
-  pageDescription = 'Unified AirCall and DialPad inbound, outbound, and missed call activity across users and phone lines.',
+  pageDescription = 'Unified Telcode, AirCall, and DialPad inbound, outbound, and missed call activity across users and phone lines.',
 }: UnifiedCallsClientProps) {
   const { toast } = useToast();
   const { user, userProfile } = useAuth();
@@ -307,7 +307,7 @@ export default function UnifiedCallsClient({
         toast({
           variant: 'destructive',
           title: 'Failed to Load Call Report',
-          description: err.message || 'Could not retrieve call data from AirCall or DialPad.',
+          description: err.message || 'Could not retrieve call data from Telcode, AirCall, or DialPad.',
         });
       } finally {
         setLoading(false);
@@ -365,7 +365,7 @@ export default function UnifiedCallsClient({
       label: u.displayName,
       sublabel: [
         u.providers.map((p) => (p === 'telcode' ? 'Telcode' : p === 'aircall' ? 'AirCall' : 'DialPad')).join(' + '),
-        u.aircallPhoneNumber || u.dialpadPhoneNumber || u.email,
+        u.telcodePhoneNumber || u.aircallPhoneNumber || u.dialpadPhoneNumber || u.email,
       ]
         .filter(Boolean)
         .join(' • '),
@@ -728,6 +728,7 @@ export default function UnifiedCallsClient({
       (u) =>
         u.displayName.toLowerCase().includes(q) ||
         u.email.toLowerCase().includes(q) ||
+        (u.telcodePhoneNumber || '').toLowerCase().includes(q) ||
         (u.aircallPhoneNumber || '').toLowerCase().includes(q) ||
         (u.dialpadPhoneNumber || '').toLowerCase().includes(q)
     );
@@ -880,6 +881,31 @@ export default function UnifiedCallsClient({
             <div className="flex flex-wrap items-center gap-2">
               {reportData && (
                 <div className="flex items-center gap-1.5 mr-1">
+                  {reportData.providerStatus.telcode && (
+                    <Badge
+                      variant="outline"
+                      className={cn(
+                        'bg-white/90 text-xs font-medium',
+                        reportData.providerStatus.telcode.ok
+                          ? 'border-emerald-300 text-emerald-800'
+                          : reportData.providerStatus.telcode.configured
+                          ? 'border-rose-300 text-rose-700'
+                          : 'border-slate-300 text-slate-600'
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'w-1.5 h-1.5 rounded-full mr-1.5',
+                          reportData.providerStatus.telcode.ok
+                            ? 'bg-emerald-500'
+                            : reportData.providerStatus.telcode.configured
+                            ? 'bg-rose-500'
+                            : 'bg-slate-400'
+                        )}
+                      />
+                      Telcode {reportData.providerStatus.telcode.ok ? `(${reportData.providerStatus.telcode.callCount})` : reportData.providerStatus.telcode.configured ? 'Error' : 'Off'}
+                    </Badge>
+                  )}
                   <Badge
                     variant="outline"
                     className={cn(
@@ -1053,11 +1079,11 @@ export default function UnifiedCallsClient({
               />
             </div>
 
-            {/* User (AirCall / DialPad) */}
+            {/* User (Telcode / AirCall / DialPad) */}
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                 <User className="h-3.5 w-3.5 text-[#095c7b]" />
-                User (AirCall / DialPad)
+                User (Telephony)
               </label>
               <MultiSelectCombobox
                 options={userOptions}
@@ -1123,7 +1149,7 @@ export default function UnifiedCallsClient({
                   <span className="text-slate-300">•</span>
                   <span>
                     <strong className="text-slate-900 tabular-nums">{reportData.summary.activeTelephonyUsersCount}</strong>{' '}
-                    users with AirCall / DialPad accounts
+                    users with telephony accounts
                   </span>
                   <span className="text-slate-300">•</span>
                   <span>
@@ -1272,7 +1298,7 @@ export default function UnifiedCallsClient({
                   <div>
                     <h2 className="text-base font-bold text-slate-900">Inbound vs Outbound Calls by User</h2>
                     <p className="text-xs text-slate-600">
-                      Top active users across AirCall and DialPad in the selected date range
+                      Top active users across Telcode, AirCall, and DialPad in the selected date range
                     </p>
                   </div>
                 </div>
@@ -1297,10 +1323,10 @@ export default function UnifiedCallsClient({
               <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-base font-bold text-slate-900">
-                    Calls per User (AirCall &amp; DialPad Accounts)
+                    Calls per User (Telcode, AirCall &amp; DialPad)
                   </h2>
                   <p className="text-xs text-slate-600">
-                    Every active user with an AirCall or DialPad account configured in ProspectPlus. Click a row to view their calls.
+                    Every active user with a Telcode, AirCall, or DialPad account configured in ProspectPlus. Click a row to view their calls.
                   </p>
                 </div>
                 <div className="relative w-full sm:w-64">
@@ -1343,7 +1369,7 @@ export default function UnifiedCallsClient({
                     ) : filteredUsersBreakdown.length === 0 ? (
                       <TableRow>
                         <TableCell colSpan={11} className="text-center py-10 text-sm text-slate-500">
-                          No users found with AirCall or DialPad accounts matching your filter.
+                          No users found with telephony accounts matching your filter.
                         </TableCell>
                       </TableRow>
                     ) : (
@@ -1359,6 +1385,11 @@ export default function UnifiedCallsClient({
                           </TableCell>
                           <TableCell>
                             <div className="flex flex-wrap items-center gap-1.5">
+                              {u.providers.includes('telcode') && (
+                                <Badge variant="outline" className="bg-violet-50 text-violet-800 border-violet-200 text-[11px]">
+                                  Telcode {u.telcodePhoneNumber ? `· ${u.telcodePhoneNumber}` : ''}
+                                </Badge>
+                              )}
                               {u.providers.includes('aircall') && (
                                 <Badge variant="outline" className="bg-emerald-50 text-emerald-800 border-emerald-200 text-[11px]">
                                   AirCall {u.aircallPhoneNumber ? `· ${u.aircallPhoneNumber}` : ''}
@@ -1450,7 +1481,7 @@ export default function UnifiedCallsClient({
                     )}
                   </div>
                   <p className="text-xs text-slate-600">
-                    Inbound &amp; outbound calls across AirCall and DialPad, with CRM lead matching and missed-call resolution.
+                    Inbound &amp; outbound calls across Telcode, AirCall, and DialPad, with CRM lead matching and missed-call resolution.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 tabular-nums">
@@ -1857,7 +1888,7 @@ export default function UnifiedCallsClient({
           <TabsContent value="lines" className="space-y-4 mt-0">
             <div className={cn(CARD_CLASS, 'overflow-hidden')}>
               <div className="p-4 border-b border-slate-100">
-                <h2 className="text-base font-bold text-slate-900">Phone Line Performance (AirCall &amp; DialPad)</h2>
+                <h2 className="text-base font-bold text-slate-900">Phone Line Performance (Telcode, AirCall &amp; DialPad)</h2>
                 <p className="text-xs text-slate-600">
                   Inbound, outbound, missed rate, and follow-up rate per phone line. Click any line to filter the call log.
                 </p>

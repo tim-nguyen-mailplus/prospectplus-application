@@ -1,9 +1,10 @@
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-import { findAllLeadsByPhoneNumberServer, findFranchiseesByPhoneNumberServer } from '@/services/firebase-server';
+import { findAllLeadsByPhoneNumberServer, findFranchiseesByPhoneNumberServer, logTranscriptActivityServer } from '@/services/firebase-server';
 import { touchDebtLastContactedIfOverdue } from '@/lib/debt-management-server';
 import { getTelephonySettingsServer } from '@/services/telephony-server';
-import { fetchTelcodeCallsInRange, fetchTelcodeRecordingAnalysis } from './telcode-provider';
+import { fetchTelcodeCallsInRange, fetchTelcodeRecordingAnalysis, fetchTelcodeTranscript } from './telcode-provider';
+import type { TranscriptAnalysis } from '@/lib/types';
 
 const db = getFirestore(adminApp);
 
@@ -88,6 +89,68 @@ async function resolveTelcodeRep(payload: Record<string, any>) {
     console.warn('[Telcode Sync] Failed to resolve rep:', err);
   }
   return null;
+}
+
+function mapTelcodeAnalysis(rawAnalysis: any, fallbackSummary?: string): TranscriptAnalysis | undefined {
+  if (!rawAnalysis && !fallbackSummary) return undefined;
+  const summary = String(rawAnalysis?.summary || fallbackSummary || '').trim();
+  if (!summary && !rawAnalysis?.action_items?.length) return undefined;
+
+  const overall = rawAnalysis?.sentiment?.overall;
+  let sentiment: 'Positive' | 'Negative' | 'Neutral' = 'Neutral';
+  if (typeof overall === 'number') {
+    if (overall > 0.2) sentiment = 'Positive';
+    else if (overall < -0.2) sentiment = 'Negative';
+  } else if (typeof rawAnalysis?.sentiment === 'string') {
+    const s = rawAnalysis.sentiment.toLowerCase();
+    if (s.includes('pos')) sentiment = 'Positive';
+    else if (s.includes('neg')) sentiment = 'Negative';
+  }
+
+  return {
+    summary: summary || 'Telcode AI call analysis',
+    sentiment,
+    actionItems: Array.isArray(rawAnalysis?.action_items) ? rawAnalysis.action_items.map(String) : [],
+    keyTopics: Array.isArray(rawAnalysis?.objections)
+      ? rawAnalysis.objections.map((o: any) => (typeof o === 'string' ? o : o?.topic || o?.name || '')).filter(Boolean)
+      : [],
+  };
+}
+
+function normalizeTelcodeUtterances(
+  rawTranscript: unknown,
+  authorName: string
+): Array<{ speaker: string; text: string; participant_type: 'internal' | 'external' }> {
+  if (Array.isArray(rawTranscript) && rawTranscript.length > 0) {
+    return rawTranscript
+      .map((item: any) => {
+        const speaker = String(item?.speaker || item?.role || item?.participant || 'Speaker');
+        const text = String(item?.text || item?.content || item?.transcript || '').trim();
+        const speakerLower = speaker.toLowerCase();
+        const isInternal =
+          item?.participant_type === 'internal' ||
+          speakerLower.includes('agent') ||
+          speakerLower.includes('rep') ||
+          speakerLower.includes('staff') ||
+          speakerLower === authorName.toLowerCase();
+        return {
+          speaker,
+          text,
+          participant_type: (isInternal ? 'internal' : 'external') as 'internal' | 'external',
+        };
+      })
+      .filter((u) => u.text.length > 0);
+  }
+  if (typeof rawTranscript === 'string' && rawTranscript.trim().length > 0) {
+    return [
+      {
+        speaker: 'Transcript',
+        text: rawTranscript.trim(),
+        participant_type: 'external',
+      },
+    ];
+  }
+  return [];
 }
 
 function safeIsoDate(val: unknown): string {
@@ -236,17 +299,31 @@ export async function syncTelcodeWebhookPayload(
   }
 
   const summary = String(unwrapped.summary || unwrapped.ai_summary || telcodeAnalysis?.summary || '').trim();
-  const transcriptText = typeof unwrapped.transcript === 'string'
-    ? unwrapped.transcript.trim()
-    : typeof unwrapped.transcription === 'string'
-      ? unwrapped.transcription.trim()
-      : '';
+  let rawTranscript: unknown = unwrapped.transcript || unwrapped.transcription || unwrapped.utterances || unwrapped.lines;
   const status = String(unwrapped.status || unwrapped.disposition || unwrapped.outcome || telcodeAnalysis?.outcome || 'completed').trim();
   const timestampIso = unwrapped.ended_at || unwrapped.started_at || unwrapped.timestamp || payload.created_at || new Date().toISOString();
 
   const rep = await resolveTelcodeRep(unwrapped);
   const authorName = rep?.displayName || String(unwrapped.user?.name || unwrapped.agent_name || aiAgentName || 'Telcode').trim();
   const authorEmail = rep?.email || undefined;
+
+  let utterances = normalizeTelcodeUtterances(rawTranscript, authorName);
+  if (utterances.length === 0 && (recordingId || callId)) {
+    const fetched = await fetchTelcodeTranscript(
+      String(recordingId || callId),
+      settings.telcode?.apiKey,
+      settings.telcode?.baseUrl
+    );
+    if (fetched.transcriptFound && fetched.utterances.length > 0) {
+      utterances = normalizeTelcodeUtterances(fetched.utterances, authorName);
+      rawTranscript = fetched.rawText || fetched.utterances;
+    }
+  }
+  const transcriptText =
+    typeof rawTranscript === 'string'
+      ? rawTranscript.trim()
+      : utterances.map((u) => `${u.speaker}: ${u.text}`).join('\n');
+  const mappedAnalysis = mapTelcodeAnalysis(telcodeAnalysis, summary);
 
   const aiMetaParts = aiDetails
     ? [
@@ -283,6 +360,7 @@ export async function syncTelcodeWebhookPayload(
     ...(recordingId ? { telcodeRecordingId: recordingId } : {}),
     ...(telcodeAnalysis ? { telcodeAnalysis } : {}),
     ...(transcriptText ? { transcript: transcriptText } : {}),
+    ...(utterances.length > 0 ? { transcriptUtterances: utterances } : {}),
     ...(aiAgentName ? { aiAgentName } : {}),
     ...(webhookSource ? { webhookSource } : {}),
     ...(aiDetails ? { aiAgentDetails: aiDetails } : {}),
@@ -305,6 +383,21 @@ export async function syncTelcodeWebhookPayload(
       },
       { merge: true }
     );
+    if (utterances.length > 0 || mappedAnalysis) {
+      const fallbackUtterances = utterances.length > 0
+        ? utterances
+        : [{ speaker: 'Summary', text: summary, participant_type: 'external' as const }];
+      await logTranscriptActivityServer(meta.overrideTarget.leadId, col, {
+        content: JSON.stringify(fallbackUtterances),
+        author: authorName,
+        callId,
+        phoneNumber: externalNumber,
+        date: activityData.date,
+        ...(recordingUrl ? { recordingUrl } : {}),
+        telephonyProvider: 'telcode',
+        ...(mappedAnalysis ? { analysis: mappedAnalysis } : {}),
+      });
+    }
     return {
       success: true,
       callId,
@@ -334,11 +427,28 @@ export async function syncTelcodeWebhookPayload(
         phonesMatch(data.phoneNumber, externalNumber)
       ) {
         await docSnap.ref.set(activityData, { merge: true });
+        const matchedId = docSnap.ref.parent.parent?.id;
+        const matchedCol = docSnap.ref.parent.parent?.parent.id;
+        if (matchedId && (matchedCol === 'leads' || matchedCol === 'companies') && (utterances.length > 0 || mappedAnalysis)) {
+          const fallbackUtterances = utterances.length > 0
+            ? utterances
+            : [{ speaker: 'Summary', text: summary, participant_type: 'external' as const }];
+          await logTranscriptActivityServer(matchedId, matchedCol, {
+            content: JSON.stringify(fallbackUtterances),
+            author: authorName,
+            callId,
+            phoneNumber: externalNumber,
+            date: activityData.date,
+            ...(recordingUrl ? { recordingUrl } : {}),
+            telephonyProvider: 'telcode',
+            ...(mappedAnalysis ? { analysis: mappedAnalysis } : {}),
+          });
+        }
         return {
           success: true,
           callId,
-          matchedLeadId: docSnap.ref.parent.parent?.id,
-          collectionType: docSnap.ref.parent.parent?.parent.id,
+          matchedLeadId: matchedId,
+          collectionType: matchedCol,
           message: `Correlated outbound Telcode call ${callId} to initiated activity.`,
         };
       }
@@ -363,6 +473,21 @@ export async function syncTelcodeWebhookPayload(
       if (col === 'companies') {
         await touchDebtLastContactedIfOverdue(db, primary.id, {
           contactedAt: activityData.date,
+        });
+      }
+      if (utterances.length > 0 || mappedAnalysis) {
+        const fallbackUtterances = utterances.length > 0
+          ? utterances
+          : [{ speaker: 'Summary', text: summary, participant_type: 'external' as const }];
+        await logTranscriptActivityServer(primary.id, col, {
+          content: JSON.stringify(fallbackUtterances),
+          author: authorName,
+          callId,
+          phoneNumber: externalNumber,
+          date: activityData.date,
+          ...(recordingUrl ? { recordingUrl } : {}),
+          telephonyProvider: 'telcode',
+          ...(mappedAnalysis ? { analysis: mappedAnalysis } : {}),
         });
       }
       return {

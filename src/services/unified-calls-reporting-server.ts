@@ -473,7 +473,7 @@ export async function generateUnifiedCallsReport(
   // 1. Fetch Firestore telephony users + AirCall + DialPad + Telcode in parallel
   const shouldFetchAircall = aircallConfigured && (provider === 'all' || provider === 'aircall');
   const shouldFetchDialpad = dialpadConfigured && (provider === 'all' || provider === 'dialpad');
-  const shouldFetchTelcode = telcodeConfigured && (provider === 'all' || provider === 'telcode');
+  const shouldFetchTelcode = settings.telcode?.enabled !== false && (provider === 'all' || provider === 'telcode');
 
   const aircallStatus: ProviderHealthStatus = {
     configured: aircallConfigured,
@@ -539,15 +539,135 @@ export async function generateUnifiedCallsReport(
     shouldFetchTelcode
       ? (async () => {
           try {
-            const [tcUsers, tcNumbers, tcCalls] = await Promise.all([
-              fetchTelcodeUsers(),
-              fetchTelcodeNumbers(),
-              fetchTelcodeCallsInRange(fromSeconds * 1000, toSeconds * 1000),
+            const fromIso = new Date(fromSeconds * 1000).toISOString();
+            const toIso = new Date(toSeconds * 1000).toISOString();
+
+            const [apiResult, firestoreCalls] = await Promise.all([
+              telcodeConfigured
+                ? (async () => {
+                    try {
+                      const [tcUsers, tcNumbers, tcCalls] = await Promise.all([
+                        fetchTelcodeUsers(telcodeApiKey, settings.telcode?.baseUrl),
+                        fetchTelcodeNumbers(telcodeApiKey, settings.telcode?.baseUrl),
+                        fetchTelcodeCallsInRange(
+                          fromSeconds * 1000,
+                          toSeconds * 1000,
+                          telcodeApiKey,
+                          settings.telcode?.baseUrl
+                        ),
+                      ]);
+                      return { ok: true, tcUsers, tcNumbers, tcCalls, error: undefined as string | undefined };
+                    } catch (err: any) {
+                      return {
+                        ok: false,
+                        tcUsers: [] as TelcodeUser[],
+                        tcNumbers: [] as TelcodeNumber[],
+                        tcCalls: [] as TelcodeCallRecord[],
+                        error: err?.message || 'Failed to fetch Telcode API data',
+                      };
+                    }
+                  })()
+                : Promise.resolve({
+                    ok: false,
+                    tcUsers: [] as TelcodeUser[],
+                    tcNumbers: [] as TelcodeNumber[],
+                    tcCalls: [] as TelcodeCallRecord[],
+                    error: undefined as string | undefined,
+                  }),
+              (async (): Promise<TelcodeCallRecord[]> => {
+                const records: TelcodeCallRecord[] = [];
+                try {
+                  const [actSnap, unassignedSnap] = await Promise.all([
+                    db
+                      .collectionGroup('activity')
+                      .where('type', '==', 'Call')
+                      .where('date', '>=', fromIso)
+                      .where('date', '<=', toIso)
+                      .orderBy('date', 'desc')
+                      .limit(500)
+                      .get(),
+                    db
+                      .collection('unassigned_calls')
+                      .where('telephonyProvider', '==', 'telcode')
+                      .get(),
+                  ]);
+
+                  const mapDocToTelcodeRecord = (d: Record<string, any>, docId: string): TelcodeCallRecord | null => {
+                    if (d.telephonyProvider !== 'telcode') return null;
+                    const rawId = String(d.callId || docId.replace(/^telcode_/, '') || '').trim();
+                    if (!rawId) return null;
+                    const tsMs = d.date ? new Date(d.date).getTime() : NaN;
+                    if (!isNaN(tsMs) && (tsMs < fromSeconds * 1000 || tsMs > toSeconds * 1000)) {
+                      return null;
+                    }
+                    const dir: 'inbound' | 'outbound' = String(d.direction || '').toLowerCase().includes('out')
+                      ? 'outbound'
+                      : 'inbound';
+                    const rawPayload = d.rawTelcodePayload?.data?.call || d.rawTelcodePayload?.data || d.rawTelcodePayload || {};
+                    return {
+                      call_id: rawId,
+                      id: rawId,
+                      direction: dir,
+                      status: String(d.telephonyStatus || d.disposition || d.status || 'completed'),
+                      from: dir === 'inbound' ? (d.phoneNumber || rawPayload.from || rawPayload.caller || '') : (rawPayload.from || rawPayload.agent_number || ''),
+                      to: dir === 'outbound' ? (d.phoneNumber || rawPayload.to || rawPayload.destination || '') : (rawPayload.to || rawPayload.destination || ''),
+                      agent_id: rawPayload.user?.extension || rawPayload.agent_id || rawPayload.user_id || undefined,
+                      agent_name: d.author && d.author !== 'Telcode' ? d.author : (rawPayload.user?.name || rawPayload.agent_name || undefined),
+                      agent_email: d.email || rawPayload.user?.email || rawPayload.agent_email || undefined,
+                      agent_number: rawPayload.agent_number || rawPayload.line_number || undefined,
+                      started_at: rawPayload.started_at || d.date,
+                      ended_at: rawPayload.ended_at || d.date,
+                      duration_seconds: Number(d.durationSeconds ?? rawPayload.duration_seconds ?? rawPayload.duration ?? 0) || 0,
+                      recording_url: d.recordingUrl || rawPayload.recording_url || undefined,
+                    };
+                  };
+
+                  for (const docSnap of actSnap.docs) {
+                    const rec = mapDocToTelcodeRecord(docSnap.data(), docSnap.id);
+                    if (rec) records.push(rec);
+                  }
+                  for (const docSnap of unassignedSnap.docs) {
+                    const rec = mapDocToTelcodeRecord(docSnap.data(), docSnap.id);
+                    if (rec) records.push(rec);
+                  }
+                } catch (fsErr) {
+                  console.warn('[Unified Calls] Firestore Telcode query failed:', fsErr);
+                }
+                return records;
+              })(),
             ]);
-            telcodeStatus.ok = true;
-            telcodeStatus.lineCount = tcNumbers.length;
-            telcodeStatus.callCount = tcCalls.length;
-            return { tcUsers, tcNumbers, tcCalls };
+
+            const mergedMap = new Map<string, TelcodeCallRecord>();
+            for (const c of apiResult.tcCalls) {
+              const id = String(c.call_id || c.id || '').trim();
+              if (id) mergedMap.set(id, c);
+            }
+            for (const fc of firestoreCalls) {
+              const existing = mergedMap.get(fc.call_id);
+              if (!existing) {
+                mergedMap.set(fc.call_id, fc);
+              } else {
+                mergedMap.set(fc.call_id, {
+                  ...fc,
+                  ...existing,
+                  recording_url: existing.recording_url || fc.recording_url,
+                  agent_name: existing.agent_name || fc.agent_name,
+                  agent_email: existing.agent_email || fc.agent_email,
+                  from: existing.from || fc.from,
+                  to: existing.to || fc.to,
+                });
+              }
+            }
+
+            const mergedCalls = Array.from(mergedMap.values());
+            telcodeStatus.configured = telcodeConfigured || mergedCalls.length > 0;
+            telcodeStatus.ok = apiResult.ok || mergedCalls.length > 0;
+            telcodeStatus.lineCount = apiResult.tcNumbers.length;
+            telcodeStatus.callCount = mergedCalls.length;
+            if (!telcodeStatus.ok && apiResult.error) {
+              telcodeStatus.error = apiResult.error;
+            }
+            return { tcUsers: apiResult.tcUsers, tcNumbers: apiResult.tcNumbers, tcCalls: mergedCalls };
           } catch (err: any) {
             telcodeStatus.error = err?.message || 'Failed to fetch Telcode data';
             return { tcUsers: [] as TelcodeUser[], tcNumbers: [] as TelcodeNumber[], tcCalls: [] as TelcodeCallRecord[] };
@@ -1037,6 +1157,7 @@ export async function generateUnifiedCallsReport(
       providers: u.providers,
       aircallPhoneNumber: u.aircallPhoneNumber,
       dialpadPhoneNumber: u.dialpadPhoneNumber,
+      telcodePhoneNumber: u.telcodePhoneNumber,
       totalCalls: 0,
       inboundTotal: 0,
       inboundAnswered: 0,

@@ -5,7 +5,7 @@
 import { ai } from '@/ai/genkit';
 import { z } from 'genkit';
 import { findLeadByPhoneNumberServer, logTranscriptActivityServer } from '@/services/firebase-server';
-import { fetchTelcodeCallsInRange } from '@/services/telephony/telcode-provider';
+import { fetchTelcodeCallsInRange, fetchTelcodeTranscript } from '@/services/telephony/telcode-provider';
 
 
 const GetUserTranscriptsInputSchema = z.object({
@@ -33,36 +33,63 @@ const getUserCallTranscriptsFlow = ai.defineFlow(
     outputSchema: GetUserTranscriptsOutputSchema,
   },
   async ({ userDisplayName, aircallUserId, telcodeUserId, provider }) => {
-    if (provider === 'telcode' || (!aircallUserId && telcodeUserId)) {
+    let totalSyncedCount = 0;
+
+    if (telcodeUserId || provider === 'telcode') {
       const now = Date.now();
       const calls = await fetchTelcodeCallsInRange(now - 14 * 24 * 60 * 60 * 1000, now);
-      let count = 0;
       for (const call of calls) {
         if (telcodeUserId && call.agent_id && String(call.agent_id) !== String(telcodeUserId)) {
           continue;
         }
+        const callId = String(call.call_id || call.id || '').trim();
+        if (!callId) continue;
+
         const phoneNumber = call.direction === 'outbound'
           ? (call.to || call.callee_number || '')
           : (call.from || call.caller_number || '');
-        if (!call.transcript) continue;
+
+        let rawUtterances: any[] = [];
+        let recordingUrl = call.recording_url;
+        if (Array.isArray(call.transcript) && call.transcript.length > 0) {
+          rawUtterances = call.transcript;
+        } else if (typeof call.transcript === 'string' && call.transcript.trim()) {
+          rawUtterances = [{ speaker: 'Transcript', text: call.transcript.trim(), participant_type: 'external' }];
+        } else {
+          const fetched = await fetchTelcodeTranscript(callId);
+          if (fetched.transcriptFound && fetched.utterances.length > 0) {
+            rawUtterances = fetched.utterances;
+          }
+          if (!recordingUrl && fetched.recordingUrl) {
+            recordingUrl = fetched.recordingUrl;
+          }
+        }
+
+        if (rawUtterances.length === 0) continue;
+
         const match = phoneNumber ? await findLeadByPhoneNumberServer(phoneNumber) : null;
         if (match) {
-          const utterances = Array.isArray(call.transcript)
-            ? call.transcript
-            : [{ speaker: 'Transcript', text: String(call.transcript) }];
           await logTranscriptActivityServer(match.id, match.type, {
-            content: JSON.stringify(utterances),
+            content: JSON.stringify(rawUtterances),
             author: userDisplayName,
-            callId: String(call.call_id || call.id),
+            callId,
             phoneNumber,
+            date: call.started_at || undefined,
+            ...(recordingUrl ? { recordingUrl } : {}),
+            telephonyProvider: 'telcode',
           });
-          count++;
+          totalSyncedCount++;
         }
       }
-      return { newTranscriptsCount: count };
+      if (provider === 'telcode' && !aircallUserId) {
+        return { newTranscriptsCount: totalSyncedCount };
+      }
     }
 
-    if (!aircallUserId) return { newTranscriptsCount: 0, error: 'AirCall User ID missing.' };
+    if (!aircallUserId) {
+      if (telcodeUserId) return { newTranscriptsCount: totalSyncedCount };
+      return { newTranscriptsCount: 0, error: 'AirCall User ID missing.' };
+    }
     const apiId = process.env.AIRCALL_API_ID || process.env.NEXT_PUBLIC_AIRCALL_API_ID;
     const apiToken = process.env.AIRCALL_API_TOKEN || process.env.NEXT_PUBLIC_AIRCALL_API_TOKEN;
 
@@ -100,7 +127,7 @@ const getUserCallTranscriptsFlow = ai.defineFlow(
         }
       }
       
-      return { newTranscriptsCount: count };
+      return { newTranscriptsCount: totalSyncedCount + count };
 
     } catch (error: any) {
       return { newTranscriptsCount: 0, error: error.message };

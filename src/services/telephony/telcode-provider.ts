@@ -214,10 +214,14 @@ export async function initiateTelcodeOutboundCall(params: {
 /**
  * Fetches a single Telcode call by ID.
  */
-export async function fetchTelcodeCall(callId: string): Promise<TelcodeCallRecord | null> {
-  const headers = getTelcodeAuthHeaders();
+export async function fetchTelcodeCall(
+  callId: string,
+  apiKeyOverride?: string,
+  baseUrlOverride?: string
+): Promise<TelcodeCallRecord | null> {
+  const headers = getTelcodeAuthHeaders(apiKeyOverride);
   if (!headers || !callId) return null;
-  const baseUrl = getTelcodeBaseUrl();
+  const baseUrl = getTelcodeBaseUrl(baseUrlOverride);
   try {
     const res = await fetch(`${baseUrl}/calls/${encodeURIComponent(callId)}`, {
       headers,
@@ -232,37 +236,86 @@ export async function fetchTelcodeCall(callId: string): Promise<TelcodeCallRecor
   }
 }
 
+function normalizeTelcodeRecord(raw: any): TelcodeCallRecord | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const callId = String(raw.call_id || raw.callId || raw.recording_id || raw.id || '').trim();
+  if (!callId) return null;
+
+  const rawDir = String(raw.direction || raw.call_direction || 'inbound').toLowerCase();
+  const direction: 'inbound' | 'outbound' = rawDir.includes('out') ? 'outbound' : 'inbound';
+
+  return {
+    ...raw,
+    call_id: callId,
+    id: raw.id ? String(raw.id) : callId,
+    direction,
+    status: String(raw.status || raw.disposition || raw.outcome || 'completed'),
+    from: raw.from || raw.caller || raw.caller_number || raw.from_number || undefined,
+    to: raw.to || raw.destination || raw.callee || raw.callee_number || raw.to_number || undefined,
+    agent_id: raw.agent_id || raw.user_id || raw.extension || raw.user?.extension || raw.user?.id || undefined,
+    agent_name: raw.agent_name || raw.user_name || raw.user?.name || undefined,
+    agent_email: raw.agent_email || raw.user_email || raw.user?.email || undefined,
+    agent_number: raw.agent_number || raw.line_number || raw.did || undefined,
+    started_at: raw.started_at || raw.created_at || raw.timestamp || undefined,
+    ended_at: raw.ended_at || undefined,
+    duration_seconds: Number(raw.duration_seconds ?? raw.duration ?? 0) || 0,
+    recording_url: raw.recording_url || raw.recordingUrl || raw.media_url || undefined,
+  };
+}
+
 /**
  * Fetches Telcode calls within a millisecond timestamp range.
  */
 export async function fetchTelcodeCallsInRange(
   startMs: number,
-  endMs: number
+  endMs: number,
+  apiKeyOverride?: string,
+  baseUrlOverride?: string
 ): Promise<TelcodeCallRecord[]> {
-  const headers = getTelcodeAuthHeaders();
+  const headers = getTelcodeAuthHeaders(apiKeyOverride);
   if (!headers) return [];
-  const baseUrl = getTelcodeBaseUrl();
+  const baseUrl = getTelcodeBaseUrl(baseUrlOverride);
   try {
     const startIso = new Date(startMs).toISOString();
     const endIso = new Date(endMs).toISOString();
     const candidateUrls = [
       `${baseUrl}/calls?started_after=${encodeURIComponent(startIso)}&started_before=${encodeURIComponent(endIso)}&limit=100`,
-      `${baseUrl}/calls?limit=50`,
-      `${baseUrl}/media/recordings?limit=50`,
+      `${baseUrl}/calls?limit=100`,
+      `${baseUrl}/media/recordings?limit=100`,
     ];
+
+    const byId = new Map<string, TelcodeCallRecord>();
     for (const url of candidateUrls) {
       const res = await fetch(url, { headers, cache: 'no-store' });
       if (res.ok) {
         const data = await res.json().catch(() => ({}));
-        const list = Array.isArray(data) ? data : data.calls || data.items || data.data || [];
+        const list = Array.isArray(data)
+          ? data
+          : data.calls || data.recordings || data.items || data.data || [];
         if (Array.isArray(list) && list.length > 0) {
-          return list;
+          for (const item of list) {
+            const norm = normalizeTelcodeRecord(item);
+            if (!norm) continue;
+            const tsStr = norm.started_at || norm.ended_at;
+            if (tsStr) {
+              const tsMs = new Date(tsStr).getTime();
+              if (!isNaN(tsMs) && (tsMs < startMs || tsMs > endMs)) {
+                continue;
+              }
+            }
+            if (!byId.has(norm.call_id)) {
+              byId.set(norm.call_id, norm);
+            }
+          }
+          if (byId.size > 0 && url.includes('/calls?')) {
+            break;
+          }
         }
       } else {
         console.warn(`[Telcode Provider] GET ${url} returned ${res.status}`);
       }
     }
-    return [];
+    return Array.from(byId.values());
   } catch (err) {
     console.error('[Telcode Provider] fetchTelcodeCallsInRange error:', err);
     return [];
@@ -273,18 +326,22 @@ export async function fetchTelcodeCallsInRange(
  * Fetches a transcript for a Telcode recording/call ID via /media/recordings/{id}
  * with fallback to /calls/{id}/transcript.
  */
-export async function fetchTelcodeTranscript(callId: string): Promise<{
+export async function fetchTelcodeTranscript(
+  callId: string,
+  apiKeyOverride?: string,
+  baseUrlOverride?: string
+): Promise<{
   transcriptFound: boolean;
   utterances: Array<{ speaker: string; text: string; startTime?: number; endTime?: number }>;
   rawText?: string;
   summary?: string;
   recordingUrl?: string;
 }> {
-  const headers = getTelcodeAuthHeaders();
+  const headers = getTelcodeAuthHeaders(apiKeyOverride);
   if (!headers || !callId) {
     return { transcriptFound: false, utterances: [] };
   }
-  const baseUrl = getTelcodeBaseUrl();
+  const baseUrl = getTelcodeBaseUrl(baseUrlOverride);
   try {
     // 1. Primary CallPlatform endpoint: GET /v1/media/recordings/{id}
     let payload: any = null;
@@ -348,11 +405,13 @@ export async function fetchTelcodeTranscript(callId: string): Promise<{
  * Fetches AI call analysis for a Telcode recording ID via /media/recordings/{id}/analysis.
  */
 export async function fetchTelcodeRecordingAnalysis(
-  recordingId: string | number
+  recordingId: string | number,
+  apiKeyOverride?: string,
+  baseUrlOverride?: string
 ): Promise<TelcodeRecordingAnalysis | null> {
-  const headers = getTelcodeAuthHeaders();
+  const headers = getTelcodeAuthHeaders(apiKeyOverride);
   if (!headers || !recordingId) return null;
-  const baseUrl = getTelcodeBaseUrl();
+  const baseUrl = getTelcodeBaseUrl(baseUrlOverride);
   try {
     const res = await fetch(
       `${baseUrl}/media/recordings/${encodeURIComponent(String(recordingId))}/analysis`,
@@ -367,10 +426,13 @@ export async function fetchTelcodeRecordingAnalysis(
   }
 }
 
-export async function fetchTelcodeUsers(): Promise<TelcodeUser[]> {
-  const headers = getTelcodeAuthHeaders();
+export async function fetchTelcodeUsers(
+  apiKeyOverride?: string,
+  baseUrlOverride?: string
+): Promise<TelcodeUser[]> {
+  const headers = getTelcodeAuthHeaders(apiKeyOverride);
   if (!headers) return [];
-  const baseUrl = getTelcodeBaseUrl();
+  const baseUrl = getTelcodeBaseUrl(baseUrlOverride);
   try {
     const res = await fetch(`${baseUrl}/users?limit=100`, { headers, cache: 'no-store' });
     if (!res.ok) return [];
@@ -382,10 +444,13 @@ export async function fetchTelcodeUsers(): Promise<TelcodeUser[]> {
   }
 }
 
-export async function fetchTelcodeNumbers(): Promise<TelcodeNumber[]> {
-  const headers = getTelcodeAuthHeaders();
+export async function fetchTelcodeNumbers(
+  apiKeyOverride?: string,
+  baseUrlOverride?: string
+): Promise<TelcodeNumber[]> {
+  const headers = getTelcodeAuthHeaders(apiKeyOverride);
   if (!headers) return [];
-  const baseUrl = getTelcodeBaseUrl();
+  const baseUrl = getTelcodeBaseUrl(baseUrlOverride);
   try {
     const res = await fetch(`${baseUrl}/numbers?limit=100`, { headers, cache: 'no-store' });
     if (!res.ok) return [];

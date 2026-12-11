@@ -92,8 +92,49 @@ export default function TranscriptsPage() {
     if (!user || !hasAccess) return;
     try {
       setLoading(true);
-      const fetchedTranscripts = await getAllTranscripts();
-      setAllTranscripts(fetchedTranscripts);
+      const token = await user.getIdToken().catch(() => null);
+      const [fetchedTranscripts, telcodeResp] = await Promise.all([
+        getAllTranscripts(),
+        token
+          ? fetch('/api/telcode/transcripts', {
+              headers: { Authorization: `Bearer ${token}` },
+              cache: 'no-store',
+            })
+              .then((r) => (r.ok ? r.json() : null))
+              .catch(() => null)
+          : Promise.resolve(null),
+      ]);
+
+      const telcodeTranscripts: Transcript[] = Array.isArray(telcodeResp?.transcripts)
+        ? telcodeResp.transcripts
+        : [];
+
+      const byCallId = new Map<string, Transcript>();
+      for (const t of fetchedTranscripts) {
+        const key = String(t.callId || t.id);
+        byCallId.set(key, t);
+      }
+      for (const tc of telcodeTranscripts) {
+        const key = String(tc.callId || tc.id);
+        const existing = byCallId.get(key);
+        if (!existing) {
+          byCallId.set(key, tc);
+        } else {
+          byCallId.set(key, {
+            ...tc,
+            ...existing,
+            content: existing.content && existing.content !== '[]' ? existing.content : tc.content,
+            recordingUrl: existing.recordingUrl || tc.recordingUrl,
+            telephonyProvider: existing.telephonyProvider || tc.telephonyProvider,
+            analysis: existing.analysis || tc.analysis,
+          });
+        }
+      }
+
+      const merged = Array.from(byCallId.values()).sort(
+        (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+      );
+      setAllTranscripts(merged);
     } catch (error) {
       console.error("Failed to fetch transcripts:", error);
       toast({ variant: 'destructive', title: 'Error', description: 'Could not fetch transcripts.' });
@@ -138,7 +179,15 @@ export default function TranscriptsPage() {
 
   const getLeadByPhoneNumber = (phoneNumber: string) => {
       if (!phoneNumber) return null;
-      return allLeads.find(lead => lead.customerPhone === phoneNumber);
+      const normTarget = phoneNumber.replace(/\D/g, '');
+      return allLeads.find(lead => {
+        if (!lead.customerPhone) return false;
+        if (lead.customerPhone === phoneNumber) return true;
+        const normLead = lead.customerPhone.replace(/\D/g, '');
+        if (!normTarget || !normLead) return false;
+        if (normTarget === normLead) return true;
+        return normTarget.length >= 9 && normLead.length >= 9 && normTarget.slice(-9) === normLead.slice(-9);
+      });
   }
   
   const filteredTranscripts = useMemo(() => {
@@ -473,13 +522,18 @@ export default function TranscriptsPage() {
                       <TableCell className="hidden md:table-cell">
                         <div className="flex items-center gap-2">
                           <User className="h-4 w-4 text-muted-foreground" />
-                          {lead?.dialerAssigned || 'Unassigned'}
+                          <span>{lead?.dialerAssigned || transcript.author || 'Unassigned'}</span>
                         </div>
                       </TableCell>
                        <TableCell className="hidden sm:table-cell">
                         <div className="flex items-center gap-2 font-medium">
                             <Hash className="h-4 w-4 text-muted-foreground" />
                             <span>{transcript.callId || 'N/A'}</span>
+                            {(transcript.telephonyProvider === 'telcode' || transcript.id.startsWith('telcode_')) && (
+                              <Badge variant="outline" className="bg-violet-50 text-violet-800 border-violet-200 text-[10px]">
+                                Telcode
+                              </Badge>
+                            )}
                         </div>
                       </TableCell>
                       <TableCell className="hidden sm:table-cell">
@@ -501,7 +555,12 @@ export default function TranscriptsPage() {
                         </Button>
                       </TableCell>
                        <TableCell>
-                          {(transcript as any).recordingUrl || (transcript as any).recordingAssetUrl || transcript.callId ? (
+                          {((transcript as any).recordingUrl ||
+                            (transcript as any).recordingAssetUrl ||
+                            (transcript.callId &&
+                              transcript.telephonyProvider !== 'telcode' &&
+                              transcript.telephonyProvider !== 'dialpad' &&
+                              !transcript.id.startsWith('telcode_'))) ? (
                             <Button 
                               variant="outline" 
                               size="sm" 

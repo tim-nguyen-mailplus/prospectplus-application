@@ -88,8 +88,16 @@ export function TranscriptViewer({ transcript, leadId, leadName, onAnalysisCompl
               utterances = parsedContent.utterances;
             }
         } catch (error) {
-            console.error("Failed to parse transcript content:", error);
-            utterances = [];
+            if (typeof transcript.content === 'string' && transcript.content.trim().length > 0) {
+              utterances = [{
+                speaker: transcript.author || 'Transcript',
+                text: transcript.content.trim(),
+                participant_type: 'external',
+              }];
+            } else {
+              console.error("Failed to parse transcript content:", error);
+              utterances = [];
+            }
         }
 
         if (utterances.length === 0) {

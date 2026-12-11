@@ -219,6 +219,8 @@ export interface Transcript {
     callId: string;
     analysis?: TranscriptAnalysis;
     phoneNumber?: string;
+    recordingUrl?: string;
+    telephonyProvider?: string;
 }
 
 export type EmailVerificationStatus = 'deliverable' | 'risky' | 'undeliverable' | 'unknown';
