@@ -23,6 +23,18 @@ function normalizeDigits(phone: string | undefined | null): string {
   return String(phone).replace(/\D/g, '');
 }
 
+function phonesMatch(a: string | undefined | null, b: string | undefined | null): boolean {
+  const da = normalizeDigits(a);
+  const db = normalizeDigits(b);
+  if (!da || !db) return false;
+  if (da === db) return true;
+  // Match Australian local (0402712233) against E.164 (61402712233) via last 9 digits
+  if (da.length >= 9 && db.length >= 9) {
+    return da.slice(-9) === db.slice(-9);
+  }
+  return false;
+}
+
 function formatDuration(seconds: number | undefined | null): string {
   if (!seconds || seconds <= 0) return '0s';
   const mins = Math.floor(seconds / 60);
@@ -305,7 +317,6 @@ export async function syncTelcodeWebhookPayload(
   // 4. Outbound correlation: update an existing 'initiated' Call activity if present
   // Uses the existing (type ASC, date DESC) COLLECTION_GROUP index on `activity`
   if (direction === 'outbound' && externalNumber) {
-    const extDigits = normalizeDigits(externalNumber);
     const lookbackIso = new Date(Date.now() - 30 * 60 * 1000).toISOString();
     const recentCalls = await db
       .collectionGroup('activity')
@@ -320,7 +331,7 @@ export async function syncTelcodeWebhookPayload(
       if (
         data.telephonyProvider === 'telcode' &&
         data.telephonyStatus === 'initiated' &&
-        normalizeDigits(data.phoneNumber) === extDigits
+        phonesMatch(data.phoneNumber, externalNumber)
       ) {
         await docSnap.ref.set(activityData, { merge: true });
         return {
@@ -417,6 +428,41 @@ export async function syncRecentTelcodeCallForLead(
   });
 
   if (!matching) {
+    // Fallback: check unassigned_calls in Firestore for a recent Telcode webhook call matching this number
+    try {
+      const unassignedSnap = await db
+        .collection('unassigned_calls')
+        .where('telephonyProvider', '==', 'telcode')
+        .limit(50)
+        .get();
+      for (const docSnap of unassignedSnap.docs) {
+        const d = docSnap.data();
+        if (phonesMatch(d.phoneNumber, phoneNumber) && d.callId) {
+          const col = collectionType === 'companies' ? 'companies' : 'leads';
+          const actId = activityId || docSnap.id;
+          await db.collection(col).doc(leadId).collection('activity').doc(actId).set(d, { merge: true });
+          await db.collection(col).doc(leadId).set(
+            {
+              lastCallId: d.callId,
+              recentCallIds: FieldValue.arrayUnion(d.callId),
+              searchKeywords: FieldValue.arrayUnion(`telcode-${d.callId}`),
+            },
+            { merge: true }
+          );
+          await docSnap.ref.delete().catch(() => {});
+          return {
+            success: true,
+            callId: d.callId,
+            matchedLeadId: leadId,
+            collectionType: col,
+            message: `Linked Telcode call ${d.callId} from unassigned_calls.`,
+          };
+        }
+      }
+    } catch (err) {
+      console.warn('[Telcode Sync] unassigned_calls fallback failed:', err);
+    }
+
     return {
       success: false,
       message: `No recent Telcode call found for ${phoneNumber} in the last 7 days.`,
