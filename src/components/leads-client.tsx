@@ -22,7 +22,7 @@ import {
 } from '@/components/ui/table'
 import { getLeadsFromFirebase, subscribeLeadsFromFirebase, computeIsAiEnriched } from '@/services/firebase'
 import { replaceTemplatePlaceholders, extractUserMobile, extractUserName, extractUserAircallNumber } from '@/lib/template-replacer'
-import { initiateOutboundCall, resolveUserTelephonyProvider } from '@/lib/telephony'
+import { buildInitiatedCallActivity, getTelephonyProviderLabel, initiateOutboundCall, resolveUserTelephonyProvider } from '@/lib/telephony'
 import { LeadStatusBadge } from '@/components/lead-status-badge'
 import type { Lead, LeadStatus, Note, Activity, UserProfile, Contact, Franchisee } from '@/lib/types'
 import { encryptLeadId } from '@/lib/localmile-security'
@@ -1941,17 +1941,14 @@ export default function LeadsClientPage({
   const executeCall = (leadId: string, phoneNumber: string) => {
     initiateOutboundCall(phoneNumber, userProfile);
     const provider = resolveUserTelephonyProvider(userProfile);
-    const providerLabel = provider === 'dialpad' ? 'Dialpad' : 'AirCall';
-    logActivity(leadId, {
-      type: 'Call',
-      notes: `Initiated call to ${phoneNumber} via ${providerLabel} app.`,
-      author: user?.displayName || 'Unknown',
-      email: user?.email || undefined,
-      telephonyProvider: provider,
-      telephonyStatus: 'initiated',
-      aircallStatus: provider === 'aircall' ? 'initiated' : undefined,
-      phoneNumber,
-    });
+    const providerLabel = getTelephonyProviderLabel(provider);
+    logActivity(
+      leadId,
+      buildInitiatedCallActivity(phoneNumber, userProfile, {
+        author: user?.displayName || 'Unknown',
+        email: user?.email || undefined,
+      })
+    );
     toast({
       title: `Opening ${providerLabel}`,
       description: `Attempting to dial ${phoneNumber}...`,

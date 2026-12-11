@@ -118,7 +118,7 @@ export interface Activity {
   isReviewed?: boolean;
   syncedWithNetSuite?: boolean;
   aircallStatus?: string;
-  telephonyProvider?: 'aircall' | 'dialpad' | string;
+  telephonyProvider?: 'aircall' | 'dialpad' | 'telcode' | string;
   telephonyStatus?: string;
   direction?: 'inbound' | 'outbound';
   phoneNumber?: string;
@@ -694,7 +694,9 @@ export interface UserProfile {
   aircallUserId?: string
   dialpadPhoneNumber?: string
   dialpadUserId?: string
-  preferredTelephonyProvider?: 'default' | 'aircall' | 'dialpad'
+  telcodePhoneNumber?: string
+  telcodeUserId?: string
+  preferredTelephonyProvider?: 'default' | 'aircall' | 'dialpad' | 'telcode'
   salesRepId?: string
   accountManagerId?: string
   netsuiteId?: string
@@ -2389,7 +2391,7 @@ export interface LpoLead {
   linkedPartnerLocationName?: string | null;
 }
 
-export type TelephonyProviderType = 'aircall' | 'dialpad';
+export type TelephonyProviderType = 'aircall' | 'dialpad' | 'telcode';
 
 export interface TelephonySettings {
   activeProvider: TelephonyProviderType;
@@ -2405,6 +2407,17 @@ export interface TelephonySettings {
     webhookSecret?: string;
     webhookId?: string;
     officeId?: string;
+  };
+  telcode?: {
+    enabled?: boolean;
+    apiKey?: string;
+    apiSecret?: string;
+    baseUrl?: string;
+    webhookSecret?: string;
+    webhookId?: string;
+    dialerScheme?: string;
+    outboundMode?: 'uri' | 'api';
+    allowedIps?: string[];
   };
   updatedAt?: string;
   updatedBy?: string;

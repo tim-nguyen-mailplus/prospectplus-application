@@ -164,15 +164,18 @@ export default function TranscriptsPage() {
   }, [allTranscripts, appliedFilters, allLeads, userProfile, user]);
 
   const handleSyncTranscripts = async () => {
-    if (!user?.displayName || !userProfile?.aircallUserId) {
-        toast({ variant: 'destructive', title: 'Error', description: 'Could not identify user or AirCall User ID.' });
+    const hasTelcode = Boolean(userProfile?.telcodeUserId);
+    const hasAircall = Boolean(userProfile?.aircallUserId);
+    if (!user?.displayName || (!hasTelcode && !hasAircall)) {
+        toast({ variant: 'destructive', title: 'Error', description: 'Could not identify user or Telephony User ID (Telcode / AirCall).' });
         return;
     }
     try {
         setIsSyncing(true);
         const result = await invokeAiFlow('getUserCallTranscripts', { 
             userDisplayName: user.displayName,
-            aircallUserId: userProfile.aircallUserId
+            ...(hasTelcode ? { telcodeUserId: userProfile?.telcodeUserId, provider: 'telcode' as const } : {}),
+            ...(hasAircall ? { aircallUserId: userProfile?.aircallUserId } : {}),
         });
         
         if (result.error) {
@@ -498,11 +501,14 @@ export default function TranscriptsPage() {
                         </Button>
                       </TableCell>
                        <TableCell>
-                          {transcript.callId ? (
+                          {(transcript as any).recordingUrl || (transcript as any).recordingAssetUrl || transcript.callId ? (
                             <Button 
                               variant="outline" 
                               size="sm" 
-                              onClick={() => window.open(`https://assets.aircall.io/calls/${transcript.callId}/recording/info`, '_blank')}>
+                              onClick={() => {
+                                const directUrl = (transcript as any).recordingUrl || (transcript as any).recordingAssetUrl;
+                                window.open(directUrl || `https://assets.aircall.io/calls/${transcript.callId}/recording/info`, '_blank');
+                              }}>
                               <Voicemail className="mr-2 h-4 w-4" />
                               <span className="hidden sm:inline">Recording</span>
                             </Button>

@@ -6,6 +6,7 @@ import { ai } from '@/ai/genkit';
 import { z } from 'genkit';
 import { logTranscriptActivityServer } from '@/services/firebase-server';
 import { fetchDialpadTranscript } from '@/services/telephony/dialpad-provider';
+import { fetchTelcodeTranscript } from '@/services/telephony/telcode-provider';
 
 const GetTranscriptByCallIdInputSchema = z.object({
   callId: z.string().describe('The call ID to fetch the transcript for.'),
@@ -35,6 +36,23 @@ const getCallTranscriptByCallIdFlow = ai.defineFlow(
   },
   async ({ callId, leadId, leadAuthor, provider, collectionType, skipRetry }) => {
     const targetCollection = collectionType || 'leads';
+
+    // If provider is explicitly Telcode, fetch directly from Telcode API
+    if (provider === 'telcode') {
+      const telcodeTranscript = await fetchTelcodeTranscript(callId);
+      if (telcodeTranscript?.utterances?.length) {
+        const content = JSON.stringify(telcodeTranscript.utterances);
+        if (leadId) {
+          await logTranscriptActivityServer(leadId, targetCollection, {
+            content,
+            author: leadAuthor,
+            callId: callId,
+          });
+        }
+        return { transcriptFound: true, content };
+      }
+      return { transcriptFound: false, error: 'No transcript content found in Telcode for this call.' };
+    }
 
     // If provider is explicitly Dialpad, fetch directly from Dialpad API
     if (provider === 'dialpad') {

@@ -50,7 +50,9 @@ const formSchema = z.object({
   aircallUserId: z.string().optional(),
   dialpadPhoneNumber: z.string().optional(),
   dialpadUserId: z.string().optional(),
-  preferredTelephonyProvider: z.enum(['default', 'aircall', 'dialpad']).default('default'),
+  telcodePhoneNumber: z.string().optional(),
+  telcodeUserId: z.string().optional(),
+  preferredTelephonyProvider: z.enum(['default', 'aircall', 'dialpad', 'telcode']).default('default'),
   linkedSalesRep: z.string().optional(),
   linkedBDR: z.string().optional(),
   managerId: z.string().optional(),
@@ -109,6 +111,8 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
       aircallUserId: '',
       dialpadPhoneNumber: '',
       dialpadUserId: '',
+      telcodePhoneNumber: '',
+      telcodeUserId: '',
       preferredTelephonyProvider: 'default',
       linkedSalesRep: '',
       linkedBDR: '',
@@ -681,6 +685,12 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
                               <span>System Default (Follows Global Switch)</span>
                             </span>
                           </SelectItem>
+                          <SelectItem value="telcode">
+                            <span className="inline-flex items-center gap-2">
+                              <span className="h-2 w-2 rounded-full bg-blue-600" aria-hidden="true" />
+                              <span>Telcode (User Override)</span>
+                            </span>
+                          </SelectItem>
                           <SelectItem value="dialpad">
                             <span className="inline-flex items-center gap-2">
                               <span className="h-2 w-2 rounded-full bg-purple-600" aria-hidden="true" />
@@ -713,6 +723,12 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
                     )} />
                     <FormField control={form.control} name="dialpadUserId" render={({ field }) => (
                       <FormItem><FormLabel className="text-xs">Dialpad User ID / Email</FormLabel><FormControl><Input className="bg-white dark:bg-slate-950" {...field} placeholder="Optional ID / Email" /></FormControl><FormMessage /></FormItem>
+                    )} />
+                    <FormField control={form.control} name="telcodePhoneNumber" render={({ field }) => (
+                      <FormItem><FormLabel className="text-xs">Telcode Number</FormLabel><FormControl><Input className="bg-white dark:bg-slate-950" {...field} placeholder="e.g. +61298765432" /></FormControl><FormMessage /></FormItem>
+                    )} />
+                    <FormField control={form.control} name="telcodeUserId" render={({ field }) => (
+                      <FormItem><FormLabel className="text-xs">Telcode User ID / Extension</FormLabel><FormControl><Input className="bg-white dark:bg-slate-950" {...field} placeholder="Optional ID / Extension" /></FormControl><FormMessage /></FormItem>
                     )} />
                   </div>
                 </div>

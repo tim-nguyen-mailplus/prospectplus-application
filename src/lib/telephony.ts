@@ -1,6 +1,23 @@
 import type { UserProfile, TelephonyProviderType } from '@/lib/types';
 
 /**
+ * Returns a human-readable label for a telephony provider.
+ */
+export function getTelephonyProviderLabel(
+  provider?: TelephonyProviderType | string | null
+): string {
+  switch (provider) {
+    case 'telcode':
+      return 'Telcode';
+    case 'dialpad':
+      return 'Dialpad';
+    case 'aircall':
+    default:
+      return 'AirCall';
+  }
+}
+
+/**
  * Resolves the effective telephony provider for a specific user,
  * taking into account their individual preference override and falling back
  * to the system global default.
@@ -37,6 +54,9 @@ export function getDialerUri(
   if (provider === 'dialpad') {
     return `dialpad:${cleanDigits}`;
   }
+  if (provider === 'telcode') {
+    return `telcode:${cleanDigits}`;
+  }
   return `aircall:${cleanDigits}`;
 }
 
@@ -63,6 +83,9 @@ export function getMobileDialerUri(
   if (provider === 'dialpad') {
     return `dialpad:${cleanDigits}`;
   }
+  if (provider === 'telcode') {
+    return `telcode://${cleanDigits}`;
+  }
   return `aircall://${cleanDigits}`;
 }
 
@@ -79,9 +102,21 @@ export function getRepresentativePhoneNumber(
 
   const effectiveProvider = resolveUserTelephonyProvider(user, globalDefault);
 
+  if (effectiveProvider === 'telcode') {
+    return (
+      user.telcodePhoneNumber ||
+      user.dialpadPhoneNumber ||
+      user.aircallPhoneNumber ||
+      user.mobileNumber ||
+      user.phoneNumber ||
+      ''
+    );
+  }
+
   if (effectiveProvider === 'dialpad') {
     return (
       user.dialpadPhoneNumber ||
+      user.telcodePhoneNumber ||
       user.aircallPhoneNumber ||
       user.mobileNumber ||
       user.phoneNumber ||
@@ -91,6 +126,7 @@ export function getRepresentativePhoneNumber(
 
   return (
     user.aircallPhoneNumber ||
+    user.telcodePhoneNumber ||
     user.dialpadPhoneNumber ||
     user.mobileNumber ||
     user.phoneNumber ||
@@ -138,7 +174,7 @@ export function buildInitiatedCallActivity(
     user as Partial<UserProfile> | null | undefined,
     options?.globalDefault || 'aircall'
   );
-  const providerLabel = provider === 'dialpad' ? 'Dialpad' : 'AirCall';
+  const providerLabel = getTelephonyProviderLabel(provider);
   const author =
     options?.author ||
     (user as any)?.displayName ||

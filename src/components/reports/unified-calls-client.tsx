@@ -137,7 +137,8 @@ const DIRECTION_OPTIONS = [
 ];
 
 const PROVIDER_OPTIONS = [
-  { value: 'all', label: 'All Providers (AirCall & DialPad)' },
+  { value: 'all', label: 'All Providers (Telcode, AirCall & DialPad)' },
+  { value: 'telcode', label: 'Telcode Only' },
   { value: 'aircall', label: 'AirCall Only' },
   { value: 'dialpad', label: 'DialPad Only' },
 ];
@@ -188,7 +189,7 @@ function formatDuration(sec: number): string {
 export interface UnifiedCallsFilterState {
   datePreset: string;
   dateRange: DateRange;
-  provider: 'all' | 'aircall' | 'dialpad';
+  provider: 'all' | 'aircall' | 'dialpad' | 'telcode';
   direction: 'all' | 'inbound' | 'outbound';
   lineKeys: string[];
   userIds: string[];
@@ -351,7 +352,7 @@ export default function UnifiedCallsClient({
     const lines = reportData?.linesBreakdown || [];
     return lines.map((line) => ({
       value: line.lineKey,
-      label: `${line.name} (${line.provider === 'aircall' ? 'AirCall' : 'DialPad'})`,
+      label: `${line.name} (${line.provider === 'telcode' ? 'Telcode' : line.provider === 'aircall' ? 'AirCall' : 'DialPad'})`,
       sublabel: [line.digits, line.assignedUserName].filter(Boolean).join(' • '),
     }));
   }, [reportData?.linesBreakdown]);
@@ -363,7 +364,7 @@ export default function UnifiedCallsClient({
       value: u.uid,
       label: u.displayName,
       sublabel: [
-        u.providers.map((p) => (p === 'aircall' ? 'AirCall' : 'DialPad')).join(' + '),
+        u.providers.map((p) => (p === 'telcode' ? 'Telcode' : p === 'aircall' ? 'AirCall' : 'DialPad')).join(' + '),
         u.aircallPhoneNumber || u.dialpadPhoneNumber || u.email,
       ]
         .filter(Boolean)
@@ -1077,7 +1078,7 @@ export default function UnifiedCallsClient({
               <div className="grid grid-cols-2 gap-1.5">
                 <SearchableSelect
                   value={draftFilters.provider}
-                  onValueChange={(val) => updateDraftFilter('provider', val as 'all' | 'aircall' | 'dialpad')}
+                  onValueChange={(val) => updateDraftFilter('provider', val as 'all' | 'aircall' | 'dialpad' | 'telcode')}
                   options={PROVIDER_OPTIONS}
                   sortAlphabetically={false}
                   placeholder="Provider"
@@ -1659,12 +1660,14 @@ export default function UnifiedCallsClient({
                                   variant="outline"
                                   className={cn(
                                     'w-fit text-[10px] px-1.5 py-0',
-                                    call.provider === 'aircall'
+                                    call.provider === 'telcode'
+                                      ? 'bg-blue-50 text-blue-800 border-blue-200'
+                                      : call.provider === 'aircall'
                                       ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                                       : 'bg-sky-50 text-sky-800 border-sky-200'
                                   )}
                                 >
-                                  {call.provider === 'aircall' ? 'AirCall' : 'DialPad'}
+                                  {call.provider === 'telcode' ? 'Telcode' : call.provider === 'aircall' ? 'AirCall' : 'DialPad'}
                                 </Badge>
                               </div>
                             </TableCell>
@@ -1890,12 +1893,14 @@ export default function UnifiedCallsClient({
                             variant="outline"
                             className={cn(
                               'text-[11px]',
-                              line.provider === 'aircall'
+                              line.provider === 'telcode'
+                                ? 'bg-blue-50 text-blue-800 border-blue-200'
+                                : line.provider === 'aircall'
                                 ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                                 : 'bg-sky-50 text-sky-800 border-sky-200'
                             )}
                           >
-                            {line.provider === 'aircall' ? 'AirCall' : 'DialPad'}
+                            {line.provider === 'telcode' ? 'Telcode' : line.provider === 'aircall' ? 'AirCall' : 'DialPad'}
                           </Badge>
                         </TableCell>
                         <TableCell className="text-xs text-slate-700">{line.assignedUserName}</TableCell>

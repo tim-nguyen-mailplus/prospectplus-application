@@ -20,7 +20,12 @@ export async function GET(req: NextRequest) {
         dialpad: {
           ...settings.dialpad,
           apiKey: settings.dialpad?.apiKey ? '••••••••' + settings.dialpad.apiKey.slice(-4) : '',
-        }
+        },
+        telcode: {
+          ...settings.telcode,
+          apiKey: settings.telcode?.apiKey ? '••••••••' + settings.telcode.apiKey.slice(-4) : '',
+          apiSecret: settings.telcode?.apiSecret ? '••••••••' : '',
+        },
       }
     });
   } catch (error: any) {
@@ -35,10 +40,10 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { activeProvider, aircall, dialpad } = body;
+    const { activeProvider, aircall, dialpad, telcode } = body;
 
-    if (activeProvider && !['aircall', 'dialpad'].includes(activeProvider)) {
-      return NextResponse.json({ success: false, error: 'Invalid provider. Must be "aircall" or "dialpad"' }, { status: 400 });
+    if (activeProvider && !['aircall', 'dialpad', 'telcode'].includes(activeProvider)) {
+      return NextResponse.json({ success: false, error: 'Invalid provider. Must be "aircall", "dialpad", or "telcode"' }, { status: 400 });
     }
 
     const updated = await updateTelephonySettingsServer(
@@ -46,6 +51,7 @@ export async function POST(req: NextRequest) {
         activeProvider,
         aircall,
         dialpad,
+        telcode,
       },
       user.email || user.uid
     );

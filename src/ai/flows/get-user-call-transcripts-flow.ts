@@ -5,11 +5,14 @@
 import { ai } from '@/ai/genkit';
 import { z } from 'genkit';
 import { findLeadByPhoneNumberServer, logTranscriptActivityServer } from '@/services/firebase-server';
+import { fetchTelcodeCallsInRange } from '@/services/telephony/telcode-provider';
 
 
 const GetUserTranscriptsInputSchema = z.object({
   userDisplayName: z.string().describe('The display name of the user to fetch transcripts for.'),
-  aircallUserId: z.string().describe('The ID of the user in AirCall'),
+  aircallUserId: z.string().optional().describe('The ID of the user in AirCall'),
+  telcodeUserId: z.string().optional().describe('The ID of the user in Telcode'),
+  provider: z.enum(['aircall', 'telcode']).optional(),
 });
 export type GetUserTranscriptsInput = z.infer<typeof GetUserTranscriptsInputSchema>;
 
@@ -29,7 +32,37 @@ const getUserCallTranscriptsFlow = ai.defineFlow(
     inputSchema: GetUserTranscriptsInputSchema,
     outputSchema: GetUserTranscriptsOutputSchema,
   },
-  async ({ userDisplayName, aircallUserId }) => {
+  async ({ userDisplayName, aircallUserId, telcodeUserId, provider }) => {
+    if (provider === 'telcode' || (!aircallUserId && telcodeUserId)) {
+      const now = Date.now();
+      const calls = await fetchTelcodeCallsInRange(now - 14 * 24 * 60 * 60 * 1000, now);
+      let count = 0;
+      for (const call of calls) {
+        if (telcodeUserId && call.agent_id && String(call.agent_id) !== String(telcodeUserId)) {
+          continue;
+        }
+        const phoneNumber = call.direction === 'outbound'
+          ? (call.to || call.callee_number || '')
+          : (call.from || call.caller_number || '');
+        if (!call.transcript) continue;
+        const match = phoneNumber ? await findLeadByPhoneNumberServer(phoneNumber) : null;
+        if (match) {
+          const utterances = Array.isArray(call.transcript)
+            ? call.transcript
+            : [{ speaker: 'Transcript', text: String(call.transcript) }];
+          await logTranscriptActivityServer(match.id, match.type, {
+            content: JSON.stringify(utterances),
+            author: userDisplayName,
+            callId: String(call.call_id || call.id),
+            phoneNumber,
+          });
+          count++;
+        }
+      }
+      return { newTranscriptsCount: count };
+    }
+
+    if (!aircallUserId) return { newTranscriptsCount: 0, error: 'AirCall User ID missing.' };
     const apiId = process.env.AIRCALL_API_ID || process.env.NEXT_PUBLIC_AIRCALL_API_ID;
     const apiToken = process.env.AIRCALL_API_TOKEN || process.env.NEXT_PUBLIC_AIRCALL_API_TOKEN;
 

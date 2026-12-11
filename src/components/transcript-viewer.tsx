@@ -59,8 +59,10 @@ export function TranscriptViewer({ transcript, leadId, leadName, onAnalysisCompl
             const map = new Map<string, string>();
             users.forEach(user => {
                 const displayName = `${user.firstName} ${user.lastName}`;
-                if (user.aircallUserId && displayName.trim()) {
-                    map.set(user.aircallUserId, displayName);
+                if (displayName.trim()) {
+                    if (user.aircallUserId) map.set(user.aircallUserId, displayName);
+                    if (user.telcodeUserId) map.set(user.telcodeUserId, displayName);
+                    if (user.dialpadUserId) map.set(user.dialpadUserId, displayName);
                 }
             });
             setUserMap(map);

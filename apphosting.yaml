@@ -14,6 +14,10 @@ public:
     method: POST
   - path: /api/dialpad/webhook/**
     method: POST
+  - path: /api/telcode/webhook
+    method: POST
+  - path: /api/telcode/webhook/**
+    method: POST
   - path: /api/webhooks/firmable/**
     method: POST
   - path: /api/firmable/webhook/**
@@ -60,5 +64,13 @@ env:
     secret: LOCALMILE_PLUS_API_KEY
   - variable: CRON_SECRET
     secret: CRON_SECRET
+  - variable: TELCODE_API_BASE_URL
+    value: https://api.callplatform.com.au/v1
+  - variable: TELCODE_API_KEY
+    secret: TELCODE_API_KEY
+  - variable: TELCODE_WEBHOOK_SECRET
+    secret: TELCODE_WEBHOOK_SECRET
+  - variable: TELCODE_SIGNING_SECRET
+    secret: TELCODE_SIGNING_SECRET
 
 # Re-trigger rollout: 2026-10-21T12:42:00+11:00

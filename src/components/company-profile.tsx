@@ -2463,18 +2463,14 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
   const executeCall = (phoneNumber: string) => {
     if (!phoneNumber) return;
     initiateOutboundCall(phoneNumber, userProfile);
-    const provider = resolveUserTelephonyProvider(userProfile);
-    const providerLabel = provider === 'dialpad' ? 'Dialpad' : 'AirCall';
-    logActivity(company.id, {
-      type: 'Call',
-      notes: `Initiated call to ${phoneNumber} via ${providerLabel} app.`,
-      author: user?.displayName || 'Unknown',
-      email: user?.email || undefined,
-      telephonyProvider: provider,
-      telephonyStatus: 'initiated',
-      aircallStatus: provider === 'aircall' ? 'initiated' : undefined,
-      phoneNumber,
-    }, 'companies');
+    logActivity(
+      company.id,
+      buildInitiatedCallActivity(phoneNumber, userProfile, {
+        author: user?.displayName || 'Unknown',
+        email: user?.email || undefined,
+      }),
+      'companies'
+    );
   };
 
   const logMobileCallInitiated = (phoneNumber: string) => {

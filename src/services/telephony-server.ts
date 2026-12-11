@@ -2,6 +2,7 @@ import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import type { TelephonySettings, TelephonyProviderType } from '@/lib/types';
 import { testDialpadConnection } from './telephony/dialpad-provider';
+import { testTelcodeConnection } from './telephony/telcode-provider';
 
 const db = getFirestore(adminApp);
 const SETTINGS_DOC_PATH = 'system_settings/telephony';
@@ -37,6 +38,19 @@ export async function getTelephonySettingsServer(forceFresh = false): Promise<Te
           webhookId: data.dialpad?.webhookId || '',
           officeId: data.dialpad?.officeId || '',
         },
+        telcode: {
+          enabled: data.telcode?.enabled === true,
+          apiKey: data.telcode?.apiKey || process.env.TELCODE_API_KEY || '',
+          apiSecret: data.telcode?.apiSecret || process.env.TELCODE_API_SECRET || '',
+          baseUrl: data.telcode?.baseUrl || process.env.TELCODE_API_BASE_URL || '',
+          webhookSecret: data.telcode?.webhookSecret || process.env.TELCODE_WEBHOOK_SECRET || process.env.WEBHOOK_SECRET || '',
+          webhookId: data.telcode?.webhookId || '',
+          dialerScheme: data.telcode?.dialerScheme || 'telcode',
+          outboundMode: data.telcode?.outboundMode || 'uri',
+          allowedIps: Array.isArray(data.telcode?.allowedIps)
+            ? data.telcode.allowedIps
+            : (process.env.TELCODE_ALLOWED_IPS || '').split(',').map((s) => s.trim()).filter(Boolean),
+        },
         updatedAt: data.updatedAt,
         updatedBy: data.updatedBy,
       };
@@ -56,6 +70,16 @@ export async function getTelephonySettingsServer(forceFresh = false): Promise<Te
           webhookSecret: process.env.WEBHOOK_SECRET || '',
           webhookId: '',
         },
+        telcode: {
+          enabled: Boolean(process.env.TELCODE_API_KEY),
+          apiKey: process.env.TELCODE_API_KEY || '',
+          apiSecret: process.env.TELCODE_API_SECRET || '',
+          baseUrl: process.env.TELCODE_API_BASE_URL || '',
+          webhookSecret: process.env.TELCODE_WEBHOOK_SECRET || process.env.WEBHOOK_SECRET || '',
+          dialerScheme: 'telcode',
+          outboundMode: 'uri',
+          allowedIps: (process.env.TELCODE_ALLOWED_IPS || '').split(',').map((s) => s.trim()).filter(Boolean),
+        },
         updatedAt: new Date().toISOString(),
         updatedBy: 'system',
       };
@@ -74,6 +98,16 @@ export async function getTelephonySettingsServer(forceFresh = false): Promise<Te
         enabled: true,
         apiKey: process.env.DIALPAD_API_KEY || '',
         webhookSecret: process.env.WEBHOOK_SECRET || '',
+      },
+      telcode: {
+        enabled: Boolean(process.env.TELCODE_API_KEY),
+        apiKey: process.env.TELCODE_API_KEY || '',
+        apiSecret: process.env.TELCODE_API_SECRET || '',
+        baseUrl: process.env.TELCODE_API_BASE_URL || '',
+        webhookSecret: process.env.TELCODE_WEBHOOK_SECRET || process.env.WEBHOOK_SECRET || '',
+        dialerScheme: 'telcode',
+        outboundMode: 'uri',
+        allowedIps: (process.env.TELCODE_ALLOWED_IPS || '').split(',').map((s) => s.trim()).filter(Boolean),
       },
       updatedAt: new Date().toISOString(),
       updatedBy: 'fallback',
@@ -103,6 +137,10 @@ export async function updateTelephonySettingsServer(
       ...current.dialpad,
       ...(updates.dialpad || {}),
     },
+    telcode: {
+      ...current.telcode,
+      ...(updates.telcode || {}),
+    },
     updatedAt: new Date().toISOString(),
     updatedBy,
   };
@@ -120,7 +158,22 @@ export async function testProviderConnectionServer(
   provider: TelephonyProviderType,
   customApiKey?: string
 ): Promise<{ success: boolean; message: string; details?: any }> {
-  if (provider === 'dialpad') {
+  if (provider === 'telcode') {
+    const settings = await getTelephonySettingsServer();
+    const res = await testTelcodeConnection(customApiKey, settings.telcode?.baseUrl);
+    if (res.success) {
+      return {
+        success: true,
+        message: `Successfully connected to Telcode API!${typeof res.userCount === 'number' ? ` (Found ${res.userCount} items)` : ''}`,
+        details: res,
+      };
+    }
+    return {
+      success: false,
+      message: res.error || 'Failed to connect to Telcode API',
+      details: res,
+    };
+  } else if (provider === 'dialpad') {
     const res = await testDialpadConnection(customApiKey);
     if (res.success) {
       return {
@@ -137,6 +190,10 @@ export async function testProviderConnectionServer(
     }
   } else {
     // AirCall check
+    const settings = await getTelephonySettingsServer();
+    if (settings.aircall?.enabled === false) {
+      return { success: false, message: 'AirCall is disabled in telephony settings.' };
+    }
     const apiId = process.env.AIRCALL_API_ID || '';
     const apiToken = process.env.AIRCALL_API_TOKEN || '';
     if (!apiId || !apiToken) {

@@ -20,10 +20,19 @@ import {
   type DialpadUser,
 } from './telephony/dialpad-provider';
 import { parseDialpadTimestamp } from './telephony/dialpad-sync';
+import {
+  fetchTelcodeCallsInRange,
+  fetchTelcodeNumbers,
+  fetchTelcodeUsers,
+  getTelcodeApiKey,
+  type TelcodeCallRecord,
+  type TelcodeNumber,
+  type TelcodeUser,
+} from './telephony/telcode-provider';
 
 const db = getFirestore(adminApp);
 
-export type CallProvider = 'aircall' | 'dialpad';
+export type CallProvider = 'aircall' | 'dialpad' | 'telcode';
 export type CallDirection = 'inbound' | 'outbound';
 
 export interface TelephonyUserOption {
@@ -36,6 +45,8 @@ export interface TelephonyUserOption {
   aircallPhoneNumber?: string;
   dialpadUserId?: string;
   dialpadPhoneNumber?: string;
+  telcodeUserId?: string;
+  telcodePhoneNumber?: string;
 }
 
 export interface UnifiedPhoneLine {
@@ -66,6 +77,7 @@ export interface UserCallMetric {
   providers: CallProvider[];
   aircallPhoneNumber?: string;
   dialpadPhoneNumber?: string;
+  telcodePhoneNumber?: string;
   totalCalls: number;
   inboundTotal: number;
   inboundAnswered: number;
@@ -145,6 +157,7 @@ export interface UnifiedCallsReportResponse {
   providerStatus: {
     aircall: ProviderHealthStatus;
     dialpad: ProviderHealthStatus;
+    telcode?: ProviderHealthStatus;
   };
   telephonyUsers: TelephonyUserOption[];
   userBreakdown: UserCallMetric[];
@@ -199,10 +212,15 @@ async function fetchTelephonyUsersFromFirestore(): Promise<TelephonyUserOption[]
         (d.dialpadUserId && String(d.dialpadUserId).trim()) ||
           (d.dialpadPhoneNumber && String(d.dialpadPhoneNumber).trim())
       );
+      const hasTelcode = Boolean(
+        (d.telcodeUserId && String(d.telcodeUserId).trim()) ||
+          (d.telcodePhoneNumber && String(d.telcodePhoneNumber).trim())
+      );
 
-      if (!hasAircall && !hasDialpad) return;
+      if (!hasAircall && !hasDialpad && !hasTelcode) return;
 
       const providers: CallProvider[] = [];
+      if (hasTelcode) providers.push('telcode');
       if (hasAircall) providers.push('aircall');
       if (hasDialpad) providers.push('dialpad');
 
@@ -219,6 +237,8 @@ async function fetchTelephonyUsersFromFirestore(): Promise<TelephonyUserOption[]
         aircallPhoneNumber: d.aircallPhoneNumber ? String(d.aircallPhoneNumber).trim() : undefined,
         dialpadUserId: d.dialpadUserId ? String(d.dialpadUserId).trim() : undefined,
         dialpadPhoneNumber: d.dialpadPhoneNumber ? String(d.dialpadPhoneNumber).trim() : undefined,
+        telcodeUserId: d.telcodeUserId ? String(d.telcodeUserId).trim() : undefined,
+        telcodePhoneNumber: d.telcodePhoneNumber ? String(d.telcodePhoneNumber).trim() : undefined,
       });
     });
 
@@ -361,6 +381,7 @@ async function batchFetchManualResolutions(callIds: string[]): Promise<Map<strin
 function buildUserMatcher(users: TelephonyUserOption[]) {
   const byAircallId = new Map<string, TelephonyUserOption>();
   const byDialpadId = new Map<string, TelephonyUserOption>();
+  const byTelcodeId = new Map<string, TelephonyUserOption>();
   const byEmail = new Map<string, TelephonyUserOption>();
   const byPhone = new Map<string, TelephonyUserOption>();
   const byName = new Map<string, TelephonyUserOption>();
@@ -368,6 +389,7 @@ function buildUserMatcher(users: TelephonyUserOption[]) {
   for (const u of users) {
     if (u.aircallUserId) byAircallId.set(u.aircallUserId, u);
     if (u.dialpadUserId) byDialpadId.set(u.dialpadUserId, u);
+    if (u.telcodeUserId) byTelcodeId.set(u.telcodeUserId, u);
     if (u.email) byEmail.set(u.email.toLowerCase(), u);
     if (u.aircallPhoneNumber) {
       const norm = normalizePhoneDigits(u.aircallPhoneNumber);
@@ -375,6 +397,10 @@ function buildUserMatcher(users: TelephonyUserOption[]) {
     }
     if (u.dialpadPhoneNumber) {
       const norm = normalizePhoneDigits(u.dialpadPhoneNumber);
+      if (norm) byPhone.set(norm, u);
+    }
+    if (u.telcodePhoneNumber) {
+      const norm = normalizePhoneDigits(u.telcodePhoneNumber);
       if (norm) byPhone.set(norm, u);
     }
     if (u.displayName) byName.set(u.displayName.toLowerCase(), u);
@@ -393,6 +419,9 @@ function buildUserMatcher(users: TelephonyUserOption[]) {
     if (opts.provider === 'dialpad' && opts.providerUserId && byDialpadId.has(opts.providerUserId)) {
       return byDialpadId.get(opts.providerUserId);
     }
+    if (opts.provider === 'telcode' && opts.providerUserId && byTelcodeId.has(opts.providerUserId)) {
+      return byTelcodeId.get(opts.providerUserId);
+    }
     if (opts.email && byEmail.has(opts.email.toLowerCase())) {
       return byEmail.get(opts.email.toLowerCase());
     }
@@ -410,7 +439,7 @@ function buildUserMatcher(users: TelephonyUserOption[]) {
 export interface UnifiedCallsReportParams {
   fromSeconds: number;
   toSeconds: number;
-  provider?: 'all' | 'aircall' | 'dialpad';
+  provider?: 'all' | 'aircall' | 'dialpad' | 'telcode';
   direction?: 'all' | 'inbound' | 'outbound';
   lineKeys?: string[];
   userIds?: string[];
@@ -429,16 +458,22 @@ export async function generateUnifiedCallsReport(
   } = params;
 
   const settings = await getTelephonySettingsServer();
-  const aircallConfigured = Boolean(
-    (settings.aircall?.apiId && settings.aircall?.apiToken) ||
-      (process.env.AIRCALL_API_ID && process.env.AIRCALL_API_TOKEN)
-  );
+  const aircallEnabled = settings.aircall?.enabled !== false;
+  const aircallConfigured =
+    aircallEnabled &&
+    Boolean(
+      (settings.aircall?.apiId && settings.aircall?.apiToken) ||
+        (process.env.AIRCALL_API_ID && process.env.AIRCALL_API_TOKEN)
+    );
   const dialpadApiKey = (settings.dialpad?.apiKey || process.env.DIALPAD_API_KEY || '').trim();
   const dialpadConfigured = Boolean(dialpadApiKey);
+  const telcodeApiKey = (settings.telcode?.apiKey || getTelcodeApiKey() || '').trim();
+  const telcodeConfigured = Boolean(telcodeApiKey) && settings.telcode?.enabled !== false;
 
-  // 1. Fetch Firestore telephony users + AirCall + DialPad in parallel
+  // 1. Fetch Firestore telephony users + AirCall + DialPad + Telcode in parallel
   const shouldFetchAircall = aircallConfigured && (provider === 'all' || provider === 'aircall');
   const shouldFetchDialpad = dialpadConfigured && (provider === 'all' || provider === 'dialpad');
+  const shouldFetchTelcode = telcodeConfigured && (provider === 'all' || provider === 'telcode');
 
   const aircallStatus: ProviderHealthStatus = {
     configured: aircallConfigured,
@@ -452,11 +487,18 @@ export async function generateUnifiedCallsReport(
     callCount: 0,
     lineCount: 0,
   };
+  const telcodeStatus: ProviderHealthStatus = {
+    configured: telcodeConfigured,
+    ok: false,
+    callCount: 0,
+    lineCount: 0,
+  };
 
   const [
     telephonyUsers,
     aircallResult,
     dialpadResult,
+    telcodeResult,
   ] = await Promise.all([
     fetchTelephonyUsersFromFirestore(),
     shouldFetchAircall
@@ -494,6 +536,24 @@ export async function generateUnifiedCallsReport(
           }
         })()
       : Promise.resolve({ dpUsers: [] as DialpadUser[], dpNumbers: [] as DialpadNumber[], dpCalls: [] as any[] }),
+    shouldFetchTelcode
+      ? (async () => {
+          try {
+            const [tcUsers, tcNumbers, tcCalls] = await Promise.all([
+              fetchTelcodeUsers(),
+              fetchTelcodeNumbers(),
+              fetchTelcodeCallsInRange(fromSeconds * 1000, toSeconds * 1000),
+            ]);
+            telcodeStatus.ok = true;
+            telcodeStatus.lineCount = tcNumbers.length;
+            telcodeStatus.callCount = tcCalls.length;
+            return { tcUsers, tcNumbers, tcCalls };
+          } catch (err: any) {
+            telcodeStatus.error = err?.message || 'Failed to fetch Telcode data';
+            return { tcUsers: [] as TelcodeUser[], tcNumbers: [] as TelcodeNumber[], tcCalls: [] as TelcodeCallRecord[] };
+          }
+        })()
+      : Promise.resolve({ tcUsers: [] as TelcodeUser[], tcNumbers: [] as TelcodeNumber[], tcCalls: [] as TelcodeCallRecord[] }),
   ]);
 
   const matchUser = buildUserMatcher(telephonyUsers);
@@ -822,6 +882,122 @@ export async function generateUnifiedCallsReport(
         : 'Connected',
       isOutOfHours: isOOH,
       status: call.state || (isMissed ? 'missed' : 'connected'),
+      recordingUrl: call.recording_url || undefined,
+    });
+  }
+
+  // 3c. Normalize Telcode calls
+  const tcNumberByDigits = new Map<string, TelcodeNumber>();
+  for (const num of telcodeResult.tcNumbers) {
+    const norm = normalizePhoneDigits(num.number);
+    if (norm) tcNumberByDigits.set(norm, num);
+  }
+  const tcUserById = new Map<string, TelcodeUser>();
+  for (const u of telcodeResult.tcUsers) {
+    if (u.id) tcUserById.set(String(u.id), u);
+  }
+
+  for (const call of telcodeResult.tcCalls) {
+    const rawId = String(call.call_id || call.id || '');
+    if (!rawId) continue;
+
+    const dir: CallDirection = String(call.direction || '').toLowerCase().includes('out') ? 'outbound' : 'inbound';
+    const startedMs = call.started_at ? new Date(call.started_at).getTime() : Date.now();
+    const startedSec = Math.floor((isNaN(startedMs) ? Date.now() : startedMs) / 1000);
+    const durationSec = Math.round(Number(call.duration_seconds ?? call.duration ?? 0) || 0);
+    const stateLower = String(call.status || call.disposition || '').toLowerCase();
+    const isMissed =
+      stateLower === 'missed' ||
+      stateLower === 'abandoned' ||
+      stateLower === 'no_answer' ||
+      (dir === 'inbound' && durationSec === 0);
+
+    const isOOH = isOutOfBusinessHours(startedSec);
+    const externalNum =
+      (dir === 'inbound' ? (call.from || call.caller_number) : (call.to || call.callee_number)) || 'Unknown';
+    const internalNum =
+      call.agent_number || (dir === 'inbound' ? (call.to || call.callee_number) : (call.from || call.caller_number)) || '';
+    const normInternal = normalizePhoneDigits(internalNum);
+    const tcNum = normInternal ? tcNumberByDigits.get(normInternal) : undefined;
+    const lineKey = `telcode:${normInternal || tcNum?.id || call.agent_id || 'unknown'}`;
+    const lineName = tcNum?.name || internalNum || call.agent_name || 'Telcode Line';
+    const lineDigits = tcNum?.number || internalNum || '';
+
+    const tcUser = call.agent_id ? tcUserById.get(String(call.agent_id)) : undefined;
+    const matchedUser = matchUser({
+      provider: 'telcode',
+      providerUserId: call.agent_id ? String(call.agent_id) : undefined,
+      email: call.agent_email || tcUser?.email,
+      lineDigits: internalNum,
+      name: call.agent_name || tcUser?.name,
+    });
+
+    if (!lineRegistry.has(lineKey)) {
+      lineRegistry.set(lineKey, {
+        lineKey,
+        provider: 'telcode',
+        lineId: String(tcNum?.id || call.agent_id || 'unknown'),
+        name: lineName,
+        digits: lineDigits,
+        assignedUserName: matchedUser?.displayName || call.agent_name || 'Telcode Line',
+        assignedUserId: matchedUser?.uid,
+        totalCalls: 0,
+        inboundTotal: 0,
+        inboundAnswered: 0,
+        inboundMissed: 0,
+        outboundTotal: 0,
+        outboundConnected: 0,
+        missedRate: 0,
+        followupRate: 0,
+        unaddressedMissed: 0,
+        totalDurationSeconds: 0,
+      });
+    }
+
+    const userName = matchedUser?.displayName || call.agent_name || tcUser?.name || 'Unassigned';
+
+    if (dir === 'outbound') {
+      const norm = normalizePhoneDigits(externalNum);
+      if (norm) {
+        if (!outboundByNormPhone.has(norm)) outboundByNormPhone.set(norm, []);
+        outboundByNormPhone.get(norm)!.push({
+          timestamp: startedSec,
+          author: userName,
+          duration: durationSec,
+          connected: !isMissed,
+          rawId,
+        });
+      }
+    }
+
+    allNormalized.push({
+      id: `telcode:${rawId}`,
+      rawId,
+      provider: 'telcode',
+      direction: dir,
+      isMissed,
+      startedAtTimestamp: startedSec,
+      startedAt: new Date(startedSec * 1000).toISOString(),
+      endedAt: call.ended_at ? new Date(call.ended_at).toISOString() : undefined,
+      duration: durationSec,
+      callerOrRecipientNumber: externalNum,
+      lineKey,
+      lineName,
+      lineDigits,
+      user: matchedUser,
+      userName,
+      userEmail: matchedUser?.email || call.agent_email || tcUser?.email,
+      missedReason: isMissed
+        ? isOOH
+          ? 'Out of Opening Hours'
+          : stateLower === 'missed'
+          ? 'Missed Call'
+          : 'Unanswered'
+        : dir === 'inbound'
+        ? 'Answered'
+        : 'Connected',
+      isOutOfHours: isOOH,
+      status: call.status || (isMissed ? 'missed' : 'connected'),
       recordingUrl: call.recording_url || undefined,
     });
   }
@@ -1191,6 +1367,7 @@ export async function generateUnifiedCallsReport(
     providerStatus: {
       aircall: aircallStatus,
       dialpad: dialpadStatus,
+      telcode: telcodeStatus,
     },
     telephonyUsers,
     userBreakdown,

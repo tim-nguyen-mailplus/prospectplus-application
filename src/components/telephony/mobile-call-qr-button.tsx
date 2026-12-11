@@ -11,7 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { getMobileDialerUri, resolveUserTelephonyProvider } from '@/lib/telephony';
+import { getMobileDialerUri, getTelephonyProviderLabel, resolveUserTelephonyProvider } from '@/lib/telephony';
 import type { UserProfile } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
@@ -42,7 +42,7 @@ export function MobileCallQrButton({
 
   const mobileUri = getMobileDialerUri(phoneNumber, userProfile);
   const provider = resolveUserTelephonyProvider(userProfile);
-  const providerLabel = provider === 'dialpad' ? 'Dialpad' : 'Aircall';
+  const providerLabel = getTelephonyProviderLabel(provider);
 
   useEffect(() => {
     if (!open || !mobileUri) return;

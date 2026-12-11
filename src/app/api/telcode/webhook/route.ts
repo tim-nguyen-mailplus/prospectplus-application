@@ -1,0 +1,81 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getTelephonySettingsServer } from '@/services/telephony-server';
+import { syncTelcodeWebhookPayload } from '@/services/telephony/telcode-sync';
+
+function getClientIp(req: NextRequest): string {
+  const xff = req.headers.get('x-forwarded-for') || '';
+  if (xff) {
+    return xff.split(',')[0].trim();
+  }
+  return req.headers.get('x-real-ip')?.trim() || '';
+}
+
+export async function handleTelcodeWebhook(req: NextRequest, pathSecret?: string) {
+  const settings = await getTelephonySettingsServer();
+  const configuredSecret =
+    settings.telcode?.webhookSecret ||
+    process.env.TELCODE_WEBHOOK_SECRET ||
+    process.env.WEBHOOK_SECRET ||
+    '';
+
+  const token =
+    pathSecret ||
+    req.nextUrl.searchParams.get('token') ||
+    req.headers.get('x-webhook-token') ||
+    '';
+
+  if (!configuredSecret || token !== configuredSecret) {
+    return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+  }
+
+  // Optional IP allowlist enforcement if configured
+  const allowedIps = settings.telcode?.allowedIps || [];
+  if (allowedIps.length > 0) {
+    const clientIp = getClientIp(req);
+    if (!clientIp || !allowedIps.includes(clientIp)) {
+      return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
+    }
+  }
+
+  let payload: Record<string, any>;
+  try {
+    payload = await req.json();
+  } catch {
+    return NextResponse.json({ success: false, error: 'Invalid JSON payload' }, { status: 400 });
+  }
+
+  try {
+    const headerSnapshot: Record<string, string> = {};
+    if (payload.test === true) {
+      for (const key of [
+        'webhook-id',
+        'webhook-timestamp',
+        'webhook-signature',
+        'svix-id',
+        'svix-timestamp',
+        'svix-signature',
+        'x-webhook-signature',
+        'x-signature',
+        'user-agent',
+      ]) {
+        const val = req.headers.get(key);
+        if (val) headerSnapshot[key] = val;
+      }
+    }
+    const result = await syncTelcodeWebhookPayload(
+      payload,
+      payload.test === true ? { headers: headerSnapshot } : undefined
+    );
+    return NextResponse.json(result, { status: 200 });
+  } catch (error: any) {
+    console.error('[Telcode Webhook] Processing error:', error);
+    return NextResponse.json(
+      { success: false, error: error?.message || 'Internal Server Error' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(req: NextRequest) {
+  return handleTelcodeWebhook(req);
+}

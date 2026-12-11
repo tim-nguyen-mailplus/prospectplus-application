@@ -1219,8 +1219,13 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const handleGetTranscriptForCall = async (call: Activity) => {
     if (!call.callId || !user) return;
     const authorName = user.displayName || (userProfile ? `${userProfile.firstName} ${userProfile.lastName || ''}`.trim() : 'System');
-    const isDialpad = call.telephonyProvider === 'dialpad' || call.notes?.toLowerCase().includes('dialpad');
-    const provider = isDialpad ? 'dialpad' : 'aircall';
+    const notesLower = call.notes?.toLowerCase() || '';
+    const provider =
+      call.telephonyProvider === 'telcode' || notesLower.includes('telcode')
+        ? 'telcode'
+        : call.telephonyProvider === 'dialpad' || notesLower.includes('dialpad')
+          ? 'dialpad'
+          : 'aircall';
     setFetchingTranscriptId(call.callId);
     try {
       const result = await invokeAiFlow('getCallTranscriptByCallId', {
@@ -6102,18 +6107,13 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const executeCall = (targetLeadId: string, phoneNumber: string) => {
     if (!phoneNumber) return;
     initiateOutboundCall(phoneNumber, userProfile);
-    const provider = resolveUserTelephonyProvider(userProfile);
-    const providerLabel = provider === 'dialpad' ? 'Dialpad' : 'AirCall';
-    logActivity(targetLeadId, {
-      type: 'Call',
-      notes: `Initiated call to ${phoneNumber} via ${providerLabel} app.`,
-      author: user?.displayName || 'Unknown',
-      email: user?.email || undefined,
-      telephonyProvider: provider,
-      telephonyStatus: 'initiated',
-      aircallStatus: provider === 'aircall' ? 'initiated' : undefined,
-      phoneNumber,
-    });
+    logActivity(
+      targetLeadId,
+      buildInitiatedCallActivity(phoneNumber, userProfile, {
+        author: user?.displayName || 'Unknown',
+        email: user?.email || undefined,
+      })
+    );
   };
 
   const logMobileCallInitiated = (targetLeadId: string, phoneNumber: string) => {

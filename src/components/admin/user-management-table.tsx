@@ -137,7 +137,9 @@ export function UserManagementTable({
   const [newAircallPhoneNumber, setNewAircallPhoneNumber] = useState('');
   const [newDialpadPhoneNumber, setNewDialpadPhoneNumber] = useState('');
   const [newDialpadUserId, setNewDialpadUserId] = useState('');
-  const [newPreferredTelephonyProvider, setNewPreferredTelephonyProvider] = useState<'default' | 'aircall' | 'dialpad'>('default');
+  const [newTelcodePhoneNumber, setNewTelcodePhoneNumber] = useState('');
+  const [newTelcodeUserId, setNewTelcodeUserId] = useState('');
+  const [newPreferredTelephonyProvider, setNewPreferredTelephonyProvider] = useState<'default' | 'aircall' | 'dialpad' | 'telcode'>('default');
   const [isBulkSettingTelephony, setIsBulkSettingTelephony] = useState(false);
   const [allFranchisees, setAllFranchisees] = useState<Franchisee[]>([]);
 
@@ -448,6 +450,8 @@ export function UserManagementTable({
       setNewAircallPhoneNumber(userToEdit.aircallPhoneNumber || '');
       setNewDialpadPhoneNumber(userToEdit.dialpadPhoneNumber || '');
       setNewDialpadUserId(userToEdit.dialpadUserId || '');
+      setNewTelcodePhoneNumber(userToEdit.telcodePhoneNumber || '');
+      setNewTelcodeUserId(userToEdit.telcodeUserId || '');
       setNewPreferredTelephonyProvider(userToEdit.preferredTelephonyProvider || 'default');
       setNewFranchiseeRole(userToEdit.franchiseeRole || linkedFran?.relationship || 'owner');
       setNewLoginEmail(userToEdit.email || '');
@@ -602,7 +606,7 @@ export function UserManagementTable({
     }
   };
 
-  const handleBulkSetTelephonyProvider = async (provider: 'default' | 'aircall' | 'dialpad') => {
+  const handleBulkSetTelephonyProvider = async (provider: 'default' | 'aircall' | 'dialpad' | 'telcode') => {
     if (!selectedUserIds.length) return;
     setIsBulkSettingTelephony(true);
     try {
@@ -612,7 +616,7 @@ export function UserManagementTable({
       setUsers(prev => prev.map(u => selectedUserIds.includes(u.uid) ? { ...u, preferredTelephonyProvider: provider } : u));
       toast({
         title: 'Phone System Updated',
-        description: `Successfully updated ${selectedUserIds.length} user(s) to ${provider === 'dialpad' ? 'Dialpad' : provider === 'aircall' ? 'AirCall' : 'System Default'}.`,
+        description: `Successfully updated ${selectedUserIds.length} user(s) to ${provider === 'telcode' ? 'Telcode' : provider === 'dialpad' ? 'Dialpad' : provider === 'aircall' ? 'AirCall' : 'System Default'}.`,
       });
       setSelectedUserIds([]);
     } catch (err: any) {
@@ -1025,6 +1029,8 @@ export function UserManagementTable({
         aircallPhoneNumber: effectiveAssignedRoles.includes('Franchisee') ? '' : newAircallPhoneNumber,
         dialpadPhoneNumber: effectiveAssignedRoles.includes('Franchisee') ? '' : newDialpadPhoneNumber,
         dialpadUserId: effectiveAssignedRoles.includes('Franchisee') ? '' : newDialpadUserId,
+        telcodePhoneNumber: effectiveAssignedRoles.includes('Franchisee') ? '' : newTelcodePhoneNumber,
+        telcodeUserId: effectiveAssignedRoles.includes('Franchisee') ? '' : newTelcodeUserId,
         preferredTelephonyProvider: effectiveAssignedRoles.includes('Franchisee') ? 'default' : newPreferredTelephonyProvider,
         ...(() => {
           if (effectiveAssignedRoles.includes('Franchisee')) {
@@ -1902,6 +1908,10 @@ export function UserManagementTable({
                 <DropdownMenuContent align="end" className="w-52">
                   <DropdownMenuLabel className="text-xs text-muted-foreground">Set Telephony Provider</DropdownMenuLabel>
                   <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => handleBulkSetTelephonyProvider('telcode')} className="cursor-pointer text-xs">
+                    <span className="w-2 h-2 rounded-full bg-blue-600 mr-2" aria-hidden="true"></span>
+                    Route to Telcode
+                  </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => handleBulkSetTelephonyProvider('dialpad')} className="cursor-pointer text-xs">
                     <span className="w-2 h-2 rounded-full bg-purple-600 mr-2" aria-hidden="true"></span>
                     Route to Dialpad
@@ -2638,7 +2648,11 @@ export function UserManagementTable({
 
                       {/* Telephony Provider Cell */}
                       <TableCell className="py-3">
-                        {user.preferredTelephonyProvider === 'dialpad' ? (
+                        {user.preferredTelephonyProvider === 'telcode' ? (
+                          <Badge className="bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950 dark:text-blue-300 whitespace-nowrap text-[11px] font-medium">
+                            <span className="w-1.5 h-1.5 rounded-full bg-blue-600 mr-1.5 inline-block" aria-hidden="true"></span> Telcode
+                          </Badge>
+                        ) : user.preferredTelephonyProvider === 'dialpad' ? (
                           <Badge className="bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950 dark:text-purple-300 whitespace-nowrap text-[11px] font-medium">
                             <span className="w-1.5 h-1.5 rounded-full bg-purple-600 mr-1.5 inline-block" aria-hidden="true"></span> Dialpad
                           </Badge>
@@ -3871,6 +3885,12 @@ export function UserManagementTable({
                           <span>System Default (Follows Global Switch)</span>
                         </span>
                       </SelectItem>
+                      <SelectItem value="telcode">
+                        <span className="inline-flex items-center gap-2">
+                          <span className="h-2 w-2 rounded-full bg-blue-600" aria-hidden="true" />
+                          <span>Telcode (User Override)</span>
+                        </span>
+                      </SelectItem>
                       <SelectItem value="dialpad">
                         <span className="inline-flex items-center gap-2">
                           <span className="h-2 w-2 rounded-full bg-purple-600" aria-hidden="true" />
@@ -3901,6 +3921,14 @@ export function UserManagementTable({
                   <div className="space-y-1.5 sm:col-span-2">
                     <Label htmlFor="dialpad-user-id" className="text-xs">Dialpad User ID / Email</Label>
                     <Input id="dialpad-user-id" className="bg-white dark:bg-slate-950" value={newDialpadUserId} onChange={(e) => setNewDialpadUserId(e.target.value)} placeholder="e.g. rep@mailplus.com.au or Dialpad ID" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="telcode-number" className="text-xs">Telcode Number</Label>
+                    <Input id="telcode-number" className="bg-white dark:bg-slate-950" value={newTelcodePhoneNumber} onChange={(e) => setNewTelcodePhoneNumber(e.target.value)} placeholder="e.g. +61298765432" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="telcode-user-id" className="text-xs">Telcode User ID / Extension</Label>
+                    <Input id="telcode-user-id" className="bg-white dark:bg-slate-950" value={newTelcodeUserId} onChange={(e) => setNewTelcodeUserId(e.target.value)} placeholder="e.g. ext 101 or Telcode ID" />
                   </div>
                 </div>
               </div>

@@ -222,6 +222,7 @@ export default function UnassignedCallsPage() {
     try {
       // 1. Write activity to selected lead/company
       const activityRef = doc(firestore, targetType, targetId, "activity", call.callId);
+      const telephonyProvider = (call as any).telephonyProvider;
       await setDoc(activityRef, {
         type: "Call",
         date: call.date,
@@ -229,7 +230,9 @@ export default function UnassignedCallsPage() {
         notes: call.notes,
         callId: call.callId,
         author: call.author,
-        aircallStatus: "done",
+        ...(telephonyProvider ? { telephonyProvider } : {}),
+        telephonyStatus: "done",
+        ...(!telephonyProvider || telephonyProvider === "aircall" ? { aircallStatus: "done" } : {}),
         recordingUrl: (call as any).recordingUrl || "",
         recordingAssetUrl: (call as any).recordingAssetUrl || "",
         event: "call.linked"

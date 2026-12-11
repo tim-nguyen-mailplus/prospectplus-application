@@ -1,6 +1,7 @@
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import { logTranscriptActivityServer } from '@/services/firebase-server';
+import { fetchTelcodeTranscript } from '@/services/telephony/telcode-provider';
 import type { DailyAuditCallRecord, Utterance, DiaryItem, StatusAuditItem, DailyTrendRow, CallCardLineEvaluation } from './types';
 
 const db = getFirestore(adminApp);
@@ -207,10 +208,23 @@ export async function fetchAndAggregateDayCalls(targetStart: Date, targetEnd: Da
     const durationFormatted = call.duration && typeof call.duration === 'string' ? call.duration : `${durationSeconds}s`;
     let utterances: Utterance[] = existingTranscriptsMap.get(callId) || [];
 
-    // If transcript is missing and call is a conversation (>= 45s duration), fetch from Aircall
+    // If transcript is missing and call is a conversation (>= 45s duration), fetch from provider API
     if (utterances.length === 0 && durationSeconds >= 45 && fetchedCount < 10) {
       console.log(`[Daily Audit] Pre-fetching missing transcript for conversation ${callId} (duration: ${durationFormatted})...`);
-      const fetched = await fetchTranscriptFromAircall(callId);
+      let fetched: Utterance[] | null = null;
+      if (call.telephonyProvider === 'telcode') {
+        const res = await fetchTelcodeTranscript(callId);
+        if (res.transcriptFound && res.utterances.length > 0) {
+          fetched = res.utterances.map((u) => ({
+            speaker: u.speaker,
+            text: u.text,
+            participant_type: u.speaker.toLowerCase().includes('agent') || u.speaker.toLowerCase().includes('internal') ? 'internal' : 'external',
+            start_time: u.startTime,
+          }));
+        }
+      } else {
+        fetched = await fetchTranscriptFromAircall(callId);
+      }
       fetchedCount++;
       if (fetched && fetched.length > 0) {
         utterances = fetched;
