@@ -1,6 +1,6 @@
-import { authFetch } from '@/lib/auth-fetch';
-
 'use client';
+
+import { authFetch } from '@/lib/auth-fetch';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import type { UserProfile, AdminApprovalRequest, Franchisee, UserRole } from '@/lib/types';

@@ -97,7 +97,7 @@ import { ResolveMissedCallDialog } from './resolve-missed-call-dialog';
 import { TranscriptViewer } from '@/components/transcript-viewer';
 import { initiateOutboundCall, buildInitiatedCallActivity } from '@/lib/telephony';
 import { logActivity, getAllTranscripts, getAllUsers } from '@/services/firebase';
-import { getCallTranscriptByCallId } from '@/ai/flows/get-call-transcript-flow';
+import { invokeAiFlow } from '@/lib/ai-client';
 import {
   buildTranscriptsCsv,
   buildTranscriptsTxt,
@@ -535,7 +535,7 @@ export default function UnifiedCallsClient({
     const callKey = String(call.rawId);
     setFetchingTranscriptId(callKey);
     try {
-      const result = await getCallTranscriptByCallId({
+      const result = await invokeAiFlow('getCallTranscriptByCallId', {
         callId: callKey,
         leadId: call.matchedLead?.id || '',
         leadAuthor: authorName,
@@ -631,7 +631,7 @@ export default function UnifiedCallsClient({
         const callKey = String(call.rawId);
 
         try {
-          const result = await getCallTranscriptByCallId({
+          const result = await invokeAiFlow('getCallTranscriptByCallId', {
             callId: callKey,
             leadId: call.matchedLead?.id || '',
             leadAuthor: authorName,
