@@ -15,11 +15,12 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useToast } from "@/hooks/use-toast"
 import { useAuth } from "@/hooks/use-auth"
-import { canEditSignedCustomerAddress } from "@/lib/lead-permissions"
+import { canEditSignedCustomerAddress, isAdminUser } from "@/lib/lead-permissions"
 import { addAdditionalAddress, updateAdditionalAddress } from "@/services/firebase"
 import { sendAddressUpdateToNetSuite } from "@/services/netsuite"
 import type { TaggedAddress } from "@/lib/types"
 import { AddressAutocomplete } from "./address-autocomplete"
+import { NetSuiteSyncToggle } from "./netsuite-sync-toggle"
 import { useEffect, useState } from "react"
 
 const standardTags = ["H2H Address", "PO Box", "AM Street", "Billing", "Shipping", "Warehouse", "Office", "Mailing"];
@@ -59,7 +60,9 @@ export function ManageAdditionalAddressesDialog({
 }: ManageAdditionalAddressesDialogProps) {
   const { toast } = useToast()
   const { userProfile, isSuperAdmin } = useAuth()
+  const isAdmin = isAdminUser(userProfile, isSuperAdmin)
   const [showCustomTag, setShowCustomTag] = useState(false)
+  const [syncWithNetSuite, setSyncWithNetSuite] = useState(false)
 
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
@@ -82,6 +85,7 @@ export function ManageAdditionalAddressesDialog({
 
   useEffect(() => {
     if (isOpen) {
+      setSyncWithNetSuite(false)
       if (addressToEdit) {
         const isStandard = standardTags.includes(addressToEdit.tag);
         form.reset({
@@ -150,24 +154,30 @@ export function ManageAdditionalAddressesDialog({
         lng: values.address.lng ?? undefined,
       }
 
+      const shouldSyncNetSuite = isAdmin ? syncWithNetSuite : true;
+
       if (addressToEdit?.id) {
         await updateAdditionalAddress(leadId, addressToEdit.id, addressData, isCompany)
-        await sendAddressUpdateToNetSuite({
-          leadId,
-          address: addressData,
-          tag: finalTag,
-        })
+        if (shouldSyncNetSuite) {
+          await sendAddressUpdateToNetSuite({
+            leadId,
+            address: addressData,
+            tag: finalTag,
+          })
+        }
         toast({
           title: "Address Updated",
           description: "The address details have been updated successfully.",
         })
       } else {
         await addAdditionalAddress(leadId, addressData, isCompany)
-        await sendAddressUpdateToNetSuite({
-          leadId,
-          address: addressData,
-          tag: finalTag,
-        })
+        if (shouldSyncNetSuite) {
+          await sendAddressUpdateToNetSuite({
+            leadId,
+            address: addressData,
+            tag: finalTag,
+          })
+        }
         toast({
           title: "Address Added",
           description: "New address has been added successfully.",
@@ -241,6 +251,15 @@ export function ManageAdditionalAddressesDialog({
             )}
 
             <AddressAutocomplete />
+
+            {isAdmin && (
+              <NetSuiteSyncToggle
+                id="manage-additional-address-netsuite-sync"
+                checked={syncWithNetSuite}
+                onCheckedChange={setSyncWithNetSuite}
+                disabled={form.formState.isSubmitting}
+              />
+            )}
 
             <div className="flex justify-end gap-2 pt-4 border-t">
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>

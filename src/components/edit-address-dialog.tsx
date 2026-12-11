@@ -17,11 +17,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Label } from "@/components/ui/label"
 import { useToast } from "@/hooks/use-toast"
 import { useAuth } from "@/hooks/use-auth"
-import { canEditSignedCustomerAddress, isSignedCustomer } from "@/lib/lead-permissions"
+import { canEditSignedCustomerAddress, isAdminUser, isSignedCustomer } from "@/lib/lead-permissions"
 import { updateLeadDetails, logActivity } from "@/services/firebase"
 import { sendAddressUpdateToNetSuite, sendCompanyCustomerUpdateToNetSuite } from "@/services/netsuite"
 import type { Lead, UserProfile, Address } from "@/lib/types"
 import { AddressAutocomplete } from "./address-autocomplete"
+import { NetSuiteSyncToggle } from "./netsuite-sync-toggle"
 import { firestore } from "@/lib/firebase"
 import { collection, getDocs } from "firebase/firestore"
 import { AlertTriangle, CheckCircle2, Mail, Loader2 } from "lucide-react"
@@ -115,6 +116,7 @@ export function EditAddressDialog({
 
   const isSigned = isSignedCustomer(lead)
   const canEditThisSignedCustomer = !isSigned || canEditSignedCustomerAddress(userProfile, isSuperAdmin)
+  const isAdmin = isAdminUser(userProfile, isSuperAdmin)
 
   const [franchiseesList, setFranchiseesList] = useState<any[]>([])
   const [isCheckingTerritory, setIsCheckingTerritory] = useState(false)
@@ -123,6 +125,7 @@ export function EditAddressDialog({
   const [selectedFranchiseeId, setSelectedFranchiseeId] = useState<string>('')
   const [emailSending, setEmailSending] = useState(false)
   const [emailSent, setEmailSent] = useState(false)
+  const [syncWithNetSuite, setSyncWithNetSuite] = useState(false)
 
   const isUserRole = userProfile?.activeRole === 'user' || userProfile?.role === 'user';
 
@@ -181,6 +184,7 @@ export function EditAddressDialog({
       setTerritoryCheckDone(false)
       setSelectedFranchiseeId('')
       setEmailSent(false)
+      setSyncWithNetSuite(false)
 
       if (initial.city && initial.state && initial.zip) {
         checkTerritory(initial.city, initial.state, initial.zip);
@@ -366,11 +370,15 @@ export function EditAddressDialog({
         partnerLocationName: addressUpdate.partnerLocationName ?? lead.address?.partnerLocationName,
       };
 
-      await sendAddressUpdateToNetSuite({
-        leadId: lead.id,
-        address: mergedSiteAddress,
-        postalAddress: lead.postalAddress,
-      });
+      const shouldSyncNetSuite = isAdmin ? syncWithNetSuite : true;
+
+      if (shouldSyncNetSuite) {
+        await sendAddressUpdateToNetSuite({
+          leadId: lead.id,
+          address: mergedSiteAddress,
+          postalAddress: lead.postalAddress,
+        });
+      }
 
       // Also sync updated site address to LocalMile Plus database
       fetch('/api/localmile/sync-address', {
@@ -386,7 +394,7 @@ export function EditAddressDialog({
       });
 
       const effectiveFranchiseeId = String(payload.franchisee_id || lead.franchisee_id || lead.franchisee || '');
-      if (effectiveFranchiseeId) {
+      if (shouldSyncNetSuite && effectiveFranchiseeId) {
         await sendCompanyCustomerUpdateToNetSuite({
           internalId: lead.id,
           companyName: lead.companyName || '',
@@ -554,6 +562,15 @@ export function EditAddressDialog({
                     </Alert>
                   )}
                 </>
+              )}
+
+              {isAdmin && (
+                <NetSuiteSyncToggle
+                  id="edit-site-address-netsuite-sync"
+                  checked={syncWithNetSuite}
+                  onCheckedChange={setSyncWithNetSuite}
+                  disabled={form.formState.isSubmitting}
+                />
               )}
 
               <div className="flex justify-end gap-2 pt-4 border-t">

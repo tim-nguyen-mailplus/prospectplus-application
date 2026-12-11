@@ -242,6 +242,24 @@ export function isSaleDealsVisible(
   ].includes(roleLower);
 }
 
+export function isAdminUser(
+  userProfile: UserProfile | Partial<UserProfile> | null | undefined,
+  isSuperAdmin: boolean = false
+): boolean {
+  if (isSuperAdmin) return true;
+  if (!userProfile) return false;
+  if (
+    Boolean((userProfile as any)?.superAdmin) ||
+    Boolean((userProfile as any)?.isSuperAdmin) ||
+    Boolean(userProfile.uid && SUPER_ADMIN_UIDS.includes(userProfile.uid))
+  ) {
+    return true;
+  }
+
+  const roleLower = (userProfile.activeRole || userProfile.role || '').toLowerCase().trim();
+  return roleLower === 'admin' || roleLower === 'superadmin';
+}
+
 export function canEditSignedCustomerAddress(
   userProfile: UserProfile | null | undefined,
   isSuperAdmin: boolean = false

@@ -30,7 +30,7 @@ import {
 } from "@/components/ui/select"
 import { useToast } from "@/hooks/use-toast"
 import { useAuth } from "@/hooks/use-auth"
-import { canEditSignedCustomerAddress, isSignedCustomer } from "@/lib/lead-permissions"
+import { canEditSignedCustomerAddress, isAdminUser, isSignedCustomer } from "@/lib/lead-permissions"
 import { sendAddressUpdateToNetSuite } from "@/services/netsuite"
 import type { Lead, Address } from "@/lib/types"
 import { useGoogleMapsScript } from '@/hooks/use-google-maps'
@@ -39,6 +39,7 @@ import { updateLeadDetails, addAdditionalAddress, updateAdditionalAddress, delet
 import { collection, getDocs } from "firebase/firestore"
 import { Search, Building2, Loader2, MapPin, Plus, Trash2, Copy, Inbox } from "lucide-react"
 import { GoogleAddressInput } from "./google-address-input"
+import { NetSuiteSyncToggle } from "./netsuite-sync-toggle"
 
 const boxTypes = ["PO Box", "GPO Box"];
 
@@ -203,6 +204,8 @@ export function EditPostalAddressDialog({
   const effectiveIsCompany = isCompany ?? (pathname?.startsWith('/companies/') || false)
   const { toast } = useToast()
   const { userProfile, isSuperAdmin } = useAuth()
+  const isAdmin = isAdminUser(userProfile, isSuperAdmin)
+  const [syncWithNetSuite, setSyncWithNetSuite] = useState(false)
   const [predictions, setPredictions] = useState<google.maps.places.AutocompletePrediction[]>([]);
   const [isFocused, setIsFocused] = useState(false);
   const [partnerLocations, setPartnerLocations] = useState<any[]>([]);
@@ -337,6 +340,7 @@ export function EditPostalAddressDialog({
         }
       })
       setSuburbSearch('');
+      setSyncWithNetSuite(false);
 
       const existingAddrs = Array.isArray(lead.additionalAddresses) ? lead.additionalAddresses : [];
       const existingExtraPos = existingAddrs.filter((a) => {
@@ -680,15 +684,21 @@ export function EditPostalAddressDialog({
           lng: lead.longitude,
       };
 
-      await sendAddressUpdateToNetSuite({
-        leadId: lead.id,
-        address: mergedSiteAddress,
-        ...(updatedPostalAddress ? { postalAddress: updatedPostalAddress, tag: "postal", partnerLocationId: values.partnerLocationId || undefined } : {}),
-      })
+      const shouldSyncNetSuite = isAdmin ? syncWithNetSuite : true;
+
+      if (shouldSyncNetSuite) {
+        await sendAddressUpdateToNetSuite({
+          leadId: lead.id,
+          address: mergedSiteAddress,
+          ...(updatedPostalAddress ? { postalAddress: updatedPostalAddress, tag: "postal", partnerLocationId: values.partnerLocationId || undefined } : {}),
+        })
+      }
 
       toast({
         title: "Addresses Updated",
-        description: "PO Box and AM Street address details have been saved and synced to NetSuite.",
+        description: shouldSyncNetSuite
+          ? "PO Box and AM Street address details have been saved and synced to NetSuite."
+          : "PO Box and AM Street address details have been saved.",
       })
       onOpenChange(false)
     } catch (error) {
@@ -1368,6 +1378,15 @@ export function EditPostalAddressDialog({
                 </div>
               ))}
             </div>
+
+            {isAdmin && (
+              <NetSuiteSyncToggle
+                id="edit-postal-address-netsuite-sync"
+                checked={syncWithNetSuite}
+                onCheckedChange={setSyncWithNetSuite}
+                disabled={form.formState.isSubmitting}
+              />
+            )}
 
             <div className="flex justify-end gap-2 pt-4 border-t">
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
