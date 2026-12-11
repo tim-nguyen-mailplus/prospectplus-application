@@ -108,6 +108,10 @@ import {
   type PreviousServiceMemoSuggestion,
 } from '@/lib/previous-invoice-memos';
 import {
+  extractViewerFranchiseeIdentity,
+  resolveCustomerBillingWindowForFranchisee,
+} from '@/lib/customer-territory-transfer';
+import {
   getCustomerInvoiceTemplate,
   saveCustomerInvoiceTemplate,
   deleteCustomerInvoiceTemplate
@@ -2015,6 +2019,22 @@ export function CreateInvoiceWorkbench({
     [company]
   );
 
+  const territorySplitWindow = useMemo(() => {
+    if (!isFranchiseeRole) return null;
+    const monthKey =
+      (initialBillingMonth && /^\d{4}-\d{2}$/.test(initialBillingMonth)
+        ? initialBillingMonth
+        : activeBillingYearMonth) || '';
+    if (!monthKey) return null;
+    const identity = extractViewerFranchiseeIdentity(userProfile);
+    return resolveCustomerBillingWindowForFranchisee(
+      company,
+      identity.ids,
+      identity.names,
+      monthKey
+    );
+  }, [isFranchiseeRole, initialBillingMonth, activeBillingYearMonth, userProfile, company]);
+
   // Helper to build standard line items from company services
   const buildDefaultCompanyLines = useCallback((sStart: string, sEnd: string, stateOverride?: string): InvoiceLineDraft[] => {
     const effectiveState = stateOverride ? normalizeState(stateOverride) : customerState;
@@ -2640,11 +2660,14 @@ export function CreateInvoiceWorkbench({
       }
     }
 
-    const { sStart, sEnd, invDate, preset } = computeMonthPeriodDates(
+    const { sStart: baseStart, sEnd: baseEnd, invDate: baseInvDate, preset } = computeMonthPeriodDates(
       targetMonth,
       companyCancellationYmd,
       now
     );
+    const sStart = territorySplitWindow?.isSplitMonth ? territorySplitWindow.periodStartDmy : baseStart;
+    const sEnd = territorySplitWindow?.isSplitMonth ? territorySplitWindow.periodEndDmy : baseEnd;
+    const invDate = territorySplitWindow?.isSplitMonth ? territorySplitWindow.periodEndDmy : baseInvDate;
     const resolvedState = normalizeState(initState || 'NSW');
     lastCalcPeriodKeyRef.current = '';
     setPeriodPreset(preset);
@@ -2731,11 +2754,14 @@ export function CreateInvoiceWorkbench({
     if (resolved.yearMonth === activeBillingYearMonth) return;
 
     const targetMonth = new Date(resolved.year, resolved.monthIndex, 1);
-    const { sStart, sEnd, invDate, preset } = computeMonthPeriodDates(
+    const { sStart: baseStart, sEnd: baseEnd, invDate: baseInvDate, preset } = computeMonthPeriodDates(
       targetMonth,
       companyCancellationYmd,
       now
     );
+    const sStart = territorySplitWindow?.isSplitMonth ? territorySplitWindow.periodStartDmy : baseStart;
+    const sEnd = territorySplitWindow?.isSplitMonth ? territorySplitWindow.periodEndDmy : baseEnd;
+    const invDate = territorySplitWindow?.isSplitMonth ? territorySplitWindow.periodEndDmy : baseInvDate;
 
     lastCalcPeriodKeyRef.current = '';
     setPeriodPreset(preset);
@@ -3935,7 +3961,8 @@ export function CreateInvoiceWorkbench({
       return;
     }
 
-    let effectiveFranchiseeId = franchiseeId?.trim();
+    let effectiveFranchiseeId =
+      territorySplitWindow?.targetFranchiseeId?.trim() || franchiseeId?.trim();
     if (!effectiveFranchiseeId) {
       const fallbackResolved = resolveFranchiseeDetails(company, franchiseesList, userProfile);
       if (fallbackResolved?.id) {
@@ -6869,6 +6896,35 @@ export function CreateInvoiceWorkbench({
                   <strong>Cancelled Customer</strong> — Last Day of Service:{' '}
                   <strong>{ymdToDmy(companyCancellationYmd)}</strong>. Service quantities are
                   prorated up to their final day of service.
+                </span>
+              </div>
+            )}
+
+            {territorySplitWindow?.isSplitMonth && (
+              <div className={`mb-3 rounded-lg border px-3 py-2 text-xs flex items-center gap-2 ${
+                territorySplitWindow.role === 'outgoing'
+                  ? 'border-amber-200 bg-amber-50/80 text-amber-900'
+                  : 'border-sky-200 bg-sky-50/80 text-sky-900'
+              }`}>
+                <MapPin className={`w-4 h-4 shrink-0 ${
+                  territorySplitWindow.role === 'outgoing' ? 'text-amber-600' : 'text-[#095c7b]'
+                }`} />
+                <span>
+                  {territorySplitWindow.role === 'outgoing' ? (
+                    <>
+                      <strong>Final Handover Invoice</strong> — Customer transferred to{' '}
+                      <strong>{territorySplitWindow.counterpartyFranchiseeName || 'new territory'}</strong>.
+                      Your billing window is prorated for{' '}
+                      <strong>{territorySplitWindow.periodStartDmy} – {territorySplitWindow.periodEndDmy}</strong>.
+                    </>
+                  ) : (
+                    <>
+                      <strong>Mid-Month Territory Takeover</strong> — Transferred from{' '}
+                      <strong>{territorySplitWindow.counterpartyFranchiseeName || 'previous territory'}</strong>.
+                      Your billing window is prorated for{' '}
+                      <strong>{territorySplitWindow.periodStartDmy} – {territorySplitWindow.periodEndDmy}</strong>.
+                    </>
+                  )}
                 </span>
               </div>
             )}

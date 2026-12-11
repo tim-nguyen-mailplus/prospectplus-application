@@ -109,6 +109,10 @@ import {
   ymdToDmy,
 } from '@/lib/service-period-proration';
 import {
+  extractViewerFranchiseeIdentity,
+  resolveCustomerBillingWindowForFranchisee,
+} from '@/lib/customer-territory-transfer';
+import {
   resolveSpecialCustomerInfo,
   isEligibleForCustomerInvoicingList,
   isEligibleOrNpCustomerForInvoicing,
@@ -4935,6 +4939,15 @@ export function CustomerInvoicingClient() {
                       : null;
 
                     const isNpCustomer = isNpPrefixedCustomer(company);
+                    const viewerFranIdentity = extractViewerFranchiseeIdentity(userProfile);
+                    const territoryWindow = isFranchisee
+                      ? resolveCustomerBillingWindowForFranchisee(
+                          company,
+                          viewerFranIdentity.ids,
+                          viewerFranIdentity.names,
+                          selectedMonth
+                        )
+                      : null;
                     const rowPartnerProgram = monthInvoice
                       ? resolveInvoicedPartnerProgram(company, monthInvoice)
                       : resolveCustomerPartnerChannel(company, lastInvoice || {});
@@ -5061,6 +5074,21 @@ export function CustomerInvoicingClient() {
                                 >
                                   +{pendingCapturedExtrasByCompanyId[company.id].count} Mobile Extra{pendingCapturedExtrasByCompanyId[company.id].count === 1 ? '' : 's'} (${pendingCapturedExtrasByCompanyId[company.id].totalAmount.toFixed(2)})
                                 </Badge>
+                              </div>
+                            )}
+                            {territoryWindow?.isSplitMonth && (
+                              <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                {territoryWindow.role === 'outgoing' ? (
+                                  <Badge className="bg-amber-50 text-amber-800 border-amber-200 text-[10px] py-0 h-4 font-semibold gap-1">
+                                    {isInvoicedForMonth
+                                      ? 'Final Handover Invoice Raised'
+                                      : `Handover Out · Bill ${territoryWindow.periodStartDmy.slice(0, 5)}–${territoryWindow.periodEndDmy.slice(0, 5)}`}
+                                  </Badge>
+                                ) : (
+                                  <Badge className="bg-sky-50 text-sky-800 border-sky-200 text-[10px] py-0 h-4 font-semibold gap-1">
+                                    Transferred In · Bill {territoryWindow.periodStartDmy.slice(0, 5)}–{territoryWindow.periodEndDmy.slice(0, 5)}
+                                  </Badge>
+                                )}
                               </div>
                             )}
                             {(() => {
@@ -5284,6 +5312,10 @@ export function CustomerInvoicingClient() {
                                 )}
                               </div>
                             </div>
+                          ) : territoryWindow?.role === 'current' && territoryWindow.transfer ? (
+                            <span className="text-[11px] text-slate-500 italic">
+                              Transferred In ({territoryWindow.periodStartDmy.slice(0, 5)}) · No prior territory invoice
+                            </span>
                           ) : (
                             <span className="text-xs text-slate-400 italic">No invoices</span>
                           )}
@@ -5620,6 +5652,7 @@ export function CustomerInvoicingClient() {
             if (!open) setCreateInvoiceCompany(null);
           }}
           company={createInvoiceCompany}
+          initialBillingMonth={selectedMonth}
           onInvoiceCreated={(invoiceId) => {
             toast({
               title: 'Invoice Created Successfully',

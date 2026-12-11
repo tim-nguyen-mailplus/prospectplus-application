@@ -847,10 +847,32 @@ export interface LeadTerritoryAudit {
   analyzedBy?: string;
 }
 
+export interface CustomerTerritoryTransfer {
+  id: string;
+  fromFranchiseeId: string;
+  fromFranchiseeName: string;
+  toFranchiseeId: string;
+  toFranchiseeName: string;
+  /** YYYY-MM-DD in Australia/Sydney — first day the new franchisee owns/services the customer */
+  effectiveDate: string;
+  /** YYYY-MM-DD in Australia/Sydney — last day the outgoing franchisee owns/services the customer (effectiveDate - 1 day) */
+  oldFranchiseeLastDay: string;
+  reason?: 'Relocation' | 'Territory Realignment' | 'Boundary Adjustment' | 'Other';
+  notes?: string;
+  transferredByUid?: string;
+  transferredByEmail?: string;
+  createdAt: string;
+  oldFranchiseeFinalInvoiceMonth?: string;
+  oldFranchiseeFinalInvoiceId?: string | null;
+  oldFranchiseeFinalInvoicedAt?: string | null;
+}
+
 export interface Lead {
   id: string
   isCompany?: boolean;
   territoryAudit?: LeadTerritoryAudit;
+  territoryHistory?: CustomerTerritoryTransfer[];
+  currentTerritoryStartDate?: string;
   customerEntityId?: string
   internalid?: string
   internalId?: string

@@ -540,6 +540,14 @@ export async function POST(req: NextRequest) {
             const invData = { id: docSnap.id, ...docSnap.data() };
             if (isExcludedServiceInvoiceRecord(invData)) continue;
 
+            // Allow split-month invoicing across different franchisees when a customer transfers mid-month
+            const invFranchiseeId = String(
+              (invData as any).franchiseeId || (invData as any).franchisee_id || ''
+            ).trim();
+            if (resolvedFranchiseeId && invFranchiseeId && invFranchiseeId !== resolvedFranchiseeId) {
+              continue;
+            }
+
             const invMonths = extractInvoiceYearMonths(invData);
             if (invMonths.includes(resolvedBillingMonth)) {
               const existingInvoiceId = String(

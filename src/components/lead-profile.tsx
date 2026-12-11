@@ -4,6 +4,7 @@ import React from 'react'
 import { usePermissions } from '@/hooks/use-permissions'
 import { CopyButton } from '@/components/ui/copy-button'
 import { DialerInsightsDialog, DialerInsightsData } from '@/components/dialer-insights-dialog'
+import { TransferTerritoryDialog } from '@/components/companies/transfer-territory-dialog'
 import { ReassignCallDialog, type ReassignCallTarget } from '@/components/reassign-call-dialog'
 import { canManageCallLink } from '@/lib/telephony'
 import { replaceTemplatePlaceholders, extractUserMobile, extractUserName, extractUserAircallNumber } from '@/lib/template-replacer'
@@ -2964,6 +2965,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [isSofDialogOpen, setIsSofDialogOpen] = useState(false);
   const [isManualSofUploadOpen, setIsManualSofUploadOpen] = useState(false);
   const [isFranchiseeLookupOpen, setIsFranchiseeLookupOpen] = useState(false);
+  const [isTransferTerritoryOpen, setIsTransferTerritoryOpen] = useState(false);
+  const [transferTargetFranchiseeId, setTransferTargetFranchiseeId] = useState('');
   const [lookupSearchQuery, setLookupSearchQuery] = useState('');
   const [franchiseeMatches, setFranchiseeMatches] = useState<any[]>([]);
   const [isLookingUpFranchisee, setIsLookingUpFranchisee] = useState(false);
@@ -3644,6 +3647,12 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     }
     try {
       const franchiseeId = String(franchisee.internalId || franchisee.id);
+      if (isSignedCustomer(lead)) {
+        setTransferTargetFranchiseeId(franchiseeId);
+        setIsFranchiseeLookupOpen(false);
+        setIsTransferTerritoryOpen(true);
+        return;
+      }
       const oldFranchisee = lead.franchisee || 'Unassigned';
       const newFranchisee = franchisee.name;
 
@@ -15957,6 +15966,23 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <TransferTerritoryDialog
+        open={isTransferTerritoryOpen}
+        onOpenChange={setIsTransferTerritoryOpen}
+        company={lead}
+        franchisees={allFranchisees}
+        initialToFranchiseeId={transferTargetFranchiseeId}
+        onSuccess={({ toFranchiseeId, toFranchiseeName, effectiveDate, territoryHistory }) => {
+          setLead((prev) => ({
+            ...prev,
+            franchisee: toFranchiseeName,
+            franchisee_id: toFranchiseeId,
+            currentTerritoryStartDate: effectiveDate,
+            territoryHistory,
+          }));
+        }}
+      />
+
       <Dialog open={isFranchiseeLookupOpen} onOpenChange={setIsFranchiseeLookupOpen}>
         <DialogContent className="max-w-md bg-card border">
           <DialogHeader>

@@ -9,6 +9,7 @@ import {
 } from '@/lib/lead-permissions';
 import { isEligibleOrNpCustomerForInvoicing } from '@/lib/special-customer-utils';
 import { isEligibleCustomerForBillingMonth } from '@/lib/service-period-proration';
+import { hasOutgoingTerritoryOverlapInMonth } from '@/lib/customer-territory-transfer';
 import { getInvoiceLineItems } from '@/lib/utils';
 import { matchesInvoiceIdQuery } from '@/lib/customer-invoicing-utils';
 import {
@@ -150,6 +151,8 @@ const COMPANY_INVOICING_SELECT_FIELDS = [
   'franchisee_id',
   'franchiseeInternalId',
   'franchiseeId',
+  'territoryHistory',
+  'currentTerritoryStartDate',
   'websiteUrl',
   'industryCategory',
   'customerServiceEmail',
@@ -321,6 +324,8 @@ function mapDocToCompanyLead(id: string, rawDocData: any, fullSanitize = false):
     franchisee: rawData.franchisee,
     franchisee_id:
       rawData.franchisee_id || rawData.franchiseeInternalId || rawData.franchiseeId,
+    territoryHistory: fullSanitize ? rawData.territoryHistory : sanitizeData(rawData.territoryHistory),
+    currentTerritoryStartDate: rawData.currentTerritoryStartDate,
     websiteUrl: rawData.websiteUrl === 'null' ? undefined : rawData.websiteUrl,
     industryCategory: rawData.industryCategory,
     customerServiceEmail: rawData.customerServiceEmail,
@@ -1385,6 +1390,23 @@ export async function GET(request: NextRequest) {
         }
       }
 
+      const nowSydneyForQuery = new Date(new Date().toLocaleString('en-US', { timeZone: 'Australia/Sydney' }));
+      const transferLookbackYmd = new Date(
+        nowSydneyForQuery.getFullYear(),
+        nowSydneyForQuery.getMonth() - 12,
+        1
+      )
+        .toISOString()
+        .slice(0, 10);
+      queryPromises.push(
+        db
+          .collection('companies')
+          .where('currentTerritoryStartDate', '>=', transferLookbackYmd)
+          .select(...COMPANY_INVOICING_SELECT_FIELDS)
+          .get()
+          .catch(() => null)
+      );
+
       if (queryPromises.length > 0) {
         const snaps = await Promise.all(queryPromises);
         for (const snap of snaps) {
@@ -1462,26 +1484,35 @@ export async function GET(request: NextRequest) {
         continue;
       }
       if (effectiveIsFranchisee) {
-        if (!canFranchiseeAccessLead(mapped, effectiveProfile)) {
-          continue;
-        }
-        // Strictly scope to the active global franchisee when one is resolved
-        if (normTargetNames.size > 0 || normTargetIds.size > 0) {
-          const cName = String(mapped.franchisee || '').trim().toLowerCase();
-          const cId = String(
-            mapped.franchisee_id ||
-              (mapped as any).franchiseeId ||
-              (mapped as any).franchiseeInternalId ||
-              ''
-          )
-            .trim()
-            .toLowerCase();
-          if (normTargetNames.size > 0 && cName) {
-            if (!normTargetNames.has(cName)) continue;
-          } else if (normTargetIds.size > 0 && cId) {
-            if (!normTargetIds.has(cId)) continue;
-          } else if (normTargetNames.size > 0 && !cName) {
-            if (!(normTargetIds.size > 0 && cId && normTargetIds.has(cId))) continue;
+        const isOutgoingInScope = hasOutgoingTerritoryOverlapInMonth(
+          mapped,
+          normTargetIds,
+          normTargetNames,
+          billingMonthParam,
+          lookbackYm + '-01'
+        );
+        if (!isOutgoingInScope) {
+          if (!canFranchiseeAccessLead(mapped, effectiveProfile)) {
+            continue;
+          }
+          // Strictly scope to the active global franchisee when one is resolved
+          if (normTargetNames.size > 0 || normTargetIds.size > 0) {
+            const cName = String(mapped.franchisee || '').trim().toLowerCase();
+            const cId = String(
+              mapped.franchisee_id ||
+                (mapped as any).franchiseeId ||
+                (mapped as any).franchiseeInternalId ||
+                ''
+            )
+              .trim()
+              .toLowerCase();
+            if (normTargetNames.size > 0 && cName) {
+              if (!normTargetNames.has(cName)) continue;
+            } else if (normTargetIds.size > 0 && cId) {
+              if (!normTargetIds.has(cId)) continue;
+            } else if (normTargetNames.size > 0 && !cName) {
+              if (!(normTargetIds.size > 0 && cId && normTargetIds.has(cId))) continue;
+            }
           }
         }
       }

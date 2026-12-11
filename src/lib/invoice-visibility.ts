@@ -1,4 +1,9 @@
 import { isFranchiseeRole } from '@/lib/lead-permissions';
+import {
+  buildCustomerTerritoryWindows,
+  extractViewerFranchiseeIdentity,
+  matchesFranchiseeIdentity,
+} from '@/lib/customer-territory-transfer';
 import type { Franchisee, Invoice, Lead, UserProfile } from '@/lib/types';
 
 export interface OwnershipDateWindow {
@@ -315,6 +320,48 @@ export function filterInvoicesByOwnershipPeriod<T extends Record<string, any>>(
     ? findMatchingFranchisee(franchisees, companyFranId, companyFranName)
     : undefined;
 
+  const customerTerritoryWindows = companyOrLead
+    ? buildCustomerTerritoryWindows(companyOrLead)
+    : [];
+  const viewerIdentity = extractViewerFranchiseeIdentity(userProfile);
+  const viewerCustomerWindows =
+    customerTerritoryWindows.length > 0
+      ? customerTerritoryWindows.filter((w) =>
+          matchesFranchiseeIdentity(
+            w.franchiseeId,
+            w.franchiseeName,
+            viewerIdentity.ids,
+            viewerIdentity.names
+          )
+        )
+      : [];
+
+  const isVisibleForCustomerTerritory = (record: Record<string, any>): boolean => {
+    if (customerTerritoryWindows.length === 0) return true;
+    if (viewerCustomerWindows.length === 0) return false;
+
+    const recFranId = record.franchiseeId || record.franchisee_id;
+    const recFranName = record.franchiseeName || record.franchisee;
+    if (recFranId || recFranName) {
+      return viewerCustomerWindows.some((w) =>
+        matchesFranchiseeIdentity(
+          recFranId,
+          recFranName,
+          new Set(w.franchiseeId ? [w.franchiseeId.toLowerCase()] : []),
+          new Set(w.franchiseeName ? [w.franchiseeName.toLowerCase()] : [])
+        )
+      );
+    }
+
+    const recYmd = extractFinancialRecordDate(record);
+    if (!recYmd) return false;
+    return viewerCustomerWindows.some((w) => {
+      if (w.startYmd && recYmd < w.startYmd) return false;
+      if (w.endYmd && recYmd > w.endYmd) return false;
+      return true;
+    });
+  };
+
   const visibilityCache = new Map<string, OwnershipVisibilityResult>();
   const getVisibility = (fran: FranchiseeOwnershipRecord | undefined): OwnershipVisibilityResult => {
     if (!fran) return { restricted: false, windows: [] };
@@ -328,6 +375,7 @@ export function filterInvoicesByOwnershipPeriod<T extends Record<string, any>>(
 
   return invoices
     .filter((inv) => {
+      if (!isVisibleForCustomerTerritory(inv)) return false;
       const invFran =
         companyFranchisee ||
         findMatchingFranchisee(
@@ -347,20 +395,25 @@ export function filterInvoicesByOwnershipPeriod<T extends Record<string, any>>(
           inv.franchiseeName || inv.franchisee
         );
       const visibility = getVisibility(invFran);
-      if (!visibility.restricted) return inv;
+      const hasCustomerRestriction = customerTerritoryWindows.length > 0;
+      if (!visibility.restricted && !hasCustomerRestriction) return inv;
 
       const hasCreditMemos = Array.isArray((inv as any).creditMemos);
       const hasPayments = Array.isArray((inv as any).payments);
       if (!hasCreditMemos && !hasPayments) return inv;
 
       const filteredCreditMemos = hasCreditMemos
-        ? (inv as any).creditMemos.filter((cm: any) =>
-            isInvoiceVisibleForWindows(cm || {}, visibility)
+        ? (inv as any).creditMemos.filter(
+            (cm: any) =>
+              isVisibleForCustomerTerritory(cm || {}) &&
+              isInvoiceVisibleForWindows(cm || {}, visibility)
           )
         : undefined;
       const filteredPayments = hasPayments
-        ? (inv as any).payments.filter((pm: any) =>
-            isInvoiceVisibleForWindows(pm || {}, visibility)
+        ? (inv as any).payments.filter(
+            (pm: any) =>
+              isVisibleForCustomerTerritory(pm || {}) &&
+              isInvoiceVisibleForWindows(pm || {}, visibility)
           )
         : undefined;
 
