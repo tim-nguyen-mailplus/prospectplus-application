@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import { formatMobileForDisplay } from '@/lib/template-replacer';
+import { getTelephonySettingsServer } from '@/services/telephony-server';
+import { getRepresentativePhoneNumber } from '@/lib/telephony';
 
 const db = getFirestore(adminApp);
 
@@ -246,7 +248,8 @@ export async function POST(request: Request) {
       });
       if (matchedUser) {
         const d = matchedUser.data() || {};
-        amMobile = formatMobileForDisplay(d.mobileNumber || d.mobile || d.phoneNumber || d.phone || d.aircallPhoneNumber || '');
+        const activeProvider = (await getTelephonySettingsServer()).activeProvider;
+        amMobile = formatMobileForDisplay(getRepresentativePhoneNumber(d, activeProvider) || d.mobileNumber || d.mobile || d.phoneNumber || d.phone || '');
         amCalendly = d.calendlyLink || d.calendly || '';
       }
     } catch (err) {

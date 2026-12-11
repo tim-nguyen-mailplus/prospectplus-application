@@ -25,6 +25,7 @@ export interface SearchableSelectOption {
   label: string;
   sublabel?: string;
   badge?: string | number;
+  badgeClassName?: string;
   disabled?: boolean;
 }
 
@@ -248,7 +249,13 @@ export function SearchableSelect({
                   </span>
                 )}
                 {selectedOption.badge && (
-                  <Badge variant="secondary" className="text-[10px] py-0 px-1 font-semibold shrink-0">
+                  <Badge
+                    variant="secondary"
+                    className={cn(
+                      'text-[10px] py-0 px-1.5 font-semibold shrink-0 whitespace-nowrap',
+                      selectedOption.badgeClassName
+                    )}
+                  >
                     {selectedOption.badge}
                   </Badge>
                 )}
@@ -283,7 +290,7 @@ export function SearchableSelect({
         align="start"
         sideOffset={4}
         className={cn(
-          'w-[--radix-popover-trigger-width] min-w-[220px] max-w-[420px] p-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-[120] overflow-hidden',
+          'w-[max(var(--radix-popover-trigger-width),260px)] max-w-[420px] p-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl z-[120] overflow-hidden',
           contentClassName
         )}
       >
@@ -296,19 +303,18 @@ export function SearchableSelect({
           }}
           className="w-full"
         >
-          <div className="flex items-center border-b border-slate-100 dark:border-slate-800 px-3 bg-slate-50/70 dark:bg-slate-800/40">
-            <Search className="mr-2 h-3.5 w-3.5 shrink-0 text-slate-400" />
+          <div className="relative [&_[cmdk-input-wrapper]]:border-slate-100 dark:[&_[cmdk-input-wrapper]]:border-slate-800 [&_[cmdk-input-wrapper]]:px-3 [&_[cmdk-input-wrapper]]:bg-slate-50/70 dark:[&_[cmdk-input-wrapper]]:bg-slate-800/40">
             <CommandInput
               value={searchQuery}
               onValueChange={setSearchQuery}
               placeholder={searchPlaceholder}
-              className="h-9 w-full bg-transparent text-xs outline-none placeholder:text-slate-400 disabled:cursor-not-allowed disabled:opacity-50 border-0 focus:ring-0"
+              className="h-9 w-full bg-transparent text-xs outline-none placeholder:text-slate-400 disabled:cursor-not-allowed disabled:opacity-50 border-0 focus:ring-0 pr-7"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="text-slate-400 hover:text-slate-600 p-1"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 rounded-sm"
                 aria-label="Clear search"
               >
                 <X className="h-3 w-3" />
@@ -340,26 +346,31 @@ export function SearchableSelect({
                       e.stopPropagation();
                     }}
                     className={cn(
-                      'cursor-pointer rounded-lg px-2.5 py-1.5 text-xs flex items-center justify-between text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors',
+                      'cursor-pointer rounded-lg px-2.5 py-2 text-xs flex items-center justify-between text-slate-700 dark:text-slate-200 hover:bg-[#095c7b]/8 aria-selected:bg-[#095c7b]/8 aria-selected:text-[#1A3D33] data-[selected=true]:bg-[#095c7b]/8 data-[selected=true]:text-[#1A3D33] dark:hover:bg-slate-800 dark:aria-selected:bg-slate-800 transition-colors',
                       isSelected && 'bg-[#095c7b]/10 text-[#095c7b] dark:bg-[#095c7b]/20 dark:text-teal-300 font-semibold',
                       option.disabled && 'opacity-50 cursor-not-allowed'
                     )}
                   >
                     <div className="flex items-center gap-2 min-w-0 flex-1">
-                      <span className="truncate">
-                        {option.label && !isFranchiseeIdString(option.label)
-                          ? option.label
-                          : resolveFranchiseeDisplayName(option.value) || option.label}
-                      </span>
-                      {option.sublabel && (
-                        <span className="text-[10px] text-slate-400 font-mono shrink-0">
-                          ({option.sublabel})
+                      <div className="flex flex-col min-w-0 flex-1 gap-0.5">
+                        <span className="truncate leading-snug">
+                          {option.label && !isFranchiseeIdString(option.label)
+                            ? option.label
+                            : resolveFranchiseeDisplayName(option.value) || option.label}
                         </span>
-                      )}
+                        {option.sublabel && (
+                          <span className="truncate text-[11px] leading-tight text-slate-500 dark:text-slate-400 font-mono">
+                            {option.sublabel}
+                          </span>
+                        )}
+                      </div>
                       {option.badge && (
                         <Badge
                           variant="secondary"
-                          className="text-[9px] py-0 px-1 font-semibold shrink-0"
+                          className={cn(
+                            'text-[10px] py-0 px-1.5 font-semibold shrink-0 whitespace-nowrap',
+                            option.badgeClassName
+                          )}
                         >
                           {option.badge}
                         </Badge>

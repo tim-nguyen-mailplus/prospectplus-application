@@ -36,6 +36,7 @@ export async function scrapeMailPlusSurcharges(): Promise<ScrapeSurchargesResult
         'User-Agent': 'Mozilla/5.0 (compatible; MailPlus-CRM/1.0)',
       },
       next: { revalidate: 3600 },
+      signal: AbortSignal.timeout(4000),
     });
     if (response.ok) {
       html = await response.text();

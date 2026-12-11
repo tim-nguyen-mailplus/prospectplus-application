@@ -38,6 +38,7 @@ interface MultiSelectComboboxProps {
   maxRenderedOptions?: number;
   showBulkActions?: boolean;
   maxVisibleChips?: number;
+  contentClassName?: string;
 }
 
 function sortOptions(items: Option[]): Option[] {
@@ -79,6 +80,7 @@ export function MultiSelectCombobox({
   maxRenderedOptions,
   showBulkActions = false,
   maxVisibleChips = 6,
+  contentClassName,
 }: MultiSelectComboboxProps) {
   const [open, setOpen] = React.useState(false);
   const [searchQuery, setSearchQuery] = React.useState('');
@@ -190,7 +192,7 @@ export function MultiSelectCombobox({
                 )}
               </>
             ) : (
-              <span className="text-slate-400 dark:text-slate-500">{placeholder}</span>
+              <span className="text-slate-400 dark:text-slate-500 truncate whitespace-nowrap">{placeholder}</span>
             )}
           </div>
           <div className="flex items-center gap-1 ml-1 shrink-0">
@@ -214,7 +216,10 @@ export function MultiSelectCombobox({
         sideOffset={4}
         onWheel={(e) => e.stopPropagation()}
         onTouchMove={(e) => e.stopPropagation()}
-        className="w-[--radix-popover-trigger-width] min-w-[220px] max-w-[420px] p-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-[120] overflow-hidden"
+        className={cn(
+          'w-[max(var(--radix-popover-trigger-width),320px)] max-w-[440px] p-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl z-[120] overflow-hidden',
+          contentClassName
+        )}
       >
         <Command
           shouldFilter={!maxRenderedOptions}
@@ -291,25 +296,29 @@ export function MultiSelectCombobox({
                       e.stopPropagation();
                     }}
                     className={cn(
-                      'cursor-pointer rounded-lg px-2.5 py-1.5 text-xs flex items-center justify-between text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors',
-                      isChecked && 'bg-[#095c7b]/10 text-[#095c7b] dark:bg-[#095c7b]/20 dark:text-teal-300 font-semibold'
+                      'cursor-pointer rounded-lg px-2.5 py-2 text-xs flex items-center justify-between text-slate-700 dark:text-slate-200 hover:bg-[#095c7b]/8 aria-selected:bg-[#095c7b]/8 aria-selected:text-[#1A3D33] data-[selected=true]:bg-[#095c7b]/8 data-[selected=true]:text-[#1A3D33] dark:hover:bg-slate-800 dark:aria-selected:bg-slate-800 transition-colors',
+                      isChecked && 'bg-[#095c7b]/10 text-[#095c7b] dark:bg-[#095c7b]/20 dark:text-teal-300'
                     )}
                   >
-                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
                       <div
                         className={cn(
-                          'flex h-3.5 w-3.5 items-center justify-center rounded-sm border border-slate-300 shrink-0 transition-colors',
+                          'mt-0.5 flex h-4 w-4 items-center justify-center rounded border border-slate-300 shrink-0 transition-colors',
                           isChecked ? 'bg-[#095c7b] border-[#095c7b] text-white' : 'bg-white'
                         )}
                       >
-                        {isChecked && <Check className="h-2.5 w-2.5 stroke-[3]" />}
+                        {isChecked && <Check className="h-3 w-3 stroke-[3]" />}
                       </div>
-                      <span className="truncate">{option.label}</span>
-                      {option.sublabel && (
-                        <span className="text-[10px] text-slate-400 font-mono shrink-0">
-                          ({option.sublabel})
+                      <div className="flex flex-col min-w-0 flex-1 gap-0.5">
+                        <span className={cn('truncate text-xs leading-snug', isChecked ? 'font-semibold text-[#095c7b]' : 'font-medium text-slate-800 dark:text-slate-100')}>
+                          {option.label}
                         </span>
-                      )}
+                        {option.sublabel && (
+                          <span className="truncate text-[11px] leading-tight text-slate-500 dark:text-slate-400 font-mono">
+                            {option.sublabel}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </CommandItem>
                 );

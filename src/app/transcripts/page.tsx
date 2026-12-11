@@ -30,7 +30,7 @@ import { Button } from '@/components/ui/button'
 import { Phone, Calendar, Clock, FileText, DownloadCloud, Hash, X, Filter, SlidersHorizontal, User, Voicemail, Download } from 'lucide-react'
 import { invokeAiFlow } from '@/lib/ai-client';
 import { useToast } from '@/hooks/use-toast'
-import { getAllTranscripts } from '@/services/firebase'
+import { getAllTranscripts, getLeadsFromFirebase } from '@/services/firebase'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
@@ -145,7 +145,7 @@ export default function TranscriptsPage() {
 
   const fetchLeads = async () => {
       try {
-          const leads = await invokeAiFlow('getLeadsTool', { summary: true });
+          const leads = await getLeadsFromFirebase({ summary: true });
           setAllLeads(leads);
       } catch (error) {
           console.error("Failed to fetch leads:", error);

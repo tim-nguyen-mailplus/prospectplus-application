@@ -1,0 +1,244 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { adminApp } from '@/lib/firebase-admin';
+import { getFirestore } from 'firebase-admin/firestore';
+import {
+  TRIAL_SELECT_FIELDS,
+  SIGNED_STATUSES,
+  parseDateIso,
+  sanitizeString,
+  isExcludedNonTrialEntity,
+  classifySourceChannel,
+  categorizeEndReason,
+  fetchEndReasonsForRecords,
+  type TrialReportRecord,
+  type TrialStage,
+} from '@/lib/reporting/trial-reporting-utils';
+
+export const dynamic = 'force-dynamic';
+
+interface CacheEntry {
+  timestamp: number;
+  data: any;
+}
+
+const memoryCacheMap = new Map<string, CacheEntry>();
+const CACHE_TTL_MS = 3 * 60 * 1000;
+
+function isShipMateTrialCandidate(data: any): boolean {
+  if (isExcludedNonTrialEntity(data)) return false;
+
+  const status = sanitizeString(data.customerStatus || data.status).toLowerCase();
+  const campaign = sanitizeString(data.campaign || data.customerCampaign).toLowerCase();
+  const utmCampaign = sanitizeString(data.attribution?.utmCampaign).toLowerCase();
+  const pageUrl = sanitizeString(data.inboundPageUrl || data.pageUrl).toLowerCase();
+  const selectedService = sanitizeString(data.selectedServiceOption).toLowerCase();
+
+  // Exclude pure LocalMile trials
+  if (
+    status === 'localmile opportunity' ||
+    status === 'localmile pending' ||
+    status === 'trialing localmile' ||
+    status === 'localmile trial' ||
+    status === 'localmile trial stopped'
+  ) {
+    return false;
+  }
+
+  // 1. Explicit ShipMate Trial statuses
+  if (
+    status === 'trialing shipmate' ||
+    status === 'shipmate trial' ||
+    status === 'shipmate trial stopped' ||
+    (status === 'free trial' && (campaign.includes('shipmate') || selectedService.includes('shipmate')))
+  ) {
+    return true;
+  }
+
+  // 2. Explicit ShipMate Free Trial campaign / URL / service attribution
+  if (
+    (campaign.includes('shipmate') && (campaign.includes('trial') || status.includes('trial') || data.trialStartedAt)) ||
+    (utmCampaign.includes('shipmate') && utmCampaign.includes('trial')) ||
+    (pageUrl.includes('shipmate') && pageUrl.includes('trial')) ||
+    (selectedService.includes('shipmate') && (status.includes('trial') || Boolean(data.trialStartedAt)))
+  ) {
+    return true;
+  }
+
+  // 3. Explicit ShipMate trial job / stop markers when not a standard non-trial account
+  if (
+    (data.hasShipMateJob === true || (typeof data.shipMateJobCount === 'number' && data.shipMateJobCount > 0)) &&
+    (status.includes('trial') || Boolean(data.trialStartedAt) || Boolean(data.trialCancelledAt))
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+export async function GET(req: NextRequest) {
+  try {
+    const { searchParams } = new URL(req.url);
+    const forceRefresh = searchParams.get('refresh') === 'true';
+
+    const cached = memoryCacheMap.get('shipmate_trials_v1');
+    if (!forceRefresh && cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
+      return NextResponse.json(cached.data);
+    }
+
+    const db = getFirestore(adminApp);
+
+    const [leadsSnap, companiesSnap] = await Promise.all([
+      db.collection('leads').select(...TRIAL_SELECT_FIELDS).get(),
+      db.collection('companies').select(...TRIAL_SELECT_FIELDS).get(),
+    ]);
+
+    const recordMap = new Map<string, { id: string; data: any; isCompanyDoc: boolean }>();
+
+    for (const doc of leadsSnap.docs) {
+      const data = doc.data();
+      if (isShipMateTrialCandidate(data)) {
+        recordMap.set(doc.id, { id: doc.id, data, isCompanyDoc: false });
+      }
+    }
+
+    for (const doc of companiesSnap.docs) {
+      const data = doc.data();
+      if (isExcludedNonTrialEntity(data)) {
+        recordMap.delete(doc.id);
+        continue;
+      }
+      const existing = recordMap.get(doc.id);
+      if (existing || isShipMateTrialCandidate(data)) {
+        recordMap.set(doc.id, {
+          id: doc.id,
+          data: existing ? { ...existing.data, ...data } : data,
+          isCompanyDoc: true,
+        });
+      }
+    }
+
+    const endedTargets: { id: string; isCompanyDoc: boolean }[] = [];
+
+    const preliminaries = Array.from(recordMap.values()).map(({ id, data, isCompanyDoc }) => {
+      const status = sanitizeString(data.customerStatus || data.status || 'New');
+      const statusLower = status.toLowerCase();
+
+      const isSignedUp =
+        SIGNED_STATUSES.has(statusLower) ||
+        Boolean(data.signedUpAt) ||
+        Boolean(data.scfAcceptedAt) ||
+        Boolean(data.isConverted) ||
+        isCompanyDoc;
+
+      const shipMateJobs = typeof data.shipMateJobCount === 'number' ? data.shipMateJobCount : 0;
+      const hasStarted =
+        statusLower === 'trialing shipmate' ||
+        statusLower === 'shipmate trial' ||
+        data.hasShipMateJob === true ||
+        shipMateJobs > 0 ||
+        Boolean(data.trialStartedAt);
+
+      const hasEnded =
+        !isSignedUp &&
+        (statusLower === 'shipmate trial stopped' ||
+          statusLower === 'lost' ||
+          Boolean(data.trialCancelledAt));
+
+      if (hasEnded) {
+        endedTargets.push({ id, isCompanyDoc });
+      }
+
+      return { id, data, isCompanyDoc, status, isSignedUp, hasStarted, hasEnded, shipMateJobs };
+    });
+
+    const activityReasonMap = await fetchEndReasonsForRecords(db, endedTargets);
+
+    const records: TrialReportRecord[] = preliminaries.map(
+      ({ id, data, isCompanyDoc, status, isSignedUp, hasStarted, hasEnded, shipMateJobs }) => {
+        const { channel, detail } = classifySourceChannel(data);
+
+        let currentStage: TrialStage;
+        if (isSignedUp) {
+          currentStage = 'Signed Up';
+        } else if (hasEnded) {
+          currentStage = 'Ended / Stopped';
+        } else if (hasStarted) {
+          currentStage = 'Active Trial';
+        } else {
+          currentStage = 'Interested (Not Started)';
+        }
+
+        const explicitReason =
+          sanitizeString(data.trialStopReason) ||
+          sanitizeString(data.statusReason) ||
+          sanitizeString(data.cancellationReason) ||
+          sanitizeString(data.cancellationTheme) ||
+          activityReasonMap.get(id) ||
+          '';
+
+        const endReasonCategory = hasEnded ? categorizeEndReason(explicitReason, null) : '';
+        const endReason = hasEnded ? explicitReason || 'No reason logged' : '';
+
+        const assignee =
+          sanitizeString(data.accountManagerAssigned) ||
+          sanitizeString(data.customerSuccessAssigned) ||
+          sanitizeString(data.salesRepAssigned) ||
+          sanitizeString(data.fieldRepAssigned) ||
+          'Unassigned';
+
+        return {
+          id,
+          companyName: sanitizeString(data.companyName, 140) || 'Unnamed Company',
+          prospectPlusId: sanitizeString(data.prospectPlusId),
+          isCompanyDoc,
+          status,
+          currentStage,
+          isInterested: true,
+          hasStarted,
+          hasEnded,
+          isSignedUp,
+          sourceChannel: channel,
+          sourceDetail: detail,
+          franchisee: sanitizeString(data.franchiseeName || data.franchisee) || 'Unassigned',
+          franchiseeRaw: sanitizeString(data.franchisee),
+          assignee,
+          jobCount: shipMateJobs,
+          trialsRemaining: null,
+          dateLeadEntered:
+            parseDateIso(data.dateLeadEntered) ||
+            parseDateIso(data.createdAt) ||
+            parseDateIso(data.dateCreated),
+          trialStartedAt: parseDateIso(data.trialStartedAt),
+          trialEndedAt: parseDateIso(data.trialCancelledAt),
+          signedUpAt:
+            parseDateIso(data.signedUpAt) ||
+            parseDateIso(data.scfAcceptedAt) ||
+            parseDateIso(data.convertedAt),
+          endReason,
+          endReasonCategory,
+          state: sanitizeString(data.state),
+          city: sanitizeString(data.city),
+        };
+      }
+    );
+
+    const payload = {
+      records,
+      generatedAt: new Date().toISOString(),
+      totalRecords: records.length,
+    };
+
+    memoryCacheMap.set('shipmate_trials_v1', {
+      timestamp: Date.now(),
+      data: payload,
+    });
+
+    return NextResponse.json(payload);
+  } catch (error: any) {
+    console.error('[shipmate-trials reporting API] Error:', error);
+    return NextResponse.json(
+      { error: error.message || 'Failed to load ShipMate Free Trial reporting data' },
+      { status: 500 }
+    );
+  }
+}

@@ -1,7 +1,5 @@
-"use client"
-
-import LifecycleDashboard from "@/components/admin/lifecycle-dashboard";
+import { redirect } from 'next/navigation';
 
 export default function AdminLifecycleDashboardPage() {
-  return <LifecycleDashboard />;
+  redirect('/localmile-trial-reporting');
 }

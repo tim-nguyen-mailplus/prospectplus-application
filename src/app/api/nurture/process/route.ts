@@ -4,6 +4,8 @@ import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
 import { sendSms, sendBulkSms } from '@/services/sms-service';
 import { replaceTemplatePlaceholders, extractUserMobile } from '@/lib/template-replacer';
+import { getTelephonySettingsServer } from '@/services/telephony-server';
+import { getRepresentativePhoneNumber } from '@/lib/telephony';
 import { getCurrentFuelSurchargeRate } from '@/lib/fuel-surcharge-history-server';
 import { requireCronOrAdmin } from '@/lib/api-auth';
 import { isMultiSiteBucket } from '@/lib/constants';
@@ -458,11 +460,12 @@ export async function POST(request: Request) {
                 }
 
                 if (matchedUser) {
+                  const activeProvider = (await getTelephonySettingsServer()).activeProvider;
                   amName = `${matchedUser.firstName || ''} ${matchedUser.lastName || ''}`.trim() || matchedUser.displayName || matchedUser.name || amNameTrimmed;
-                  amMobile = matchedUser.mobileNumber || matchedUser.mobile || matchedUser.phoneNumber || matchedUser.phone || matchedUser.aircallPhoneNumber || amMobile;
+                  amMobile = getRepresentativePhoneNumber(matchedUser, activeProvider) || matchedUser.mobileNumber || matchedUser.mobile || matchedUser.phoneNumber || matchedUser.phone || amMobile;
                   amCalendly = matchedUser.calendlyLink || amCalendly;
                   amEmail = matchedUser.email || amEmail;
-                  amPhone = matchedUser.phoneNumber || matchedUser.phone || amMobile;
+                  amPhone = getRepresentativePhoneNumber(matchedUser, activeProvider) || matchedUser.phoneNumber || matchedUser.phone || amMobile;
                 }
               } catch (amErr) {
                 console.error('Error resolving AM details for nurture action:', amErr);

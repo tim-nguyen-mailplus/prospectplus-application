@@ -359,25 +359,25 @@ export function InvoiceRateChangesClient() {
     switch (status) {
       case 'verified_company_updated':
         return (
-          <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-50">
+          <Badge className="whitespace-nowrap bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-50">
             Verified
           </Badge>
         );
       case 'franchisee_queried':
         return (
-          <Badge className="bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-50">
+          <Badge className="whitespace-nowrap bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-50">
             Franchisee Queried
           </Badge>
         );
       case 'reverted_to_old_rate':
         return (
-          <Badge className="bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-50">
+          <Badge className="whitespace-nowrap bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-50">
             Reverted to Old Rate
           </Badge>
         );
       default:
         return (
-          <Badge className="bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-50">
+          <Badge className="whitespace-nowrap bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-50">
             Pending Review
           </Badge>
         );
@@ -594,197 +594,284 @@ export function InvoiceRateChangesClient() {
 
       {/* Rate Changes Audit Table */}
       <Card className="bg-white border-slate-200/80 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <Table>
-            <TableHeader className="bg-slate-50/90">
+        <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2 bg-white">
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-semibold text-slate-900">Rate Change Audit Log</h2>
+            {!loading && (
+              <Badge
+                variant="secondary"
+                className="bg-slate-100 text-slate-700 font-mono text-[11px] px-2 py-0.5 tabular-nums"
+              >
+                {records.length} {records.length === 1 ? 'record' : 'records'}
+              </Badge>
+            )}
+          </div>
+          {hasActiveFilters && !loading && (
+            <span className="text-xs text-slate-500">Filtered view</span>
+          )}
+        </div>
+        <Table>
+          <TableHeader className="bg-slate-50/90">
+            <TableRow>
+              <TableHead className="px-3 h-10 text-xs font-semibold text-slate-700 whitespace-nowrap">
+                Date &amp; User
+              </TableHead>
+              <TableHead className="px-3 h-10 text-xs font-semibold text-slate-700 min-w-[170px]">
+                Company
+              </TableHead>
+              <TableHead className="px-3 h-10 text-xs font-semibold text-slate-700 min-w-[120px]">
+                Franchisee
+              </TableHead>
+              <TableHead className="px-3 h-10 text-xs font-semibold text-slate-700 whitespace-nowrap">
+                Invoice #
+              </TableHead>
+              <TableHead className="px-3 h-10 text-xs font-semibold text-slate-700 min-w-[130px]">
+                Item
+              </TableHead>
+              <TableHead className="px-3 h-10 text-xs font-semibold text-slate-700 text-right whitespace-nowrap">
+                Old → New Rate
+              </TableHead>
+              <TableHead className="px-3 h-10 text-xs font-semibold text-slate-700 whitespace-nowrap">
+                Live Company Rate
+              </TableHead>
+              <TableHead className="px-3 h-10 text-xs font-semibold text-slate-700 whitespace-nowrap">
+                Scope
+              </TableHead>
+              <TableHead className="px-3 h-10 text-xs font-semibold text-slate-700 whitespace-nowrap">
+                Status
+              </TableHead>
+              <TableHead className="px-3 h-10 text-xs font-semibold text-slate-700 text-right whitespace-nowrap">
+                Actions
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {loading ? (
               <TableRow>
-                <TableHead className="text-xs font-semibold text-slate-700">Date &amp; User</TableHead>
-                <TableHead className="text-xs font-semibold text-slate-700">Company</TableHead>
-                <TableHead className="text-xs font-semibold text-slate-700">Franchisee</TableHead>
-                <TableHead className="text-xs font-semibold text-slate-700">Invoice #</TableHead>
-                <TableHead className="text-xs font-semibold text-slate-700">Item</TableHead>
-                <TableHead className="text-xs font-semibold text-slate-700 text-right">Old → New Rate</TableHead>
-                <TableHead className="text-xs font-semibold text-slate-700">Live Company Rate</TableHead>
-                <TableHead className="text-xs font-semibold text-slate-700">Scope</TableHead>
-                <TableHead className="text-xs font-semibold text-slate-700">Status</TableHead>
-                <TableHead className="text-xs font-semibold text-slate-700 text-right">Actions</TableHead>
+                <TableCell colSpan={10} className="h-36 text-center text-sm text-slate-500">
+                  <div className="inline-flex items-center gap-2">
+                    <Loader2 className="h-4 w-4 animate-spin text-[#095c7b]" />
+                    Loading rate change audit records...
+                  </div>
+                </TableCell>
               </TableRow>
-            </TableHeader>
-            <TableBody>
-              {loading ? (
-                <TableRow>
-                  <TableCell colSpan={10} className="h-36 text-center text-sm text-slate-500">
-                    <div className="inline-flex items-center gap-2">
-                      <Loader2 className="h-4 w-4 animate-spin text-[#095c7b]" />
-                      Loading rate change audit records...
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ) : records.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={10} className="h-36 text-center text-sm text-slate-500">
-                    No invoice rate changes match the current filters.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                records.map((rec) => {
-                  const isBusy = submittingActionId === rec.id;
-                  const formattedDate = rec.changedAt
-                    ? new Date(rec.changedAt).toLocaleString('en-AU', {
-                      day: '2-digit',
-                      month: 'short',
-                      year: 'numeric',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })
-                    : '—';
+            ) : records.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={10} className="h-36 text-center text-sm text-slate-500">
+                  No invoice rate changes match the current filters.
+                </TableCell>
+              </TableRow>
+            ) : (
+              records.map((rec) => {
+                const isBusy = submittingActionId === rec.id;
+                const changedDate = rec.changedAt ? new Date(rec.changedAt) : null;
+                const formattedDatePart = changedDate
+                  ? changedDate.toLocaleDateString('en-AU', {
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                  })
+                  : '—';
+                const formattedTimePart = changedDate
+                  ? changedDate.toLocaleTimeString('en-AU', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })
+                  : '';
+                const prevRate = Number(rec.previousRate || 0);
+                const nextRate = Number(rec.newRate || 0);
+                const rateDiff = nextRate - prevRate;
+                const latestCheck =
+                  rec.franchiseeChecks && rec.franchiseeChecks.length > 0
+                    ? rec.franchiseeChecks[rec.franchiseeChecks.length - 1]
+                    : null;
 
-                  return (
-                    <TableRow key={rec.id} className="hover:bg-slate-50/70">
-                      <TableCell className="text-xs align-top">
-                        <div className="font-medium text-slate-900">{formattedDate}</div>
-                        <div className="text-slate-500 mt-0.5">{rec.changedBy}</div>
-                        <Badge
-                          variant="outline"
-                          className="mt-1 text-[10px] px-1.5 py-0 border-slate-200 text-slate-600"
-                        >
-                          {rec.mode === 'create' ? 'Created' : 'Edited'}
-                        </Badge>
-                      </TableCell>
+                return (
+                  <TableRow key={rec.id} className="hover:bg-slate-50/70">
+                    <TableCell className="px-3 py-3 text-xs align-top min-w-[130px]">
+                      <div className="font-medium text-slate-900 whitespace-nowrap tabular-nums">
+                        {formattedDatePart}
+                      </div>
+                      {formattedTimePart && (
+                        <div className="text-[11px] text-slate-500 whitespace-nowrap tabular-nums">
+                          {formattedTimePart}
+                        </div>
+                      )}
+                      <div className="text-slate-600 mt-1 break-words leading-snug">
+                        {rec.changedBy}
+                      </div>
+                      <Badge
+                        variant="outline"
+                        className="mt-1.5 text-[10px] px-1.5 py-0 border-slate-200 text-slate-600 whitespace-nowrap"
+                      >
+                        {rec.mode === 'create' ? 'Created' : 'Edited'}
+                      </Badge>
+                    </TableCell>
 
-                      <TableCell className="text-xs align-top max-w-[200px]">
-                        <Link
-                          href={`/companies/${encodeURIComponent(rec.companyId)}`}
-                          className="font-semibold text-[#095c7b] hover:underline inline-flex items-center gap-1"
-                        >
-                          <span className="truncate">{rec.companyName}</span>
-                          <ExternalLink className="h-3 w-3 shrink-0" />
-                        </Link>
-                      </TableCell>
+                    <TableCell className="px-3 py-3 text-xs align-top min-w-[170px] max-w-[230px]">
+                      <Link
+                        href={`/companies/${encodeURIComponent(rec.companyId)}`}
+                        className="font-semibold text-[#095c7b] hover:underline inline-flex items-start gap-1 max-w-full whitespace-normal break-words leading-snug"
+                      >
+                        <span className="break-words">{rec.companyName}</span>
+                        <ExternalLink className="h-3 w-3 shrink-0 mt-0.5" />
+                      </Link>
+                    </TableCell>
 
-                      <TableCell className="text-xs text-slate-700 align-top">
-                        {rec.franchiseeName || '—'}
-                      </TableCell>
+                    <TableCell className="px-3 py-3 text-xs text-slate-700 align-top min-w-[120px] max-w-[170px] whitespace-normal break-words leading-snug">
+                      {rec.franchiseeName || '—'}
+                    </TableCell>
 
-                      <TableCell className="text-xs align-top font-mono">
-                        <Link
-                          href={`/companies/${encodeURIComponent(rec.companyId)}/invoices/${encodeURIComponent(rec.invoiceId)}`}
-                          className="font-semibold text-[#095c7b] hover:underline inline-flex items-center gap-1"
-                        >
-                          #{rec.invoiceDocumentId || rec.invoiceId}
-                          <ExternalLink className="h-3 w-3 shrink-0" />
-                        </Link>
-                      </TableCell>
+                    <TableCell className="px-3 py-3 text-xs align-top font-mono whitespace-nowrap">
+                      <Link
+                        href={`/companies/${encodeURIComponent(rec.companyId)}/invoices/${encodeURIComponent(rec.invoiceId)}`}
+                        className="font-semibold text-[#095c7b] hover:underline inline-flex items-center gap-1"
+                      >
+                        #{rec.invoiceDocumentId || rec.invoiceId}
+                        <ExternalLink className="h-3 w-3 shrink-0" />
+                      </Link>
+                    </TableCell>
 
-                      <TableCell className="text-xs font-medium text-slate-800 align-top">
-                        {rec.itemName}
-                      </TableCell>
+                    <TableCell className="px-3 py-3 text-xs font-medium text-slate-800 align-top min-w-[130px] max-w-[190px] whitespace-normal break-words leading-snug">
+                      {rec.itemName}
+                    </TableCell>
 
-                      <TableCell className="text-xs text-right font-mono align-top whitespace-nowrap">
-                        <span className="text-slate-500">${Number(rec.previousRate).toFixed(2)}</span>
+                    <TableCell className="px-3 py-3 text-xs text-right font-mono align-top whitespace-nowrap tabular-nums">
+                      <div>
+                        <span className="text-slate-500">${prevRate.toFixed(2)}</span>
                         <span className="mx-1.5 text-slate-400">→</span>
                         <span className="font-bold text-[#095c7b]">
-                          ${Number(rec.newRate).toFixed(2)}
+                          ${nextRate.toFixed(2)}
                         </span>
-                      </TableCell>
+                      </div>
+                      {rateDiff !== 0 && (
+                        <div
+                          className={`text-[11px] mt-0.5 font-medium ${
+                            rateDiff > 0 ? 'text-emerald-700' : 'text-rose-600'
+                          }`}
+                        >
+                          {rateDiff > 0 ? '+' : '-'}${Math.abs(rateDiff).toFixed(2)}
+                        </div>
+                      )}
+                    </TableCell>
 
-                      <TableCell className="text-xs align-top">
-                        {rec.liveCompanyRate === null ? (
-                          <span className="text-slate-400">Not on company</span>
-                        ) : (
-                          <div className="space-y-1">
-                            <span className="font-mono font-semibold text-slate-800">
-                              ${rec.liveCompanyRate.toFixed(2)}
-                            </span>
-                            <div>
-                              {rec.companyRateMatchesNew ? (
-                                <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px] hover:bg-emerald-50">
-                                  Matches New
-                                </Badge>
-                              ) : rec.companyRateMatchesOld ? (
-                                <Badge className="bg-slate-100 text-slate-700 border-slate-200 text-[10px] hover:bg-slate-100">
-                                  At Old Rate
-                                </Badge>
-                              ) : (
-                                <Badge className="bg-amber-50 text-amber-800 border-amber-200 text-[10px] hover:bg-amber-50">
-                                  Differs
-                                </Badge>
-                              )}
-                            </div>
+                    <TableCell className="px-3 py-3 text-xs align-top whitespace-nowrap">
+                      {rec.liveCompanyRate === null ? (
+                        <span className="text-slate-400">Not on company</span>
+                      ) : (
+                        <div className="space-y-1">
+                          <span className="font-mono font-semibold text-slate-800 tabular-nums">
+                            ${rec.liveCompanyRate.toFixed(2)}
+                          </span>
+                          <div>
+                            {rec.companyRateMatchesNew ? (
+                              <Badge className="whitespace-nowrap bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px] hover:bg-emerald-50">
+                                Matches New
+                              </Badge>
+                            ) : rec.companyRateMatchesOld ? (
+                              <Badge className="whitespace-nowrap bg-slate-100 text-slate-700 border-slate-200 text-[10px] hover:bg-slate-100">
+                                At Old Rate
+                              </Badge>
+                            ) : (
+                              <Badge className="whitespace-nowrap bg-amber-50 text-amber-800 border-amber-200 text-[10px] hover:bg-amber-50">
+                                Differs
+                              </Badge>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </TableCell>
+
+                    <TableCell className="px-3 py-3 text-xs align-top whitespace-nowrap">
+                      {rec.updateRateMovingForward ? (
+                        <Badge className="whitespace-nowrap bg-sky-50 text-sky-800 border-sky-200 hover:bg-sky-50">
+                          Moving Forward
+                        </Badge>
+                      ) : (
+                        <Badge className="whitespace-nowrap bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-50">
+                          1-Off Only
+                        </Badge>
+                      )}
+                    </TableCell>
+
+                    <TableCell className="px-3 py-3 text-xs align-top min-w-[130px]">
+                      <div className="space-y-1">
+                        {renderStatusBadge(rec.status)}
+                        {rec.status === 'verified_company_updated' && rec.verifiedBy && (
+                          <div className="text-[11px] text-slate-500 leading-tight">
+                            by {rec.verifiedBy}
                           </div>
                         )}
-                      </TableCell>
-
-                      <TableCell className="text-xs align-top">
-                        {rec.updateRateMovingForward ? (
-                          <Badge className="bg-sky-50 text-sky-800 border-sky-200 hover:bg-sky-50">
-                            Moving Forward
-                          </Badge>
-                        ) : (
-                          <Badge className="bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-50">
-                            1-Off Only
-                          </Badge>
+                        {rec.status === 'reverted_to_old_rate' && rec.revertedBy && (
+                          <div className="text-[11px] text-slate-500 leading-tight">
+                            by {rec.revertedBy}
+                            {rec.revertReason ? ` — "${rec.revertReason}"` : ''}
+                          </div>
                         )}
-                      </TableCell>
+                        {rec.status === 'franchisee_queried' && latestCheck && (
+                          <div className="text-[11px] text-slate-500 leading-tight">
+                            by {latestCheck.checkedBy}
+                            {rec.franchiseeChecks && rec.franchiseeChecks.length > 1
+                              ? ` (${rec.franchiseeChecks.length})`
+                              : ''}
+                          </div>
+                        )}
+                      </div>
+                    </TableCell>
 
-                      <TableCell className="text-xs align-top">
-                        {renderStatusBadge(rec.status)}
-                      </TableCell>
-
-                      <TableCell className="text-xs text-right align-top">
-                        <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                          {rec.status !== 'verified_company_updated' &&
-                            rec.status !== 'reverted_to_old_rate' && (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                disabled={isBusy}
-                                onClick={() => void handleVerifyCompanyRate(rec)}
-                                className="h-7 px-2 text-xs bg-white border-emerald-200 text-emerald-700 hover:bg-emerald-50"
-                                title="Verify company-level rate"
-                              >
-                                <UserCheck className="h-3.5 w-3.5 mr-1" />
-                                Verify
-                              </Button>
-                            )}
-
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={isBusy}
-                            onClick={() => openCheckFranchiseeDialog(rec)}
-                            className="h-7 px-2 text-xs bg-white border-sky-200 text-sky-700 hover:bg-sky-50"
-                            title="Check with Franchisee"
-                          >
-                            <MessageSquare className="h-3.5 w-3.5 mr-1" />
-                            Franchisee
-                          </Button>
-
-                          {rec.status !== 'reverted_to_old_rate' && (
+                    <TableCell className="px-3 py-3 text-xs text-right align-top whitespace-nowrap">
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        {rec.status !== 'verified_company_updated' &&
+                          rec.status !== 'reverted_to_old_rate' && (
                             <Button
                               type="button"
                               size="sm"
                               variant="outline"
                               disabled={isBusy}
-                              onClick={() => openRevertDialog(rec)}
-                              className="h-7 px-2 text-xs bg-white border-rose-200 text-rose-700 hover:bg-rose-50"
-                              title="Revert company rate back to old rate moving forward"
+                              onClick={() => void handleVerifyCompanyRate(rec)}
+                              className="h-7 px-2 text-xs bg-white border-emerald-200 text-emerald-700 hover:bg-emerald-50"
+                              title="Verify company-level rate"
                             >
-                              <RotateCcw className="h-3.5 w-3.5 mr-1" />
-                              Revert
+                              <UserCheck className="h-3.5 w-3.5 mr-1" />
+                              Verify
                             </Button>
                           )}
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })
-              )}
-            </TableBody>
-          </Table>
-        </div>
+
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={isBusy}
+                          onClick={() => openCheckFranchiseeDialog(rec)}
+                          className="h-7 px-2 text-xs bg-white border-sky-200 text-sky-700 hover:bg-sky-50"
+                          title="Check with Franchisee"
+                        >
+                          <MessageSquare className="h-3.5 w-3.5 mr-1" />
+                          Franchisee
+                        </Button>
+
+                        {rec.status !== 'reverted_to_old_rate' && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={isBusy}
+                            onClick={() => openRevertDialog(rec)}
+                            className="h-7 px-2 text-xs bg-white border-rose-200 text-rose-700 hover:bg-rose-50"
+                            title="Revert company rate back to old rate moving forward"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5 mr-1" />
+                            Revert
+                          </Button>
+                        )}
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                );
+              })
+            )}
+          </TableBody>
+        </Table>
       </Card>
 
       {/* Check with Franchisee Dialog */}

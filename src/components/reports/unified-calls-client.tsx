@@ -990,7 +990,7 @@ export default function UnifiedCallsClient({
 
         {/* Staged Filter Bar */}
         <section className={cn(CARD_CLASS, 'p-4 sm:p-5')} aria-label="Call report filters">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3.5 items-end">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-end">
             {/* Date Preset */}
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
@@ -1095,30 +1095,36 @@ export default function UnifiedCallsClient({
               />
             </div>
 
-            {/* Provider & Status */}
+            {/* Provider */}
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                 <SlidersHorizontal className="h-3.5 w-3.5 text-[#095c7b]" />
-                Provider & Outcome
+                Provider
               </label>
-              <div className="grid grid-cols-2 gap-1.5">
-                <SearchableSelect
-                  value={draftFilters.provider}
-                  onValueChange={(val) => updateDraftFilter('provider', val as 'all' | 'aircall' | 'dialpad' | 'telcode')}
-                  options={PROVIDER_OPTIONS}
-                  sortAlphabetically={false}
-                  placeholder="Provider"
-                />
-                <SearchableSelect
-                  value={draftFilters.callStatus}
-                  onValueChange={(val) =>
-                    updateDraftFilter('callStatus', val as 'all' | 'answered' | 'missed' | 'unaddressed')
-                  }
-                  options={STATUS_OPTIONS}
-                  sortAlphabetically={false}
-                  placeholder="Outcome"
-                />
-              </div>
+              <SearchableSelect
+                value={draftFilters.provider}
+                onValueChange={(val) => updateDraftFilter('provider', val as 'all' | 'aircall' | 'dialpad' | 'telcode')}
+                options={PROVIDER_OPTIONS}
+                sortAlphabetically={false}
+                placeholder="All Providers"
+              />
+            </div>
+
+            {/* Call Outcome */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <CheckCircle2 className="h-3.5 w-3.5 text-[#095c7b]" />
+                Call Outcome
+              </label>
+              <SearchableSelect
+                value={draftFilters.callStatus}
+                onValueChange={(val) =>
+                  updateDraftFilter('callStatus', val as 'all' | 'answered' | 'missed' | 'unaddressed')
+                }
+                options={STATUS_OPTIONS}
+                sortAlphabetically={false}
+                placeholder="All Outcomes"
+              />
             </div>
 
             {/* Search & Apply */}

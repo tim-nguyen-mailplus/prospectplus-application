@@ -128,6 +128,9 @@ function isPlaceholderName(name?: string): boolean {
 	return SYSTEM_PLACEHOLDERS.includes(name.trim().toLowerCase());
 }
 
+import { getTelephonySettingsServer } from '@/services/telephony-server';
+import { getRepresentativePhoneNumber } from '@/lib/telephony';
+
 async function resolveAccountManagerDetails(
 	accountManagerName?: string,
 	userName?: string,
@@ -136,6 +139,8 @@ async function resolveAccountManagerDetails(
 ): Promise<{ outboundCallerName: string; aircallNumber: string }> {
 	let outboundCallerName = 'MailPlus Account Manager';
 	let aircallNumber = '1300 65 65 95';
+	const telephonySettings = await getTelephonySettingsServer();
+	const activeProvider = telephonySettings.activeProvider;
 
 	let targetAmName = !isPlaceholderName(accountManagerName) ? accountManagerName : undefined;
 
@@ -173,7 +178,7 @@ async function resolveAccountManagerDetails(
 			if (docById.exists && docById.data()) {
 				const userData = docById.data()!;
 				outboundCallerName = `${userData.firstName || ''} ${userData.lastName || ''}`.trim() || userData.displayName || userData.name || amNameTrimmed;
-				aircallNumber = userData.aircallPhoneNumber || userData.phoneNumber || userData.mobileNumber || userData.mobile || userData.phone || aircallNumber;
+				aircallNumber = getRepresentativePhoneNumber(userData, activeProvider) || userData.mobile || userData.phone || aircallNumber;
 				return { outboundCallerName, aircallNumber };
 			}
 
@@ -192,7 +197,7 @@ async function resolveAccountManagerDetails(
 			if (matchedUserDoc) {
 				const userData = matchedUserDoc.data();
 				outboundCallerName = `${userData.firstName || ''} ${userData.lastName || ''}`.trim() || userData.displayName || userData.name || amNameTrimmed;
-				aircallNumber = userData.aircallPhoneNumber || userData.phoneNumber || userData.mobileNumber || userData.mobile || userData.phone || aircallNumber;
+				aircallNumber = getRepresentativePhoneNumber(userData, activeProvider) || userData.mobile || userData.phone || aircallNumber;
 				return { outboundCallerName, aircallNumber };
 			}
 		}
@@ -203,7 +208,7 @@ async function resolveAccountManagerDetails(
 			if (!usersSnap.empty) {
 				const userData = usersSnap.docs[0].data();
 				outboundCallerName = `${userData.firstName || ''} ${userData.lastName || ''}`.trim() || userData.displayName || userData.name || 'MailPlus Account Manager';
-				aircallNumber = userData.aircallPhoneNumber || userData.phoneNumber || userData.mobileNumber || userData.mobile || userData.phone || aircallNumber;
+				aircallNumber = getRepresentativePhoneNumber(userData, activeProvider) || userData.mobile || userData.phone || aircallNumber;
 				return { outboundCallerName, aircallNumber };
 			}
 		}

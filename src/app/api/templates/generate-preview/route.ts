@@ -2,8 +2,10 @@ import { NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
-import { replaceTemplatePlaceholders, extractUserMobile, extractUserName, extractUserAircallNumber } from '@/lib/template-replacer';
+import { replaceTemplatePlaceholders, extractUserMobile, extractUserName, extractUserAircallNumber, formatMobileForDisplay } from '@/lib/template-replacer';
 import { getCurrentFuelSurchargeRate } from '@/lib/fuel-surcharge-history-server';
+import { getTelephonySettingsServer } from '@/services/telephony-server';
+import { getRepresentativePhoneNumber } from '@/lib/telephony';
 
 const db = getFirestore(adminApp);
 
@@ -23,6 +25,9 @@ export async function POST(request: Request) {
         templateSubject = templateData?.subject || templateSubject;
       }
     }
+
+    const telephonySettings = await getTelephonySettingsServer();
+    const activeProvider = telephonySettings.activeProvider;
 
     // 1. Default fallback values
     let contactName = 'Valued Customer';
@@ -115,7 +120,11 @@ export async function POST(request: Request) {
           });
           if (matchedUser) {
             const data = matchedUser.data() || {};
-            accountManagerMobile = data.mobileNumber || data.mobile || data.phoneNumber || data.phone || data.aircallPhoneNumber || accountManagerMobile;
+            accountManagerMobile =
+              formatMobileForDisplay(getRepresentativePhoneNumber(data, activeProvider)) ||
+              data.mobileNumber ||
+              data.mobile ||
+              accountManagerMobile;
           }
         }
 
@@ -180,7 +189,7 @@ export async function POST(request: Request) {
       },
       currentUser: {
         name: extractUserName(currentUserProfile),
-        aircallNumber: extractUserAircallNumber(currentUserProfile)
+        aircallNumber: extractUserAircallNumber(currentUserProfile, activeProvider)
       },
       fuelSurchargeRate: currentFuelSurchargeRate,
       salesRep: salesRepName,

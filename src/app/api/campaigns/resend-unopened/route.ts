@@ -5,6 +5,8 @@ import { sendPhysicalEmail, wrapLinksWithTracking } from '@/lib/email-dispatcher
 import { logEmailServer } from '@/services/firebase-server';
 import { encryptLeadId } from '@/lib/localmile-security';
 import { replaceTemplatePlaceholders, extractUserName, extractUserAircallNumber } from '@/lib/template-replacer';
+import { getTelephonySettingsServer } from '@/services/telephony-server';
+import { getRepresentativePhoneNumber } from '@/lib/telephony';
 import { getCurrentFuelSurchargeRate } from '@/lib/fuel-surcharge-history-server';
 import { generateFranchiseeProfileToken } from '@/lib/franchisee-token';
 import { getFranchiseeLeaveLinks, tokenizeLeaveRegisterLinksInHtml } from '@/lib/franchisee-leave-links';
@@ -428,7 +430,8 @@ export async function POST(request: Request) {
       if (amMobile === undefined) {
         if (amName) {
           const matchedUser = userMap.get(amName.trim().toLowerCase());
-          amMobile = matchedUser?.mobileNumber || matchedUser?.mobile || matchedUser?.phoneNumber || matchedUser?.aircallPhoneNumber || '';
+          const activeProvider = (await getTelephonySettingsServer()).activeProvider;
+          amMobile = (matchedUser ? getRepresentativePhoneNumber(matchedUser, activeProvider) : '') || matchedUser?.mobileNumber || matchedUser?.mobile || matchedUser?.phoneNumber || '';
         } else {
           amMobile = '';
         }
@@ -480,7 +483,7 @@ export async function POST(request: Request) {
         },
         currentUser: {
           name: extractUserName(currentUserProfile),
-          aircallNumber: extractUserAircallNumber(currentUserProfile)
+          aircallNumber: extractUserAircallNumber(currentUserProfile, (await getTelephonySettingsServer()).activeProvider)
         },
         fuelSurchargeRate: currentFuelSurchargeRate,
         salesRep: salesRepAssigned,

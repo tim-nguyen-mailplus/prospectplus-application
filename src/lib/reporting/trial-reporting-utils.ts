@@ -1,0 +1,410 @@
+import type { Firestore } from 'firebase-admin/firestore';
+
+export type TrialStage =
+  | 'Signed Up'
+  | 'Active Trial'
+  | 'Ended / Stopped'
+  | 'Interested (Not Started)';
+
+export type SourceChannel = 'Website' | 'Outbound' | 'Other';
+
+export interface TrialReportRecord {
+  id: string;
+  companyName: string;
+  prospectPlusId: string;
+  isCompanyDoc: boolean;
+  status: string;
+  currentStage: TrialStage;
+  isInterested: boolean;
+  hasStarted: boolean;
+  hasEnded: boolean;
+  isSignedUp: boolean;
+  sourceChannel: SourceChannel;
+  sourceDetail: string;
+  franchisee: string;
+  franchiseeRaw: string;
+  assignee: string;
+  jobCount: number;
+  trialsRemaining: number | null;
+  dateLeadEntered: string | null;
+  trialStartedAt: string | null;
+  trialEndedAt: string | null;
+  signedUpAt: string | null;
+  endReason: string;
+  endReasonCategory: string;
+  state: string;
+  city: string;
+}
+
+export const SIGNED_STATUSES = new Set([
+  'won',
+  'signed',
+  'won localmile',
+  'localmile customer',
+  'won shipmate',
+  'shipmate customer',
+  'signed up',
+  'active customer',
+  'customer',
+]);
+
+export const TRIAL_SELECT_FIELDS = [
+  'companyName',
+  'prospectPlusId',
+  'entityId',
+  'customerEntityId',
+  'internalid',
+  'status',
+  'customerStatus',
+  'statusReason',
+  'cancellationReason',
+  'cancellationTheme',
+  'cancellationCategory',
+  'trialStopReason',
+  'bucket',
+  'originalBucket',
+  'wasOutbound',
+  'fieldSales',
+  'dialerAssigned',
+  'salesRepAssigned',
+  'accountManagerAssigned',
+  'fieldRepAssigned',
+  'customerSuccessAssigned',
+  'franchisee',
+  'franchiseeName',
+  'dateLeadEntered',
+  'createdAt',
+  'dateCreated',
+  'trialStartedAt',
+  'firstJobCreatedAt',
+  'lastLocalMileJobCreatedAt',
+  'trialCancelledAt',
+  'signedUpAt',
+  'scfAcceptedAt',
+  'quoteSentAt',
+  'localMileRegistrationSentAt',
+  'localMileTnCAcceptedAt',
+  'localMileTermsAccepted',
+  'localMileTermsAcceptedAt',
+  'localMileTrialsRemaining',
+  'localMileTrialStopped',
+  'localMileTrialCancelled',
+  'localmileTrialInternalID',
+  'hasCreatedJob',
+  'jobCount',
+  'hasShipMateJob',
+  'shipMateJobCount',
+  'selectedServiceOption',
+  'isFiveFreeCollections',
+  'leadType',
+  'campaign',
+  'customerCampaign',
+  'customerSource',
+  'leadSource',
+  'source',
+  'marketingChannel',
+  'inboundPageUrl',
+  'pageUrl',
+  'attribution',
+  'inboundDetails',
+  'isConverted',
+  'convertedAt',
+  'state',
+  'city',
+  'zip',
+  'activeJourneys',
+  'lpoLeadId',
+  'lpo_lead_id',
+  'isLpoLead',
+  'lpoPlusOpportunity',
+  'lpoPlusStatus',
+  'specialCustomerType',
+  'accountType',
+];
+
+export function parseDateIso(val: any): string | null {
+  if (!val) return null;
+  if (val instanceof Date) return isNaN(val.getTime()) ? null : val.toISOString();
+  if (typeof val === 'object' && typeof val.toDate === 'function') {
+    const d = val.toDate();
+    return isNaN(d.getTime()) ? null : d.toISOString();
+  }
+  if (typeof val === 'object' && '_seconds' in val) {
+    const d = new Date(val._seconds * 1000 + (val._nanoseconds || 0) / 1000000);
+    return isNaN(d.getTime()) ? null : d.toISOString();
+  }
+  if (typeof val === 'number') {
+    const d = new Date(val);
+    return isNaN(d.getTime()) ? null : d.toISOString();
+  }
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (!trimmed) return null;
+    const d = new Date(trimmed);
+    return isNaN(d.getTime()) ? null : d.toISOString();
+  }
+  return null;
+}
+
+export function sanitizeString(val: any, maxLength = 300): string {
+  if (val === null || val === undefined) return '';
+  let str = typeof val === 'string' ? val : String(val);
+  str = str.replace(/[\t\r\v\f]/g, ' ').replace(/\n+/g, ' ').trim();
+  if (maxLength && str.length > maxLength) {
+    str = str.slice(0, maxLength);
+  }
+  return str;
+}
+
+/**
+ * Excludes test accounts, LPO leads/companies, and Iron Mountain accounts.
+ */
+export function isExcludedNonTrialEntity(data: any): boolean {
+  const companyName = sanitizeString(data.companyName);
+  const status = sanitizeString(data.customerStatus || data.status).toLowerCase();
+  const bucket = sanitizeString(data.bucket).toLowerCase();
+  const originalBucket = sanitizeString(data.originalBucket).toLowerCase();
+  const campaign = sanitizeString(data.campaign || data.customerCampaign).toLowerCase();
+  const source = sanitizeString(data.customerSource || data.source || data.leadSource).toLowerCase();
+  const leadType = sanitizeString(data.leadType || data.accountType || data.specialCustomerType).toLowerCase();
+
+  if (/test/i.test(companyName)) {
+    return true;
+  }
+
+  if (
+    bucket === 'lpo_network' ||
+    bucket === 'lpo network' ||
+    originalBucket === 'lpo_network' ||
+    originalBucket === 'lpo network' ||
+    Boolean(data.lpoLeadId || data.lpo_lead_id || data.isLpoLead || data.lpoPlusOpportunity || data.lpoPlusStatus) ||
+    /\blpo\b/i.test(companyName) ||
+    /post\s*office/i.test(companyName) ||
+    /\blpo\b/i.test(status) ||
+    /\blpo\b/i.test(campaign) ||
+    /\blpo\b/i.test(source) ||
+    /\blpo\b/i.test(leadType)
+  ) {
+    return true;
+  }
+
+  if (
+    /iron\s*mountain/i.test(companyName) ||
+    /^IM\s*-/i.test(companyName) ||
+    /iron\s*mountain/i.test(campaign) ||
+    /iron\s*mountain/i.test(source) ||
+    /iron\s*mountain/i.test(leadType) ||
+    /iron\s*mountain/i.test(bucket)
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+export function classifySourceChannel(data: any): { channel: SourceChannel; detail: string } {
+  const rawSource = sanitizeString(data.customerSource || data.source || data.leadSource).toLowerCase();
+  const campaign = sanitizeString(data.campaign || data.customerCampaign).toLowerCase();
+  const bucket = sanitizeString(data.bucket).toLowerCase();
+  const originalBucket = sanitizeString(data.originalBucket).toLowerCase();
+  const marketingChannel = sanitizeString(data.marketingChannel || data.attribution?.channel).toLowerCase();
+  const hasLandingPage = Boolean(
+    data.inboundPageUrl || data.pageUrl || data.inboundDetails?.landingPage || data.attribution?.landingPage
+  );
+
+  const isExplicitOutbound =
+    data.wasOutbound === true ||
+    originalBucket === 'outbound' ||
+    originalBucket === 'field_sales' ||
+    bucket === 'outbound' ||
+    bucket === 'field_sales' ||
+    data.fieldSales === true ||
+    Boolean(data.dialerAssigned) ||
+    Boolean(data.fieldRepAssigned) ||
+    rawSource.includes('outbound') ||
+    rawSource.includes('cold') ||
+    rawSource.includes('door') ||
+    rawSource.includes('field') ||
+    rawSource.includes('dialer') ||
+    campaign === 'outbound' ||
+    campaign.includes('outbound') ||
+    campaign.includes('field');
+
+  const isWebsite =
+    data.isFiveFreeCollections === true ||
+    rawSource.includes('website') ||
+    rawSource.includes('web') ||
+    rawSource.includes('inbound') ||
+    rawSource.includes('5 free') ||
+    originalBucket === 'inbound' ||
+    (bucket === 'inbound' && !isExplicitOutbound) ||
+    hasLandingPage ||
+    campaign.includes('5 free') ||
+    campaign === 'inbound';
+
+  if (isWebsite && !isExplicitOutbound) {
+    const detail = data.isFiveFreeCollections
+      ? 'Website (5 Free Collections)'
+      : marketingChannel
+        ? `Website (${sanitizeString(data.marketingChannel || data.attribution?.channel, 60)})`
+        : 'Website / Inbound';
+    return { channel: 'Website', detail };
+  }
+
+  if (isExplicitOutbound) {
+    const detail =
+      data.fieldSales || bucket === 'field_sales' || originalBucket === 'field_sales'
+        ? 'Outbound (Field Sales)'
+        : data.dialerAssigned
+          ? 'Outbound (Dialer)'
+          : 'Outbound';
+    return { channel: 'Outbound', detail };
+  }
+
+  if (isWebsite) {
+    return { channel: 'Website', detail: 'Website / Inbound' };
+  }
+
+  const fallbackDetail =
+    sanitizeString(data.customerSource || data.leadSource || data.campaign || data.bucket, 60) ||
+    'Account Manager / Direct';
+  return { channel: 'Other', detail: fallbackDetail };
+}
+
+export function categorizeEndReason(rawReason: string, trialsRemaining?: number | null): string {
+  const r = rawReason.toLowerCase().trim();
+  if (!r) {
+    if (trialsRemaining === 0) return 'Exhausted 5 Free Trials';
+    return 'Not Specified';
+  }
+  if (
+    r.includes('price') ||
+    r.includes('pricing') ||
+    r.includes('rate') ||
+    r.includes('expensive') ||
+    r.includes('cost') ||
+    r.includes('cheaper') ||
+    r.includes('budget')
+  ) {
+    return 'Pricing / Rate Too High';
+  }
+  if (
+    r.includes('competitor') ||
+    r.includes('auspost') ||
+    r.includes('australia post') ||
+    r.includes('sendle') ||
+    r.includes('aramex') ||
+    r.includes('couriers please') ||
+    r.includes('startrack') ||
+    r.includes('happy with current') ||
+    r.includes('existing provider') ||
+    r.includes('other provider')
+  ) {
+    return 'Using Competitor / Current Provider';
+  }
+  if (
+    r.includes('volume') ||
+    r.includes('not enough') ||
+    r.includes('no need') ||
+    r.includes("don't send") ||
+    r.includes('dont send') ||
+    r.includes('no parcels') ||
+    r.includes('too small') ||
+    r.includes('closed') ||
+    r.includes('out of business')
+  ) {
+    return 'Low Volume / No Need';
+  }
+  if (
+    r.includes('unresponsive') ||
+    r.includes('no answer') ||
+    r.includes('no response') ||
+    r.includes('ghost') ||
+    r.includes('unreachable') ||
+    r.includes('not interested') ||
+    r.includes('changed mind')
+  ) {
+    return 'Unresponsive / No Longer Interested';
+  }
+  if (
+    r.includes('service') ||
+    r.includes('pickup') ||
+    r.includes('late') ||
+    r.includes('missed') ||
+    r.includes('coverage') ||
+    r.includes('territory') ||
+    r.includes('out of area') ||
+    r.includes('cut-off') ||
+    r.includes('cutoff') ||
+    r.includes('time')
+  ) {
+    return 'Service / Coverage / Timing Issue';
+  }
+  if (r.includes('exhausted') || r.includes('5 free') || r.includes('trial ended') || r.includes('trials remaining: 0')) {
+    return 'Exhausted 5 Free Trials';
+  }
+  return 'Other';
+}
+
+export function extractReasonFromActivities(activities: any[]): string {
+  if (!activities || activities.length === 0) return '';
+  const sorted = [...activities].sort((a, b) => {
+    const da = new Date(a.date || 0).getTime();
+    const db = new Date(b.date || 0).getTime();
+    return db - da;
+  });
+
+  for (const act of sorted) {
+    const notes = sanitizeString(act.notes, 500);
+    if (!notes) continue;
+    const reasonMatch = notes.match(/Reason:\s*(.+?)(?:\s*Status changed to|$)/i);
+    if (reasonMatch && reasonMatch[1]?.trim()) {
+      return reasonMatch[1].trim();
+    }
+    const lower = notes.toLowerCase();
+    if (
+      lower.includes('free trial stopped') ||
+      lower.includes('free trial cancelled') ||
+      lower.includes('localmile trial stopped') ||
+      lower.includes('shipmate trial stopped') ||
+      lower.includes('marked as lost') ||
+      lower.includes('status changed to lost')
+    ) {
+      return notes;
+    }
+  }
+  return '';
+}
+
+export async function fetchEndReasonsForRecords(
+  db: Firestore,
+  endedTargets: { id: string; isCompanyDoc: boolean }[]
+): Promise<Map<string, string>> {
+  const activityReasonMap = new Map<string, string>();
+  const BATCH_SIZE = 25;
+
+  for (let i = 0; i < endedTargets.length; i += BATCH_SIZE) {
+    const batch = endedTargets.slice(i, i + BATCH_SIZE);
+    await Promise.all(
+      batch.map(async ({ id, isCompanyDoc }) => {
+        try {
+          const colName = isCompanyDoc ? 'companies' : 'leads';
+          const actSnap = await db.collection(colName).doc(id).collection('activity').limit(30).get();
+          let acts = actSnap.docs.map(d => d.data());
+          if (acts.length === 0 && isCompanyDoc) {
+            const leadActSnap = await db.collection('leads').doc(id).collection('activity').limit(30).get();
+            acts = leadActSnap.docs.map(d => d.data());
+          }
+          const reason = extractReasonFromActivities(acts);
+          if (reason) {
+            activityReasonMap.set(id, reason);
+          }
+        } catch {
+          // ignore individual subcollection read errors
+        }
+      })
+    );
+  }
+
+  return activityReasonMap;
+}

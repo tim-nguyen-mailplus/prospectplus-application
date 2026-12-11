@@ -285,8 +285,12 @@ export async function fetchTelcodeCallsInRange(
     ];
 
     const byId = new Map<string, TelcodeCallRecord>();
+    let callsEndpointMethodNotAllowed = false;
     for (const url of candidateUrls) {
-      const res = await fetch(url, { headers, cache: 'no-store' });
+      if (callsEndpointMethodNotAllowed && url.includes('/calls?')) {
+        continue;
+      }
+      const res = await fetch(url, { headers, cache: 'no-store', signal: AbortSignal.timeout(8000) });
       if (res.ok) {
         const data = await res.json().catch(() => ({}));
         const list = Array.isArray(data)
@@ -312,6 +316,9 @@ export async function fetchTelcodeCallsInRange(
           }
         }
       } else {
+        if (res.status === 405 && url.includes('/calls?')) {
+          callsEndpointMethodNotAllowed = true;
+        }
         console.warn(`[Telcode Provider] GET ${url} returned ${res.status}`);
       }
     }
@@ -434,7 +441,11 @@ export async function fetchTelcodeUsers(
   if (!headers) return [];
   const baseUrl = getTelcodeBaseUrl(baseUrlOverride);
   try {
-    const res = await fetch(`${baseUrl}/users?limit=100`, { headers, cache: 'no-store' });
+    const res = await fetch(`${baseUrl}/users?limit=100`, {
+      headers,
+      cache: 'no-store',
+      signal: AbortSignal.timeout(8000),
+    });
     if (!res.ok) return [];
     const data = await res.json().catch(() => ({}));
     const list = Array.isArray(data) ? data : data.users || data.items || data.data || [];
@@ -452,7 +463,11 @@ export async function fetchTelcodeNumbers(
   if (!headers) return [];
   const baseUrl = getTelcodeBaseUrl(baseUrlOverride);
   try {
-    const res = await fetch(`${baseUrl}/numbers?limit=100`, { headers, cache: 'no-store' });
+    const res = await fetch(`${baseUrl}/numbers?limit=100`, {
+      headers,
+      cache: 'no-store',
+      signal: AbortSignal.timeout(8000),
+    });
     if (!res.ok) return [];
     const data = await res.json().catch(() => ({}));
     const list = Array.isArray(data) ? data : data.numbers || data.items || data.data || [];

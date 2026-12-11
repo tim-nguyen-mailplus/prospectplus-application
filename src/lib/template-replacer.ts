@@ -1,3 +1,6 @@
+import { getRepresentativePhoneNumber } from '@/lib/telephony';
+import type { TelephonyProviderType } from '@/lib/types';
+
 export interface AccountManagerInfo {
   name?: string;
   mobile?: string;
@@ -91,6 +94,8 @@ export function extractUserMobile(user: any): string {
   const raw = (
     user.mobileNumber ||
     user.mobile ||
+    user.telcodePhoneNumber ||
+    user.telcodePhone ||
     user.dialpadPhoneNumber ||
     user.dialpadPhone ||
     user.aircallPhoneNumber ||
@@ -115,15 +120,22 @@ export function extractUserName(user: any): string {
   ).trim();
 }
 
-export function extractUserAircallNumber(user: any): string {
+/**
+ * Extracts the user's active telephony phone number (Telcode, Dialpad, or AirCall)
+ * based on their preferred provider or the system's active global provider.
+ * Kept named `extractUserAircallNumber` for backwards compatibility across all templates.
+ */
+export function extractUserAircallNumber(
+  user: any,
+  globalDefault: TelephonyProviderType = 'aircall'
+): string {
   if (!user) return '';
-  const raw = (
-    user.aircallPhoneNumber ||
-    user.aircallPhone ||
-    ''
-  ).trim();
+  const resolved = getRepresentativePhoneNumber(user, globalDefault);
+  const raw = (resolved || user.aircallPhone || user.dialpadPhone || user.telcodePhone || '').trim();
   return formatMobileForDisplay(raw);
 }
+
+export const extractUserTelephonyNumber = extractUserAircallNumber;
 
 /**
  * Replaces all placeholders in an email template or subject string.
@@ -399,6 +411,11 @@ export function replaceTemplatePlaceholders(
     .replace(/\{\{\s*User\.AirCallNumber\s*\}\}/gi, currentUserAircall)
     .replace(/\{\{\s*current_user_aircall_number\s*\}\}/gi, currentUserAircall)
     .replace(/\{\{\s*logged_in_user_aircall_number\s*\}\}/gi, currentUserAircall)
+    .replace(/\{\{\s*CurrentUser\.TelephonyNumber\s*\}\}/gi, currentUserAircall)
+    .replace(/\{\{\s*LoggedInUser\.TelephonyNumber\s*\}\}/gi, currentUserAircall)
+    .replace(/\{\{\s*User\.TelephonyNumber\s*\}\}/gi, currentUserAircall)
+    .replace(/\{\{\s*current_user_telephony_number\s*\}\}/gi, currentUserAircall)
+    .replace(/\{\{\s*logged_in_user_telephony_number\s*\}\}/gi, currentUserAircall)
 
     // Fuel Surcharge Rate
     .replace(/\{\{\s*FuelSurcharge\.Rate\s*\}\}%?/gi, fuelSurchargeRateDisplay)

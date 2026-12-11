@@ -7,6 +7,8 @@ import { logEmailServer } from '@/services/firebase-server';
 
 import { encryptLeadId } from '@/lib/localmile-security';
 import { replaceTemplatePlaceholders, extractUserMobile, extractUserName, extractUserAircallNumber } from '@/lib/template-replacer';
+import { getTelephonySettingsServer } from '@/services/telephony-server';
+import { getRepresentativePhoneNumber } from '@/lib/telephony';
 import { getCurrentFuelSurchargeRate } from '@/lib/fuel-surcharge-history-server';
 import { getFranchiseeLeaveLinks, tokenizeLeaveRegisterLinksInHtml } from '@/lib/franchisee-leave-links';
 
@@ -253,7 +255,8 @@ export async function POST(request: Request) {
             const amNameLower = amName.trim().toLowerCase();
             const matchedUser = userMap.get(amNameLower);
             if (matchedUser) {
-              amMobile = matchedUser.mobileNumber || matchedUser.mobile || matchedUser.phoneNumber || matchedUser.phone || matchedUser.aircallPhoneNumber || '';
+              const activeProvider = (await getTelephonySettingsServer()).activeProvider;
+              amMobile = getRepresentativePhoneNumber(matchedUser, activeProvider) || matchedUser.mobileNumber || matchedUser.mobile || matchedUser.phoneNumber || matchedUser.phone || '';
             } else {
               amMobile = '';
             }
@@ -336,7 +339,7 @@ export async function POST(request: Request) {
           },
           currentUser: {
             name: extractUserName(currentUserProfile),
-            aircallNumber: extractUserAircallNumber(currentUserProfile)
+            aircallNumber: extractUserAircallNumber(currentUserProfile, (await getTelephonySettingsServer()).activeProvider)
           },
           fuelSurchargeRate: currentFuelSurchargeRate,
           salesRep: salesRepAssigned,

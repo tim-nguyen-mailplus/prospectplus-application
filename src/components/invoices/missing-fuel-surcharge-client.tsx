@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { addMonths, format, parse, subMonths } from 'date-fns';
 import {
@@ -25,6 +25,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { SearchableSelect, SearchableSelectOption } from '@/components/ui/searchable-select';
 import { ApplyFiltersButton } from '@/components/ui/apply-filters-button';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   Table,
   TableBody,
@@ -117,18 +118,29 @@ export default function MissingFuelSurchargeClient() {
   const [totalReadyToRecalculate, setTotalReadyToRecalculate] = useState<number>(0);
   const [expandedFranchisees, setExpandedFranchisees] = useState<Record<string, boolean>>({});
   const [recalculatingKeys, setRecalculatingKeys] = useState<Record<string, boolean>>({});
+  const [selectedInvoiceKeys, setSelectedInvoiceKeys] = useState<Record<string, boolean>>({});
+
+  const callerUid = userProfile?.uid || user?.uid || '';
+  const callerRole = userProfile?.activeRole || userProfile?.role || '';
+  const callerEmail = userProfile?.email || user?.email || '';
 
   const callerHeaders = useMemo(
     () => ({
-      'x-user-uid': userProfile?.uid || user?.uid || '',
-      'x-user-role': userProfile?.activeRole || userProfile?.role || '',
-      'x-user-email': userProfile?.email || user?.email || '',
+      'x-user-uid': callerUid,
+      'x-user-role': callerRole,
+      'x-user-email': callerEmail,
     }),
-    [user, userProfile]
+    [callerUid, callerRole, callerEmail]
   );
+
+  const activeFetchAbortRef = useRef<AbortController | null>(null);
 
   const fetchMissingFsData = useCallback(
     async (filters: FilterState, isManualRefresh = false) => {
+      activeFetchAbortRef.current?.abort();
+      const controller = new AbortController();
+      activeFetchAbortRef.current = controller;
+
       if (isManualRefresh) {
         setRefreshing(true);
       } else {
@@ -142,10 +154,14 @@ export default function MissingFuelSurchargeClient() {
         if (filters.franchiseeId && filters.franchiseeId !== 'all') {
           params.set('franchiseeId', filters.franchiseeId);
         }
+        if (isManualRefresh) {
+          params.set('refresh', '1');
+        }
 
         const res = await fetch(`/api/invoices/missing-fuel-surcharge?${params.toString()}`, {
           headers: callerHeaders,
           cache: 'no-store',
+          signal: controller.signal,
         });
         const data = await res.json();
         if (!res.ok || !data.success) {
@@ -160,6 +176,7 @@ export default function MissingFuelSurchargeClient() {
         setAllFranchisees(Array.isArray(data.allFranchisees) ? data.allFranchisees : []);
         setTotalInvoices(Number(data.totalInvoices || 0));
         setTotalReadyToRecalculate(Number(data.totalReadyToRecalculate || 0));
+        setSelectedInvoiceKeys({});
 
         setExpandedFranchisees((prev) => {
           const next = { ...prev };
@@ -171,23 +188,29 @@ export default function MissingFuelSurchargeClient() {
           return next;
         });
       } catch (err: any) {
+        if (err?.name === 'AbortError') return;
         toast({
           title: 'Failed to load Missing Fuel Surcharge',
           description: err?.message || 'An unexpected error occurred.',
           variant: 'destructive',
         });
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (activeFetchAbortRef.current === controller) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [callerHeaders, toast]
   );
 
   useEffect(() => {
-    if (!user?.uid && !userProfile?.uid) return;
+    if (!callerUid) return;
     fetchMissingFsData(appliedFilters);
-  }, [appliedFilters, fetchMissingFsData, user?.uid, userProfile?.uid]);
+    return () => {
+      activeFetchAbortRef.current?.abort();
+    };
+  }, [appliedFilters, fetchMissingFsData, callerUid]);
 
   // Same month options & ordering as Customer Invoicing (last 12 months + current + next month)
   const monthOptions: SearchableSelectOption[] = useMemo(() => {
@@ -204,13 +227,14 @@ export default function MissingFuelSurchargeClient() {
       .sort((a, b) => b.value.localeCompare(a.value))
       .map((m) => {
         const rateInfo = websiteRates[m.value];
+        const isSet = Boolean(rateInfo?.isPublishedOnWebsite && typeof rateInfo.rate === 'number');
         return {
           value: m.value,
           label: m.label,
-          badge:
-            rateInfo?.isPublishedOnWebsite && typeof rateInfo.rate === 'number'
-              ? `${rateInfo.rate.toFixed(2)}% Set`
-              : 'Not Set',
+          badge: isSet ? `${rateInfo!.rate.toFixed(2)}% Set` : 'Not Set',
+          badgeClassName: isSet
+            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+            : 'bg-slate-100 text-slate-600 border border-slate-200',
         };
       });
   }, [draftFilters.month, websiteRates]);
@@ -294,6 +318,44 @@ export default function MissingFuelSurchargeClient() {
     }
     return list;
   }, [franchisees]);
+
+  const getSelectionKey = (companyId: string, invoiceId: string) => `${companyId}::${invoiceId}`;
+
+  const selectedTargets = useMemo(() => {
+    return allReadyTargets.filter((t) => selectedInvoiceKeys[getSelectionKey(t.companyId, t.invoiceId)]);
+  }, [allReadyTargets, selectedInvoiceKeys]);
+
+  const toggleInvoiceSelection = (companyId: string, invoiceId: string, checked: boolean) => {
+    const key = getSelectionKey(companyId, invoiceId);
+    setSelectedInvoiceKeys((prev) => {
+      if (!checked) {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      }
+      return { ...prev, [key]: true };
+    });
+  };
+
+  const toggleTargetsSelection = (
+    targets: Array<{ companyId: string; invoiceId: string }>,
+    checked: boolean
+  ) => {
+    setSelectedInvoiceKeys((prev) => {
+      const next = { ...prev };
+      for (const t of targets) {
+        const key = getSelectionKey(t.companyId, t.invoiceId);
+        if (checked) {
+          next[key] = true;
+        } else {
+          delete next[key];
+        }
+      }
+      return next;
+    });
+  };
+
+  const isBulkBusy = Boolean(recalculatingKeys['bulk_selected'] || recalculatingKeys['bulk_all']);
 
   const toggleFranchisee = (id: string) => {
     setExpandedFranchisees((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -391,6 +453,8 @@ export default function MissingFuelSurchargeClient() {
                 options={monthOptions}
                 placeholder="Select billing month"
                 searchPlaceholder="Search month..."
+                sortAlphabetically={false}
+                triggerClassName="h-10 text-sm"
               />
             </div>
 
@@ -405,6 +469,7 @@ export default function MissingFuelSurchargeClient() {
                 options={franchiseeOptions}
                 placeholder="Select franchisee"
                 searchPlaceholder="Search franchisee..."
+                triggerClassName="h-10 text-sm"
               />
             </div>
 
@@ -443,12 +508,85 @@ export default function MissingFuelSurchargeClient() {
         </Card>
       ) : (
         <div className="space-y-4">
+          {allReadyTargets.length > 0 && (
+            <Card className="bg-white border-slate-200 shadow-sm">
+              <CardContent className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <Checkbox
+                    id="select-all-ready-invoices"
+                    checked={
+                      selectedTargets.length === allReadyTargets.length
+                        ? true
+                        : selectedTargets.length > 0
+                          ? 'indeterminate'
+                          : false
+                    }
+                    onCheckedChange={(checked) =>
+                      toggleTargetsSelection(allReadyTargets, Boolean(checked))
+                    }
+                    disabled={isBulkBusy}
+                    aria-label="Select all ready invoices"
+                  />
+                  <label
+                    htmlFor="select-all-ready-invoices"
+                    className="text-sm font-medium text-slate-700 cursor-pointer select-none"
+                  >
+                    Select all ready invoices ({allReadyTargets.length})
+                  </label>
+                  <span
+                    role="status"
+                    aria-atomic="true"
+                    className="text-xs text-slate-500"
+                  >
+                    {selectedTargets.length > 0
+                      ? `${selectedTargets.length} of ${allReadyTargets.length} ready invoices selected`
+                      : 'Select invoices to recalculate and sync to NetSuite'}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {selectedTargets.length > 0 && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setSelectedInvoiceKeys({})}
+                      disabled={isBulkBusy}
+                      className="text-slate-600 hover:text-slate-900"
+                    >
+                      Clear
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    className="bg-[#095c7b] hover:bg-[#074a63] text-white"
+                    disabled={selectedTargets.length === 0 || isBulkBusy}
+                    onClick={() => handleRecalculateInvoices(selectedTargets, 'bulk_selected')}
+                  >
+                    {recalculatingKeys['bulk_selected'] ? (
+                      <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                    ) : (
+                      <Percent className="h-3.5 w-3.5 mr-1.5" />
+                    )}
+                    Recalculate Selected ({selectedTargets.length})
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
           {franchisees.map((group) => {
             const isExpanded = Boolean(expandedFranchisees[group.franchiseeId]);
             const readyTargets = group.invoices
               .filter((inv) => inv.isWebsiteRateAvailable)
               .map((inv) => ({ companyId: inv.companyId, invoiceId: inv.invoiceId }));
             const bulkKey = `fran_${group.franchiseeId}`;
+            const groupSelectedCount = readyTargets.filter(
+              (t) => selectedInvoiceKeys[getSelectionKey(t.companyId, t.invoiceId)]
+            ).length;
+            const groupAllSelected =
+              readyTargets.length > 0 && groupSelectedCount === readyTargets.length;
+            const groupSomeSelected =
+              groupSelectedCount > 0 && groupSelectedCount < readyTargets.length;
 
             return (
               <Card key={group.franchiseeId} className="bg-white border-slate-200 shadow-sm overflow-hidden">
@@ -510,6 +648,22 @@ export default function MissingFuelSurchargeClient() {
                       <Table>
                         <TableHeader>
                           <TableRow className="bg-slate-50/60">
+                            <TableHead className="w-10 text-center">
+                              <Checkbox
+                                checked={
+                                  groupAllSelected
+                                    ? true
+                                    : groupSomeSelected
+                                      ? 'indeterminate'
+                                      : false
+                                }
+                                onCheckedChange={(checked) =>
+                                  toggleTargetsSelection(readyTargets, Boolean(checked))
+                                }
+                                disabled={readyTargets.length === 0 || isBulkBusy}
+                                aria-label={`Select all ready invoices for ${group.franchiseeName}`}
+                              />
+                            </TableHead>
                             <TableHead className="text-xs">Invoice #</TableHead>
                             <TableHead className="text-xs">Customer</TableHead>
                             <TableHead className="text-xs">Billing Month</TableHead>
@@ -523,9 +677,34 @@ export default function MissingFuelSurchargeClient() {
                           {group.invoices.map((inv) => {
                             const rowKey = `inv_${inv.companyId}_${inv.invoiceId}`;
                             const isRecalculating = Boolean(recalculatingKeys[rowKey]);
+                            const isRowSelected = Boolean(
+                              selectedInvoiceKeys[getSelectionKey(inv.companyId, inv.invoiceId)]
+                            );
 
                             return (
-                              <TableRow key={rowKey}>
+                              <TableRow
+                                key={rowKey}
+                                className={isRowSelected ? 'bg-[#095c7b]/5' : undefined}
+                              >
+                                <TableCell className="w-10 text-center">
+                                  <Checkbox
+                                    checked={isRowSelected}
+                                    onCheckedChange={(checked) =>
+                                      toggleInvoiceSelection(
+                                        inv.companyId,
+                                        inv.invoiceId,
+                                        Boolean(checked)
+                                      )
+                                    }
+                                    disabled={!inv.isWebsiteRateAvailable || isBulkBusy || isRecalculating}
+                                    aria-label={`Select invoice ${inv.invoiceDocumentID}`}
+                                    title={
+                                      inv.isWebsiteRateAvailable
+                                        ? 'Select for bulk recalculation'
+                                        : 'Awaiting published website rate'
+                                    }
+                                  />
+                                </TableCell>
                                 <TableCell className="font-medium text-sm">
                                   <Link
                                     href={`/companies/${inv.companyId}`}

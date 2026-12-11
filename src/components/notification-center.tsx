@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
-import { Bell, Check, Trash2, Info, AlertTriangle, Phone, FileText, Send, Clock, MessageSquare, MailCheck, Receipt } from 'lucide-react';
+import { Bell, Check, Trash2, Info, AlertTriangle, Phone, FileText, Send, Clock, MessageSquare, MailCheck, Receipt, ShieldCheck } from 'lucide-react';
 import {
   Popover,
   PopoverContent,
@@ -38,6 +38,15 @@ export function NotificationCenter() {
         billingMonth: string;
         billingMonthLabel: string;
         franchiseeName: string;
+    } | null>(null);
+    const [pendingApprovals, setPendingApprovals] = useState<{
+        totalPending: number;
+        counts: {
+            invoicePdf: number;
+            exports: number;
+            adminAccess: number;
+            prospectingAreas: number;
+        };
     } | null>(null);
     const { user, userProfile, isSuperAdmin } = useAuth();
     const router = useRouter();
@@ -117,9 +126,46 @@ export function NotificationCenter() {
         };
     }, [userProfile, isSuperAdmin, pathname, open]);
 
+    // Check if logged-in manager/admin has unactioned approvals in their queue
+    useEffect(() => {
+        if (!user?.uid || !userProfile) {
+            setPendingApprovals(null);
+            return;
+        }
+        let isMounted = true;
+        fetch(`/api/approvals/pending?requestorUid=${encodeURIComponent(user.uid)}`, {
+            cache: 'no-store',
+        })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data) => {
+                if (!isMounted || !data?.success) return;
+                if (data.isManagerOrAdmin && Number(data.totalPending) > 0) {
+                    setPendingApprovals({
+                        totalPending: Number(data.totalPending),
+                        counts: data.counts || {
+                            invoicePdf: 0,
+                            exports: 0,
+                            adminAccess: 0,
+                            prospectingAreas: 0,
+                        },
+                    });
+                } else {
+                    setPendingApprovals(null);
+                }
+            })
+            .catch(() => {});
+
+        return () => {
+            isMounted = false;
+        };
+    }, [user?.uid, userProfile, isSuperAdmin, pathname, open]);
+
     const unreadCount = useMemo(
-        () => notifications.filter((n) => !n.isRead).length + (pendingInvoicingAlert ? 1 : 0),
-        [notifications, pendingInvoicingAlert]
+        () =>
+            notifications.filter((n) => !n.isRead).length +
+            (pendingInvoicingAlert ? 1 : 0) +
+            (pendingApprovals?.totalPending || 0),
+        [notifications, pendingInvoicingAlert, pendingApprovals]
     );
 
     const handleMarkAsRead = async (id: string) => {
@@ -142,6 +188,8 @@ export function NotificationCenter() {
             case 'app_ticket_waiting': return <Clock className="h-4 w-4 text-amber-600 animate-pulse" />;
             case 'app_ticket_update': return <MessageSquare className="h-4 w-4 text-blue-500" />;
             case 'email_opened': return <MailCheck className="h-4 w-4 text-emerald-600" />;
+            case 'approval_pending': return <ShieldCheck className="h-4 w-4 text-amber-600" />;
+            case 'invoice_pdf_decision': return <FileText className="h-4 w-4 text-[#095c7b]" />;
             default: return <Info className="h-4 w-4 text-muted-foreground" />;
         }
     };
@@ -181,8 +229,45 @@ export function NotificationCenter() {
                     )}
                 </div>
                 <ScrollArea className="h-80">
-                    {pendingInvoicingAlert || notifications.length > 0 ? (
+                    {pendingApprovals || pendingInvoicingAlert || notifications.length > 0 ? (
                         <div className="flex flex-col">
+                            {pendingApprovals && pendingApprovals.totalPending > 0 && (
+                                <div
+                                    className="p-4 border-b border-amber-200 bg-amber-50/90 hover:bg-amber-100/80 transition-colors cursor-pointer relative"
+                                    onClick={() => {
+                                        router.push('/approvals');
+                                        setOpen(false);
+                                    }}
+                                >
+                                    <div className="absolute left-1 top-1/2 -translate-y-1/2 w-1 h-10 bg-[#095c7b] rounded-full" />
+                                    <div className="flex items-start gap-3">
+                                        <div className="mt-0.5 shrink-0 h-7 w-7 rounded-lg bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center">
+                                            <ShieldCheck className="h-4 w-4" />
+                                        </div>
+                                        <div className="space-y-1 overflow-hidden">
+                                            <div className="flex items-center gap-1.5">
+                                                <Badge className="bg-[#095c7b] text-white hover:bg-[#095c7b] border-0 text-[9px] px-1.5 py-0 font-bold uppercase">
+                                                    Action Required
+                                                </Badge>
+                                                <p className="text-xs font-extrabold text-slate-900 truncate">
+                                                    {pendingApprovals.totalPending} Pending Approval{pendingApprovals.totalPending === 1 ? '' : 's'}
+                                                </p>
+                                            </div>
+                                            <p className="text-xs text-slate-700 leading-normal">
+                                                {[
+                                                    pendingApprovals.counts.invoicePdf > 0 ? `${pendingApprovals.counts.invoicePdf} Invoice PDF` : null,
+                                                    pendingApprovals.counts.exports > 0 ? `${pendingApprovals.counts.exports} Data Export` : null,
+                                                    pendingApprovals.counts.adminAccess > 0 ? `${pendingApprovals.counts.adminAccess} Admin Access` : null,
+                                                    pendingApprovals.counts.prospectingAreas > 0 ? `${pendingApprovals.counts.prospectingAreas} Territory` : null,
+                                                ]
+                                                    .filter(Boolean)
+                                                    .join(' · ')}{' '}
+                                                — click to review &amp; action.
+                                            </p>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
                             {pendingInvoicingAlert && (
                                 <div
                                     className="p-4 border-b border-amber-200 bg-amber-50/80 hover:bg-amber-100/80 transition-colors cursor-pointer relative"

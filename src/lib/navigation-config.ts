@@ -200,6 +200,7 @@ export const APP_FEATURES: FeatureDefinition[] = [
   // Dashboards
   { id: 'executiveDashboard', label: 'Executive Dashboard', category: 'Dashboards', route: '/admin/dashboard' },
   { id: 'aiMailbox', label: 'AI Mailbox', category: 'Dashboards', route: '/admin/mailbox' },
+  { id: 'approvalsCenter', label: 'Approvals Center', category: 'Dashboards', route: '/approvals' },
 
   // Finance & Accounting
   { id: 'accountingAndFinance', label: 'Chart of Accounts & GL', category: 'Finance & Accounting', route: '/admin/chart-of-accounts' },
@@ -346,6 +347,7 @@ export const DEFAULT_MENU_CATALOG: DefaultMenuCatalogItem[] = [
   // Dashboards
   { id: '/admin/dashboard', defaultLabel: 'Executive Dashboard', defaultHref: '/admin/dashboard', defaultGroup: 'dashboards', iconName: 'LayoutDashboard', featureId: 'executiveDashboard' },
   { id: '/admin/mailbox', defaultLabel: 'AI Mailbox', defaultHref: '/admin/mailbox', defaultGroup: 'dashboards', iconName: 'Sparkles', featureId: 'aiMailbox' },
+  { id: '/approvals', defaultLabel: 'Approvals Center', defaultHref: '/approvals', defaultGroup: 'dashboards', iconName: 'ShieldCheck', featureId: 'approvalsCenter' },
 
   // Finance & Accounting
   { id: '/admin/chart-of-accounts', defaultLabel: 'Chart of Accounts & GL', defaultHref: '/admin/chart-of-accounts', defaultGroup: 'finance-accounting', iconName: 'BookOpen', featureId: 'accountingAndFinance' },
@@ -460,8 +462,8 @@ export const DEFAULT_MENU_CATALOG: DefaultMenuCatalogItem[] = [
   { id: '/reports/missed-calls', defaultLabel: 'Missed Calls Report', defaultHref: '/reports/missed-calls', defaultGroup: 'analytics-reports', iconName: 'PhoneMissed', featureId: 'missedCallsReport' },
   { id: '/posthog-analytics', defaultLabel: 'PostHog Analytics', defaultHref: '/posthog-analytics', defaultGroup: 'analytics-reports', iconName: 'BarChart2', featureId: 'posthogReporting' },
   { id: '/multisite-reporting', defaultLabel: 'MultiSite Reporting', defaultHref: '/multisite-reporting', defaultGroup: 'analytics-reports', iconName: 'Network', featureId: 'multisiteReporting' },
-  { id: '/admin/lifecycle-dashboard', defaultLabel: 'Lifecycle Dashboard', defaultHref: '/admin/lifecycle-dashboard', defaultGroup: 'analytics-reports', iconName: 'Activity' },
   { id: '/localmile-trial-reporting', defaultLabel: 'LocalMile Trial Report', defaultHref: '/localmile-trial-reporting', defaultGroup: 'analytics-reports', iconName: 'Activity', featureId: 'reporting' },
+  { id: '/shipmate-trial-reporting', defaultLabel: 'ShipMate Trial Report', defaultHref: '/shipmate-trial-reporting', defaultGroup: 'analytics-reports', iconName: 'Activity', featureId: 'reporting' },
   { id: '/account-manager/reports', defaultLabel: 'AM Reporting', defaultHref: '/account-manager/reports', defaultGroup: 'analytics-reports', iconName: 'BarChart3', featureId: 'amReporting' },
   { id: '/revenue-analysis', defaultLabel: 'Revenue Analysis', defaultHref: '/revenue-analysis', defaultGroup: 'analytics-reports', iconName: 'DollarSign', featureId: 'revenueAnalysis' },
   { id: '/admin/tickets/reporting', defaultLabel: 'Ticket Reporting', defaultHref: '/admin/tickets/reporting', defaultGroup: 'analytics-reports', iconName: 'BarChart2', featureId: 'ticketsReporting' },
@@ -501,6 +503,7 @@ export function normalizeRoleName(role?: string | null): string {
 const ROUTE_FEATURE_PREFIXES: Array<{ prefix: string; featureId: string; exact?: boolean }> = [
   { prefix: '/admin/dashboard', featureId: 'executiveDashboard' },
   { prefix: '/admin/mailbox', featureId: 'aiMailbox' },
+  { prefix: '/approvals', featureId: 'approvalsCenter' },
   { prefix: '/admin/chart-of-accounts', featureId: 'accountingAndFinance' },
   { prefix: '/admin/financial-dashboard', featureId: 'accountingAndFinance' },
   { prefix: '/admin/accounting', featureId: 'accountingAndFinance' },

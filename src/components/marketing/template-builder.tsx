@@ -1193,7 +1193,8 @@ export function TemplateBuilder() {
                     <DropdownMenuSeparator />
                     <DropdownMenuItem onClick={() => insertSubjectPlaceholder('{{AccountManager.Name}}')}>AM Name</DropdownMenuItem>
                     <DropdownMenuItem onClick={() => insertSubjectPlaceholder('{{CurrentUser.Name}}')}>Logged-In User Name</DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => insertSubjectPlaceholder('{{CurrentUser.AirCallNumber}}')}>Logged-In User AirCall Number</DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => insertSubjectPlaceholder('{{CurrentUser.TelephonyNumber}}')}>Logged-In User Telephony Number (Auto-switches)</DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => insertSubjectPlaceholder('{{CurrentUser.AirCallNumber}}')}>Logged-In User AirCall Number (Auto-switches)</DropdownMenuItem>
                     <DropdownMenuItem onClick={() => insertSubjectPlaceholder('{{FuelSurcharge.Rate}}')}>Current Fuel Surcharge Rate</DropdownMenuItem>
                     <DropdownMenuItem onClick={() => insertSubjectPlaceholder('{{Lead.City}}')}>Lead City</DropdownMenuItem>
                     <DropdownMenuItem onClick={() => insertSubjectPlaceholder('{{Schedule.ServiceDate}}')}>Scheduled Service Date</DropdownMenuItem>
@@ -1415,7 +1416,8 @@ export function TemplateBuilder() {
                   <DropdownMenuItem onClick={() => insertContent('{{AccountManager.Mobile}}')}>+ AM Mobile</DropdownMenuItem>
                   <DropdownMenuItem onClick={() => insertContent('{{AccountManager.Calendly}}')}>+ AM Calendly</DropdownMenuItem>
                   <DropdownMenuItem onClick={() => insertContent('{{CurrentUser.Name}}')}>+ Logged-In User Name</DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => insertContent('{{CurrentUser.AirCallNumber}}')}>+ Logged-In User AirCall Number</DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => insertContent('{{CurrentUser.TelephonyNumber}}')}>+ Logged-In User Telephony Number (Auto-switches)</DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => insertContent('{{CurrentUser.AirCallNumber}}')}>+ Logged-In User AirCall Number (Auto-switches)</DropdownMenuItem>
                   <DropdownMenuItem onClick={() => insertContent('{{FuelSurcharge.Rate}}')}>+ Current Fuel Surcharge Rate</DropdownMenuItem>
                   <DropdownMenuItem onClick={() => insertContent('{{Lead.ContactBookingLink}}')}>+ Contact Booking Link</DropdownMenuItem>
                   <DropdownMenuItem onClick={() => insertContent('{{Lead.GeneralBookingLink}}')}>+ General Booking Link</DropdownMenuItem>

@@ -9,7 +9,7 @@ const db = getFirestore(adminApp);
 /**
  * Standardizes phone numbers into multiple Australian variations for matching.
  */
-function getPhoneVariations(phoneNumber: string): string[] {
+export function getPhoneVariations(phoneNumber: string): string[] {
     // Remove all non-digits
     const digits = phoneNumber.replace(/\D/g, '');
     const variations = new Set<string>();

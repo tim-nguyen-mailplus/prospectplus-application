@@ -16,6 +16,139 @@ export const dynamic = 'force-dynamic';
 
 const db = getFirestore(adminApp);
 
+const SURCHARGE_CACHE_TTL_MS = 15 * 60 * 1000;
+
+const MISSING_FS_SELECT_FIELDS = [
+  'invoiceStatus',
+  'status',
+  'includeFuelSurcharge',
+  'fuelSurchargeStatus',
+  'billingMonth',
+  'periodStartDate',
+  'periodEndDate',
+  'invoiceDate',
+  'fuelSurchargePercent',
+  'fuelSurchargeAmount',
+  'fuelSurchargeSourceMonth',
+  'appCreated',
+  'source',
+  'companyId',
+  'companyName',
+  'customerName',
+  'franchiseeId',
+  'franchiseeName',
+  'invoiceDocumentID',
+  'invoiceTotal',
+  'totalIncGst',
+] as const;
+
+function getNextYearMonth(yearMonth: string): { yr: string; mo: string } | null {
+  const m = /^(\d{4})-(\d{2})$/.exec(yearMonth);
+  if (!m) return null;
+  const yrNum = parseInt(m[1], 10);
+  const moNum = parseInt(m[2], 10);
+  if (moNum === 12) {
+    return { yr: String(yrNum + 1), mo: '01' };
+  }
+  return { yr: String(yrNum), mo: String(moNum + 1).padStart(2, '0') };
+}
+
+async function fetchInvoicesForMonth(filterMonth: string) {
+  const match = /^(\d{4})-(\d{2})$/.exec(filterMonth);
+  if (!match) {
+    const fullSnap = await db
+      .collectionGroup('invoices')
+      .select(...MISSING_FS_SELECT_FIELDS)
+      .get();
+    return fullSnap.docs;
+  }
+
+  const targetYearMonths: Array<{ yr: string; mo: string }> = [
+    { yr: match[1], mo: match[2] },
+  ];
+  const nextYm = getNextYearMonth(filterMonth);
+  if (nextYm) targetYearMonths.push(nextYm);
+
+  const queries: Array<Promise<FirebaseFirestore.QuerySnapshot | null>> = [];
+  for (const { yr, mo } of targetYearMonths) {
+    queries.push(
+      db
+        .collectionGroup('invoices')
+        .select(...MISSING_FS_SELECT_FIELDS)
+        .where('invoiceDate', '>=', `${yr}-${mo}`)
+        .where('invoiceDate', '<=', `${yr}-${mo}\uf8ff`)
+        .get()
+        .catch(() => null)
+    );
+
+    const paddedDays1to30 = Array.from({ length: 30 }, (_, i) =>
+      `${String(i + 1).padStart(2, '0')}/${mo}/${yr}`
+    );
+    const day31AndUnpadded = [
+      `31/${mo}/${yr}`,
+      ...Array.from({ length: 9 }, (_, i) => `${i + 1}/${mo}/${yr}`),
+    ];
+    queries.push(
+      db
+        .collectionGroup('invoices')
+        .select(...MISSING_FS_SELECT_FIELDS)
+        .where('invoiceDate', 'in', paddedDays1to30)
+        .get()
+        .catch(() => null),
+      db
+        .collectionGroup('invoices')
+        .select(...MISSING_FS_SELECT_FIELDS)
+        .where('invoiceDate', 'in', day31AndUnpadded)
+        .get()
+        .catch(() => null)
+    );
+
+    const unpaddedMo = String(parseInt(mo, 10));
+    if (unpaddedMo !== mo) {
+      const unpaddedMoDays1to30 = Array.from({ length: 30 }, (_, i) =>
+        `${String(i + 1).padStart(2, '0')}/${unpaddedMo}/${yr}`
+      );
+      const unpaddedMoDay31AndUnpadded = [
+        `31/${unpaddedMo}/${yr}`,
+        ...Array.from({ length: 9 }, (_, i) => `${i + 1}/${unpaddedMo}/${yr}`),
+      ];
+      queries.push(
+        db
+          .collectionGroup('invoices')
+          .select(...MISSING_FS_SELECT_FIELDS)
+          .where('invoiceDate', 'in', unpaddedMoDays1to30)
+          .get()
+          .catch(() => null),
+        db
+          .collectionGroup('invoices')
+          .select(...MISSING_FS_SELECT_FIELDS)
+          .where('invoiceDate', 'in', unpaddedMoDay31AndUnpadded)
+          .get()
+          .catch(() => null)
+      );
+    }
+  }
+
+  const snaps = await Promise.all(queries);
+  const allFailed = snaps.every((s) => s === null);
+  if (allFailed) {
+    const fallbackSnap = await db
+      .collectionGroup('invoices')
+      .select(...MISSING_FS_SELECT_FIELDS)
+      .get();
+    return fallbackSnap.docs;
+  }
+
+  const deduped = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
+  for (const snap of snaps) {
+    if (!snap) continue;
+    for (const docSnap of snap.docs) {
+      deduped.set(docSnap.ref.path, docSnap);
+    }
+  }
+  return Array.from(deduped.values());
+}
+
 function parseDateToYearMonth(dStr?: string | null): string {
   if (!dStr) return '';
   const clean = String(dStr).trim();
@@ -89,19 +222,39 @@ export async function GET(req: NextRequest) {
 
     const filterMonth = (searchParams.get('month') || 'all').trim();
     const filterFranchiseeId = (searchParams.get('franchiseeId') || 'all').trim();
+    const forceRefresh = searchParams.get('refresh') === '1';
 
-    // 1. Fetch & persist latest website surcharge rates
-    const scraped = await scrapeMailPlusSurcharges();
-    try {
-      await persistSurchargeRatesToFirestore(
-        scraped.ratesByLabel,
-        scraped.scrapedFromLive ? 'website_scrape' : 'fallback'
-      );
-    } catch (persistErr) {
-      console.warn('[GET /api/invoices/missing-fuel-surcharge] Persist warning:', persistErr);
+    // 1. Fetch stored surcharge rates and invoices in parallel (and live scrape in parallel if forced)
+    const [storedRates, invoiceDocs, forcedScraped] = await Promise.all([
+      getAllStoredSurchargeRates().catch(() => ({} as Record<string, any>)),
+      fetchInvoicesForMonth(filterMonth),
+      forceRefresh ? scrapeMailPlusSurcharges() : Promise.resolve(null),
+    ]);
+
+    let scraped = forcedScraped;
+    if (!scraped) {
+      const latestFetchedMs = Object.values(storedRates).reduce((maxMs, rec: any) => {
+        const ts = rec?.fetchedAt ? Date.parse(rec.fetchedAt) : 0;
+        return Number.isFinite(ts) && ts > maxMs ? ts : maxMs;
+      }, 0);
+      const isCacheStale =
+        Object.keys(storedRates).length === 0 ||
+        !latestFetchedMs ||
+        Date.now() - latestFetchedMs > SURCHARGE_CACHE_TTL_MS;
+
+      if (isCacheStale) {
+        scraped = await scrapeMailPlusSurcharges();
+      }
     }
 
-    const storedRates = await getAllStoredSurchargeRates().catch(() => ({} as Record<string, any>));
+    if (scraped) {
+      persistSurchargeRatesToFirestore(
+        scraped.ratesByLabel,
+        scraped.scrapedFromLive ? 'website_scrape' : 'fallback'
+      ).catch((persistErr) => {
+        console.warn('[GET /api/invoices/missing-fuel-surcharge] Persist warning:', persistErr);
+      });
+    }
 
     // Build map of published website rates by YYYY-MM
     const websiteRates: Record<
@@ -119,7 +272,7 @@ export async function GET(req: NextRequest) {
         };
       }
     }
-    if (scraped.scrapedFromLive) {
+    if (scraped?.scrapedFromLive) {
       for (const [monthKey, rate] of Object.entries(scraped.ratesByMonthKey)) {
         websiteRates[monthKey] = {
           monthKey,
@@ -130,9 +283,7 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // 2. Scan invoices under companies/* (excluding leads/* mirrors)
-    const cgSnap = await db.collectionGroup('invoices').get();
-
+    // 2. Scan matching invoices under companies/* (excluding leads/* mirrors)
     const candidateInvoices: Array<{
       invoiceId: string;
       companyId: string;
@@ -141,7 +292,7 @@ export async function GET(req: NextRequest) {
     }> = [];
     const companyIdsNeeded = new Set<string>();
 
-    for (const docSnap of cgSnap.docs) {
+    for (const docSnap of invoiceDocs) {
       const parentCollection = docSnap.ref.parent.parent?.parent?.id;
       if (parentCollection !== 'companies') continue;
 
@@ -160,6 +311,7 @@ export async function GET(req: NextRequest) {
         String(data.billingMonth || '').trim() ||
         parseDateToYearMonth(data.periodStartDate || data.invoiceDate);
       if (!billingMonthKey) continue;
+      if (filterMonth !== 'all' && billingMonthKey !== filterMonth) continue;
 
       const publishedInfo = websiteRates[billingMonthKey];
       const currentPct = Number(data.fuelSurchargePercent || 0);
@@ -334,7 +486,7 @@ export async function GET(req: NextRequest) {
       availableMonths,
       allFranchisees,
       websiteRates,
-      scrapedFromLive: scraped.scrapedFromLive,
+      scrapedFromLive: Boolean(scraped?.scrapedFromLive),
     });
   } catch (error: any) {
     console.error('[GET /api/invoices/missing-fuel-surcharge] Error:', error);

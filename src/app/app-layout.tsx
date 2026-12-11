@@ -283,7 +283,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       if (path === '/appointment-reporting' || path === '/appointments/reporting') return 'analytics-reports';
       return 'ops-history';
     }
-    if (path.startsWith('/report-builder') || path.startsWith('/sales-snapshot') || path.startsWith('/reports') || path.startsWith('/revenue-analysis') || path.startsWith('/appointment-reporting') || path.startsWith('/outbound-dialer-performance') || path.startsWith('/inbound-reporting') || path.startsWith('/posthog-analytics') || path.startsWith('/marketing-analytics') || path.startsWith('/multisite-reporting') || path.startsWith('/admin/lifecycle-dashboard') || path.startsWith('/localmile-trial-reporting') || path.startsWith('/admin/franchisee-invoicing') || path.startsWith('/account-manager/reports') || path.startsWith('/customer-success/reporting') || path.startsWith('/customer-success/cancellation-reporting') || path.startsWith('/field-activity-report') || path.startsWith('/admin/deployments')) {
+    if (path.startsWith('/report-builder') || path.startsWith('/sales-snapshot') || path.startsWith('/reports') || path.startsWith('/revenue-analysis') || path.startsWith('/appointment-reporting') || path.startsWith('/outbound-dialer-performance') || path.startsWith('/inbound-reporting') || path.startsWith('/posthog-analytics') || path.startsWith('/marketing-analytics') || path.startsWith('/multisite-reporting') || path.startsWith('/localmile-trial-reporting') || path.startsWith('/shipmate-trial-reporting') || path.startsWith('/admin/franchisee-invoicing') || path.startsWith('/account-manager/reports') || path.startsWith('/customer-success/reporting') || path.startsWith('/customer-success/cancellation-reporting') || path.startsWith('/field-activity-report') || path.startsWith('/admin/deployments')) {
       return 'analytics-reports';
     }
     if (path.startsWith('/franchisee/leave-register') || path.startsWith('/franchisee/leave-coverage')) {
@@ -547,6 +547,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
     // Dashboards & Financial
     '/admin/dashboard': { label: 'Executive Dashboard', category: 'Dashboards', icon: LayoutDashboard, href: '/admin/dashboard' },
+    '/approvals': { label: 'Approvals Center', category: 'Dashboards', icon: ShieldCheck, href: '/approvals' },
     '/admin/chart-of-accounts': { label: 'Chart of Accounts & GL', category: 'Finance & Accounting', icon: BookOpen, href: '/admin/chart-of-accounts' },
     '/admin/financial-dashboard': { label: 'Chart of Accounts & GL', category: 'Finance & Accounting', icon: BookOpen, href: '/admin/chart-of-accounts' },
     '/admin/accounting': { label: 'Chart of Accounts & GL', category: 'Finance & Accounting', icon: BookOpen, href: '/admin/chart-of-accounts' },
@@ -662,8 +663,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/inbound-reporting': { label: 'Inbound Reporting', category: 'Analytics & Reports', icon: Inbox, href: '/inbound-reporting' },
     '/reports/missed-calls': { label: 'Aircall Missed Calls', category: 'Analytics & Reports', icon: PhoneMissed, href: '/reports/missed-calls' },
     '/multisite-reporting': { label: 'MultiSite Reporting', category: 'Analytics & Reports', icon: Network, href: '/multisite-reporting' },
-    '/admin/lifecycle-dashboard': { label: 'Lifecycle Dashboard', category: 'Analytics & Reports', icon: Activity, href: '/admin/lifecycle-dashboard' },
     '/localmile-trial-reporting': { label: 'LocalMile Trial Report', category: 'Analytics & Reports', icon: Activity, href: '/localmile-trial-reporting' },
+    '/shipmate-trial-reporting': { label: 'ShipMate Trial Report', category: 'Analytics & Reports', icon: Activity, href: '/shipmate-trial-reporting' },
     '/account-manager/reports': { label: 'AM Reporting', category: 'Analytics & Reports', icon: BarChart3, href: '/account-manager/reports' },
     '/revenue-analysis': { label: 'Revenue Analysis', category: 'Analytics & Reports', icon: DollarSign, href: '/revenue-analysis' },
     '/admin/tickets/reporting': { label: 'Ticket Reporting', category: 'Analytics & Reports', icon: BarChart2, href: '/admin/tickets/reporting' },
@@ -724,7 +725,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       if (pathname.startsWith('/signed-customers') || pathname.startsWith('/lost-customers')) {
         setExpandedStates(prev => ({ ...prev, 'customers': true }));
       }
-      if (pathname.startsWith('/sales-snapshot') || pathname.startsWith('/reports') || pathname.startsWith('/outbound-dialer-performance') || pathname.startsWith('/inbound-reporting') || pathname.startsWith('/multisite-reporting') || pathname.startsWith('/admin/lifecycle-dashboard') || pathname.startsWith('/localmile-trial-reporting')) {
+      if (pathname.startsWith('/sales-snapshot') || pathname.startsWith('/reports') || pathname.startsWith('/outbound-dialer-performance') || pathname.startsWith('/inbound-reporting') || pathname.startsWith('/multisite-reporting') || pathname.startsWith('/localmile-trial-reporting') || pathname.startsWith('/shipmate-trial-reporting')) {
         setExpandedStates(prev => ({ ...prev, 'sales-reports': true }));
       }
       if (pathname.startsWith('/account-manager/reports') || pathname.startsWith('/revenue-analysis') || pathname.startsWith('/customer-success/reporting') || pathname.startsWith('/field-activity-report') || pathname.startsWith('/admin/deployments')) {
@@ -1195,9 +1196,10 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           .map(href => PINNABLE_ITEMS[href])
           .filter(Boolean);
       case 'dashboards': {
-        const items: Array<{ href: string; label: string; icon: React.ElementType }> = [];
+        const items: Array<{ href: string; label: string; icon: React.ElementType; badge?: string }> = [];
         if (canView('executiveDashboard')) items.push({ href: '/admin/dashboard', label: 'Executive Dashboard', icon: LayoutDashboard });
         if (canAccessMailbox) items.push({ href: '/admin/mailbox', label: 'AI Mailbox', icon: Sparkles });
+        if (canViewInvoicePdfRequests) items.push({ href: '/approvals', label: 'Approvals Center', icon: ShieldCheck });
         return items;
       }
       case 'debt-management':
@@ -1412,11 +1414,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         if (canViewMissedCallsReport) items.push({ href: '/reports/missed-calls', label: 'Missed Calls Report', icon: PhoneMissed });
         if (canViewPostHogReporting && !isFranchiseeRole) items.push({ href: '/posthog-analytics', label: 'PostHog Analytics', icon: BarChart2 });
         if (canViewMultiSiteReporting && !isFranchiseeRole) items.push({ href: '/multisite-reporting', label: 'MultiSite Reporting', icon: Network });
-        if (isAdmin && !isMarketingSpecialist && !(userProfile?.activeRole === 'user' || userProfile?.activeRole === 'Outbound Admin')) {
-          items.push({ href: '/admin/lifecycle-dashboard', label: 'Lifecycle Dashboard', icon: Activity });
-        }
         if (canViewReporting && !isFranchiseeRole) {
           items.push({ href: '/localmile-trial-reporting', label: 'LocalMile Trial Report', icon: Activity });
+          items.push({ href: '/shipmate-trial-reporting', label: 'ShipMate Trial Report', icon: Activity });
         }
         if (effectiveUid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2') {
           items.push({ href: '/admin/franchisee-invoicing', label: 'Franchisee Invoicing', icon: DollarSign });
@@ -3323,6 +3323,7 @@ const getPageNameFromPath = (path: string) => {
   if (path === '/admin/invoice-templates') return 'Invoice Templates';
   if (path === '/admin/invoices') return 'Invoices & Credits';
   if (path === '/admin/invoice-pdf-requests') return 'Invoice PDF Approvals';
+  if (path === '/approvals') return 'Approvals Center';
   if (path === '/admin/chart-of-accounts' || path === '/admin/financial-dashboard' || path === '/admin/accounting') return 'Chart of Accounts & GL';
   if (path === '/admin/franchisee-commission') return 'Franchisee Commission';
   if (path === '/financial-reporting') return 'Financial Management Report';

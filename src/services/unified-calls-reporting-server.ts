@@ -1,6 +1,6 @@
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
-import { findAllLeadsByPhoneNumberServer } from './firebase-server';
+import { getPhoneVariations } from './firebase-server';
 import { getTelephonySettingsServer } from './telephony-server';
 import {
   fetchAircallCalls,
@@ -250,56 +250,170 @@ async function fetchTelephonyUsersFromFirestore(): Promise<TelephonyUserOption[]
   }
 }
 
+function buildMatchedLeadInfo(
+  id: string,
+  type: 'leads' | 'companies',
+  data: Record<string, any>,
+  fallbackPhone: string
+): MatchedLeadInfo {
+  const companyName = data.companyName || (type === 'leads' ? 'Unnamed Lead' : 'Unnamed Company');
+  const contacts = Array.isArray(data.contacts) ? data.contacts : [];
+  const primaryContact = contacts.find((c: any) => c.primary) || contacts[0];
+  const contactName = primaryContact ? `${primaryContact.firstName || ''} ${primaryContact.lastName || ''}`.trim() : '';
+
+  return {
+    id,
+    type,
+    companyName,
+    status: data.status || 'New',
+    assignedRep: data.dialerAssigned || data.salesRepAssigned || data.accountManager || undefined,
+    contactName: contactName || undefined,
+    contactEmail: primaryContact?.email || data.customerServiceEmail || undefined,
+    phone: primaryContact?.phone || data.customerPhone || fallbackPhone,
+    leadUrl: type === 'companies' ? `/companies/${id}` : `/leads/${id}`,
+  };
+}
+
 async function batchResolveLeadProfiles(phoneNumbers: string[]): Promise<Map<string, MatchedLeadInfo>> {
   const resultMap = new Map<string, MatchedLeadInfo>();
-  const docCache = new Map<string, any>();
-  const uniquePhones = Array.from(new Set(phoneNumbers.filter((p) => p && p !== 'Unknown')));
 
-  const batchSize = 25;
-  for (let i = 0; i < uniquePhones.length; i += batchSize) {
-    const chunk = uniquePhones.slice(i, i + batchSize);
-    await Promise.allSettled(
-      chunk.map(async (phone) => {
-        try {
-          const matches = await findAllLeadsByPhoneNumberServer(phone);
-          if (matches.length > 0) {
-            const firstMatch = matches[0];
-            const cacheKey = `${firstMatch.type}/${firstMatch.id}`;
-            let data = docCache.get(cacheKey);
+  // Deduplicate by normalized digits and skip non-numeric placeholders (e.g. "Unknown", "anonymous")
+  const normToRawPhones = new Map<string, string[]>();
+  const variationToNormKeys = new Map<string, Set<string>>();
 
-            if (!data) {
-              const docSnap = await db.collection(firstMatch.type).doc(firstMatch.id).get();
-              if (docSnap.exists) {
-                data = docSnap.data() || {};
-                docCache.set(cacheKey, data);
-              }
-            }
+  for (const rawPhone of phoneNumbers) {
+    if (!rawPhone || rawPhone === 'Unknown') continue;
+    const norm = normalizePhoneDigits(rawPhone);
+    if (!norm || norm.length < 4) continue;
 
-            if (data) {
-              const companyName = data.companyName || (firstMatch.type === 'leads' ? 'Unnamed Lead' : 'Unnamed Company');
-              const contacts = Array.isArray(data.contacts) ? data.contacts : [];
-              const primaryContact = contacts.find((c: any) => c.primary) || contacts[0];
-              const contactName = primaryContact ? `${primaryContact.firstName || ''} ${primaryContact.lastName || ''}`.trim() : '';
+    if (!normToRawPhones.has(norm)) {
+      normToRawPhones.set(norm, []);
+      for (const v of getPhoneVariations(rawPhone)) {
+        if (!variationToNormKeys.has(v)) variationToNormKeys.set(v, new Set());
+        variationToNormKeys.get(v)!.add(norm);
+      }
+    }
+    const list = normToRawPhones.get(norm)!;
+    if (!list.includes(rawPhone)) list.push(rawPhone);
+  }
 
-              resultMap.set(phone, {
-                id: firstMatch.id,
-                type: firstMatch.type,
-                companyName,
-                status: data.status || 'New',
-                assignedRep: data.dialerAssigned || data.salesRepAssigned || data.accountManager || undefined,
-                contactName: contactName || undefined,
-                contactEmail: primaryContact?.email || data.customerServiceEmail || undefined,
-                phone: primaryContact?.phone || data.customerPhone || phone,
-                leadUrl: firstMatch.type === 'companies' ? `/companies/${firstMatch.id}` : `/leads/${firstMatch.id}`,
-              });
+  const allVariations = Array.from(variationToNormKeys.keys());
+  if (allVariations.length === 0) return resultMap;
+
+  const chunks: string[][] = [];
+  for (let i = 0; i < allVariations.length; i += 30) {
+    chunks.push(allVariations.slice(i, i + 30));
+  }
+
+  const matchedByNorm = new Map<string, MatchedLeadInfo>();
+  const pendingParentRefs = new Map<string, { normKeys: Set<string>; type: 'leads' | 'companies'; id: string }>();
+
+  const registerMatchedDoc = (
+    matchedValue: string | undefined,
+    id: string,
+    type: 'leads' | 'companies',
+    data: Record<string, any>
+  ) => {
+    if (!matchedValue) return;
+    const normKeys = variationToNormKeys.get(matchedValue);
+    if (!normKeys) return;
+    for (const normKey of normKeys) {
+      if (!matchedByNorm.has(normKey)) {
+        const fallback = normToRawPhones.get(normKey)?.[0] || matchedValue;
+        matchedByNorm.set(normKey, buildMatchedLeadInfo(id, type, data, fallback));
+      }
+    }
+  };
+
+  const queueParentRef = (matchedValue: string | undefined, type: 'leads' | 'companies', id: string) => {
+    if (!matchedValue || !id) return;
+    const normKeys = variationToNormKeys.get(matchedValue);
+    if (!normKeys) return;
+    const refKey = `${type}/${id}`;
+    if (!pendingParentRefs.has(refKey)) {
+      pendingParentRefs.set(refKey, { normKeys: new Set(), type, id });
+    }
+    const entry = pendingParentRefs.get(refKey)!;
+    for (const nk of normKeys) {
+      if (!matchedByNorm.has(nk)) entry.normKeys.add(nk);
+    }
+  };
+
+  // Query all 6 sources in parallel using 30-item Firestore `in` batches
+  await Promise.allSettled([
+    ...chunks.map(async (chunk) => {
+      const snap = await db.collection('leads').where('customerPhone', 'in', chunk).get();
+      snap.forEach((doc) => {
+        const d = doc.data() || {};
+        registerMatchedDoc(d.customerPhone, doc.id, 'leads', d);
+      });
+    }),
+    ...chunks.map(async (chunk) => {
+      const snap = await db.collection('companies').where('customerPhone', 'in', chunk).get();
+      snap.forEach((doc) => {
+        const d = doc.data() || {};
+        registerMatchedDoc(d.customerPhone, doc.id, 'companies', d);
+      });
+    }),
+    ...chunks.map(async (chunk) => {
+      const snap = await db.collectionGroup('contacts').where('phone', 'in', chunk).get();
+      snap.forEach((contactDoc) => {
+        const parentRef = contactDoc.ref.parent.parent;
+        if (parentRef && (parentRef.parent?.id === 'leads' || parentRef.parent?.id === 'companies')) {
+          const phoneVal = contactDoc.data()?.phone;
+          queueParentRef(phoneVal, parentRef.parent.id as 'leads' | 'companies', parentRef.id);
+        }
+      });
+    }),
+    ...(['cs_requests', 'cancellations', 'onboarding_requests'] as const).flatMap((reqCol) =>
+      chunks.map(async (chunk) => {
+        const snap = await db.collection(reqCol).where('contactPhone', 'in', chunk).get();
+        snap.forEach((reqDoc) => {
+          const reqData = reqDoc.data() || {};
+          if (reqData.leadId) {
+            queueParentRef(reqData.contactPhone, 'companies', String(reqData.leadId));
+          }
+        });
+      })
+    ),
+  ]);
+
+  // Batch-fetch only unresolved parent documents from contacts / request matches
+  const refsToFetch = Array.from(pendingParentRefs.values()).filter((entry) =>
+    Array.from(entry.normKeys).some((nk) => !matchedByNorm.has(nk))
+  );
+
+  if (refsToFetch.length > 0) {
+    const docRefs = refsToFetch.map((e) => db.collection(e.type).doc(e.id));
+    for (let i = 0; i < docRefs.length; i += 100) {
+      const refBatch = docRefs.slice(i, i + 100);
+      const entryBatch = refsToFetch.slice(i, i + 100);
+      try {
+        const docs = await db.getAll(...refBatch);
+        docs.forEach((docSnap, idx) => {
+          if (!docSnap.exists) return;
+          const entry = entryBatch[idx];
+          const data = docSnap.data() || {};
+          for (const nk of entry.normKeys) {
+            if (!matchedByNorm.has(nk)) {
+              const fallback = normToRawPhones.get(nk)?.[0] || '';
+              matchedByNorm.set(nk, buildMatchedLeadInfo(entry.id, entry.type, data, fallback));
             }
           }
-        } catch {
-          // ignore individual lookup errors
-        }
-      })
-    );
+        });
+      } catch {
+        // ignore batch fetch errors
+      }
+    }
   }
+
+  // Map resolved profiles back to every raw phone string key
+  for (const [normKey, info] of matchedByNorm.entries()) {
+    for (const rawPhone of normToRawPhones.get(normKey) || []) {
+      resultMap.set(rawPhone, info);
+    }
+  }
+
   return resultMap;
 }
 
