@@ -53,8 +53,13 @@ export async function handleTelcodeWebhook(req: NextRequest, pathSecret?: string
   }
 
   try {
+    const isTest =
+      payload?.test === true ||
+      payload?.test === 'true' ||
+      payload?.data?.test === true ||
+      payload?.data?.test === 'true';
     const headerSnapshot: Record<string, string> = {};
-    if (payload.test === true) {
+    if (isTest) {
       for (const key of [
         'webhook-id',
         'webhook-timestamp',
@@ -72,7 +77,7 @@ export async function handleTelcodeWebhook(req: NextRequest, pathSecret?: string
     }
     const result = await syncTelcodeWebhookPayload(
       payload,
-      payload.test === true ? { headers: headerSnapshot } : undefined
+      isTest ? { headers: headerSnapshot } : undefined
     );
     return NextResponse.json(result, { status: 200 });
   } catch (error: any) {

@@ -71,6 +71,17 @@ async function resolveTelcodeRep(payload: Record<string, any>) {
   return null;
 }
 
+function safeIsoDate(val: unknown): string {
+  if (!val) return new Date().toISOString();
+  try {
+    const d = new Date(val as any);
+    if (!isNaN(d.getTime())) return d.toISOString();
+  } catch {
+    // ignore invalid date
+  }
+  return new Date().toISOString();
+}
+
 /**
  * Checks if a Telcode call_id has already been saved to prevent duplicate processing.
  */
@@ -79,13 +90,13 @@ async function isCallAlreadySaved(callId: string): Promise<boolean> {
   const unassignedDoc = await db.collection('unassigned_calls').doc(`telcode_${callId}`).get();
   if (unassignedDoc.exists) return true;
 
+  // Single-field collectionGroup query (avoids requiring a composite index)
   const existingAct = await db
     .collectionGroup('activity')
     .where('callId', '==', callId)
-    .where('telephonyProvider', '==', 'telcode')
-    .limit(1)
+    .limit(10)
     .get();
-  return !existingAct.empty;
+  return existingAct.docs.some((d) => d.data()?.telephonyProvider === 'telcode');
 }
 
 /**
@@ -101,16 +112,29 @@ export async function syncTelcodeWebhookPayload(
     overrideTarget?: { leadId: string; collectionType?: string; activityId?: string };
   }
 ): Promise<TelcodeWebhookSyncResult> {
-  const callId = String(payload.call_id || payload.callId || payload.id || '').trim();
+  const unwrapped =
+    payload?.data && typeof payload.data === 'object' && !payload.call_id && !payload.id
+      ? (payload.data as Record<string, any>)
+      : payload;
+  const callId = String(unwrapped.call_id || unwrapped.callId || unwrapped.id || payload.call_id || payload.id || '').trim();
+  const isTest =
+    payload?.test === true ||
+    payload?.test === 'true' ||
+    unwrapped?.test === true ||
+    unwrapped?.test === 'true';
 
   // 1. Handle Connector Studio "Test Send the finished call" payloads
-  if (payload.test === true) {
-    await db.collection('telcode_webhook_test_logs').add({
-      receivedAt: new Date().toISOString(),
-      callId: callId || null,
-      payload,
-      ...(meta?.headers ? { headers: meta.headers } : {}),
-    });
+  if (isTest) {
+    try {
+      await db.collection('telcode_webhook_test_logs').add({
+        receivedAt: new Date().toISOString(),
+        callId: callId || null,
+        payload,
+        ...(meta?.headers ? { headers: meta.headers } : {}),
+      });
+    } catch (logErr) {
+      console.error('[Telcode Sync] Failed writing telcode_webhook_test_logs:', logErr);
+    }
     return {
       success: true,
       test: true,
@@ -187,7 +211,7 @@ export async function syncTelcodeWebhookPayload(
 
   const activityData: Record<string, any> = {
     type: 'Call',
-    date: new Date(timestampIso).toISOString(),
+    date: safeIsoDate(timestampIso),
     direction,
     duration: formatDuration(durationSeconds),
     durationSeconds,
@@ -233,16 +257,16 @@ export async function syncTelcodeWebhookPayload(
   // 4. Outbound correlation: update an existing 'initiated' Call activity if present
   if (direction === 'outbound' && externalNumber) {
     const extDigits = normalizeDigits(externalNumber);
+    // Single-field collectionGroup query (avoids requiring a composite index)
     const recentInitiated = await db
       .collectionGroup('activity')
-      .where('telephonyProvider', '==', 'telcode')
       .where('telephonyStatus', '==', 'initiated')
-      .limit(20)
+      .limit(50)
       .get();
 
     for (const docSnap of recentInitiated.docs) {
       const data = docSnap.data();
-      if (normalizeDigits(data.phoneNumber) === extDigits) {
+      if (data.telephonyProvider === 'telcode' && normalizeDigits(data.phoneNumber) === extDigits) {
         await docSnap.ref.set(activityData, { merge: true });
         return {
           success: true,
