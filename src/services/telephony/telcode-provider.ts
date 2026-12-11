@@ -143,6 +143,20 @@ export async function testTelcodeConnection(
   }
 }
 
+function normalizeTelcodeDialNumber(raw: string): string {
+  const cleaned = raw.trim().replace(/[^\d+]/g, '');
+  if (!cleaned) return '';
+  if (cleaned.startsWith('+')) return cleaned;
+  // Convert Australian local 10-digit numbers (04xx..., 02xx..., 03xx..., 07xx..., 08xx...) to E.164 +61...
+  if (/^0[23478]\d{8}$/.test(cleaned)) {
+    return `+61${cleaned.slice(1)}`;
+  }
+  if (/^61[23478]\d{8}$/.test(cleaned)) {
+    return `+${cleaned}`;
+  }
+  return cleaned;
+}
+
 /**
  * Initiates an outbound call via Telcode REST API (POST /v1/calls).
  * Rings the rep's Telcode extension and connects to the destination number.
@@ -162,6 +176,16 @@ export async function initiateTelcodeOutboundCall(params: {
 
   const baseUrl = getTelcodeBaseUrl();
   const idempotencyKey = params.idempotencyKey || crypto.randomUUID();
+  const normalizedNumber = normalizeTelcodeDialNumber(params.toNumber);
+  const requestBody = {
+    extension: params.extension,
+    number: normalizedNumber,
+  };
+  console.log('[Telcode Provider] Outbound call request:', {
+    url: `${baseUrl}/calls`,
+    idempotencyKey,
+    body: requestBody,
+  });
   try {
     const res = await fetch(`${baseUrl}/calls`, {
       method: 'POST',
@@ -169,10 +193,7 @@ export async function initiateTelcodeOutboundCall(params: {
         ...headers,
         'Idempotency-Key': idempotencyKey,
       },
-      body: JSON.stringify({
-        extension: params.extension,
-        number: params.toNumber,
-      }),
+      body: JSON.stringify(requestBody),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -224,12 +245,24 @@ export async function fetchTelcodeCallsInRange(
   try {
     const startIso = new Date(startMs).toISOString();
     const endIso = new Date(endMs).toISOString();
-    const url = `${baseUrl}/calls?started_after=${encodeURIComponent(startIso)}&started_before=${encodeURIComponent(endIso)}&limit=100`;
-    const res = await fetch(url, { headers, cache: 'no-store' });
-    if (!res.ok) return [];
-    const data = await res.json().catch(() => ({}));
-    const list = Array.isArray(data) ? data : data.calls || data.items || data.data || [];
-    return Array.isArray(list) ? list : [];
+    const candidateUrls = [
+      `${baseUrl}/calls?started_after=${encodeURIComponent(startIso)}&started_before=${encodeURIComponent(endIso)}&limit=100`,
+      `${baseUrl}/calls?limit=50`,
+      `${baseUrl}/media/recordings?limit=50`,
+    ];
+    for (const url of candidateUrls) {
+      const res = await fetch(url, { headers, cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json().catch(() => ({}));
+        const list = Array.isArray(data) ? data : data.calls || data.items || data.data || [];
+        if (Array.isArray(list) && list.length > 0) {
+          return list;
+        }
+      } else {
+        console.warn(`[Telcode Provider] GET ${url} returned ${res.status}`);
+      }
+    }
+    return [];
   } catch (err) {
     console.error('[Telcode Provider] fetchTelcodeCallsInRange error:', err);
     return [];

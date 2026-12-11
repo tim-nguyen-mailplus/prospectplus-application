@@ -3,6 +3,13 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import Link from 'next/link';
 import type { DateRange } from 'react-day-picker';
+import { getTelephonyProviderLabel } from '@/lib/telephony';
+
+function resolveActivityCallProvider(item: { telephonyProvider?: string; notes?: string }): 'telcode' | 'dialpad' | 'aircall' {
+  if (item.telephonyProvider === 'telcode' || item.notes?.toLowerCase().includes('telcode')) return 'telcode';
+  if (item.telephonyProvider === 'dialpad' || item.notes?.toLowerCase().includes('dialpad')) return 'dialpad';
+  return 'aircall';
+}
 import { startOfDay, endOfDay } from 'date-fns';
 import {
   Activity as ActivityIcon,
@@ -41,6 +48,8 @@ import { SearchableSelect } from '@/components/ui/searchable-select';
 import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 import { useStagedFilters } from '@/hooks/use-staged-filters';
 import { cn, formatInTimezone, safeFormatDate } from '@/lib/utils';
+import { authFetch } from '@/lib/auth-fetch';
+import { useToast } from '@/hooks/use-toast';
 import type { Activity, EmailRecord, Lead, Note, Transcript } from '@/lib/types';
 import {
   resolveActivityAttachments,
@@ -404,6 +413,38 @@ export function LeadHistoryTab({
 }: LeadHistoryTabProps) {
   const [historyFilter, setHistoryFilter] = useState<HistorySectionFilter>('all');
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const [syncingTelcodeActivityId, setSyncingTelcodeActivityId] = useState<string | null>(null);
+  const { toast } = useToast();
+
+  const handleSyncTelcodeCall = async (activityId: string, phone?: string) => {
+    if (!phone) {
+      toast({ variant: 'destructive', title: 'Missing Phone Number', description: 'No phone number found on this call activity.' });
+      return;
+    }
+    setSyncingTelcodeActivityId(activityId);
+    try {
+      const res = await authFetch('/api/telcode/sync-call', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          leadId: lead.id,
+          phoneNumber: phone,
+          activityId,
+          collectionType: isSignedOrWonCompany(lead) ? 'companies' : 'leads',
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        toast({ title: 'Telcode Call Synced', description: data.message || 'Call details updated from Telcode.' });
+      } else {
+        toast({ variant: 'destructive', title: 'Telcode Sync', description: data.message || 'No matching Telcode call found yet.' });
+      }
+    } catch (err: any) {
+      toast({ variant: 'destructive', title: 'Telcode Sync Failed', description: err?.message || 'Network error' });
+    } finally {
+      setSyncingTelcodeActivityId(null);
+    }
+  };
 
   const {
     draftFilters,
@@ -816,8 +857,10 @@ export function LeadHistoryTab({
           </CardHeader>
           <CardContent className="pt-4 space-y-3">
             {filteredPendingCalls.map((pCall) => {
-              const isDialpad =
-                pCall.telephonyProvider === 'dialpad' || pCall.notes?.toLowerCase().includes('dialpad');
+              const provider = resolveActivityCallProvider(pCall);
+              const providerLabel = getTelephonyProviderLabel(provider);
+              const isDialpad = provider === 'dialpad';
+              const isTelcode = provider === 'telcode';
               return (
                 <div
                   key={pCall.id}
@@ -829,9 +872,7 @@ export function LeadHistoryTab({
                         variant="outline"
                         className="bg-purple-100 text-purple-800 border-purple-300 font-semibold text-[11px]"
                       >
-                        {isDialpad
-                          ? 'Dialpad Call Initiated (Pending Sync)'
-                          : 'AirCall Call Initiated (Pending Sync)'}
+                        {providerLabel} Call Initiated (Pending Sync)
                       </Badge>
                       <p className="font-medium text-foreground text-sm">{cleanCallNotes(pCall.notes)}</p>
                       <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
@@ -855,25 +896,32 @@ export function LeadHistoryTab({
                       {formatCompactTimestamp(pCall.date)}
                     </span>
                   </div>
-                  {isDialpad && (
+                  {(isDialpad || isTelcode) && (
                     <div className="flex items-center gap-2 pt-1">
                       <Button
                         size="sm"
-                        className="h-8 px-3 text-xs bg-purple-600 hover:bg-purple-700 text-white font-semibold inline-flex items-center gap-1.5 shadow-sm"
+                        className={`h-8 px-3 text-xs text-white font-semibold inline-flex items-center gap-1.5 shadow-sm ${
+                          isTelcode ? 'bg-blue-600 hover:bg-blue-700' : 'bg-purple-600 hover:bg-purple-700'
+                        }`}
                         onClick={() =>
-                          onSyncDialpadCall(
-                            pCall.id,
-                            pCall.phoneNumber || lead.customerPhone || (lead as any).phone
-                          )
+                          isTelcode
+                            ? handleSyncTelcodeCall(
+                                pCall.id,
+                                pCall.phoneNumber || lead.customerPhone || (lead as any).phone
+                              )
+                            : onSyncDialpadCall(
+                                pCall.id,
+                                pCall.phoneNumber || lead.customerPhone || (lead as any).phone
+                              )
                         }
-                        disabled={syncingDialpadActivityId === pCall.id}
+                        disabled={isTelcode ? syncingTelcodeActivityId === pCall.id : syncingDialpadActivityId === pCall.id}
                       >
-                        {syncingDialpadActivityId === pCall.id ? (
+                        {(isTelcode ? syncingTelcodeActivityId === pCall.id : syncingDialpadActivityId === pCall.id) ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
                         ) : (
                           <RefreshCw className="w-3.5 h-3.5" />
                         )}
-                        Sync Call ID from Dialpad
+                        Sync Call ID from {providerLabel}
                       </Button>
                     </div>
                   )}
@@ -889,13 +937,14 @@ export function LeadHistoryTab({
                 )}
               >
                 {callsPagination.pagedItems.map((call) => {
-                  const isDialpadCall =
-                    call.telephonyProvider === 'dialpad' || call.notes?.toLowerCase().includes('dialpad');
+                  const provider = resolveActivityCallProvider(call);
+                  const providerLabel = getTelephonyProviderLabel(provider);
+                  const isDialpadCall = provider === 'dialpad';
                   const recordingAssetUrl =
                     call.recordingAssetUrl ||
                     call.recordingUrl ||
                     (call as any).recording ||
-                    (!isDialpadCall && call.callId
+                    (provider === 'aircall' && call.callId
                       ? `https://assets.aircall.io/calls/${call.callId}/recording/info`
                       : undefined);
                   const callStatus = call.telephonyStatus || call.aircallStatus || (call as any).status;
@@ -928,7 +977,7 @@ export function LeadHistoryTab({
                                     : 'bg-sky-50 text-sky-700 border-sky-200'
                                 )}
                               >
-                                {isDialpadCall ? 'Dialpad' : 'AirCall'}
+                                {providerLabel}
                               </Badge>
                               {call.author && (
                                 <span className="inline-flex items-center gap-1 bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded text-[10px] font-medium">
@@ -1091,13 +1140,15 @@ export function LeadHistoryTab({
               >
                 {activityPagination.pagedItems.map((a) => {
                   const isCall = a.type === 'Call' && a.callId;
-                  const isDialpadAct =
-                    a.telephonyProvider === 'dialpad' || a.notes?.toLowerCase().includes('dialpad');
+                  const actProvider = resolveActivityCallProvider(a);
+                  const actProviderLabel = getTelephonyProviderLabel(actProvider);
+                  const isDialpadAct = actProvider === 'dialpad';
+                  const isTelcodeAct = actProvider === 'telcode';
                   const recordingAssetUrl =
                     a.recordingAssetUrl ||
                     a.recordingUrl ||
                     (a as any).recording ||
-                    (!isDialpadAct && a.callId
+                    (actProvider === 'aircall' && a.callId
                       ? `https://assets.aircall.io/calls/${a.callId}/recording/info`
                       : undefined);
                   const isInitiated =
@@ -1188,32 +1239,39 @@ export function LeadHistoryTab({
                                       ? 'bg-purple-50 text-purple-700 border-purple-200'
                                       : 'bg-amber-50 text-amber-700 border-amber-200'
                                   }`}
-                                  title={`Call initiated client-side; awaiting ${
-                                    isDialpadAct ? 'Dialpad' : 'AirCall'
-                                  } webhook completion to attach Call ID`}
+                                  title={`Call initiated client-side; awaiting ${actProviderLabel} webhook completion to attach Call ID`}
                                 >
-                                  Initiated via {isDialpadAct ? 'Dialpad' : 'AirCall'} (Pending Sync)
+                                  Initiated via {actProviderLabel} (Pending Sync)
                                 </span>
-                                {isDialpadAct && (
+                                {(isDialpadAct || isTelcodeAct) && (
                                   <Button
                                     variant="ghost"
                                     size="sm"
-                                    className="h-5 px-1.5 text-[10px] text-purple-700 hover:text-purple-800 hover:bg-purple-100/60 font-medium inline-flex items-center gap-1"
+                                    className={`h-5 px-1.5 text-[10px] font-medium inline-flex items-center gap-1 ${
+                                      isTelcodeAct
+                                        ? 'text-blue-700 hover:text-blue-800 hover:bg-blue-100/60'
+                                        : 'text-purple-700 hover:text-purple-800 hover:bg-purple-100/60'
+                                    }`}
                                     onClick={() =>
-                                      onSyncDialpadCall(
-                                        a.id,
-                                        a.phoneNumber || lead.customerPhone || (lead as any).phone
-                                      )
+                                      isTelcodeAct
+                                        ? handleSyncTelcodeCall(
+                                            a.id,
+                                            a.phoneNumber || lead.customerPhone || (lead as any).phone
+                                          )
+                                        : onSyncDialpadCall(
+                                            a.id,
+                                            a.phoneNumber || lead.customerPhone || (lead as any).phone
+                                          )
                                     }
-                                    disabled={syncingDialpadActivityId === a.id}
-                                    title="Check Dialpad for concluded call details and sync Call ID"
+                                    disabled={isTelcodeAct ? syncingTelcodeActivityId === a.id : syncingDialpadActivityId === a.id}
+                                    title={`Check ${actProviderLabel} for concluded call details and sync Call ID`}
                                   >
-                                    {syncingDialpadActivityId === a.id ? (
+                                    {(isTelcodeAct ? syncingTelcodeActivityId === a.id : syncingDialpadActivityId === a.id) ? (
                                       <Loader2 className="w-2.5 h-2.5 animate-spin" />
                                     ) : (
                                       <RefreshCw className="w-2.5 h-2.5" />
                                     )}
-                                    Sync Dialpad
+                                    Sync {actProviderLabel}
                                   </Button>
                                 )}
                               </>
@@ -1221,7 +1279,7 @@ export function LeadHistoryTab({
                             {isCall && (
                               <>
                                 <span>
-                                  {isDialpadAct ? 'Dialpad' : 'AirCall'} ID:{' '}
+                                  {actProviderLabel} ID:{' '}
                                   <code className="bg-muted px-1 rounded font-mono text-[9px]">{a.callId}</code>
                                 </span>
                                 {a.duration && <span>• Duration: {a.duration}</span>}

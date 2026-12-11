@@ -303,18 +303,25 @@ export async function syncTelcodeWebhookPayload(
   }
 
   // 4. Outbound correlation: update an existing 'initiated' Call activity if present
+  // Uses the existing (type ASC, date DESC) COLLECTION_GROUP index on `activity`
   if (direction === 'outbound' && externalNumber) {
     const extDigits = normalizeDigits(externalNumber);
-    // Single-field collectionGroup query (avoids requiring a composite index)
-    const recentInitiated = await db
+    const lookbackIso = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+    const recentCalls = await db
       .collectionGroup('activity')
-      .where('telephonyStatus', '==', 'initiated')
+      .where('type', '==', 'Call')
+      .where('date', '>=', lookbackIso)
+      .orderBy('date', 'desc')
       .limit(50)
       .get();
 
-    for (const docSnap of recentInitiated.docs) {
+    for (const docSnap of recentCalls.docs) {
       const data = docSnap.data();
-      if (data.telephonyProvider === 'telcode' && normalizeDigits(data.phoneNumber) === extDigits) {
+      if (
+        data.telephonyProvider === 'telcode' &&
+        data.telephonyStatus === 'initiated' &&
+        normalizeDigits(data.phoneNumber) === extDigits
+      ) {
         await docSnap.ref.set(activityData, { merge: true });
         return {
           success: true,
@@ -404,8 +411,8 @@ export async function syncRecentTelcodeCallForLead(
   const now = Date.now();
   const calls = await fetchTelcodeCallsInRange(now - 7 * 24 * 60 * 60 * 1000, now);
   const matching = calls.find((c) => {
-    const fromD = normalizeDigits(c.from || c.caller_number);
-    const toD = normalizeDigits(c.to || c.callee_number);
+    const fromD = normalizeDigits(c.from || c.caller || c.caller_number);
+    const toD = normalizeDigits(c.to || c.destination || c.callee_number);
     return fromD.endsWith(targetDigits.slice(-9)) || toD.endsWith(targetDigits.slice(-9));
   });
 

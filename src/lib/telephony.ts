@@ -160,6 +160,11 @@ export function initiateOutboundCall(
     const cleanDigits = phoneNumber.trim().replace(/[^\d+]/g, '');
     if (!cleanDigits || cleanDigits === '+') return;
 
+    console.log('[Telcode Click-to-Dial] Calling /api/telcode/outbound-call with:', {
+      extension,
+      number: cleanDigits,
+    });
+
     void import('@/lib/auth-fetch')
       .then(({ authFetch }) =>
         authFetch('/api/telcode/outbound-call', {
