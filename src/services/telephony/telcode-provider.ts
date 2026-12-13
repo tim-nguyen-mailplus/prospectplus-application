@@ -116,7 +116,7 @@ export async function testTelcodeConnection(
 
   const baseUrl = getTelcodeBaseUrl(baseUrlOverride);
   try {
-    for (const path of ['/media/recordings?limit=1', '/health', '/ping', '/users?limit=10', '/calls?limit=1']) {
+    for (const path of ['/media/recordings?per_page=1', '/health', '/ping', '/users?limit=10', '/calls?limit=1']) {
       const res = await fetch(`${baseUrl}${path}`, {
         headers,
         cache: 'no-store',
@@ -278,10 +278,12 @@ export async function fetchTelcodeCallsInRange(
   try {
     const startIso = new Date(startMs).toISOString();
     const endIso = new Date(endMs).toISOString();
+    const startDate = new Date(startMs).toISOString().slice(0, 10);
+    const endDate = new Date(endMs + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
     const candidateUrls = [
       `${baseUrl}/calls?started_after=${encodeURIComponent(startIso)}&started_before=${encodeURIComponent(endIso)}&limit=100`,
       `${baseUrl}/calls?limit=100`,
-      `${baseUrl}/media/recordings?limit=100`,
+      `${baseUrl}/media/recordings?start_date=${encodeURIComponent(startDate)}&end_date=${encodeURIComponent(endDate)}&per_page=100`,
     ];
 
     const byId = new Map<string, TelcodeCallRecord>();
@@ -329,20 +331,166 @@ export async function fetchTelcodeCallsInRange(
   }
 }
 
+export interface TelcodeTranscriptHints {
+  recordingId?: string | number;
+  phoneNumber?: string;
+  callDate?: string | number;
+}
+
+function normalizePhoneSuffix(raw?: string): string {
+  if (!raw) return '';
+  const digits = raw.replace(/\D/g, '');
+  if (!digits) return '';
+  return digits.length > 9 ? digits.slice(-9) : digits;
+}
+
+function parseTelcodeStringTranscript(
+  rawText: string
+): Array<{ speaker: string; text: string }> {
+  const lines = rawText
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const parsed: Array<{ speaker: string; text: string }> = [];
+  for (const line of lines) {
+    const match = line.match(/^([^:]{1,40}):\s+(.+)$/);
+    if (!match) {
+      return [{ speaker: 'Transcript', text: rawText.trim() }];
+    }
+    parsed.push({ speaker: match[1].trim(), text: match[2].trim() });
+  }
+  return parsed.length > 0 ? parsed : [{ speaker: 'Transcript', text: rawText.trim() }];
+}
+
+async function resolveTelcodeRecordingPayload(
+  baseUrl: string,
+  headers: Record<string, string>,
+  callId: string,
+  hints?: TelcodeTranscriptHints
+): Promise<{ payload: any; resolvedRecordingId?: string | number } | null> {
+  const fetchRecordingById = async (id: string | number) => {
+    const res = await fetch(`${baseUrl}/media/recordings/${encodeURIComponent(String(id))}`, {
+      headers,
+      cache: 'no-store',
+    });
+    if (!res.ok) return null;
+    const json = await res.json().catch(() => null);
+    return json?.data || json || null;
+  };
+
+  // 0. If caller already knows the Telcode numeric recording ID, use it first
+  if (hints?.recordingId && String(hints.recordingId) !== String(callId)) {
+    const byHintId = await fetchRecordingById(hints.recordingId);
+    if (byHintId) {
+      return { payload: byHintId, resolvedRecordingId: byHintId.id ?? hints.recordingId };
+    }
+  }
+
+  // 1. Primary CallPlatform endpoint: GET /v1/media/recordings/{id}
+  const byCallId = await fetchRecordingById(callId);
+  if (byCallId) {
+    return { payload: byCallId, resolvedRecordingId: byCallId.id ?? callId };
+  }
+
+  // 2. Fallback: /calls/{id}/transcript or /calls/{id}
+  const transcriptRes = await fetch(`${baseUrl}/calls/${encodeURIComponent(callId)}/transcript`, {
+    headers,
+    cache: 'no-store',
+  });
+  if (transcriptRes.ok) {
+    const json = await transcriptRes.json().catch(() => null);
+    const payload = json?.data || json;
+    if (payload) return { payload };
+  }
+
+  const callPayload = await fetchTelcodeCall(callId);
+  if (callPayload) {
+    return { payload: callPayload };
+  }
+
+  // 3. Search /v1/media/recordings because call.completed webhook call_id (UUID)
+  // often differs from the recording's numeric id and c2c-... call_id.
+  const targetMs = hints?.callDate ? new Date(hints.callDate).getTime() : NaN;
+  const queryParams = new URLSearchParams({ per_page: '100' });
+  if (!isNaN(targetMs)) {
+    const startDate = new Date(targetMs - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const endDate = new Date(targetMs + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    queryParams.set('start_date', startDate);
+    queryParams.set('end_date', endDate);
+  }
+
+  const listRes = await fetch(`${baseUrl}/media/recordings?${queryParams.toString()}`, {
+    headers,
+    cache: 'no-store',
+  });
+  if (!listRes.ok) return null;
+
+  const listJson = await listRes.json().catch(() => ({}));
+  const recordings: any[] = Array.isArray(listJson)
+    ? listJson
+    : listJson.data || listJson.recordings || listJson.items || [];
+  if (!Array.isArray(recordings) || recordings.length === 0) return null;
+
+  const exactMatch = recordings.find(
+    (r) => String(r?.id) === String(callId) || String(r?.call_id || '') === String(callId)
+  );
+  if (exactMatch?.id) {
+    const full = await fetchRecordingById(exactMatch.id);
+    if (full) return { payload: full, resolvedRecordingId: exactMatch.id };
+  }
+
+  const targetPhone = normalizePhoneSuffix(hints?.phoneNumber);
+  if (targetPhone) {
+    const phoneMatches = recordings.filter((r) => {
+      const callerSuffix = normalizePhoneSuffix(r?.caller);
+      const destSuffix = normalizePhoneSuffix(r?.destination);
+      return callerSuffix === targetPhone || destSuffix === targetPhone;
+    });
+
+    if (phoneMatches.length > 0) {
+      let bestMatch: any = null;
+      if (!isNaN(targetMs)) {
+        const MAX_DELTA_MS = 15 * 60 * 1000;
+        let bestDelta = Infinity;
+        for (const r of phoneMatches) {
+          const recMs = new Date(r?.created_at || r?.started_at || '').getTime();
+          if (isNaN(recMs)) continue;
+          const delta = Math.abs(recMs - targetMs);
+          if (delta <= MAX_DELTA_MS && delta < bestDelta) {
+            bestDelta = delta;
+            bestMatch = r;
+          }
+        }
+      } else {
+        bestMatch = phoneMatches[0];
+      }
+
+      if (bestMatch?.id) {
+        const full = await fetchRecordingById(bestMatch.id);
+        if (full) return { payload: full, resolvedRecordingId: bestMatch.id };
+      }
+    }
+  }
+
+  return null;
+}
+
 /**
  * Fetches a transcript for a Telcode recording/call ID via /media/recordings/{id}
- * with fallback to /calls/{id}/transcript.
+ * with fallback to /calls/{id}/transcript and /media/recordings search.
  */
 export async function fetchTelcodeTranscript(
   callId: string,
   apiKeyOverride?: string,
-  baseUrlOverride?: string
+  baseUrlOverride?: string,
+  hints?: TelcodeTranscriptHints
 ): Promise<{
   transcriptFound: boolean;
   utterances: Array<{ speaker: string; text: string; startTime?: number; endTime?: number }>;
   rawText?: string;
   summary?: string;
   recordingUrl?: string;
+  recordingId?: string | number;
 }> {
   const headers = getTelcodeAuthHeaders(apiKeyOverride);
   if (!headers || !callId) {
@@ -350,33 +498,13 @@ export async function fetchTelcodeTranscript(
   }
   const baseUrl = getTelcodeBaseUrl(baseUrlOverride);
   try {
-    // 1. Primary CallPlatform endpoint: GET /v1/media/recordings/{id}
-    let payload: any = null;
-    const mediaRes = await fetch(`${baseUrl}/media/recordings/${encodeURIComponent(callId)}`, {
-      headers,
-      cache: 'no-store',
-    });
-    if (mediaRes.ok) {
-      const json = await mediaRes.json().catch(() => null);
-      payload = json?.data || json;
-    } else {
-      // 2. Fallback: /calls/{id}/transcript or /calls/{id}
-      const res = await fetch(`${baseUrl}/calls/${encodeURIComponent(callId)}/transcript`, {
-        headers,
-        cache: 'no-store',
-      });
-      if (res.ok) {
-        const json = await res.json().catch(() => null);
-        payload = json?.data || json;
-      } else {
-        payload = await fetchTelcodeCall(callId);
-      }
-    }
-
-    if (!payload) {
+    const resolved = await resolveTelcodeRecordingPayload(baseUrl, headers, callId, hints);
+    if (!resolved?.payload) {
       return { transcriptFound: false, utterances: [] };
     }
 
+    const payload = resolved.payload;
+    const recordingId = resolved.resolvedRecordingId;
     const rawTranscript = payload.transcript || payload.transcription || payload.utterances || payload.lines;
     const summary = typeof payload.summary === 'string' && payload.summary.trim() ? payload.summary.trim() : undefined;
     const recordingUrl = payload.recording_url || payload.recordingUrl || undefined;
@@ -388,20 +516,22 @@ export async function fetchTelcodeTranscript(
         ...(typeof item.start_time === 'number' ? { startTime: item.start_time } : {}),
         ...(typeof item.end_time === 'number' ? { endTime: item.end_time } : {}),
       })).filter((u) => u.text.trim().length > 0);
-      return { transcriptFound: utterances.length > 0, utterances, summary, recordingUrl };
+      return { transcriptFound: utterances.length > 0, utterances, summary, recordingUrl, recordingId };
     }
 
     if (typeof rawTranscript === 'string' && rawTranscript.trim().length > 0) {
+      const utterances = parseTelcodeStringTranscript(rawTranscript);
       return {
         transcriptFound: true,
-        utterances: [{ speaker: 'Transcript', text: rawTranscript.trim() }],
+        utterances,
         rawText: rawTranscript.trim(),
         summary,
         recordingUrl,
+        recordingId,
       };
     }
 
-    return { transcriptFound: false, utterances: [], summary, recordingUrl };
+    return { transcriptFound: false, utterances: [], summary, recordingUrl, recordingId };
   } catch (err) {
     console.error('[Telcode Provider] fetchTelcodeTranscript error:', err);
     return { transcriptFound: false, utterances: [] };

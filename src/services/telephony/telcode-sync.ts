@@ -312,7 +312,12 @@ export async function syncTelcodeWebhookPayload(
     const fetched = await fetchTelcodeTranscript(
       String(recordingId || callId),
       settings.telcode?.apiKey,
-      settings.telcode?.baseUrl
+      settings.telcode?.baseUrl,
+      {
+        recordingId,
+        phoneNumber: externalNumber,
+        callDate: timestampIso,
+      }
     );
     if (fetched.transcriptFound && fetched.utterances.length > 0) {
       utterances = normalizeTelcodeUtterances(fetched.utterances, authorName);

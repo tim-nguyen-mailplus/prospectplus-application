@@ -7,6 +7,9 @@ import { z } from 'genkit';
 import { logTranscriptActivityServer } from '@/services/firebase-server';
 import { fetchDialpadTranscript } from '@/services/telephony/dialpad-provider';
 import { fetchTelcodeTranscript } from '@/services/telephony/telcode-provider';
+import { getTelephonySettingsServer } from '@/services/telephony-server';
+import { adminApp } from '@/lib/firebase-admin';
+import { getFirestore } from 'firebase-admin/firestore';
 
 const GetTranscriptByCallIdInputSchema = z.object({
   callId: z.string().describe('The call ID to fetch the transcript for.'),
@@ -39,7 +42,46 @@ const getCallTranscriptByCallIdFlow = ai.defineFlow(
 
     // If provider is explicitly Telcode, fetch directly from Telcode API
     if (provider === 'telcode') {
-      const telcodeTranscript = await fetchTelcodeTranscript(callId);
+      const settings = await getTelephonySettingsServer().catch(() => null);
+      let recordingIdHint: string | number | undefined;
+      let phoneNumberHint: string | undefined;
+      let callDateHint: string | undefined;
+      let activityDocRef: FirebaseFirestore.DocumentReference | undefined;
+
+      if (leadId) {
+        try {
+          const db = getFirestore(adminApp);
+          const actSnap = await db
+            .collection(targetCollection)
+            .doc(leadId)
+            .collection('activity')
+            .where('callId', '==', callId)
+            .limit(1)
+            .get();
+          if (!actSnap.empty) {
+            const actDoc = actSnap.docs[0];
+            const actData = actDoc.data();
+            activityDocRef = actDoc.ref;
+            recordingIdHint = actData.telcodeRecordingId;
+            phoneNumberHint = actData.phoneNumber;
+            callDateHint = actData.date;
+          }
+        } catch (err) {
+          console.warn('[getCallTranscriptByCallIdFlow] Failed to read Telcode activity hints:', err);
+        }
+      }
+
+      const telcodeTranscript = await fetchTelcodeTranscript(
+        callId,
+        settings?.telcode?.apiKey,
+        settings?.telcode?.baseUrl,
+        {
+          recordingId: recordingIdHint,
+          phoneNumber: phoneNumberHint,
+          callDate: callDateHint,
+        }
+      );
+
       if (telcodeTranscript?.utterances?.length) {
         const content = JSON.stringify(telcodeTranscript.utterances);
         if (leadId) {
@@ -47,7 +89,16 @@ const getCallTranscriptByCallIdFlow = ai.defineFlow(
             content,
             author: leadAuthor,
             callId: callId,
+            telephonyProvider: 'telcode',
+            ...(telcodeTranscript.recordingUrl ? { recordingUrl: telcodeTranscript.recordingUrl } : {}),
+            ...(phoneNumberHint ? { phoneNumber: phoneNumberHint } : {}),
+            ...(callDateHint ? { date: callDateHint } : {}),
           });
+          if (activityDocRef && telcodeTranscript.recordingId && !recordingIdHint) {
+            await activityDocRef
+              .set({ telcodeRecordingId: telcodeTranscript.recordingId }, { merge: true })
+              .catch(() => {});
+          }
         }
         return { transcriptFound: true, content };
       }
