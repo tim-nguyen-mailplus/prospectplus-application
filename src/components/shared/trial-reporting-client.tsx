@@ -52,13 +52,14 @@ import {
   ChevronRight,
   Layers,
   FileDown,
+  FileSpreadsheet,
   Timer,
   FileCheck2,
   Package,
   AlertTriangle,
 } from 'lucide-react';
 import { format, parseISO, isValid } from 'date-fns';
-import type { TrialReportRecord } from '@/lib/reporting/trial-reporting-utils';
+import type { TrialReportRecord, AccessOriginType } from '@/lib/reporting/trial-reporting-utils';
 
 export interface TrialReportingClientProps {
   productName: 'LocalMile' | 'ShipMate';
@@ -69,7 +70,7 @@ export interface TrialReportingClientProps {
   jobColumnLabel?: string;
 }
 
-type SortField = 'companyName' | 'sourceChannel' | 'currentStage' | 'franchisee' | 'dateLeadEntered' | 'jobCount';
+type SortField = 'companyName' | 'status' | 'sourceChannel' | 'currentStage' | 'franchisee' | 'dateLeadEntered' | 'jobCount';
 type SortOrder = 'asc' | 'desc';
 
 const REASON_COLORS = [
@@ -134,7 +135,16 @@ export function TrialReportingClient({
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
   const [currentPage, setCurrentPage] = useState(1);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [originTab, setOriginTab] = useState<'all' | AccessOriginType>('all');
+  const [showAllOrigins, setShowAllOrigins] = useState(false);
+  const [showAllQuoteUsers, setShowAllQuoteUsers] = useState(false);
+  const [tableDrilldown, setTableDrilldown] = useState<{
+    id: string;
+    label: string;
+    predicate: (r: TrialReportRecord) => boolean;
+  } | null>(null);
   const metricsPdfRef = useRef<HTMLDivElement>(null);
+  const mainTableRef = useRef<HTMLDivElement>(null);
   const pageSize = 25;
 
   const {
@@ -194,6 +204,98 @@ export function TrialReportingClient({
     fetchData(false);
     getAllFranchisees().then(setFranchisees).catch(console.error);
   }, [fetchData]);
+
+  // Hydrate filters from URL query params when opened from an exported PDF/Excel link
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.location.search) return;
+    const params = new URLSearchParams(window.location.search);
+    const nextFilters = { ...draftFilters };
+    let hasParam = false;
+
+    const ap = params.get('accessPath');
+    if (ap === 'all' || ap === 'Free Trial' || ap === 'Direct / Post-Sign Access') {
+      nextFilters.accessPath = ap;
+      hasParam = true;
+    }
+    const sc = params.get('sourceChannel');
+    if (sc === 'all' || sc === 'Website' || sc === 'Outbound' || sc === 'Other') {
+      nextFilters.sourceChannel = sc;
+      hasParam = true;
+    }
+    const st = params.get('stage');
+    if (
+      st === 'all' ||
+      st === 'Interested (Not Started)' ||
+      st === 'Active Trial' ||
+      st === 'Ended / Stopped' ||
+      st === 'Signed Up' ||
+      st === 'started_any'
+    ) {
+      nextFilters.stage = st;
+      hasParam = true;
+    }
+    const er = params.get('endReasonCategory');
+    if (er) {
+      nextFilters.endReasonCategory = er;
+      hasParam = true;
+    }
+    const fr = params.get('franchisee');
+    if (fr) {
+      nextFilters.franchisee = fr;
+      hasParam = true;
+    }
+    const as = params.get('assignee');
+    if (as) {
+      nextFilters.assignee = as;
+      hasParam = true;
+    }
+    const df = params.get('dateField');
+    if (df === 'dateLeadEntered' || df === 'trialStartedAt' || df === 'trialEndedAt' || df === 'signedUpAt') {
+      nextFilters.dateField = df;
+      hasParam = true;
+    }
+    const dFrom = params.get('dateFrom');
+    if (dFrom !== null) {
+      nextFilters.dateFrom = dFrom;
+      hasParam = true;
+    }
+    const dTo = params.get('dateTo');
+    if (dTo !== null) {
+      nextFilters.dateTo = dTo;
+      hasParam = true;
+    }
+    const sq = params.get('searchQuery');
+    if (sq !== null) {
+      nextFilters.searchQuery = sq;
+      hasParam = true;
+    }
+
+    if (hasParam) {
+      (Object.keys(nextFilters) as Array<keyof typeof nextFilters>).forEach(k => {
+        updateDraftFilter(k, nextFilters[k]);
+      });
+      applyFilters(nextFilters);
+    }
+    // Run once on initial mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const buildShareableReportUrl = useCallback(() => {
+    if (typeof window === 'undefined') return '';
+    const params = new URLSearchParams();
+    if (appliedFilters.accessPath !== 'Free Trial') params.set('accessPath', appliedFilters.accessPath);
+    if (appliedFilters.sourceChannel !== 'all') params.set('sourceChannel', appliedFilters.sourceChannel);
+    if (appliedFilters.stage !== 'all') params.set('stage', appliedFilters.stage);
+    if (appliedFilters.endReasonCategory !== 'all') params.set('endReasonCategory', appliedFilters.endReasonCategory);
+    if (appliedFilters.franchisee !== 'all') params.set('franchisee', appliedFilters.franchisee);
+    if (appliedFilters.assignee !== 'all') params.set('assignee', appliedFilters.assignee);
+    if (appliedFilters.dateField !== 'dateLeadEntered') params.set('dateField', appliedFilters.dateField);
+    if (appliedFilters.dateFrom) params.set('dateFrom', appliedFilters.dateFrom);
+    if (appliedFilters.dateTo) params.set('dateTo', appliedFilters.dateTo);
+    if (appliedFilters.searchQuery) params.set('searchQuery', appliedFilters.searchQuery);
+    const qs = params.toString();
+    return `${window.location.origin}${window.location.pathname}${qs ? `?${qs}` : ''}`;
+  }, [appliedFilters]);
 
   const franchiseeOptions = useMemo(() => {
     const names = new Set<string>();
@@ -275,10 +377,16 @@ export function TrialReportingClient({
     });
   }, [baseFilteredRecords, appliedFilters]);
 
+  const mainTableRecords = useMemo(() => {
+    if (!tableDrilldown) return tableRecords;
+    return tableRecords.filter(tableDrilldown.predicate);
+  }, [tableRecords, tableDrilldown]);
+
   const sortedRecords = useMemo(() => {
-    return [...tableRecords].sort((a, b) => {
+    return [...mainTableRecords].sort((a, b) => {
       let cmp = 0;
       if (sortField === 'companyName') cmp = a.companyName.localeCompare(b.companyName);
+      else if (sortField === 'status') cmp = a.status.localeCompare(b.status);
       else if (sortField === 'sourceChannel') cmp = a.sourceChannel.localeCompare(b.sourceChannel);
       else if (sortField === 'currentStage') cmp = a.currentStage.localeCompare(b.currentStage);
       else if (sortField === 'franchisee') cmp = a.franchisee.localeCompare(b.franchisee);
@@ -290,7 +398,7 @@ export function TrialReportingClient({
       }
       return sortOrder === 'asc' ? cmp : -cmp;
     });
-  }, [tableRecords, sortField, sortOrder]);
+  }, [mainTableRecords, sortField, sortOrder]);
 
   const totalPages = Math.max(1, Math.ceil(sortedRecords.length / pageSize));
   const paginatedRecords = useMemo(() => {
@@ -300,7 +408,24 @@ export function TrialReportingClient({
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [appliedFilters, sortField, sortOrder]);
+  }, [appliedFilters, sortField, sortOrder, tableDrilldown]);
+
+  useEffect(() => {
+    setTableDrilldown(null);
+  }, [appliedFilters]);
+
+  const handleTableDrilldown = useCallback(
+    (id: string, label: string, predicate: (r: TrialReportRecord) => boolean) => {
+      setTableDrilldown(prev => {
+        if (prev?.id === id) return null;
+        return { id, label, predicate };
+      });
+      setTimeout(() => {
+        mainTableRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 40);
+    },
+    []
+  );
 
   const kpis = useMemo(() => {
     const totalInterested = baseFilteredRecords.length;
@@ -666,36 +791,163 @@ export function TrialReportingClient({
     }));
   }, [tableRecords]);
 
-  // Assignee / Account Manager Performance
-  const assigneePerformance = useMemo(() => {
-    const map = new Map<
+  // Trial Access Origin Breakdown (Website vs Outbound Team Member vs Account Manager)
+  const trialAccessOriginStats = useMemo(() => {
+    const channelTotals: Record<
+      AccessOriginType,
+      { type: AccessOriginType; total: number; started: number; quoted: number; signedUp: number }
+    > = {
+      Website: { type: 'Website', total: 0, started: 0, quoted: 0, signedUp: 0 },
+      'Outbound Team': { type: 'Outbound Team', total: 0, started: 0, quoted: 0, signedUp: 0 },
+      'Account Manager': { type: 'Account Manager', total: 0, started: 0, quoted: 0, signedUp: 0 },
+      Other: { type: 'Other', total: 0, started: 0, quoted: 0, signedUp: 0 },
+    };
+
+    const memberMap = new Map<
       string,
-      { assignee: string; interested: number; zeroJob: number; started: number; ended: number; signedUp: number }
+      {
+        key: string;
+        accessOriginType: AccessOriginType;
+        accessOriginMember: string;
+        total: number;
+        started: number;
+        quoted: number;
+        signedUp: number;
+      }
     >();
+
     for (const r of tableRecords) {
-      const key = r.assignee || 'Unassigned';
-      const entry = map.get(key) || {
-        assignee: key,
-        interested: 0,
-        zeroJob: 0,
+      const originType: AccessOriginType = r.accessOriginType || 'Other';
+      const originMember = r.accessOriginMember || 'Unassigned';
+
+      const ch = channelTotals[originType];
+      ch.total += 1;
+      if (r.hasStarted) ch.started += 1;
+      if (r.quoteSent) ch.quoted += 1;
+      if (r.isSignedUp) ch.signedUp += 1;
+
+      const key = `${originType}::${originMember}`;
+      const entry = memberMap.get(key) || {
+        key,
+        accessOriginType: originType,
+        accessOriginMember: originMember,
+        total: 0,
         started: 0,
-        ended: 0,
+        quoted: 0,
         signedUp: 0,
       };
-      entry.interested += 1;
-      if (!r.hasStarted && !r.hasEnded && !r.isSignedUp && r.jobCount === 0) entry.zeroJob += 1;
+      entry.total += 1;
       if (r.hasStarted) entry.started += 1;
-      if (r.hasEnded) entry.ended += 1;
+      if (r.quoteSent) entry.quoted += 1;
       if (r.isSignedUp) entry.signedUp += 1;
-      map.set(key, entry);
+      memberMap.set(key, entry);
     }
-    return Array.from(map.values())
-      .sort((a, b) => b.interested - a.interested)
-      .slice(0, 10)
+
+    const totalLeads = tableRecords.length;
+    const summaryByType = (Object.values(channelTotals) as Array<typeof channelTotals[AccessOriginType]>).map(ch => ({
+      ...ch,
+      sharePct: totalLeads > 0 ? ((ch.total / totalLeads) * 100).toFixed(1) : '0.0',
+      quoteRate: ch.total > 0 ? ((ch.quoted / ch.total) * 100).toFixed(1) : '0.0',
+      signUpRate: ch.total > 0 ? ((ch.signedUp / ch.total) * 100).toFixed(1) : '0.0',
+    }));
+
+    const rows = Array.from(memberMap.values())
+      .sort((a, b) => b.total - a.total || b.signedUp - a.signedUp || a.accessOriginMember.localeCompare(b.accessOriginMember))
       .map(row => ({
         ...row,
-        signUpRate: row.interested > 0 ? ((row.signedUp / row.interested) * 100).toFixed(1) : '0.0',
+        quoteRate: row.total > 0 ? ((row.quoted / row.total) * 100).toFixed(1) : '0.0',
+        signUpRate: row.total > 0 ? ((row.signedUp / row.total) * 100).toFixed(1) : '0.0',
       }));
+
+    return { totalLeads, summaryByType, rows };
+  }, [tableRecords]);
+
+  // Quote & Sign-Up Attribution by User (from filtered trial access leads)
+  const quoteAndSignUpAttribution = useMemo(() => {
+    const totalAccess = tableRecords.length;
+    let quotedCount = 0;
+    let signedUpCount = 0;
+    let quotedAndSignedCount = 0;
+
+    const userMap = new Map<
+      string,
+      {
+        user: string;
+        quotesSent: number;
+        signedUp: number;
+        websiteOrigin: number;
+        outboundOrigin: number;
+        amOrigin: number;
+        touchedIds: Set<string>;
+      }
+    >();
+
+    const ensureUser = (name: string) => {
+      const existing = userMap.get(name);
+      if (existing) return existing;
+      const created = {
+        user: name,
+        quotesSent: 0,
+        signedUp: 0,
+        websiteOrigin: 0,
+        outboundOrigin: 0,
+        amOrigin: 0,
+        touchedIds: new Set<string>(),
+      };
+      userMap.set(name, created);
+      return created;
+    };
+
+    const addOriginTouch = (entry: ReturnType<typeof ensureUser>, r: TrialReportRecord) => {
+      if (entry.touchedIds.has(r.id)) return;
+      entry.touchedIds.add(r.id);
+      if (r.accessOriginType === 'Website') entry.websiteOrigin += 1;
+      else if (r.accessOriginType === 'Outbound Team') entry.outboundOrigin += 1;
+      else if (r.accessOriginType === 'Account Manager') entry.amOrigin += 1;
+    };
+
+    for (const r of tableRecords) {
+      if (r.quoteSent) quotedCount += 1;
+      if (r.isSignedUp) signedUpCount += 1;
+      if (r.quoteSent && r.isSignedUp) quotedAndSignedCount += 1;
+
+      if (r.quoteSent) {
+        const qUser = r.quoteSentBy || 'Unknown User';
+        const entry = ensureUser(qUser);
+        entry.quotesSent += 1;
+        addOriginTouch(entry, r);
+      }
+
+      if (r.isSignedUp) {
+        const sUser = r.signedUpBy || 'Unknown User';
+        const entry = ensureUser(sUser);
+        entry.signedUp += 1;
+        addOriginTouch(entry, r);
+      }
+    }
+
+    const users = Array.from(userMap.values())
+      .sort((a, b) => b.signedUp - a.signedUp || b.quotesSent - a.quotesSent || a.user.localeCompare(b.user))
+      .map(u => ({
+        user: u.user,
+        quotesSent: u.quotesSent,
+        signedUp: u.signedUp,
+        websiteOrigin: u.websiteOrigin,
+        outboundOrigin: u.outboundOrigin,
+        amOrigin: u.amOrigin,
+        quoteToSignRate: u.quotesSent > 0 ? `${((u.signedUp / u.quotesSent) * 100).toFixed(1)}%` : '—',
+      }));
+
+    return {
+      totalAccess,
+      quotedCount,
+      signedUpCount,
+      quotedAndSignedCount,
+      quoteRate: totalAccess > 0 ? ((quotedCount / totalAccess) * 100).toFixed(1) : '0.0',
+      signUpRate: totalAccess > 0 ? ((signedUpCount / totalAccess) * 100).toFixed(1) : '0.0',
+      quoteToSignRate: quotedCount > 0 ? ((quotedAndSignedCount / quotedCount) * 100).toFixed(1) : '0.0',
+      users,
+    };
   }, [tableRecords]);
 
   const handleSort = (field: SortField) => {
@@ -791,13 +1043,18 @@ ${topReasonsText}`;
       'Company Name',
       'ProspectPlus ID',
       'Access Path',
+      'Access Origin',
+      'Access Origin Member',
       'Source Channel',
       'Source Detail',
       'Current Stage',
-      'CRM Status',
+      'Lead Status',
       'Has Started Trial',
+      'Quote Sent',
+      'Quote Sent By',
       'Has Ended',
       'Is Signed Up',
+      'Signed Up By',
       jobColumnLabel,
       'Trials Remaining',
       'Franchisee',
@@ -820,13 +1077,18 @@ ${topReasonsText}`;
       r.companyName,
       r.prospectPlusId,
       r.accessPath,
+      r.accessOriginType,
+      r.accessOriginMember,
       r.sourceChannel,
       r.sourceDetail,
       r.currentStage,
       r.status,
       r.hasStarted ? 'Yes' : 'No',
+      r.quoteSent ? 'Yes' : 'No',
+      r.quoteSentBy,
       r.hasEnded ? 'Yes' : 'No',
       r.isSignedUp ? 'Yes' : 'No',
+      r.signedUpBy,
       r.jobCount,
       r.trialsRemaining ?? '',
       r.franchisee,
@@ -871,80 +1133,145 @@ ${topReasonsText}`;
       const { jsPDF } = await import('jspdf');
       const html2canvas = (await import('html2canvas-pro')).default;
 
-      const canvas = await html2canvas(metricsPdfRef.current, {
-        scale: 2,
-        useCORS: true,
-        backgroundColor: '#d0dfcd',
-        logging: false,
-      });
-
-      const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-      const pageWidth = pdf.internal.pageSize.getWidth();
-      const pageHeight = pdf.internal.pageSize.getHeight();
-      const margin = 10;
-      const usableWidth = pageWidth - margin * 2;
-      const headerHeight = 16;
-
-      const imgWidth = usableWidth;
-      const imgHeight = (canvas.height * imgWidth) / canvas.width;
-
-      const firstPageUsableHeight = pageHeight - margin * 2 - headerHeight;
-      const subsequentPageUsableHeight = pageHeight - margin * 2;
-
-      const drawHeader = () => {
-        pdf.setFontSize(14);
-        pdf.setTextColor(26, 61, 51);
-        pdf.text(`${reportTitle} — Metrics & Graphs`, margin, margin + 5);
-        pdf.setFontSize(9);
-        pdf.setTextColor(90, 100, 110);
-        const dateLabel =
-          appliedFilters.dateFrom || appliedFilters.dateTo
-            ? `Range: ${appliedFilters.dateFrom || 'Start'} to ${appliedFilters.dateTo || 'Present'} (${appliedFilters.dateField})`
-            : 'Range: All Time';
-        pdf.text(
-          `${dateLabel}   |   Source: ${appliedFilters.sourceChannel === 'all' ? 'All Channels' : appliedFilters.sourceChannel}   |   Generated: ${format(new Date(), 'dd MMM yyyy HH:mm')}`,
-          margin,
-          margin + 11
-        );
-      };
-
-      // Slice canvas into clean pages
-      let sourceY = 0;
-      let pageIndex = 0;
-      const pxPerMm = canvas.width / imgWidth;
-
-      while (sourceY < canvas.height) {
-        if (pageIndex > 0) pdf.addPage();
-        const availMm = pageIndex === 0 ? firstPageUsableHeight : subsequentPageUsableHeight;
-        const sliceHeightPx = Math.min(canvas.height - sourceY, Math.floor(availMm * pxPerMm));
-
-        const pageCanvas = document.createElement('canvas');
-        pageCanvas.width = canvas.width;
-        pageCanvas.height = sliceHeightPx;
-        const ctx = pageCanvas.getContext('2d');
-        if (ctx) {
-          ctx.fillStyle = '#d0dfcd';
-          ctx.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
-          ctx.drawImage(canvas, 0, sourceY, canvas.width, sliceHeightPx, 0, 0, canvas.width, sliceHeightPx);
+      // Collect atomic sections so no chart, KPI row, or table is ever sliced across page breaks
+      const rawChildren = Array.from(metricsPdfRef.current.children) as HTMLElement[];
+      const sections: HTMLElement[] = [];
+      for (const child of rawChildren) {
+        if (child.dataset.pdfSplit === 'true') {
+          sections.push(...(Array.from(child.children) as HTMLElement[]));
+        } else {
+          sections.push(child);
         }
-
-        if (pageIndex === 0) {
-          drawHeader();
-        }
-
-        const sliceImgData = pageCanvas.toDataURL('image/png');
-        const sliceMmHeight = sliceHeightPx / pxPerMm;
-        const yOffset = pageIndex === 0 ? margin + headerHeight : margin;
-        pdf.addImage(sliceImgData, 'PNG', margin, yOffset, imgWidth, sliceMmHeight);
-
-        sourceY += sliceHeightPx;
-        pageIndex += 1;
       }
 
-      pdf.save(`${csvFilePrefix}-metrics-graphs-${format(new Date(), 'yyyy-MM-dd')}.pdf`);
+      const captures: Array<{ canvas: HTMLCanvasElement; widthMm: number; heightMm: number }> = [];
+      const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+      const pageWidth = pdf.internal.pageSize.getWidth(); // 297mm
+      const pageHeight = pdf.internal.pageSize.getHeight(); // 210mm
+      const marginX = 12;
+      const headerHeight = 20;
+      const footerHeight = 9;
+      const topContentY = headerHeight + 4;
+      const maxContentY = pageHeight - footerHeight - 4;
+      const usableWidth = pageWidth - marginX * 2;
+      const maxSectionHeightMm = maxContentY - topContentY;
+
+      for (const section of sections) {
+        if (section.offsetHeight === 0 || section.offsetWidth === 0) continue;
+        const canvas = await html2canvas(section, {
+          scale: 2,
+          useCORS: true,
+          backgroundColor: '#ffffff',
+          logging: false,
+          ignoreElements: el =>
+            el instanceof HTMLElement &&
+            (el.classList.contains('print:hidden') || el.dataset.pdfIgnore === 'true'),
+        });
+        if (canvas.width === 0 || canvas.height === 0) continue;
+
+        let widthMm = usableWidth;
+        let heightMm = (canvas.height * widthMm) / canvas.width;
+        if (heightMm > maxSectionHeightMm) {
+          const scaleRatio = maxSectionHeightMm / heightMm;
+          heightMm = maxSectionHeightMm;
+          widthMm = widthMm * scaleRatio;
+        }
+        captures.push({ canvas, widthMm, heightMm });
+      }
+
+      // Pack sections into pages cleanly
+      const pages: Array<Array<{ canvas: HTMLCanvasElement; widthMm: number; heightMm: number; yMm: number }>> = [];
+      let currentPageItems: Array<{ canvas: HTMLCanvasElement; widthMm: number; heightMm: number; yMm: number }> = [];
+      let cursorY = topContentY;
+      const sectionGapMm = 4.5;
+
+      for (const cap of captures) {
+        if (currentPageItems.length > 0 && cursorY + cap.heightMm > maxContentY) {
+          pages.push(currentPageItems);
+          currentPageItems = [];
+          cursorY = topContentY;
+        }
+        currentPageItems.push({ ...cap, yMm: cursorY });
+        cursorY += cap.heightMm + sectionGapMm;
+      }
+      if (currentPageItems.length > 0) {
+        pages.push(currentPageItems);
+      }
+
+      const dateLabel =
+        appliedFilters.dateFrom || appliedFilters.dateTo
+          ? `${appliedFilters.dateFrom || 'Start'} to ${appliedFilters.dateTo || 'Present'} (${appliedFilters.dateField})`
+          : 'All Time';
+      const sourceLabel = appliedFilters.sourceChannel === 'all' ? 'All Channels' : appliedFilters.sourceChannel;
+      const accessLabel = appliedFilters.accessPath === 'all' ? 'All Access Paths' : appliedFilters.accessPath;
+      const generatedLabel = format(new Date(), 'dd MMM yyyy, HH:mm');
+      const totalPagesCount = Math.max(1, pages.length);
+      const liveReportUrl = buildShareableReportUrl();
+
+      const drawPageChrome = (pageNum: number) => {
+        // Navy executive header bar
+        pdf.setFillColor(9, 92, 123);
+        pdf.rect(0, 0, pageWidth, headerHeight, 'F');
+
+        pdf.setFontSize(13);
+        pdf.setTextColor(255, 255, 255);
+        const titleText = `${reportTitle} — Management Graphs & Metrics`;
+        pdf.text(titleText, marginX, 8.5);
+        if (liveReportUrl) {
+          pdf.link(marginX, 3, pdf.getTextWidth(titleText) + 4, 7.5, { url: liveReportUrl });
+        }
+
+        // Clickable "Open Live Report" pill on top-right of header
+        if (liveReportUrl) {
+          const pillW = 38;
+          const pillH = 6.5;
+          const pillX = pageWidth - marginX - pillW;
+          const pillY = 3.2;
+          pdf.setFillColor(255, 255, 255);
+          pdf.roundedRect(pillX, pillY, pillW, pillH, 1.5, 1.5, 'F');
+          pdf.setFontSize(8);
+          pdf.setTextColor(9, 92, 123);
+          pdf.text('Open Live Report ->', pillX + pillW / 2, pillY + 4.4, { align: 'center' });
+          pdf.link(pillX, pillY, pillW, pillH, { url: liveReportUrl });
+        }
+
+        pdf.setFontSize(8.5);
+        pdf.setTextColor(220, 238, 244);
+        pdf.text(
+          `Range: ${dateLabel}   |   Access: ${accessLabel}   |   Source: ${sourceLabel}   |   Leads: ${tableRecords.length}`,
+          marginX,
+          15
+        );
+
+        pdf.text(`Generated ${generatedLabel}`, pageWidth - marginX, 15, { align: 'right' });
+
+        // Footer divider & page numbers
+        pdf.setDrawColor(226, 232, 240);
+        pdf.line(marginX, pageHeight - footerHeight, pageWidth - marginX, pageHeight - footerHeight);
+        pdf.setFontSize(8);
+        pdf.setTextColor(100, 116, 139);
+        const footerLeft = 'MailPlus Australia • Click header or "Open Live Report" to view interactive dashboard';
+        pdf.text(footerLeft, marginX, pageHeight - 4);
+        if (liveReportUrl) {
+          pdf.link(marginX, pageHeight - 7.5, pdf.getTextWidth(footerLeft), 5, { url: liveReportUrl });
+        }
+        pdf.text(`Page ${pageNum} of ${totalPagesCount}`, pageWidth - marginX, pageHeight - 4, { align: 'right' });
+      };
+
+      pages.forEach((items, idx) => {
+        if (idx > 0) pdf.addPage();
+        drawPageChrome(idx + 1);
+        for (const item of items) {
+          const xMm = marginX + (usableWidth - item.widthMm) / 2;
+          const imgData = item.canvas.toDataURL('image/png');
+          pdf.addImage(imgData, 'PNG', xMm, item.yMm, item.widthMm, item.heightMm);
+        }
+      });
+
+      pdf.save(`${csvFilePrefix}-management-report-${format(new Date(), 'yyyy-MM-dd')}.pdf`);
       toast({
-        title: 'PDF Exported',
-        description: `${productName} metrics and graphs saved as PDF.`,
+        title: 'Management PDF Exported',
+        description: `Saved ${totalPagesCount}-page formatted report ready to email to management.`,
       });
     } catch (error: any) {
       console.error('Failed to export PDF:', error);
@@ -955,6 +1282,256 @@ ${topReasonsText}`;
       });
     } finally {
       setIsExportingPdf(false);
+    }
+  };
+
+  const handleExportMetricsExcel = async () => {
+    const grant = exportAccess.getApprovedGrant(`${reportTitle} Excel`);
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest(`${reportTitle} Excel`, `${sortedRecords.length} records`);
+      return;
+    }
+
+    try {
+      const XLSX = await import('xlsx');
+      const wb = XLSX.utils.book_new();
+      const liveUrl = buildShareableReportUrl();
+      const dateLabel =
+        appliedFilters.dateFrom || appliedFilters.dateTo
+          ? `${appliedFilters.dateFrom || 'Start'} to ${appliedFilters.dateTo || 'Present'} (${appliedFilters.dateField})`
+          : 'All Time';
+
+      const setColWidths = (ws: any, widths: number[]) => {
+        ws['!cols'] = widths.map(wch => ({ wch }));
+      };
+
+      // 1. Executive Summary Sheet
+      const summaryRows: any[][] = [
+        [`${reportTitle} — Management Summary`],
+        ['Generated At', format(new Date(), 'dd MMM yyyy HH:mm')],
+        ['Date Range', dateLabel],
+        ['Access Path Filter', appliedFilters.accessPath],
+        ['Source Channel Filter', appliedFilters.sourceChannel],
+        ['Live Interactive Report URL', liveUrl],
+        [],
+        ['EXECUTIVE KPIs', 'Value', 'Notes'],
+        ['Total Interested / Trial Access', kpis.totalInterested, `Website: ${kpis.websiteCount} | Outbound: ${kpis.outboundCount} | Other: ${kpis.otherCount}`],
+        ['Trials Started', kpis.started, `${kpis.startRate}% of interested`],
+        ['Active in Trial', kpis.activeTrial, `${kpis.notStarted} interested not yet started`],
+        ['Trials Ended / Stopped', kpis.ended, `${kpis.endedRate}% of interested`],
+        ['Signed Up (Won)', kpis.signedUp, `${kpis.signUpFromInterestedRate}% of interested | ${kpis.signUpFromStartedRate}% of started`],
+        [],
+        ['VELOCITY & CADENCE', 'Value', 'Details'],
+        ['T&C Accepted', `${velocityMetrics.tncCount} (${velocityMetrics.tncRate}%)`, ''],
+        ['Avg Days to 1st Job', velocityMetrics.avgDaysToFirstJob === '—' ? '—' : `${velocityMetrics.avgDaysToFirstJob}d`, 'Lead entry to 1st job'],
+        ['Avg Days to Sign Up', velocityMetrics.avgDaysToSignUp === '—' ? '—' : `${velocityMetrics.avgDaysToSignUp}d`, 'Trial start to signed up'],
+        ['Stalled > 7 Days (0 Jobs)', velocityMetrics.stalledOver7Days, 'Interested / access granted with 0 jobs'],
+        ['Access -> T&C Accepted (Avg / Median)', cadenceMetrics.accessToTnc.avg === '—' ? '—' : `${cadenceMetrics.accessToTnc.avg}d / ${cadenceMetrics.accessToTnc.median}d`, `n=${cadenceMetrics.accessToTnc.count}`],
+        ['Access Granted -> 1st Job (Avg / Median)', cadenceMetrics.accessToFirstJob.avg === '—' ? '—' : `${cadenceMetrics.accessToFirstJob.avg}d / ${cadenceMetrics.accessToFirstJob.median}d`, `n=${cadenceMetrics.accessToFirstJob.count}`],
+        ['Time Between Jobs (Avg / Median)', cadenceMetrics.betweenJobs.avg === '—' ? '—' : `${cadenceMetrics.betweenJobs.avg}d / ${cadenceMetrics.betweenJobs.median}d`, `n=${cadenceMetrics.betweenJobs.count}`],
+      ];
+      const wsSummary = XLSX.utils.aoa_to_sheet(summaryRows);
+      if (liveUrl && wsSummary['B6']) {
+        wsSummary['B6'].l = { Target: liveUrl, Tooltip: 'Open Live Interactive Report' };
+      }
+      setColWidths(wsSummary, [38, 28, 52]);
+      XLSX.utils.book_append_sheet(wb, wsSummary, 'Executive Summary');
+
+      // 2. Trial Access Origin Sheet
+      const originRows: any[][] = [
+        ['CHANNEL SUMMARY'],
+        ['Origin Channel', 'Trial Access', 'Share %', 'Started', 'Quote Sent', 'Quote Rate %', 'Signed Up', 'Sign-Up Rate %'],
+        ...trialAccessOriginStats.summaryByType.map(s => [
+          s.type,
+          s.total,
+          Number(s.sharePct),
+          s.started,
+          s.quoted,
+          Number(s.quoteRate),
+          s.signedUp,
+          Number(s.signUpRate),
+        ]),
+        [],
+        ['TEAM MEMBER / ORIGIN BREAKDOWN'],
+        ['Origin Channel', 'Team Member / Source', 'Trial Access', 'Started', 'Quote Sent', 'Quote Rate %', 'Signed Up', 'Sign-Up Rate %'],
+        ...trialAccessOriginStats.rows.map(r => [
+          r.accessOriginType,
+          r.accessOriginMember,
+          r.total,
+          r.started,
+          r.quoted,
+          Number(r.quoteRate),
+          r.signedUp,
+          Number(r.signUpRate),
+        ]),
+      ];
+      const wsOrigin = XLSX.utils.aoa_to_sheet(originRows);
+      setColWidths(wsOrigin, [20, 30, 14, 12, 12, 14, 12, 14]);
+      XLSX.utils.book_append_sheet(wb, wsOrigin, 'Trial Access Origin');
+
+      // 3. Quote & Sign-Up Attribution Sheet
+      const quoteUserRows: any[][] = [
+        ['TRIAL TO QUOTE & SIGN-UP FUNNEL'],
+        ['Trial Access Leads', quoteAndSignUpAttribution.totalAccess],
+        ['Quotes Sent', quoteAndSignUpAttribution.quotedCount, `${quoteAndSignUpAttribution.quoteRate}% of trial access`],
+        ['Signed Up (Won)', quoteAndSignUpAttribution.signedUpCount, `${quoteAndSignUpAttribution.signUpRate}% of trial access`],
+        ['Quoted & Signed Up', quoteAndSignUpAttribution.quotedAndSignedCount, `${quoteAndSignUpAttribution.quoteToSignRate}% of quoted`],
+        [],
+        ['USER ATTRIBUTION'],
+        ['User', 'Quotes Sent', 'Signed Up', 'Quote -> Sign-Up %', 'Website Origin', 'Outbound Origin', 'AM Origin'],
+        ...quoteAndSignUpAttribution.users.map(u => [
+          u.user,
+          u.quotesSent,
+          u.signedUp,
+          u.quoteToSignRate,
+          u.websiteOrigin,
+          u.outboundOrigin,
+          u.amOrigin,
+        ]),
+      ];
+      const wsQuoteUsers = XLSX.utils.aoa_to_sheet(quoteUserRows);
+      setColWidths(wsQuoteUsers, [28, 14, 14, 18, 16, 16, 14]);
+      XLSX.utils.book_append_sheet(wb, wsQuoteUsers, 'Quote & Sign-Up Users');
+
+      // 4. Channel & Funnel Charts Data Sheet
+      const funnelSheetRows: any[][] = [
+        ['SOURCE CHANNEL COMPARISON'],
+        ['Channel', 'Interested', 'Not Started', 'Started', 'Active', 'Ended', 'Signed Up', 'Start %', 'Sign-Up %'],
+        ...channelComparison.map(c => [
+          c.channel,
+          c.interested,
+          c.notStarted,
+          c.started,
+          c.active,
+          c.ended,
+          c.signedUp,
+          Number(c.startRate),
+          Number(c.signUpRate),
+        ]),
+        [],
+        ['POST-TRIAL COMMERCIAL FUNNEL'],
+        ['Stage', 'Count'],
+        ...postTrialFunnelAndNudges.funnelData.map(f => [f.stage, f.count]),
+        [],
+        ['TRIAL ENGAGEMENT VS SIGN-UP CONVERSION'],
+        ['Jobs Bucket', 'Total Leads', 'Signed Up', 'Sign-Up Rate %'],
+        ...jobsUsedConversion.map(b => [b.label, b.total, b.signedUp, b.conversionRate]),
+        [],
+        ['ACTIVATION SPEED (ACCESS -> 1ST JOB)'],
+        ['Bucket', 'Count'],
+        ...activationSpeedBuckets.map(b => [b.label, b.count]),
+      ];
+      const wsFunnel = XLSX.utils.aoa_to_sheet(funnelSheetRows);
+      setColWidths(wsFunnel, [28, 14, 14, 12, 12, 12, 12, 12, 12]);
+      XLSX.utils.book_append_sheet(wb, wsFunnel, 'Channel & Funnel');
+
+      // 5. Monthly Cohort Trend Sheet
+      const trendRows: any[][] = [
+        ['Month', 'Month Key', 'Interested', 'Started', 'Ended', 'Signed Up'],
+        ...monthlyTrend.map(m => [m.label, m.monthKey, m.interested, m.started, m.ended, m.signedUp]),
+      ];
+      const wsTrend = XLSX.utils.aoa_to_sheet(trendRows);
+      setColWidths(wsTrend, [14, 14, 12, 12, 12, 12]);
+      XLSX.utils.book_append_sheet(wb, wsTrend, 'Monthly Cohort Trend');
+
+      // 6. End Reasons & Franchisees Sheet
+      const reasonFranchiseeRows: any[][] = [
+        ['WHY TRIALS ENDED'],
+        ['Category', 'Count', 'Share %', 'Sample Notes'],
+        ...endReasonsBreakdown.map(e => [e.category, e.count, Number(e.percentage), e.samples.join(' | ')]),
+        [],
+        ['TOP 10 FRANCHISEES'],
+        ['Franchisee', 'Interested', '0-Job (Unactivated)', 'Started', 'Ended', 'Signed Up', 'Avg Days to 1st Job', 'Sign-Up %'],
+        ...franchiseePerformance.map(f => [
+          f.franchisee,
+          f.interested,
+          f.zeroJob,
+          f.started,
+          f.ended,
+          f.signedUp,
+          f.avgDaysTo1stJob,
+          Number(f.signUpRate),
+        ]),
+      ];
+      const wsReasons = XLSX.utils.aoa_to_sheet(reasonFranchiseeRows);
+      setColWidths(wsReasons, [34, 12, 18, 50, 12, 12, 18, 12]);
+      XLSX.utils.book_append_sheet(wb, wsReasons, 'End Reasons & Franchisees');
+
+      // 7. Lead Details Sheet
+      const leadHeaders = [
+        'Company Name',
+        'ProspectPlus ID',
+        'Access Path',
+        'Access Origin',
+        'Access Origin Member',
+        'Source Channel',
+        'Source Detail',
+        'Current Stage',
+        'Lead Status',
+        'Has Started Trial',
+        'Quote Sent',
+        'Quote Sent By',
+        'Has Ended',
+        'Is Signed Up',
+        'Signed Up By',
+        jobColumnLabel,
+        'Trials Remaining',
+        'Franchisee',
+        'Assignee',
+        'Date Entered',
+        'Trial Started At',
+        'Trial Ended At',
+        'Signed Up At',
+        'End Reason Category',
+        'End Reason Details',
+        'City',
+        'State',
+      ];
+      const leadRows = sortedRecords.map(r => [
+        r.companyName,
+        r.prospectPlusId,
+        r.accessPath,
+        r.accessOriginType,
+        r.accessOriginMember,
+        r.sourceChannel,
+        r.sourceDetail,
+        r.currentStage,
+        r.status,
+        r.hasStarted ? 'Yes' : 'No',
+        r.quoteSent ? 'Yes' : 'No',
+        r.quoteSentBy,
+        r.hasEnded ? 'Yes' : 'No',
+        r.isSignedUp ? 'Yes' : 'No',
+        r.signedUpBy,
+        r.jobCount,
+        r.trialsRemaining ?? '',
+        r.franchisee,
+        r.assignee,
+        formatDateCsv(r.dateLeadEntered),
+        formatDateCsv(r.trialStartedAt),
+        formatDateCsv(r.trialEndedAt),
+        formatDateCsv(r.signedUpAt),
+        r.endReasonCategory,
+        r.endReason,
+        r.city,
+        r.state,
+      ]);
+      const wsLeads = XLSX.utils.aoa_to_sheet([leadHeaders, ...leadRows]);
+      setColWidths(wsLeads, [28, 16, 16, 18, 22, 14, 24, 20, 18, 14, 12, 22, 12, 12, 22, 10, 14, 22, 22, 14, 14, 14, 14, 24, 36, 16, 10]);
+      XLSX.utils.book_append_sheet(wb, wsLeads, 'Lead Details');
+
+      XLSX.writeFile(wb, `${csvFilePrefix}-management-metrics-${format(new Date(), 'yyyy-MM-dd')}.xlsx`);
+      toast({
+        title: 'Excel Workbook Exported',
+        description: `Saved multi-sheet Excel report (${sortedRecords.length} leads + chart data) for management.`,
+      });
+    } catch (error: any) {
+      console.error('Failed to export Excel:', error);
+      toast({
+        variant: 'destructive',
+        title: 'Excel Export Failed',
+        description: error.message || 'Could not generate Excel workbook.',
+      });
     }
   };
 
@@ -1003,6 +1580,15 @@ ${topReasonsText}`;
               >
                 <FileDown className="h-4 w-4 mr-1.5" />
                 {isExportingPdf ? 'Generating PDF...' : 'Export PDF (Graphs)'}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleExportMetricsExcel}
+                className="bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
+              >
+                <FileSpreadsheet className="h-4 w-4 mr-1.5 text-emerald-700" />
+                Export Excel (Metrics)
               </Button>
               <Button
                 variant="outline"
@@ -1226,7 +1812,10 @@ ${topReasonsText}`;
                   onApply={() => applyFilters()}
                   hasUnappliedFilters={hasUnappliedFilters}
                   hasActiveFilters={hasActiveFilters}
-                  onReset={() => resetFilters()}
+                  onReset={() => {
+                  setTableDrilldown(null);
+                  resetFilters();
+                }}
                 />
               </div>
             </div>
@@ -1695,48 +2284,553 @@ ${topReasonsText}`;
           </Card>
         </div>
 
-        {/* Assignee Performance Summary */}
-        <Card className="bg-white border-slate-200/80 shadow-sm">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-lg font-semibold text-slate-900 flex items-center gap-2">
-              <UserCheck className="h-5 w-5 text-[#095c7b]" />
-              Assignee / Account Manager Performance (Top 10)
-            </CardTitle>
-            <CardDescription>
-              Breakdown of trial volume, 0-job unactivated leads, started trials, ended trials, and sign-ups by owner.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="p-0">
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader className="bg-slate-50 border-y">
-                  <TableRow>
-                    <TableHead className="text-xs font-semibold">Assignee</TableHead>
-                    <TableHead className="text-xs font-semibold text-right">Interested</TableHead>
-                    <TableHead className="text-xs font-semibold text-right">0-Job (Unactivated)</TableHead>
-                    <TableHead className="text-xs font-semibold text-right">Started</TableHead>
-                    <TableHead className="text-xs font-semibold text-right">Ended</TableHead>
-                    <TableHead className="text-xs font-semibold text-right">Signed Up</TableHead>
-                    <TableHead className="text-xs font-semibold text-right">Sign-Up %</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {assigneePerformance.map(row => (
-                    <TableRow key={row.assignee}>
-                      <TableCell className="text-xs font-medium text-slate-800">{row.assignee}</TableCell>
-                      <TableCell className="text-xs text-right font-semibold">{row.interested}</TableCell>
-                      <TableCell className="text-xs text-right text-amber-700 font-medium">{row.zeroJob}</TableCell>
-                      <TableCell className="text-xs text-right text-indigo-700">{row.started}</TableCell>
-                      <TableCell className="text-xs text-right text-rose-600">{row.ended}</TableCell>
-                      <TableCell className="text-xs text-right text-emerald-700 font-semibold">{row.signedUp}</TableCell>
-                      <TableCell className="text-xs text-right font-semibold text-emerald-700">{row.signUpRate}%</TableCell>
-                    </TableRow>
+        {/* Trial Access Origin & Quote/Sign-Up Attribution */}
+        <div data-pdf-split="true" className="space-y-6">
+          {/* Section 1: How Leads Got Access to Free Trial */}
+          <Card className="bg-white border-slate-200/80 shadow-sm">
+            <CardHeader className="pb-3">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div>
+                  <CardTitle className="text-lg font-semibold text-slate-900 flex items-center gap-2">
+                    <UserCheck className="h-5 w-5 text-[#095c7b]" />
+                    {productName} Trial Access Origin
+                  </CardTitle>
+                  <CardDescription>
+                    How leads gained access to the {productName} free trial — direct from Website, Outbound Team member, or Account Manager.
+                  </CardDescription>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 print:hidden">
+                  {(['all', 'Website', 'Outbound Team', 'Account Manager', 'Other'] as const).map(tab => {
+                    const tabSummary =
+                      tab === 'all'
+                        ? { total: trialAccessOriginStats.totalLeads }
+                        : trialAccessOriginStats.summaryByType.find(s => s.type === tab);
+                    const count = tabSummary?.total ?? 0;
+                    if (tab === 'Other' && count === 0) return null;
+                    const isActive = originTab === tab;
+                    return (
+                      <button
+                        key={tab}
+                        type="button"
+                        onClick={() => setOriginTab(tab)}
+                        className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors border ${
+                          isActive
+                            ? 'bg-[#095c7b] text-white border-[#095c7b]'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        {tab === 'all' ? 'All Origins' : tab}{' '}
+                        <span className={`ml-1 tabular-nums ${isActive ? 'text-white/90' : 'text-slate-500'}`}>
+                          ({count})
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {/* Origin Channel Summary Strip */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 border border-slate-200/80 rounded-lg bg-slate-50/70">
+                {trialAccessOriginStats.summaryByType
+                  .filter(s => s.type !== 'Other')
+                  .map(s => (
+                    <div key={s.type} className="p-3.5 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                          {s.type === 'Website' && <Globe className="h-3.5 w-3.5 text-sky-600 shrink-0" />}
+                          {s.type === 'Outbound Team' && <PhoneOutgoing className="h-3.5 w-3.5 text-amber-600 shrink-0" />}
+                          {s.type === 'Account Manager' && <UserCheck className="h-3.5 w-3.5 text-[#095c7b] shrink-0" />}
+                          <span className="truncate">{s.type}</span>
+                        </div>
+                        <div className="mt-1 flex items-baseline gap-2">
+                          {s.total > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleTableDrilldown(
+                                  `origin-summary-${s.type}`,
+                                  `${s.type} Access`,
+                                  r => (r.accessOriginType || 'Other') === s.type
+                                )
+                              }
+                              title={`Filter table to ${s.type} access leads`}
+                              className={`text-xl font-bold tabular-nums underline decoration-dotted underline-offset-4 transition-colors ${
+                                tableDrilldown?.id === `origin-summary-${s.type}`
+                                  ? 'text-[#095c7b]'
+                                  : 'text-slate-900 hover:text-[#095c7b]'
+                              }`}
+                            >
+                              {s.total}
+                            </button>
+                          ) : (
+                            <span className="text-xl font-bold text-slate-900 tabular-nums">{s.total}</span>
+                          )}
+                          <span className="text-xs text-slate-500 tabular-nums">{s.sharePct}% of access</span>
+                        </div>
+                      </div>
+                      <div className="text-right text-xs shrink-0 space-y-0.5 tabular-nums">
+                        <div className="text-slate-600">
+                          Quoted:{' '}
+                          {s.quoted > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleTableDrilldown(
+                                  `origin-summary-quoted-${s.type}`,
+                                  `${s.type} • Quote Sent`,
+                                  r => (r.accessOriginType || 'Other') === s.type && r.quoteSent
+                                )
+                              }
+                              className="font-semibold text-indigo-700 underline decoration-dotted underline-offset-2 hover:text-indigo-900"
+                            >
+                              {s.quoted}
+                            </button>
+                          ) : (
+                            <span className="font-semibold text-indigo-700">{s.quoted}</span>
+                          )}
+                        </div>
+                        <div className="text-slate-600">
+                          Signed:{' '}
+                          {s.signedUp > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleTableDrilldown(
+                                  `origin-summary-signed-${s.type}`,
+                                  `${s.type} • Signed Up`,
+                                  r => (r.accessOriginType || 'Other') === s.type && r.isSignedUp
+                                )
+                              }
+                              className="font-semibold text-emerald-700 underline decoration-dotted underline-offset-2 hover:text-emerald-900"
+                            >
+                              {s.signedUp}
+                            </button>
+                          ) : (
+                            <span className="font-semibold text-emerald-700">{s.signedUp}</span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
                   ))}
-                </TableBody>
-              </Table>
-            </div>
-          </CardContent>
-        </Card>
+              </div>
+
+              {/* Member-Level Access Origin Table */}
+              {(() => {
+                const filteredOriginRows =
+                  originTab === 'all'
+                    ? trialAccessOriginStats.rows
+                    : trialAccessOriginStats.rows.filter(r => r.accessOriginType === originTab);
+                const visibleOriginRows = showAllOrigins ? filteredOriginRows : filteredOriginRows.slice(0, 12);
+
+                if (filteredOriginRows.length === 0) {
+                  return (
+                    <div className="py-8 text-center text-sm text-slate-500 border border-dashed border-slate-200 rounded-lg">
+                      No trial access records match the selected origin and filters.
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="border border-slate-200/80 rounded-lg overflow-hidden">
+                    <div className="overflow-x-auto">
+                      <Table>
+                        <TableHeader className="bg-slate-50 border-b">
+                          <TableRow>
+                            <TableHead className="text-xs font-semibold">Origin Channel</TableHead>
+                            <TableHead className="text-xs font-semibold">Team Member / Source</TableHead>
+                            <TableHead className="text-xs font-semibold text-right">Trial Access</TableHead>
+                            <TableHead className="text-xs font-semibold text-right">Started</TableHead>
+                            <TableHead className="text-xs font-semibold text-right">Quote Sent</TableHead>
+                            <TableHead className="text-xs font-semibold text-right">Signed Up</TableHead>
+                            <TableHead className="text-xs font-semibold text-right">Sign-Up %</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {visibleOriginRows.map(row => (
+                            <TableRow key={row.key} className="hover:bg-slate-50/70">
+                              <TableCell className="text-xs">
+                                <Badge
+                                  variant="outline"
+                                  className={`font-medium ${
+                                    row.accessOriginType === 'Website'
+                                      ? 'border-sky-200 bg-sky-50 text-sky-800'
+                                      : row.accessOriginType === 'Outbound Team'
+                                        ? 'border-amber-200 bg-amber-50 text-amber-800'
+                                        : row.accessOriginType === 'Account Manager'
+                                          ? 'border-[#095c7b]/30 bg-[#095c7b]/10 text-[#095c7b]'
+                                          : 'border-slate-200 bg-slate-50 text-slate-700'
+                                  }`}
+                                >
+                                  {row.accessOriginType}
+                                </Badge>
+                              </TableCell>
+                              <TableCell className="text-xs font-medium text-slate-800">
+                                {row.accessOriginMember}
+                              </TableCell>
+                              <TableCell className="text-xs text-right font-semibold text-slate-900 tabular-nums">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleTableDrilldown(
+                                      `origin-total-${row.key}`,
+                                      `${row.accessOriginMember} (${row.accessOriginType})`,
+                                      r =>
+                                        (r.accessOriginType || 'Other') === row.accessOriginType &&
+                                        (r.accessOriginMember || 'Unassigned') === row.accessOriginMember
+                                    )
+                                  }
+                                  className="underline decoration-dotted underline-offset-2 hover:text-[#095c7b]"
+                                >
+                                  {row.total}
+                                </button>
+                              </TableCell>
+                              <TableCell className="text-xs text-right text-slate-700 tabular-nums">
+                                {row.started > 0 ? (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleTableDrilldown(
+                                        `origin-started-${row.key}`,
+                                        `${row.accessOriginMember} • Started`,
+                                        r =>
+                                          (r.accessOriginType || 'Other') === row.accessOriginType &&
+                                          (r.accessOriginMember || 'Unassigned') === row.accessOriginMember &&
+                                          r.hasStarted
+                                      )
+                                    }
+                                    className="underline decoration-dotted underline-offset-2 hover:text-[#095c7b]"
+                                  >
+                                    {row.started}
+                                  </button>
+                                ) : (
+                                  row.started
+                                )}
+                              </TableCell>
+                              <TableCell className="text-xs text-right text-indigo-700 font-medium tabular-nums">
+                                {row.quoted > 0 ? (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleTableDrilldown(
+                                        `origin-quoted-${row.key}`,
+                                        `${row.accessOriginMember} • Quote Sent`,
+                                        r =>
+                                          (r.accessOriginType || 'Other') === row.accessOriginType &&
+                                          (r.accessOriginMember || 'Unassigned') === row.accessOriginMember &&
+                                          r.quoteSent
+                                      )
+                                    }
+                                    className="underline decoration-dotted underline-offset-2 hover:text-indigo-900"
+                                  >
+                                    {row.quoted}
+                                  </button>
+                                ) : (
+                                  row.quoted
+                                )}{' '}
+                                <span className="text-[11px] text-slate-400 font-normal">({row.quoteRate}%)</span>
+                              </TableCell>
+                              <TableCell className="text-xs text-right text-emerald-700 font-semibold tabular-nums">
+                                {row.signedUp > 0 ? (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleTableDrilldown(
+                                        `origin-signed-${row.key}`,
+                                        `${row.accessOriginMember} • Signed Up`,
+                                        r =>
+                                          (r.accessOriginType || 'Other') === row.accessOriginType &&
+                                          (r.accessOriginMember || 'Unassigned') === row.accessOriginMember &&
+                                          r.isSignedUp
+                                      )
+                                    }
+                                    className="underline decoration-dotted underline-offset-2 hover:text-emerald-900"
+                                  >
+                                    {row.signedUp}
+                                  </button>
+                                ) : (
+                                  row.signedUp
+                                )}
+                              </TableCell>
+                              <TableCell className="text-xs text-right font-semibold text-emerald-700 tabular-nums">
+                                {row.signUpRate}%
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </div>
+                    {filteredOriginRows.length > 12 && (
+                      <div className="px-4 py-2 bg-slate-50/70 border-t border-slate-200/80 flex items-center justify-between text-xs text-slate-600">
+                        <span>
+                          Showing {visibleOriginRows.length} of {filteredOriginRows.length} origins
+                        </span>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setShowAllOrigins(prev => !prev)}
+                          className="h-7 text-xs text-[#095c7b] hover:text-[#07475f]"
+                        >
+                          {showAllOrigins ? 'Show Top 12' : `Show All (${filteredOriginRows.length})`}
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+            </CardContent>
+          </Card>
+
+          {/* Section 2: Quotes & Sign-Ups from Free Trial Leads by User */}
+          <Card className="bg-white border-slate-200/80 shadow-sm">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-lg font-semibold text-slate-900 flex items-center gap-2">
+                <FileCheck2 className="h-5 w-5 text-[#095c7b]" />
+                Quote &amp; Sign-Up Attribution by User
+              </CardTitle>
+              <CardDescription>
+                Of the {quoteAndSignUpAttribution.totalAccess} filtered {productName} trial leads,{' '}
+                {quoteAndSignUpAttribution.quotedCount} received a quote ({quoteAndSignUpAttribution.quoteRate}%) and{' '}
+                {quoteAndSignUpAttribution.signedUpCount} signed up ({quoteAndSignUpAttribution.signUpRate}%), broken down by the user who sent the quote or completed the sign-up.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {/* Conversion Summary Strip */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 border border-slate-200/80 rounded-lg bg-slate-50/70">
+                <div className="p-3.5">
+                  <p className="text-[11px] font-semibold text-slate-500 uppercase">Trial Access Leads</p>
+                  <button
+                    type="button"
+                    onClick={() => setTableDrilldown(null)}
+                    title="Show all filtered trial leads in table"
+                    className="text-xl font-bold text-slate-900 mt-1 tabular-nums underline decoration-dotted underline-offset-4 hover:text-[#095c7b]"
+                  >
+                    {quoteAndSignUpAttribution.totalAccess}
+                  </button>
+                  <p className="text-xs text-slate-500 mt-0.5">Filtered cohort</p>
+                </div>
+                <div className="p-3.5">
+                  <p className="text-[11px] font-semibold text-slate-500 uppercase">Quote Sent</p>
+                  {quoteAndSignUpAttribution.quotedCount > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleTableDrilldown('funnel-quoted', 'Quote Sent', r => r.quoteSent)
+                      }
+                      className="text-xl font-bold text-indigo-700 mt-1 tabular-nums underline decoration-dotted underline-offset-4 hover:text-indigo-900"
+                    >
+                      {quoteAndSignUpAttribution.quotedCount}
+                    </button>
+                  ) : (
+                    <p className="text-xl font-bold text-indigo-700 mt-1 tabular-nums">
+                      {quoteAndSignUpAttribution.quotedCount}
+                    </p>
+                  )}
+                  <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                    {quoteAndSignUpAttribution.quoteRate}% of trial access
+                  </p>
+                </div>
+                <div className="p-3.5">
+                  <p className="text-[11px] font-semibold text-slate-500 uppercase">Signed Up (Won)</p>
+                  {quoteAndSignUpAttribution.signedUpCount > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleTableDrilldown('funnel-signed', 'Signed Up (Won)', r => r.isSignedUp)
+                      }
+                      className="text-xl font-bold text-emerald-700 mt-1 tabular-nums underline decoration-dotted underline-offset-4 hover:text-emerald-900"
+                    >
+                      {quoteAndSignUpAttribution.signedUpCount}
+                    </button>
+                  ) : (
+                    <p className="text-xl font-bold text-emerald-700 mt-1 tabular-nums">
+                      {quoteAndSignUpAttribution.signedUpCount}
+                    </p>
+                  )}
+                  <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                    {quoteAndSignUpAttribution.signUpRate}% of trial access
+                  </p>
+                </div>
+                <div className="p-3.5">
+                  <p className="text-[11px] font-semibold text-slate-500 uppercase">Quoted → Signed Up</p>
+                  <p className="text-xl font-bold text-slate-900 mt-1 tabular-nums">
+                    {quoteAndSignUpAttribution.quoteToSignRate}%
+                  </p>
+                  <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                    {quoteAndSignUpAttribution.quotedAndSignedCount > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleTableDrilldown(
+                            'funnel-quoted-and-signed',
+                            'Quoted & Signed Up',
+                            r => r.quoteSent && r.isSignedUp
+                          )
+                        }
+                        className="underline decoration-dotted underline-offset-2 hover:text-[#095c7b]"
+                      >
+                        {quoteAndSignUpAttribution.quotedAndSignedCount} of {quoteAndSignUpAttribution.quotedCount} quoted
+                      </button>
+                    ) : (
+                      `${quoteAndSignUpAttribution.quotedAndSignedCount} of ${quoteAndSignUpAttribution.quotedCount} quoted`
+                    )}
+                  </p>
+                </div>
+              </div>
+
+              {/* User Attribution Table */}
+              {quoteAndSignUpAttribution.users.length === 0 ? (
+                <div className="py-8 text-center text-sm text-slate-500 border border-dashed border-slate-200 rounded-lg">
+                  No quotes sent or sign-ups recorded for the current filter selection.
+                </div>
+              ) : (
+                <div className="border border-slate-200/80 rounded-lg overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <Table>
+                      <TableHeader className="bg-slate-50 border-b">
+                        <TableRow>
+                          <TableHead className="text-xs font-semibold">User (Quote Sender / Sign-Up Closer)</TableHead>
+                          <TableHead className="text-xs font-semibold text-right">Quotes Sent</TableHead>
+                          <TableHead className="text-xs font-semibold text-right">Signed Up</TableHead>
+                          <TableHead className="text-xs font-semibold text-right">Quote → Sign-Up %</TableHead>
+                          <TableHead className="text-xs font-semibold">Lead Access Origin Mix</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {(showAllQuoteUsers
+                          ? quoteAndSignUpAttribution.users
+                          : quoteAndSignUpAttribution.users.slice(0, 12)
+                        ).map(row => (
+                          <TableRow key={row.user} className="hover:bg-slate-50/70">
+                            <TableCell className="text-xs font-medium text-slate-800">{row.user}</TableCell>
+                            <TableCell className="text-xs text-right font-semibold text-indigo-700 tabular-nums">
+                              {row.quotesSent > 0 ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleTableDrilldown(
+                                      `user-quoted-${row.user}`,
+                                      `Quoted by ${row.user}`,
+                                      r => r.quoteSent && (r.quoteSentBy || 'Unknown User') === row.user
+                                    )
+                                  }
+                                  className="underline decoration-dotted underline-offset-2 hover:text-indigo-900"
+                                >
+                                  {row.quotesSent}
+                                </button>
+                              ) : (
+                                row.quotesSent
+                              )}
+                            </TableCell>
+                            <TableCell className="text-xs text-right font-semibold text-emerald-700 tabular-nums">
+                              {row.signedUp > 0 ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleTableDrilldown(
+                                      `user-signed-${row.user}`,
+                                      `Signed Up by ${row.user}`,
+                                      r => r.isSignedUp && (r.signedUpBy || 'Unknown User') === row.user
+                                    )
+                                  }
+                                  className="underline decoration-dotted underline-offset-2 hover:text-emerald-900"
+                                >
+                                  {row.signedUp}
+                                </button>
+                              ) : (
+                                row.signedUp
+                              )}
+                            </TableCell>
+                            <TableCell className="text-xs text-right font-semibold text-slate-800 tabular-nums">
+                              {row.quoteToSignRate}
+                            </TableCell>
+                            <TableCell className="text-xs text-slate-600 tabular-nums">
+                              <div className="flex flex-wrap items-center gap-2">
+                                {row.websiteOrigin > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleTableDrilldown(
+                                        `user-origin-web-${row.user}`,
+                                        `${row.user} • Website Origin`,
+                                        r =>
+                                          ((r.quoteSent && (r.quoteSentBy || 'Unknown User') === row.user) ||
+                                            (r.isSignedUp && (r.signedUpBy || 'Unknown User') === row.user)) &&
+                                          r.accessOriginType === 'Website'
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1 text-[11px] bg-sky-50 text-sky-800 border border-sky-200/80 px-1.5 py-0.5 rounded hover:bg-sky-100 transition-colors"
+                                  >
+                                    Web: {row.websiteOrigin}
+                                  </button>
+                                )}
+                                {row.outboundOrigin > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleTableDrilldown(
+                                        `user-origin-outbound-${row.user}`,
+                                        `${row.user} • Outbound Origin`,
+                                        r =>
+                                          ((r.quoteSent && (r.quoteSentBy || 'Unknown User') === row.user) ||
+                                            (r.isSignedUp && (r.signedUpBy || 'Unknown User') === row.user)) &&
+                                          r.accessOriginType === 'Outbound Team'
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1 text-[11px] bg-amber-50 text-amber-800 border border-amber-200/80 px-1.5 py-0.5 rounded hover:bg-amber-100 transition-colors"
+                                  >
+                                    Outbound: {row.outboundOrigin}
+                                  </button>
+                                )}
+                                {row.amOrigin > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleTableDrilldown(
+                                        `user-origin-am-${row.user}`,
+                                        `${row.user} • AM Origin`,
+                                        r =>
+                                          ((r.quoteSent && (r.quoteSentBy || 'Unknown User') === row.user) ||
+                                            (r.isSignedUp && (r.signedUpBy || 'Unknown User') === row.user)) &&
+                                          r.accessOriginType === 'Account Manager'
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1 text-[11px] bg-[#095c7b]/10 text-[#095c7b] border border-[#095c7b]/20 px-1.5 py-0.5 rounded hover:bg-[#095c7b]/20 transition-colors"
+                                  >
+                                    AM: {row.amOrigin}
+                                  </button>
+                                )}
+                                {row.websiteOrigin === 0 && row.outboundOrigin === 0 && row.amOrigin === 0 && (
+                                  <span className="text-slate-400">—</span>
+                                )}
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                  {quoteAndSignUpAttribution.users.length > 12 && (
+                    <div className="px-4 py-2 bg-slate-50/70 border-t border-slate-200/80 flex items-center justify-between text-xs text-slate-600">
+                      <span>
+                        Showing {showAllQuoteUsers ? quoteAndSignUpAttribution.users.length : 12} of{' '}
+                        {quoteAndSignUpAttribution.users.length} users
+                      </span>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setShowAllQuoteUsers(prev => !prev)}
+                        className="h-7 text-xs text-[#095c7b] hover:text-[#07475f]"
+                      >
+                        {showAllQuoteUsers ? 'Show Top 12' : `Show All (${quoteAndSignUpAttribution.users.length})`}
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </div>
 
         {/* Onboarding & Inter-Job Cadence Metrics */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -1904,17 +2998,45 @@ ${topReasonsText}`;
         </div>
 
         {/* Detailed Lead-Level Table */}
-        <Card className="bg-white border-slate-200/80 shadow-sm">
+        <Card ref={mainTableRef} className="bg-white border-slate-200/80 shadow-sm scroll-mt-4">
           <CardHeader className="pb-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
-                <CardTitle className="text-lg font-semibold text-slate-900">
-                  Trial Lead & Outcome Details ({sortedRecords.length})
-                </CardTitle>
+                <div className="flex flex-wrap items-center gap-2">
+                  <CardTitle className="text-lg font-semibold text-slate-900">
+                    Trial Lead & Outcome Details ({sortedRecords.length})
+                  </CardTitle>
+                  {tableDrilldown && (
+                    <Badge
+                      variant="outline"
+                      className="bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/30 text-xs font-medium flex items-center gap-1.5"
+                    >
+                      <span>Filtered: {tableDrilldown.label}</span>
+                      <button
+                        type="button"
+                        onClick={() => setTableDrilldown(null)}
+                        className="ml-0.5 rounded-sm px-1 hover:bg-[#095c7b]/20 font-semibold"
+                        aria-label="Clear table drilldown filter"
+                      >
+                        ×
+                      </button>
+                    </Badge>
+                  )}
+                </div>
                 <CardDescription>
                   Complete breakdown of leads interested in or trialing {productName} Free Trial, including source, trial activity, and end reasons.
                 </CardDescription>
               </div>
+              {tableDrilldown && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setTableDrilldown(null)}
+                  className="text-xs h-7 shrink-0"
+                >
+                  Clear Drilldown
+                </Button>
+              )}
             </div>
           </CardHeader>
           <CardContent className="p-0">
@@ -1928,6 +3050,14 @@ ${topReasonsText}`;
                     >
                       <span className="inline-flex items-center gap-1">
                         Company <ArrowUpDown className="h-3 w-3" />
+                      </span>
+                    </TableHead>
+                    <TableHead
+                      onClick={() => handleSort('status')}
+                      className="cursor-pointer text-xs font-semibold text-slate-700 whitespace-nowrap"
+                    >
+                      <span className="inline-flex items-center gap-1">
+                        Lead Status <ArrowUpDown className="h-3 w-3" />
                       </span>
                     </TableHead>
                     <TableHead
@@ -1991,7 +3121,6 @@ ${topReasonsText}`;
                               <ExternalLink className="h-3 w-3 opacity-60 print:hidden" />
                             </Link>
                             <div className="text-[11px] text-slate-400 flex items-center gap-1.5 mt-0.5">
-                              <span>{r.status}</span>
                               <span
                                 className={
                                   r.accessPath === 'Direct / Post-Sign Access'
@@ -2002,6 +3131,14 @@ ${topReasonsText}`;
                                 {r.accessPath === 'Direct / Post-Sign Access' ? 'Direct Access' : 'Free Trial'}
                               </span>
                             </div>
+                          </TableCell>
+                          <TableCell className="text-xs whitespace-nowrap">
+                            <Badge
+                              variant="outline"
+                              className="bg-slate-50 text-slate-700 border-slate-200 font-medium"
+                            >
+                              {r.status || '—'}
+                            </Badge>
                           </TableCell>
                           <TableCell className="text-xs">
                             <Badge
@@ -2071,7 +3208,7 @@ ${topReasonsText}`;
                     })
                   ) : (
                     <TableRow>
-                      <TableCell colSpan={10} className="text-center py-12 text-sm text-slate-500 italic">
+                      <TableCell colSpan={11} className="text-center py-12 text-sm text-slate-500 italic">
                         No {productName} Free Trial records match the selected filters.
                       </TableCell>
                     </TableRow>

@@ -10,9 +10,11 @@ import {
   isExcludedNonTrialEntity,
   classifySourceChannel,
   classifyAccessPath,
+  classifyAccessOrigin,
   categorizeEndReason,
   fetchEndReasonsForRecords,
   fetchJobCadenceForRecords,
+  fetchScfAttributionForRecords,
   type TrialReportRecord,
   type TrialStage,
 } from '@/lib/reporting/trial-reporting-utils';
@@ -77,7 +79,7 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const forceRefresh = searchParams.get('refresh') === 'true';
 
-    const cached = memoryCacheMap.get('localmile_trials_v6');
+    const cached = memoryCacheMap.get('localmile_trials_v7');
     if (!forceRefresh && cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
       return NextResponse.json(cached.data);
     }
@@ -159,14 +161,18 @@ export async function GET(req: NextRequest) {
       return { id, data, isCompanyDoc, status, isSignedUp, hasStarted, hasEnded };
     });
 
-    const [activityReasonMap, jobCadenceMap] = await Promise.all([
+    const targetIdSet = new Set(recordMap.keys());
+    const [activityReasonMap, jobCadenceMap, scfAttributionMap] = await Promise.all([
       fetchEndReasonsForRecords(db, endedTargets),
       fetchJobCadenceForRecords(db, startedTargets, 'localMileJobs'),
+      fetchScfAttributionForRecords(db, targetIdSet),
     ]);
 
     const records: TrialReportRecord[] = preliminaries.map(
       ({ id, data, isCompanyDoc, status, isSignedUp, hasStarted, hasEnded }) => {
         const { channel, detail } = classifySourceChannel(data);
+        const { accessOriginType, accessOriginMember } = classifyAccessOrigin(data, channel);
+        const scfAttr = scfAttributionMap.get(id);
 
         let currentStage: TrialStage;
         if (isSignedUp) {
@@ -252,6 +258,8 @@ export async function GET(req: NextRequest) {
           isSignedUp,
           sourceChannel: channel,
           sourceDetail: detail,
+          accessOriginType,
+          accessOriginMember,
           franchisee: sanitizeString(data.franchiseeName || data.franchisee) || 'Unassigned',
           franchiseeRaw: sanitizeString(data.franchisee),
           assignee,
@@ -279,8 +287,25 @@ export async function GET(req: NextRequest) {
           daysJob1ToJob2: cadence?.daysJob1ToJob2 ?? null,
           daysJob2ToJob3: cadence?.daysJob2ToJob3 ?? null,
           nudgeCount: typeof data.localMileNudgeCount === 'number' ? data.localMileNudgeCount : 0,
-          quoteSent: Boolean(data.quoteSentAt),
+          quoteSent: Boolean(data.quoteSentAt || scfAttr?.hasSentQuote),
+          quoteSentBy:
+            data.quoteSentAt || scfAttr?.hasSentQuote
+              ? scfAttr?.quoteSentBy ||
+                sanitizeString(data.salesRepAssigned) ||
+                sanitizeString(data.accountManagerAssigned) ||
+                sanitizeString(data.customerSuccessAssigned) ||
+                'Unknown User'
+              : '',
           scfAccepted: Boolean(data.scfAcceptedAt),
+          signedUpBy: isSignedUp
+            ? sanitizeString(data.signedUpAccountManager) ||
+              scfAttr?.signedUpBy ||
+              sanitizeString(data.accountManagerAssigned) ||
+              sanitizeString(data.salesRepAssigned) ||
+              sanitizeString(data.customerSuccessAssigned) ||
+              sanitizeString(data.fieldRepAssigned) ||
+              'Unknown User'
+            : '',
           weeklyParcels: sanitizeString(data.discoveryData?.weeklyParcels),
           accessPath: classifyAccessPath(data, {
             status,
@@ -299,7 +324,7 @@ export async function GET(req: NextRequest) {
       totalRecords: records.length,
     };
 
-    memoryCacheMap.set('localmile_trials_v6', {
+    memoryCacheMap.set('localmile_trials_v7', {
       timestamp: Date.now(),
       data: payload,
     });

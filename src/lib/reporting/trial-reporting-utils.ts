@@ -8,6 +8,7 @@ export type TrialStage =
 
 export type SourceChannel = 'Website' | 'Outbound' | 'Other';
 export type AccessPath = 'Free Trial' | 'Direct / Post-Sign Access';
+export type AccessOriginType = 'Website' | 'Outbound Team' | 'Account Manager' | 'Other';
 
 export interface TrialReportRecord {
   id: string;
@@ -22,6 +23,8 @@ export interface TrialReportRecord {
   isSignedUp: boolean;
   sourceChannel: SourceChannel;
   sourceDetail: string;
+  accessOriginType: AccessOriginType;
+  accessOriginMember: string;
   franchisee: string;
   franchiseeRaw: string;
   assignee: string;
@@ -50,7 +53,9 @@ export interface TrialReportRecord {
   daysJob2ToJob3: number | null;
   nudgeCount: number;
   quoteSent: boolean;
+  quoteSentBy: string;
   scfAccepted: boolean;
+  signedUpBy: string;
   weeklyParcels: string;
   accessPath: AccessPath;
 }
@@ -87,6 +92,7 @@ export const TRIAL_SELECT_FIELDS = [
   'dialerAssigned',
   'salesRepAssigned',
   'accountManagerAssigned',
+  'signedUpAccountManager',
   'fieldRepAssigned',
   'customerSuccessAssigned',
   'franchisee',
@@ -350,6 +356,54 @@ export function classifySourceChannel(data: any): { channel: SourceChannel; deta
   return { channel: 'Other', detail: fallbackDetail };
 }
 
+/**
+ * Resolves how a lead gained access to the free trial:
+ * - Directly from Website
+ * - Outbound Team (with specific member: dialerAssigned / fieldRepAssigned / salesRepAssigned)
+ * - Account Manager (with specific AM: accountManagerAssigned / customerSuccessAssigned / salesRepAssigned)
+ * - Other (fallback when no channel or owner is recorded)
+ */
+export function classifyAccessOrigin(
+  data: any,
+  channel: SourceChannel
+): { accessOriginType: AccessOriginType; accessOriginMember: string } {
+  if (channel === 'Website') {
+    return {
+      accessOriginType: 'Website',
+      accessOriginMember: 'Website (Direct)',
+    };
+  }
+
+  if (channel === 'Outbound') {
+    const outboundMember =
+      sanitizeString(data.dialerAssigned) ||
+      sanitizeString(data.fieldRepAssigned) ||
+      sanitizeString(data.salesRepAssigned) ||
+      'Unassigned Outbound';
+    return {
+      accessOriginType: 'Outbound Team',
+      accessOriginMember: outboundMember,
+    };
+  }
+
+  const amMember =
+    sanitizeString(data.accountManagerAssigned) ||
+    sanitizeString(data.customerSuccessAssigned) ||
+    sanitizeString(data.salesRepAssigned);
+
+  if (amMember) {
+    return {
+      accessOriginType: 'Account Manager',
+      accessOriginMember: amMember,
+    };
+  }
+
+  return {
+    accessOriginType: 'Other',
+    accessOriginMember: 'Unassigned',
+  };
+}
+
 export function categorizeEndReason(rawReason: string, trialsRemaining?: number | null): string {
   const r = rawReason.toLowerCase().trim();
   if (!r) {
@@ -566,4 +620,79 @@ export async function fetchEndReasonsForRecords(
   }
 
   return activityReasonMap;
+}
+
+export interface ScfTrialAttribution {
+  hasSentQuote: boolean;
+  quoteSentBy: string;
+  quoteSentTs: string;
+  signedUpBy: string;
+  signedUpTs: string;
+}
+
+const QUOTE_SENT_SCF_STATUSES = new Set(['sent', 'accepted', 'signed', 'quote accepted', 'completed']);
+const SIGNED_SCF_STATUSES = new Set(['accepted', 'signed', 'quote accepted', 'completed']);
+
+/**
+ * Fetches SCF (quote/sign-up form) author attribution for the given lead/company IDs.
+ */
+export async function fetchScfAttributionForRecords(
+  db: Firestore,
+  targetIds: Set<string>
+): Promise<Map<string, ScfTrialAttribution>> {
+  const result = new Map<string, ScfTrialAttribution>();
+  if (targetIds.size === 0) return result;
+
+  try {
+    const scfSnap = await db
+      .collectionGroup('scfs')
+      .select('createdByName', 'createdByEmail', 'status', 'sentAt', 'acceptedAt', 'signedAt', 'createdAt')
+      .get();
+
+    for (const scfDoc of scfSnap.docs) {
+      const parentId = scfDoc.ref.parent.parent?.id;
+      if (!parentId || !targetIds.has(parentId)) continue;
+
+      const d = scfDoc.data() as Record<string, any>;
+      const statusLower = sanitizeString(d.status).toLowerCase();
+      const author = sanitizeString(d.createdByName || d.createdByEmail, 120);
+
+      const sentIso = parseDateIso(d.sentAt || d.acceptedAt || d.signedAt || d.createdAt) || '';
+      const acceptedIso = parseDateIso(d.acceptedAt || d.signedAt || d.createdAt) || '';
+
+      const isSent =
+        Boolean(d.sentAt || d.acceptedAt || d.signedAt) ||
+        QUOTE_SENT_SCF_STATUSES.has(statusLower);
+      const isSigned =
+        Boolean(d.acceptedAt || d.signedAt) ||
+        SIGNED_SCF_STATUSES.has(statusLower);
+
+      const current = result.get(parentId) || {
+        hasSentQuote: false,
+        quoteSentBy: '',
+        quoteSentTs: '',
+        signedUpBy: '',
+        signedUpTs: '',
+      };
+
+      if (isSent) {
+        current.hasSentQuote = true;
+        if (author && (!current.quoteSentBy || sentIso >= current.quoteSentTs)) {
+          current.quoteSentBy = author;
+          current.quoteSentTs = sentIso;
+        }
+      }
+
+      if (isSigned && author && (!current.signedUpBy || acceptedIso >= current.signedUpTs)) {
+        current.signedUpBy = author;
+        current.signedUpTs = acceptedIso;
+      }
+
+      result.set(parentId, current);
+    }
+  } catch (err) {
+    console.warn('[trial-reporting-utils] CollectionGroup scfs query failed:', err);
+  }
+
+  return result;
 }
