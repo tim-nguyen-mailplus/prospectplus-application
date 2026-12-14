@@ -1,25 +1,25 @@
 {
-  "periodLabel": "1 Dec – 8 Dec 2026",
-  "windowLongLabel": "1 December – 8 December 2026",
-  "attachmentName": "mailplus-weekly-release-deck-1-dec-8-dec-2026.html",
-  "totalCount": 50,
-  "generatedAt": "2026-12-07T22:16:22.010Z",
+  "periodLabel": "8 Dec – 15 Dec 2026",
+  "windowLongLabel": "8 December – 15 December 2026",
+  "attachmentName": "mailplus-weekly-release-deck-8-dec-15-dec-2026.html",
+  "totalCount": 63,
+  "generatedAt": "2026-12-14T21:15:05.424Z",
   "repos": {
     "prospectplus": {
-      "count": 48,
-      "summary": "Enhance enquiry helpers, server sync, dashboard, detail drawer, and Excel master report; Add CS outcome sync endpoint, enhance weekly/master enquiry reports, and update permissions/nav/SOP; Enforce ownership-period payout visibility in franchisee commission overview & tables with tests; plus 45 additional updates."
+      "count": 56,
+      "summary": "Update Telcode reporting/sync, AM escalation resolution, and add CS-to-AM Escalation Process Guide; Add CS-to-AM escalation workflow, AM escalations UI, accounts-enquiries updates, and Telcode report refinements; Update navigation/layout for Telcode calls report and add phase 107 escalation plan; plus 53 additional updates."
     },
     "localmile": {
-      "count": 1,
-      "summary": "Unify ProspectPlus/NetSuite T&C sync and normalize active customer status checks."
+      "count": 3,
+      "summary": "Include customer contact phone in job created email notification; Add expired/cancelled dashboard tabs and customer suite/address2 support; Harden origin allowlist, activation tokens, cancelJob auth, and API key checks."
     },
     "lpo": {
-      "count": 0,
-      "summary": "No new releases in this 7-day window."
+      "count": 2,
+      "summary": "Add address2 support across customer/job flows and stop-series notes in Schedules; Add Firestore rules, CSP headers, LPO-scoped Cloud Function auth, and DOMPurify sanitization."
     },
     "website": {
-      "count": 1,
-      "summary": "Update shipping surcharge table for December 7th 2026."
+      "count": 2,
+      "summary": "Harden API routes with request validation, ProspectPlus config, and security headers; Add ABN validation and address updates to LPO owner form, update surcharges copy."
     }
   }
 }

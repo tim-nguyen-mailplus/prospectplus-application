@@ -38,7 +38,7 @@ export default function CampaignsPage() {
             </span>
           }
           title="Campaigns & Queues"
-          description="Design, segment, schedule, and dispatch targeted email and SMS campaigns to leads, signed customers, and franchisees."
+          description="Design, segment, schedule, and dispatch targeted email and SMS campaigns to leads, signed customers, franchisees, and internal staff."
         />
 
         <CampaignScheduler />

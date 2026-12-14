@@ -12,7 +12,12 @@ import { getCurrentFuelSurchargeRate } from '@/lib/fuel-surcharge-history-server
 import { generateFranchiseeProfileToken } from '@/lib/franchisee-token';
 import { getFranchiseeLeaveLinks, tokenizeLeaveRegisterLinksInHtml } from '@/lib/franchisee-leave-links';
 import { requireUser } from '@/lib/api-auth';
-import { isFranchiseeExcluded, isLeadOrCompanyExcluded } from '@/lib/campaign-audience-filter';
+import {
+  isFranchiseeExcluded,
+  isLeadOrCompanyExcluded,
+  isStaffUserMatched,
+  getStaffUserDisplayName,
+} from '@/lib/campaign-audience-filter';
 
 const db = getFirestore(adminApp);
 
@@ -200,9 +205,17 @@ export async function executeCampaignSend(
       return raw;
     };
 
-    const targetDocsWithSource: { docSnap: any; sourceCollection: 'leads' | 'companies' | 'franchisees' }[] = [];
+    const targetDocsWithSource: { docSnap: any; sourceCollection: 'leads' | 'companies' | 'franchisees' | 'users' }[] = [];
 
-    if (targetAudience === 'franchisees') {
+    if (targetAudience === 'users') {
+      const targetUsersSnap = await db.collection('users').get();
+      targetUsersSnap.docs.forEach((docSnap: any) => {
+        const docData = docSnap.data();
+        if (isStaffUserMatched(docSnap.id, docData, filters)) {
+          targetDocsWithSource.push({ docSnap, sourceCollection: 'users' });
+        }
+      });
+    } else if (targetAudience === 'franchisees') {
       let targetQuery: any = db.collection('franchisees');
       if (filters.salesRepAssigned) {
         targetQuery = targetQuery.where('salesRepAssigned', '==', filters.salesRepAssigned);
@@ -377,7 +390,7 @@ export async function executeCampaignSend(
       docId: string;
       docData: any;
       docSnap: any;
-      sourceCollection: 'leads' | 'companies' | 'franchisees';
+      sourceCollection: 'leads' | 'companies' | 'franchisees' | 'users';
       companyName: string;
       salesRepAssigned: string;
       franchiseeName: string;
@@ -410,11 +423,19 @@ export async function executeCampaignSend(
     for (const { docSnap, sourceCollection } of targetDocsWithSource) {
       const docId = docSnap.id;
       const docData = docSnap.data();
-      const companyName = targetAudience === 'franchisees'
-        ? (docData.name || 'Unknown Company')
-        : (docData.companyName || docData.company || docData.name || docData.customerName || 'Unknown Company');
-      const salesRepAssigned = docData.salesRepAssigned || 'Sales Representative';
-      const franchiseeName = targetAudience === 'franchisees' ? (docData.name || 'MailPlus') : (docData.franchisee || docData.franchiseeName || 'MailPlus');
+      const companyName = targetAudience === 'users'
+        ? (docData.activeRole || docData.role || 'MailPlus Staff')
+        : targetAudience === 'franchisees'
+          ? (docData.name || 'Unknown Company')
+          : (docData.companyName || docData.company || docData.name || docData.customerName || 'Unknown Company');
+      const salesRepAssigned = targetAudience === 'users'
+        ? getStaffUserDisplayName(docData)
+        : (docData.salesRepAssigned || 'Sales Representative');
+      const franchiseeName = targetAudience === 'users'
+        ? 'MailPlus'
+        : targetAudience === 'franchisees'
+          ? (docData.name || 'MailPlus')
+          : (docData.franchisee || docData.franchiseeName || 'MailPlus');
 
       // Determine sender dynamically
       let leadSenderEmail = campaignData.senderEmail || campaignData.replyToEmail || 'info@mailplus.com.au';
@@ -433,7 +454,15 @@ export async function executeCampaignSend(
 
       const recipients: PreparedSendTask['rec'][] = [];
 
-      if (targetAudience === 'franchisees') {
+      if (targetAudience === 'users') {
+        const email = String(docData.email || '').trim();
+        if (email) {
+          recipients.push({
+            email,
+            name: getStaffUserDisplayName(docData, email),
+          });
+        }
+      } else if (targetAudience === 'franchisees') {
         const fEmail = (docData.email || '').trim().toLowerCase();
         const fName = (docData.name || '').trim();
         const fInternalId = docData.internalId || docSnap.id;
@@ -667,7 +696,15 @@ export async function executeCampaignSend(
           }
         }
 
-        if (targetAudience === 'franchisees') {
+        if (targetAudience === 'users') {
+        const email = String(docData.email || '').trim();
+        if (email) {
+          recipients.push({
+            email,
+            name: getStaffUserDisplayName(docData, email),
+          });
+        }
+      } else if (targetAudience === 'franchisees') {
           const isAlreadyWrapped =
             compiledBody.trim().toLowerCase().startsWith('<!doctype') ||
             compiledBody.trim().toLowerCase().startsWith('<html');
@@ -683,7 +720,7 @@ export async function executeCampaignSend(
         if (finalHtml.includes('{{unsubscribe_link}}') || finalHtml.includes('{{unsubscribe_url}}')) {
           finalHtml = finalHtml.replace(/\{\{unsubscribe_link\}\}/gi, unsubscribeUrl);
           finalHtml = finalHtml.replace(/\{\{unsubscribe_url\}\}/gi, unsubscribeUrl);
-        } else if (targetAudience !== 'franchisees') {
+        } else if (targetAudience !== 'franchisees' && targetAudience !== 'users') {
           const footerUnsubscribe = `
             <br><br>
             <div style="font-size:12px;color:#777;border-top:1px solid #eee;padding-top:12px;font-family:sans-serif;margin-top:24px;text-align:left;">
@@ -778,10 +815,11 @@ export async function executeCampaignSend(
           await task.deliveryRef.set({
             id: task.deliveryId,
             campaignId,
-            leadId: task.sourceCollection !== 'franchisees' ? task.docId : null,
+            leadId: (task.sourceCollection === 'leads' || task.sourceCollection === 'companies') ? task.docId : null,
             companyId: task.sourceCollection === 'companies' ? task.docId : null,
             sourceCollection: task.sourceCollection,
             franchiseeId: task.sourceCollection === 'franchisees' ? task.docId : null,
+            userId: task.sourceCollection === 'users' ? task.docId : null,
             contactId: task.rec.contactId || null,
             leadEmail: task.rec.email,
             leadName: task.rec.name,

@@ -18,7 +18,13 @@ import { SearchableSelect, SearchableSelectItem } from '@/components/ui/searchab
 import { salesReps } from '@/lib/constants';
 import { ResendUnopenedDialog } from '@/components/marketing/resend-unopened-dialog';
 import { FullScreenLoader } from '@/components/ui/loader';
-import { isFranchiseeExcluded, isLeadOrCompanyExcluded } from '@/lib/campaign-audience-filter';
+import {
+  isFranchiseeExcluded,
+  isLeadOrCompanyExcluded,
+  isStaffUser,
+  isStaffUserMatched,
+  getStaffUserDisplayName,
+} from '@/lib/campaign-audience-filter';
 import {
   FranchiseeBulkSelector,
   FranchiseeDirectoryItem,
@@ -40,7 +46,7 @@ interface Campaign {
   id?: string;
   name: string;
   campaignType?: 'email' | 'sms' | 'container';
-  targetAudience?: 'leads' | 'companies' | 'leads_and_companies' | 'franchisees';
+  targetAudience?: 'leads' | 'companies' | 'leads_and_companies' | 'franchisees' | 'users';
   templateId?: string;
   smsMessage?: string;
   templateName?: string;
@@ -55,6 +61,9 @@ interface Campaign {
     leadStatus?: string;
     excludedFranchisees?: string[];
     excludedCustomers?: string[];
+    userSelectionMode?: 'all_staff' | 'individual';
+    selectedUserIds?: string[];
+    excludedUserIds?: string[];
   };
   senderType?: 'default' | 'sales_rep';
   senderName?: string;
@@ -257,7 +266,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     return groups;
   }, [templates, campaigns]);
   const [campaignType, setCampaignType] = useState<'email' | 'sms' | 'container'>('email');
-  const [targetAudience, setTargetAudience] = useState<'leads' | 'companies' | 'leads_and_companies' | 'franchisees'>('leads');
+  const [targetAudience, setTargetAudience] = useState<'leads' | 'companies' | 'leads_and_companies' | 'franchisees' | 'users'>('leads');
   const [smsMessage, setSmsMessage] = useState('');
   const [senderType, setSenderType] = useState<'default' | 'sales_rep'>('default');
   const [senderName, setSenderName] = useState('MailPlus Outbound Marketing');
@@ -278,6 +287,10 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
   const [filterLeadStatus, setFilterLeadStatus] = useState<string>('all');
   const [filterExcludedFranchisees, setFilterExcludedFranchisees] = useState<string[]>([]);
   const [filterExcludedCustomers, setFilterExcludedCustomers] = useState<string[]>([]);
+  const [userSelectionMode, setUserSelectionMode] = useState<'all_staff' | 'individual'>('all_staff');
+  const [filterSelectedUsers, setFilterSelectedUsers] = useState<string[]>([]);
+  const [filterExcludedUsers, setFilterExcludedUsers] = useState<string[]>([]);
+  const [staffUsersDirectory, setStaffUsersDirectory] = useState<{ uid: string; name: string; email: string; role: string }[]>([]);
 
   // Query options scanned from leads
   const [uniqueCampaigns, setUniqueCampaigns] = useState<string[]>([]);
@@ -468,7 +481,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     setScannedRecipients(0);
     setScannedSuppressed(0);
     setScannedRawRecords(0);
-  }, [filterCampaign, filterSalesRep, filterDialer, filterFranchisee, filterSelectedFranchisees, filterFranchiseeState, filterMarketingList, targetAudience, filterLeadStatus, filterExcludedFranchisees, filterExcludedCustomers]);
+  }, [filterCampaign, filterSalesRep, filterDialer, filterFranchisee, filterSelectedFranchisees, filterFranchiseeState, filterMarketingList, targetAudience, filterLeadStatus, filterExcludedFranchisees, filterExcludedCustomers, userSelectionMode, filterSelectedUsers, filterExcludedUsers]);
 
   // Attachment format and upload handlers
   const formatFileSize = (bytes?: number): string => {
@@ -968,6 +981,24 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
           a.label.localeCompare(b.label, undefined, { sensitivity: 'base', numeric: true })
         )
       );
+
+      // 3. Scan active internal staff users from users collection
+      try {
+        const usersSnap = await getDocs(collection(firestore, 'users'));
+        const staffList: { uid: string; name: string; email: string; role: string }[] = [];
+        usersSnap.docs.forEach((uDoc) => {
+          const uData = uDoc.data();
+          if (!isStaffUser(uData)) return;
+          const email = String(uData.email || '').trim();
+          const name = getStaffUserDisplayName(uData, email);
+          const role = String(uData.activeRole || (Array.isArray(uData.assignedRoles) && uData.assignedRoles[0]) || uData.role || 'Staff').trim();
+          staffList.push({ uid: uDoc.id, name, email, role });
+        });
+        staffList.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
+        setStaffUsersDirectory(staffList);
+      } catch (uErr) {
+        console.warn('Staff user directory scan warning:', uErr);
+      }
     } catch (error) {
       console.error('Lead scanning failed:', error);
     }
@@ -984,7 +1015,67 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
       let suppressedCount = 0;
       let rawRecordsCount = 0;
 
-      if (targetAudience === 'franchisees') {
+      if (targetAudience === 'users') {
+        const usersSnap = await getDocs(collection(firestore, 'users'));
+        const matchedUsers = usersSnap.docs.filter((docSnap) =>
+          isStaffUserMatched(docSnap.id, docSnap.data(), {
+            userSelectionMode,
+            selectedUserIds: filterSelectedUsers,
+            excludedUserIds: filterExcludedUsers,
+          })
+        );
+
+        rawRecordsCount = matchedUsers.length;
+        const isSms = campaignType === 'sms';
+        const seenIdentities = new Set<string>();
+
+        matchedUsers.forEach((docSnap) => {
+          const u = docSnap.data();
+          const email = String(u.email || '').toLowerCase().trim();
+          const name = getStaffUserDisplayName(u, email);
+          const roleLabel = String(u.activeRole || (Array.isArray(u.assignedRoles) && u.assignedRoles[0]) || u.role || 'Staff').trim();
+
+          if (isSms) {
+            const rawPhone = String(u.mobileNumber || u.mobile || u.phoneNumber || u.phone || u.aircallPhoneNumber || u.dialpadPhoneNumber || u.telcodePhoneNumber || '').trim();
+            const phoneClean = rawPhone.replace(/[^\d+]/g, '');
+            if (phoneClean) {
+              if (seenIdentities.has(phoneClean)) return;
+              seenIdentities.add(phoneClean);
+              matchedCount++;
+              tempRecipients.push({
+                docId: docSnap.id,
+                email,
+                phone: phoneClean,
+                name,
+                companyName: roleLabel || 'MailPlus Staff',
+                salesRep: 'Internal',
+                dialer: 'N/A',
+                franchisee: roleLabel || 'Staff',
+                isSuppressed: false,
+              });
+            }
+          } else if (email) {
+            if (seenIdentities.has(email)) return;
+            seenIdentities.add(email);
+            const isSuppressed = suppressed.has(email);
+            if (isSuppressed) {
+              suppressedCount++;
+            } else {
+              matchedCount++;
+            }
+            tempRecipients.push({
+              docId: docSnap.id,
+              email,
+              name,
+              companyName: roleLabel || 'MailPlus Staff',
+              salesRep: 'Internal',
+              dialer: 'N/A',
+              franchisee: roleLabel || 'Staff',
+              isSuppressed,
+            });
+          }
+        });
+      } else if (targetAudience === 'franchisees') {
         const franchiseesSnap = await getDocs(collection(firestore, 'franchisees'));
         const matchedFranchisees = franchiseesSnap.docs.filter(doc => {
           const f = doc.data();
@@ -1374,6 +1465,9 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     const rawExcludedFrans: string[] = filters.excludedFranchisees || [];
     setFilterExcludedFranchisees(rawExcludedFrans.map(item => franchiseeIdToName[item] || item));
     setFilterExcludedCustomers(filters.excludedCustomers || []);
+    setUserSelectionMode(filters.userSelectionMode || 'all_staff');
+    setFilterSelectedUsers(filters.selectedUserIds || []);
+    setFilterExcludedUsers(filters.excludedUserIds || []);
     setSelectedJourneyIds(c.nurtureJourneyIds || []);
     setSelectedEmailTemplateIds(c.emailTemplateIds || []);
     setSelectedSmsTemplateIds(c.smsTemplateIds || []);
@@ -1435,6 +1529,15 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
       }
     }
 
+    if (campaignType !== 'container' && targetAudience === 'users' && userSelectionMode === 'individual' && filterSelectedUsers.length === 0 && !isSavingDraft) {
+      toast({
+        variant: 'destructive',
+        title: 'Recipient Selection Required',
+        description: 'Please select at least one staff user, or switch to All Staff.'
+      });
+      return;
+    }
+
     if (campaignType !== 'container' && effectiveSchedulingType === 'scheduled' && (!scheduledDate || !scheduledTime)) {
       toast({
         variant: 'destructive',
@@ -1474,6 +1577,9 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
           state: filterFranchiseeState === 'all' ? undefined : filterFranchiseeState,
           excludedFranchisees: filterExcludedFranchisees.length > 0 ? filterExcludedFranchisees : undefined,
           excludedCustomers: filterExcludedCustomers.length > 0 ? filterExcludedCustomers : undefined,
+          userSelectionMode: targetAudience === 'users' ? userSelectionMode : undefined,
+          selectedUserIds: targetAudience === 'users' && userSelectionMode === 'individual' && filterSelectedUsers.length > 0 ? filterSelectedUsers : undefined,
+          excludedUserIds: targetAudience === 'users' && filterExcludedUsers.length > 0 ? filterExcludedUsers : undefined,
         };
 
         // Determine status based on schedulingType and existing status:
@@ -1672,6 +1778,9 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     setFilterLeadStatus('all');
     setFilterExcludedFranchisees([]);
     setFilterExcludedCustomers([]);
+    setUserSelectionMode('all_staff');
+    setFilterSelectedUsers([]);
+    setFilterExcludedUsers([]);
     setHasCalculated(false);
     setShowPoolPreview(false);
     setRecipientsList([]);
@@ -2182,7 +2291,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                                 <span className="inline-flex items-center justify-center h-5 w-5 rounded-full bg-[#095c7b] text-white text-[11px] font-bold">2</span>
                                 Target Segmentation
                               </h3>
-                              {(filterCampaign !== 'all' || filterSalesRep !== 'all' || filterDialer !== 'all' || filterFranchisee !== 'all' || filterMarketingList !== 'all' || filterLeadStatus !== 'all' || filterSelectedFranchisees.length > 0 || filterFranchiseeState !== 'all' || filterExcludedFranchisees.length > 0 || filterExcludedCustomers.length > 0) && (
+                              {(filterCampaign !== 'all' || filterSalesRep !== 'all' || filterDialer !== 'all' || filterFranchisee !== 'all' || filterMarketingList !== 'all' || filterLeadStatus !== 'all' || filterSelectedFranchisees.length > 0 || filterFranchiseeState !== 'all' || filterExcludedFranchisees.length > 0 || filterExcludedCustomers.length > 0 || userSelectionMode !== 'all_staff' || filterSelectedUsers.length > 0 || filterExcludedUsers.length > 0) && (
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -2196,6 +2305,9 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                                     setFilterFranchiseeState('all');
                                     setFilterExcludedFranchisees([]);
                                     setFilterExcludedCustomers([]);
+                                    setUserSelectionMode('all_staff');
+                                    setFilterSelectedUsers([]);
+                                    setFilterExcludedUsers([]);
                                   }}
                                   className="text-[11px] text-[#095c7b] hover:underline font-medium flex items-center gap-1 cursor-pointer"
                                 >
@@ -2207,12 +2319,13 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                             {/* Quick-Select Audience Pills */}
                             <div className="space-y-1.5">
                               <label className="text-[11px] font-semibold text-slate-700">Target Audience Pool</label>
-                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1.5">
                                 {[
                                   { id: 'leads', label: 'Leads Only', sub: 'Prospects' },
                                   { id: 'companies', label: 'Signed Customers', sub: 'Companies' },
                                   { id: 'leads_and_companies', label: 'Leads & Customers', sub: 'Combined Pool' },
                                   { id: 'franchisees', label: 'Franchisees', sub: 'Network' },
+                                  { id: 'users', label: 'Staff / Users', sub: 'Internal Team' },
                                 ].map((aud) => {
                                   const active = targetAudience === aud.id;
                                   return (
@@ -2220,7 +2333,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                                       key={aud.id}
                                       type="button"
                                       onClick={() => {
-                                        const nextVal = aud.id as 'leads' | 'companies' | 'leads_and_companies' | 'franchisees';
+                                        const nextVal = aud.id as 'leads' | 'companies' | 'leads_and_companies' | 'franchisees' | 'users';
                                         setTargetAudience(nextVal);
                                         if (nextVal === 'companies') {
                                           setFilterLeadStatus('Signed');
@@ -2244,7 +2357,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
 
                             {/* Filter Dropdowns Grid */}
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                              {targetAudience !== 'franchisees' && (
+                              {targetAudience !== 'franchisees' && targetAudience !== 'users' && (
                                 <div className="space-y-1">
                                   <label className="text-[11px] font-semibold text-slate-700">Source Campaign</label>
                                   <Select value={filterCampaign} onValueChange={setFilterCampaign}>
@@ -2261,22 +2374,24 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                                 </div>
                               )}
 
-                              <div className="space-y-1">
-                                <label className="text-[11px] font-semibold text-slate-700">Assigned Sales Rep</label>
-                                <Select value={filterSalesRep} onValueChange={setFilterSalesRep}>
-                                  <SelectTrigger className="bg-white text-xs h-9">
-                                    <SelectValue placeholder="All Reps" />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    <SelectItem value="all">All Sales Reps</SelectItem>
-                                    {salesReps.map(r => (
-                                      <SelectItem key={r.name} value={r.name}>{r.name}</SelectItem>
-                                    ))}
-                                  </SelectContent>
-                                </Select>
-                              </div>
+                              {targetAudience !== 'users' && (
+                                <div className="space-y-1">
+                                  <label className="text-[11px] font-semibold text-slate-700">Assigned Sales Rep</label>
+                                  <Select value={filterSalesRep} onValueChange={setFilterSalesRep}>
+                                    <SelectTrigger className="bg-white text-xs h-9">
+                                      <SelectValue placeholder="All Reps" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      <SelectItem value="all">All Sales Reps</SelectItem>
+                                      {salesReps.map(r => (
+                                        <SelectItem key={r.name} value={r.name}>{r.name}</SelectItem>
+                                      ))}
+                                    </SelectContent>
+                                  </Select>
+                                </div>
+                              )}
 
-                              {targetAudience !== 'franchisees' && (
+                              {targetAudience !== 'franchisees' && targetAudience !== 'users' && (
                                 <>
                                   <div className="space-y-1">
                                     <label className="text-[11px] font-semibold text-slate-700">Dialer Assigned</label>
@@ -2384,10 +2499,92 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                                   />
                                 </>
                               )}
+
+                              {targetAudience === 'users' && (
+                                <div className="sm:col-span-2 space-y-3">
+                                  <div className="space-y-1.5">
+                                    <label className="text-[11px] font-semibold text-slate-700">Staff Recipient Scope</label>
+                                    <div className="grid grid-cols-2 gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => setUserSelectionMode('all_staff')}
+                                        className={`text-left px-3 py-2 rounded-lg border transition-all cursor-pointer ${
+                                          userSelectionMode === 'all_staff'
+                                            ? 'bg-[#095c7b] text-white border-[#095c7b] shadow-sm'
+                                            : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
+                                        }`}
+                                      >
+                                        <span className="text-xs font-semibold block leading-tight">All Staff</span>
+                                        <span className={`text-[10px] block mt-0.5 ${userSelectionMode === 'all_staff' ? 'text-sky-100' : 'text-slate-400'}`}>
+                                          Every active internal user ({staffUsersDirectory.length})
+                                        </span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setUserSelectionMode('individual')}
+                                        className={`text-left px-3 py-2 rounded-lg border transition-all cursor-pointer ${
+                                          userSelectionMode === 'individual'
+                                            ? 'bg-[#095c7b] text-white border-[#095c7b] shadow-sm'
+                                            : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
+                                        }`}
+                                      >
+                                        <span className="text-xs font-semibold block leading-tight">Select Individual Users</span>
+                                        <span className={`text-[10px] block mt-0.5 ${userSelectionMode === 'individual' ? 'text-sky-100' : 'text-slate-400'}`}>
+                                          Pick specific team members
+                                        </span>
+                                      </button>
+                                    </div>
+                                  </div>
+
+                                  {userSelectionMode === 'individual' ? (
+                                    <div className="space-y-1">
+                                      <label className="text-[11px] font-semibold text-slate-700">
+                                        Select Staff Users ({filterSelectedUsers.length} selected)
+                                      </label>
+                                      <MultiSelectCombobox
+                                        options={staffUsersDirectory.map(u => ({
+                                          value: u.uid,
+                                          label: u.name,
+                                          sublabel: u.role ? `${u.role} · ${u.email}` : u.email,
+                                        }))}
+                                        selected={filterSelectedUsers}
+                                        onSelectedChange={setFilterSelectedUsers}
+                                        placeholder="Select staff users..."
+                                        searchPlaceholder="Search by name, role, or email..."
+                                        emptyMessage="No active staff users found"
+                                        sortAlphabetically={true}
+                                        showBulkActions={true}
+                                        className="bg-white text-xs min-h-9"
+                                      />
+                                    </div>
+                                  ) : (
+                                    <div className="space-y-1">
+                                      <label className="text-[11px] font-semibold text-slate-700">
+                                        Exclude Specific Staff (Optional)
+                                      </label>
+                                      <MultiSelectCombobox
+                                        options={staffUsersDirectory.map(u => ({
+                                          value: u.uid,
+                                          label: u.name,
+                                          sublabel: u.role ? `${u.role} · ${u.email}` : u.email,
+                                        }))}
+                                        selected={filterExcludedUsers}
+                                        onSelectedChange={setFilterExcludedUsers}
+                                        placeholder="None excluded..."
+                                        searchPlaceholder="Search staff member to exclude..."
+                                        emptyMessage="No active staff users found"
+                                        sortAlphabetically={true}
+                                        showBulkActions={true}
+                                        className="bg-white text-xs min-h-9"
+                                      />
+                                    </div>
+                                  )}
+                                </div>
+                              )}
                             </div>
 
-                            {/* Exclusions (Franchisees & Customers) for non-franchisee audiences */}
-                            {targetAudience !== 'franchisees' && (
+                            {/* Exclusions (Franchisees & Customers) for non-franchisee, non-user audiences */}
+                            {targetAudience !== 'franchisees' && targetAudience !== 'users' && (
                               <div className="pt-2 border-t border-slate-200/80 space-y-2">
                                 <div className="flex items-center justify-between">
                                   <span className="text-[11px] font-semibold text-rose-700 flex items-center gap-1.5">
@@ -2466,9 +2663,11 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                                 <div className="space-y-0.5">
                                   <span className="text-xs font-medium text-slate-700 block">Audience pool not calculated yet</span>
                                   <span className="text-[11px] text-slate-500 block">
-                                    {targetAudience === 'franchisees'
-                                      ? 'Click calculate to verify matching franchisees & active inboxes before dispatch.'
-                                      : 'Click calculate to verify matching leads & signed customers before dispatch.'}
+                                    {targetAudience === 'users'
+                                      ? 'Click calculate to verify matching staff users & active inboxes before dispatch.'
+                                      : targetAudience === 'franchisees'
+                                        ? 'Click calculate to verify matching franchisees & active inboxes before dispatch.'
+                                        : 'Click calculate to verify matching leads & signed customers before dispatch.'}
                                   </span>
                                 </div>
                                 <Button 
@@ -2505,7 +2704,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                                 {scannedRawRecords > (scannedRecipients + scannedSuppressed) && (
                                   <div className="text-[11px] text-slate-600 font-medium bg-slate-50/90 py-1.5 px-2.5 rounded-lg border border-slate-200/90 flex items-center justify-between gap-2">
                                     <span className="truncate">
-                                      Deduplicated: <strong>{scannedRecipients + scannedSuppressed} unique {campaignType === 'sms' ? 'mobile recipients' : 'inboxes'}</strong> across <strong>{scannedRawRecords} {targetAudience === 'franchisees' ? 'franchise territories' : 'matching records'}</strong>.
+                                      Deduplicated: <strong>{scannedRecipients + scannedSuppressed} unique {campaignType === 'sms' ? 'mobile recipients' : 'inboxes'}</strong> across <strong>{scannedRawRecords} {targetAudience === 'users' ? 'staff accounts' : targetAudience === 'franchisees' ? 'franchise territories' : 'matching records'}</strong>.
                                     </span>
                                     <span className="text-[10px] text-emerald-700 font-semibold shrink-0 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
                                       Multi-{targetAudience === 'franchisees' ? 'territory' : 'record'} deduped
@@ -2518,9 +2717,9 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                                     <table className="w-full text-left border-collapse text-[11px]">
                                       <thead className="bg-slate-100 border-b border-slate-200 sticky top-0">
                                         <tr className="text-[10px] font-bold uppercase text-slate-600">
-                                          <th className="py-1.5 px-2.5">Company</th>
+                                          <th className="py-1.5 px-2.5">{targetAudience === 'users' ? 'Staff Member' : 'Company'}</th>
                                           <th className="py-1.5 px-2.5">Recipient {campaignType === 'sms' ? 'Phone' : 'Email'}</th>
-                                          <th className="py-1.5 px-2.5">Franchisee</th>
+                                          <th className="py-1.5 px-2.5">{targetAudience === 'users' ? 'Role' : 'Franchisee'}</th>
                                           <th className="py-1.5 px-2.5 text-right">Status</th>
                                           <th className="py-1.5 px-2 text-right">Exclude</th>
                                         </tr>
@@ -2528,8 +2727,8 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                                       <tbody className="divide-y divide-slate-100">
                                         {recipientsList.slice(0, 100).map((r, idx) => (
                                           <tr key={`${r.email}-${r.phone || ''}-${idx}`} className="hover:bg-slate-50">
-                                            <td className="py-1.5 px-2.5 font-medium text-slate-800 truncate max-w-[140px]" title={r.companyName}>
-                                              {r.companyName}
+                                            <td className="py-1.5 px-2.5 font-medium text-slate-800 truncate max-w-[140px]" title={targetAudience === 'users' ? r.name : r.companyName}>
+                                              {targetAudience === 'users' ? r.name : r.companyName}
                                             </td>
                                             <td className="py-1.5 px-2.5 text-slate-600 truncate max-w-[160px]" title={r.email || r.phone}>
                                               {campaignType === 'sms' ? (r.phone || r.email) : r.email}
@@ -2547,9 +2746,13 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                                             <td className="py-1.5 px-2 text-right">
                                               <button
                                                 type="button"
-                                                title={targetAudience === 'franchisees' ? `Exclude ${r.franchisee}` : `Exclude ${r.companyName}`}
+                                                title={targetAudience === 'users' ? `Exclude ${r.name}` : targetAudience === 'franchisees' ? `Exclude ${r.franchisee}` : `Exclude ${r.companyName}`}
                                                 onClick={() => {
-                                                  if (targetAudience === 'franchisees') {
+                                                  if (targetAudience === 'users') {
+                                                    if (r.docId && !filterExcludedUsers.includes(r.docId)) {
+                                                      setFilterExcludedUsers(prev => [...prev, r.docId]);
+                                                    }
+                                                  } else if (targetAudience === 'franchisees') {
                                                     const franTarget = r.franchisee && r.franchisee !== 'N/A' ? r.franchisee : r.docId;
                                                     if (franTarget && !filterExcludedFranchisees.includes(franTarget)) {
                                                       setFilterExcludedFranchisees(prev => [...prev, franTarget]);
@@ -2962,7 +3165,17 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                   {filteredCampaigns.map(c => {
                     const filters = c.audienceFilters || {};
                     const filterChips = [];
-                    if (c.targetAudience === 'franchisees') filterChips.push('Audience: Franchisees');
+                    if (c.targetAudience === 'users') {
+                      filterChips.push('Audience: Staff / Users');
+                      if (filters.userSelectionMode === 'individual') {
+                        filterChips.push(`Selected Staff: ${filters.selectedUserIds?.length || 0}`);
+                      } else {
+                        filterChips.push('Scope: All Staff');
+                      }
+                      if (filters.excludedUserIds && filters.excludedUserIds.length > 0) {
+                        filterChips.push(`Excl. Staff: ${filters.excludedUserIds.length}`);
+                      }
+                    } else if (c.targetAudience === 'franchisees') filterChips.push('Audience: Franchisees');
                     else if (c.targetAudience === 'companies') filterChips.push('Audience: Signed Customers');
                     else if (c.targetAudience === 'leads_and_companies') filterChips.push('Audience: Leads & Customers');
                     if (filters.customerCampaign) filterChips.push(`Campaign: ${filters.customerCampaign}`);

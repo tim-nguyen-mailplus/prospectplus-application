@@ -388,10 +388,10 @@ export async function POST(request: Request) {
 
     // 4. Send loop
     for (const parentDel of targetsToResend) {
-      const targetDocId = parentDel.leadId || parentDel.companyId || parentDel.franchiseeId;
+      const targetDocId = parentDel.leadId || parentDel.companyId || parentDel.franchiseeId || parentDel.userId;
       let targetDocData: any = {};
-      let resolvedColName: 'leads' | 'companies' | 'franchisees' =
-        parentDel.sourceCollection || (targetAudience === 'franchisees' ? 'franchisees' : targetAudience === 'companies' ? 'companies' : 'leads');
+      let resolvedColName: 'leads' | 'companies' | 'franchisees' | 'users' =
+        parentDel.sourceCollection || (targetAudience === 'users' ? 'users' : targetAudience === 'franchisees' ? 'franchisees' : targetAudience === 'companies' ? 'companies' : 'leads');
 
       if (targetDocId) {
         try {
@@ -547,7 +547,7 @@ export async function POST(request: Request) {
       if (finalHtml.includes('{{unsubscribe_link}}') || finalHtml.includes('{{unsubscribe_url}}')) {
         finalHtml = finalHtml.replace(/\{\{unsubscribe_link\}\}/gi, unsubscribeUrl);
         finalHtml = finalHtml.replace(/\{\{unsubscribe_url\}\}/gi, unsubscribeUrl);
-      } else if (targetAudience !== 'franchisees') {
+      } else if (targetAudience !== 'franchisees' && targetAudience !== 'users') {
         finalHtml += `
           <br><br>
           <div style="font-size:12px;color:#777;border-top:1px solid #eee;padding-top:12px;font-family:sans-serif;margin-top:24px;text-align:left;">
@@ -618,10 +618,11 @@ export async function POST(request: Request) {
         parentDeliveryId: parentDel.id,
         waveNumber: nextWave,
         isResend: true,
-        leadId: resolvedColName !== 'franchisees' ? targetDocId : null,
+        leadId: (resolvedColName === 'leads' || resolvedColName === 'companies') ? targetDocId : null,
         companyId: resolvedColName === 'companies' ? targetDocId : null,
         sourceCollection: resolvedColName,
         franchiseeId: resolvedColName === 'franchisees' ? targetDocId : null,
+        userId: resolvedColName === 'users' ? targetDocId : null,
         contactId: parentDel.contactId || null,
         leadEmail: parentDel.leadEmail,
         leadName: parentDel.leadName,

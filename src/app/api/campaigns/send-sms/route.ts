@@ -5,7 +5,12 @@ import { sendSms } from '@/services/sms-service';
 import { replaceTemplatePlaceholders } from '@/lib/template-replacer';
 import { encryptLeadId } from '@/lib/localmile-security';
 import { requireUser } from '@/lib/api-auth';
-import { isFranchiseeExcluded, isLeadOrCompanyExcluded } from '@/lib/campaign-audience-filter';
+import {
+  isFranchiseeExcluded,
+  isLeadOrCompanyExcluded,
+  isStaffUserMatched,
+  getStaffUserDisplayName,
+} from '@/lib/campaign-audience-filter';
 
 const db = getFirestore(adminApp);
 
@@ -163,7 +168,14 @@ export async function executeSmsCampaignSend(
 
     const targetDocs: any[] = [];
 
-    if (targetAudience === 'franchisees') {
+    if (targetAudience === 'users') {
+      const targetUsersSnap = await db.collection('users').get();
+      targetUsersSnap.docs.forEach((docSnap: any) => {
+        if (isStaffUserMatched(docSnap.id, docSnap.data(), filters)) {
+          targetDocs.push(docSnap);
+        }
+      });
+    } else if (targetAudience === 'franchisees') {
       let targetQuery: any = db.collection('franchisees');
       if (filters.salesRepAssigned) {
         targetQuery = targetQuery.where('salesRepAssigned', '==', filters.salesRepAssigned);
@@ -314,14 +326,28 @@ export async function executeSmsCampaignSend(
     for (const docSnap of targetDocs) {
       const docId = docSnap.id;
       const docData = docSnap.data();
-      const companyName = targetAudience === 'franchisees'
-        ? (docData.name || 'Unknown Company')
-        : (docData.companyName || docData.company || docData.name || docData.customerName || 'Unknown Company');
-      const salesRepAssigned = docData.salesRepAssigned || 'Sales Representative';
+      const companyName = targetAudience === 'users'
+        ? (docData.activeRole || docData.role || 'MailPlus Staff')
+        : targetAudience === 'franchisees'
+          ? (docData.name || 'Unknown Company')
+          : (docData.companyName || docData.company || docData.name || docData.customerName || 'Unknown Company');
+      const salesRepAssigned = targetAudience === 'users'
+        ? getStaffUserDisplayName(docData)
+        : (docData.salesRepAssigned || 'Sales Representative');
 
       const recipients: { email: string; name: string; phone: string; contactId?: string }[] = [];
 
-      if (targetAudience === 'franchisees') {
+      if (targetAudience === 'users') {
+        const phone = docData.mobileNumber || docData.mobile || docData.phoneNumber || docData.phone || docData.aircallPhoneNumber || docData.dialpadPhoneNumber || docData.telcodePhoneNumber || '';
+        const email = docData.email || '';
+        if (phone) {
+          recipients.push({
+            email,
+            name: getStaffUserDisplayName(docData, email),
+            phone,
+          });
+        }
+      } else if (targetAudience === 'franchisees') {
         let phone = docData.mobile || docData.phone || '';
         const email = docData.email || '';
         const fName = (docData.name || '').trim().toLowerCase();
@@ -498,6 +524,7 @@ export async function executeSmsCampaignSend(
             campaignId,
             leadId: targetAudience === 'leads' ? task.docId : null,
             franchiseeId: targetAudience === 'franchisees' ? task.docId : null,
+            userId: targetAudience === 'users' ? task.docId : null,
             contactId: task.rec.contactId || null,
             leadEmail: task.rec.email,
             leadPhone: task.rec.phone,

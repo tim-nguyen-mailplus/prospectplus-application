@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {
   isFranchiseeExcluded,
   isLeadOrCompanyExcluded,
+  isStaffUser,
+  getStaffUserDisplayName,
+  isStaffUserMatched,
 } from './campaign-audience-filter';
 
 describe('isFranchiseeExcluded', () => {
@@ -109,6 +112,61 @@ describe('isLeadOrCompanyExcluded', () => {
         idToNameMap,
         nameToIdsMap
       ),
+      false
+    );
+  });
+});
+
+describe('isStaffUser & isStaffUserMatched', () => {
+  it('excludes disabled users and users without valid emails', () => {
+    assert.equal(isStaffUser({ email: 'disabled@mailplus.com.au', disabled: true }), false);
+    assert.equal(isStaffUser({ email: '' }), false);
+    assert.equal(isStaffUser({ email: 'not-an-email' }), false);
+    assert.equal(isStaffUser(undefined), false);
+  });
+
+  it('excludes pure Franchisee accounts while allowing internal staff roles', () => {
+    assert.equal(
+      isStaffUser({ email: 'fran@mailplus.com.au', activeRole: 'Franchisee', assignedRoles: ['Franchisee'] }),
+      false
+    );
+    assert.equal(
+      isStaffUser({ email: 'admin@mailplus.com.au', activeRole: 'admin', assignedRoles: ['admin', 'Franchisee'] }),
+      true
+    );
+    assert.equal(
+      isStaffUser({ email: 'rep@mailplus.com.au', activeRole: 'Account Manager' }),
+      true
+    );
+  });
+
+  it('resolves display names with sensible fallbacks', () => {
+    assert.equal(getStaffUserDisplayName({ displayName: 'Lee Russell', email: 'lee@mailplus.com.au' }), 'Lee Russell');
+    assert.equal(getStaffUserDisplayName({ firstName: 'Jane', lastName: 'Doe', email: 'jane@mailplus.com.au' }), 'Jane Doe');
+    assert.equal(getStaffUserDisplayName({ email: 'staff@mailplus.com.au' }), 'staff@mailplus.com.au');
+  });
+
+  it('matches all active staff in all_staff mode while respecting exclusions', () => {
+    const user = { email: 'alex@mailplus.com.au', activeRole: 'Operations' };
+    assert.equal(isStaffUserMatched('u-1', user, { userSelectionMode: 'all_staff' }), true);
+    assert.equal(
+      isStaffUserMatched('u-1', user, { userSelectionMode: 'all_staff', excludedUserIds: ['u-1'] }),
+      false
+    );
+  });
+
+  it('matches only selected users in individual mode', () => {
+    const user = { email: 'alex@mailplus.com.au', activeRole: 'Operations' };
+    assert.equal(
+      isStaffUserMatched('u-1', user, { userSelectionMode: 'individual', selectedUserIds: [] }),
+      false
+    );
+    assert.equal(
+      isStaffUserMatched('u-1', user, { userSelectionMode: 'individual', selectedUserIds: ['u-1', 'u-2'] }),
+      true
+    );
+    assert.equal(
+      isStaffUserMatched('u-3', user, { userSelectionMode: 'individual', selectedUserIds: ['u-1', 'u-2'] }),
       false
     );
   });

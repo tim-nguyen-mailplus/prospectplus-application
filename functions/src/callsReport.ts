@@ -122,6 +122,288 @@ function getSydneyDayRange(dateString: string): { startEpoch: number; endEpoch: 
   };
 }
 
+async function getTelcodeConfig(): Promise<{ enabled: boolean; apiKey: string | null; baseUrl: string }> {
+  let enabled = true;
+  let apiKey = (process.env.TELCODE_API_KEY || process.env.NEXT_PUBLIC_TELCODE_API_KEY || '')
+    .trim()
+    .replace(/^["']|["']$/g, '');
+  let baseUrl = (process.env.TELCODE_API_BASE_URL || 'https://api.callplatform.com.au/v1')
+    .trim()
+    .replace(/\/+$/, '');
+
+  try {
+    const snap = await admin.firestore().doc('system_settings/telephony').get();
+    if (snap.exists) {
+      const data = snap.data();
+      if (data?.telcode?.enabled === false) {
+        enabled = false;
+      }
+      if (!apiKey && data?.telcode?.apiKey) {
+        apiKey = String(data.telcode.apiKey).trim();
+      }
+      if (data?.telcode?.baseUrl) {
+        baseUrl = String(data.telcode.baseUrl).trim().replace(/\/+$/, '');
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  return {
+    enabled,
+    apiKey: apiKey || null,
+    baseUrl,
+  };
+}
+
+function normalizePhoneSuffix(raw?: string): string {
+  if (!raw) return '';
+  const digits = String(raw).replace(/\D/g, '');
+  if (!digits) return '';
+  return digits.length > 9 ? digits.slice(-9) : digits;
+}
+
+function normalizeTelcodeCallRecord(raw: any): any | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const callId = String(raw.call_id || raw.callId || raw.recording_id || raw.id || '').trim();
+  if (!callId) return null;
+
+  const rawDir = String(raw.direction || raw.call_direction || 'inbound').toLowerCase();
+  const direction = rawDir.includes('out') ? 'outbound' : 'inbound';
+
+  return {
+    call_id: callId,
+    id: raw.id ? String(raw.id) : callId,
+    direction,
+    status: String(raw.status || raw.disposition || raw.outcome || 'completed'),
+    from: raw.from || raw.caller || raw.caller_number || raw.from_number || undefined,
+    to: raw.to || raw.destination || raw.callee || raw.callee_number || raw.to_number || undefined,
+    agent_id: raw.agent_id || raw.user_id || raw.extension || raw.user?.extension || raw.user?.id || undefined,
+    agent_name: raw.agent_name || raw.user_name || raw.user?.name || undefined,
+    agent_email: raw.agent_email || raw.user_email || raw.user?.email || undefined,
+    agent_number: raw.agent_number || raw.line_number || raw.did || undefined,
+    started_at: raw.started_at || raw.created_at || raw.timestamp || undefined,
+    ended_at: raw.ended_at || undefined,
+    duration_seconds: Number(raw.duration_seconds ?? raw.duration ?? 0) || 0,
+  };
+}
+
+async function fetchTelcodeInboundData(fromSeconds: number, toSeconds: number) {
+  const config = await getTelcodeConfig();
+  if (!config.enabled || !config.apiKey) {
+    return null;
+  }
+
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${config.apiKey}`,
+    'X-API-Key': config.apiKey,
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  };
+
+  try {
+    const startMs = fromSeconds * 1000;
+    const endMs = toSeconds * 1000;
+    const startIso = new Date(startMs).toISOString();
+    const endIso = new Date(endMs).toISOString();
+    const startDate = startIso.slice(0, 10);
+    const endDate = new Date(endMs + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+    const [usersRes, numbersRes, fsUsersSnap] = await Promise.all([
+      fetch(`${config.baseUrl}/users?limit=100`, { headers }).catch(() => null),
+      fetch(`${config.baseUrl}/numbers?limit=100`, { headers }).catch(() => null),
+      admin.firestore().collection('users').get().catch(() => null),
+    ]);
+
+    const tcUsers: any[] = [];
+    if (usersRes && usersRes.ok) {
+      const data: any = await usersRes.json().catch(() => ({}));
+      const list = Array.isArray(data) ? data : data.users || data.items || data.data || [];
+      if (Array.isArray(list)) tcUsers.push(...list);
+    }
+
+    const tcNumbers: any[] = [];
+    if (numbersRes && numbersRes.ok) {
+      const data: any = await numbersRes.json().catch(() => ({}));
+      const list = Array.isArray(data) ? data : data.numbers || data.items || data.data || [];
+      if (Array.isArray(list)) tcNumbers.push(...list);
+    }
+
+    const fsUserByTelcodeId = new Map<string, string>();
+    const fsUserByPhoneSuffix = new Map<string, string>();
+    const fsUserByEmail = new Map<string, string>();
+    if (fsUsersSnap) {
+      fsUsersSnap.forEach(doc => {
+        const d = doc.data() || {};
+        if (d.disabled) return;
+        const name = String(d.displayName || `${d.firstName || ''} ${d.lastName || ''}`.trim() || d.name || d.email || '').trim();
+        if (!name) return;
+        if (d.telcodeUserId) fsUserByTelcodeId.set(String(d.telcodeUserId).trim(), name);
+        const suffix = normalizePhoneSuffix(d.telcodePhoneNumber);
+        if (suffix) fsUserByPhoneSuffix.set(suffix, name);
+        if (d.email) fsUserByEmail.set(String(d.email).trim().toLowerCase(), name);
+      });
+    }
+
+    const candidateUrls = [
+      `${config.baseUrl}/calls?started_after=${encodeURIComponent(startIso)}&started_before=${encodeURIComponent(endIso)}&limit=100`,
+      `${config.baseUrl}/calls?limit=100`,
+      `${config.baseUrl}/media/recordings?start_date=${encodeURIComponent(startDate)}&end_date=${encodeURIComponent(endDate)}&per_page=100`,
+    ];
+
+    const byId = new Map<string, any>();
+    let callsEndpointMethodNotAllowed = false;
+    for (const url of candidateUrls) {
+      if (callsEndpointMethodNotAllowed && url.includes('/calls?')) {
+        continue;
+      }
+      try {
+        const res = await fetch(url, { headers });
+        if (res.ok) {
+          const data: any = await res.json().catch(() => ({}));
+          const list = Array.isArray(data) ? data : data.calls || data.recordings || data.items || data.data || [];
+          if (Array.isArray(list) && list.length > 0) {
+            for (const item of list) {
+              const norm = normalizeTelcodeCallRecord(item);
+              if (!norm) continue;
+              const tsStr = norm.started_at || norm.ended_at;
+              if (tsStr) {
+                const tsMs = new Date(tsStr).getTime();
+                if (!isNaN(tsMs) && (tsMs < startMs || tsMs > endMs)) {
+                  continue;
+                }
+              }
+              if (!byId.has(norm.call_id)) {
+                byId.set(norm.call_id, norm);
+              }
+            }
+            if (byId.size > 0 && url.includes('/calls?')) {
+              break;
+            }
+          }
+        } else if (res.status === 405 && url.includes('/calls?')) {
+          callsEndpointMethodNotAllowed = true;
+        }
+      } catch {
+        // ignore individual candidate URL error
+      }
+    }
+
+    const tcNumberBySuffix = new Map<string, any>();
+    for (const n of tcNumbers) {
+      const s = normalizePhoneSuffix(n.number);
+      if (s) tcNumberBySuffix.set(s, n);
+    }
+    const tcUserById = new Map<string, any>();
+    for (const u of tcUsers) {
+      if (u.id) tcUserById.set(String(u.id), u);
+    }
+
+    const inboundCalls = Array.from(byId.values()).filter(c => c.direction === 'inbound');
+    const numbersBreakdownMap = new Map<string, any>();
+    const enrichedCalls: any[] = [];
+
+    let totalAnswered = 0;
+    let totalMissed = 0;
+    let inHoursMissed = 0;
+    let outOfHoursMissed = 0;
+
+    for (const call of inboundCalls) {
+      const durationSec = Math.round(Number(call.duration_seconds ?? 0) || 0);
+      const stateLower = String(call.status || '').toLowerCase();
+      const isMissed =
+        stateLower === 'missed' ||
+        stateLower === 'abandoned' ||
+        stateLower === 'no_answer' ||
+        durationSec === 0;
+      const isAnswered = !isMissed;
+
+      const startedMs = call.started_at ? new Date(call.started_at).getTime() : startMs;
+      const startedSec = Math.floor((isNaN(startedMs) ? startMs : startedMs) / 1000);
+      const outOfHours = isOutOfBusinessHours(startedSec);
+
+      if (isAnswered) {
+        totalAnswered++;
+      } else {
+        totalMissed++;
+        if (outOfHours) outOfHoursMissed++;
+        else inHoursMissed++;
+      }
+
+      const internalNum = call.agent_number || call.to || '';
+      const suffix = normalizePhoneSuffix(internalNum);
+      const tcNum = suffix ? tcNumberBySuffix.get(suffix) : undefined;
+      const tcUser = call.agent_id ? tcUserById.get(String(call.agent_id)) : undefined;
+
+      const resolvedName =
+        (call.agent_id && fsUserByTelcodeId.get(String(call.agent_id))) ||
+        (suffix && fsUserByPhoneSuffix.get(suffix)) ||
+        (call.agent_email && fsUserByEmail.get(String(call.agent_email).toLowerCase())) ||
+        (tcUser?.email && fsUserByEmail.get(String(tcUser.email).toLowerCase())) ||
+        call.agent_name ||
+        tcUser?.name ||
+        undefined;
+
+      const lineName = tcNum?.name || internalNum || resolvedName || 'Telcode Line';
+      const lineDigits = tcNum?.number || internalNum || '';
+      const lineKey = `telcode:${suffix || tcNum?.id || lineName}`;
+
+      if (!numbersBreakdownMap.has(lineKey)) {
+        numbersBreakdownMap.set(lineKey, {
+          numberId: tcNum?.id || lineKey,
+          name: lineName,
+          digits: lineDigits,
+          assignedUser: resolvedName || resolveRepFromNumber(lineName),
+          totalInbound: 0,
+          totalAnswered: 0,
+          totalMissed: 0,
+        });
+      }
+      const lineItem = numbersBreakdownMap.get(lineKey);
+      lineItem.totalInbound++;
+      if (isAnswered) lineItem.totalAnswered++;
+      else lineItem.totalMissed++;
+
+      enrichedCalls.push({
+        id: `telcode:${call.call_id}`,
+        dedupeKey: `telcode:${call.call_id}`,
+        provider: 'telcode',
+        callType: isAnswered ? 'answered' : 'missed',
+        startedAt: new Date(startedSec * 1000).toISOString(),
+        duration: durationSec,
+        callerNumber: call.from || 'Unknown',
+        aircallNumberName: lineName,
+        aircallUser: resolvedName ? { name: resolvedName } : null,
+        missedReason: isAnswered
+          ? 'Answered'
+          : outOfHours
+          ? 'Out of Opening Hours'
+          : stateLower === 'missed'
+          ? 'Missed Call'
+          : 'Unanswered',
+      });
+    }
+
+    const totalInbound = enrichedCalls.length;
+    return {
+      summary: {
+        totalInbound,
+        totalAnswered,
+        answeredRate: totalInbound > 0 ? Math.round((totalAnswered / totalInbound) * 100) : 0,
+        totalMissed,
+        missedRate: totalInbound > 0 ? Math.round((totalMissed / totalInbound) * 100) : 0,
+        inHoursMissed,
+        outOfHoursMissed,
+      },
+      numbersBreakdown: Array.from(numbersBreakdownMap.values()),
+      calls: enrichedCalls,
+    };
+  } catch (err) {
+    functions.logger.error('Error fetching Telcode inbound data:', err);
+    return null;
+  }
+}
+
 async function fetchAircallInboundData(fromSeconds: number, toSeconds: number) {
   const headers = await getAircallAuthHeaders();
   if (!headers) {
@@ -291,7 +573,9 @@ function buildInboundReportFromFirestore(
 
   const callMap = new Map<string, any>();
   for (const c of [...activityInbound, ...unassignedInbound]) {
-    const key = c.callId ? String(c.callId) : c.id;
+    const isTelcode = c.telephonyProvider === 'telcode' || String(c.id || '').startsWith('telcode_');
+    const rawId = c.callId ? String(c.callId) : String(c.id || '').replace(/^telcode_/, '');
+    const key = isTelcode ? `telcode:${rawId}` : rawId;
     if (!callMap.has(key)) {
       callMap.set(key, c);
     }
@@ -311,11 +595,27 @@ function buildInboundReportFromFirestore(
   const enrichedCalls: any[] = [];
 
   for (const c of allInboundCalls) {
+    const isTelcode = c.telephonyProvider === 'telcode' || String(c.id || '').startsWith('telcode_');
+    const rawPayload =
+      c.rawTelcodePayload?.data?.call ||
+      c.rawTelcodePayload?.call ||
+      c.rawTelcodePayload?.data ||
+      c.rawTelcodePayload ||
+      {};
+    const durationSec =
+      typeof c.durationSeconds === 'number'
+        ? c.durationSeconds
+        : parseDuration(c.duration) || Number(rawPayload.duration_seconds ?? rawPayload.duration ?? 0) || 0;
+    const statusLower = String(c.telephonyStatus || c.disposition || c.status || '').toLowerCase();
+
     const isMissed =
       c.aircallStatus === 'missed' ||
-      c.status === 'missed' ||
+      statusLower === 'missed' ||
+      statusLower === 'abandoned' ||
+      statusLower === 'no_answer' ||
       !!c.missedCallReason ||
-      (typeof c.notes === 'string' && c.notes.toLowerCase().includes('missed'));
+      (typeof c.notes === 'string' && c.notes.toLowerCase().includes('missed')) ||
+      (isTelcode && durationSec === 0);
     const isAnswered = !isMissed;
     const callTimeMs = c.date ? new Date(c.date).getTime() : fromSeconds * 1000;
     const epochSec = Math.floor(callTimeMs / 1000);
@@ -330,33 +630,43 @@ function buildInboundReportFromFirestore(
       else inHoursMissed++;
     }
 
-    const lineName = c.aircallNumberName || 'Team Line';
-    if (!numbersBreakdownMap.has(lineName)) {
-      numbersBreakdownMap.set(lineName, {
+    const lineName =
+      c.aircallNumberName ||
+      rawPayload.agent_number ||
+      rawPayload.line_number ||
+      (isTelcode ? 'Telcode Line' : 'Team Line');
+    const defaultProviderName = isTelcode ? 'Telcode' : 'Aircall';
+    const authorName =
+      c.author && c.author !== 'Aircall' && c.author !== 'Telcode'
+        ? c.author
+        : rawPayload.user?.name || rawPayload.agent_name || resolveRepFromNumber(lineName);
+
+    const lineKey = isTelcode ? `telcode:${lineName}` : `aircall:${lineName}`;
+    if (!numbersBreakdownMap.has(lineKey)) {
+      numbersBreakdownMap.set(lineKey, {
         numberId: 0,
         name: lineName,
-        digits: c.aircallNumberDigits || '',
-        assignedUser: c.author && c.author !== 'Aircall' ? c.author : resolveRepFromNumber(lineName),
+        digits: c.aircallNumberDigits || rawPayload.agent_number || '',
+        assignedUser: c.author && c.author !== defaultProviderName ? c.author : authorName,
         totalInbound: 0,
         totalAnswered: 0,
         totalMissed: 0,
       });
     }
-    const lineItem = numbersBreakdownMap.get(lineName);
+    const lineItem = numbersBreakdownMap.get(lineKey);
     lineItem.totalInbound++;
     if (isAnswered) lineItem.totalAnswered++;
     else lineItem.totalMissed++;
 
-    const authorName = c.author && c.author !== 'Aircall'
-      ? c.author
-      : resolveRepFromNumber(lineName);
-
+    const rawId = String(c.callId || c.id || '').replace(/^telcode_/, '');
     enrichedCalls.push({
-      id: c.callId || c.id,
+      id: isTelcode ? `telcode:${rawId}` : c.callId || c.id,
+      dedupeKey: isTelcode ? `telcode:${rawId}` : `aircall:${c.callId || c.id}`,
+      provider: isTelcode ? 'telcode' : 'aircall',
       callType: isAnswered ? 'answered' : 'missed',
       startedAt: new Date(callTimeMs).toISOString(),
-      duration: parseDuration(c.duration),
-      callerNumber: c.phoneNumber || c.callerNumber || c.aircallNumberDigits || 'Unknown',
+      duration: durationSec,
+      callerNumber: c.phoneNumber || c.callerNumber || rawPayload.from || rawPayload.caller_number || c.aircallNumberDigits || 'Unknown',
       aircallNumberName: lineName,
       aircallUser: authorName ? { name: authorName } : null,
       missedReason: isAnswered ? 'Answered' : formatMissedReason(c.missedCallReason, outOfHours),
@@ -389,18 +699,25 @@ export async function runCallsReport(dateString: string, recipients: string[], f
   // parse target date using Sydney timezone
   const { startEpoch, endEpoch, targetStart, targetEnd } = getSydneyDayRange(dateString);
 
-  // 1. Fetch Inbound Calls from Aircall
-  let inboundReport: any = null;
-  try {
-    inboundReport = await fetchAircallInboundData(startEpoch, endEpoch);
-  } catch (err) {
-    functions.logger.warn('Failed to fetch Aircall inbound data:', err);
-  }
+  // 1. Fetch Inbound Calls from AirCall, Telcode, and Firestore in parallel
+  const [aircallResult, telcodeResult, activitySnap, unassignedSnap] = await Promise.all([
+    fetchAircallInboundData(startEpoch, endEpoch).catch(err => {
+      functions.logger.warn('Failed to fetch Aircall inbound data:', err);
+      return null;
+    }),
+    fetchTelcodeInboundData(startEpoch, endEpoch).catch(err => {
+      functions.logger.warn('Failed to fetch Telcode inbound data:', err);
+      return null;
+    }),
+    db.collectionGroup('activity').where('type', '==', 'Call').get(),
+    db.collection('unassigned_calls').get().catch(err => {
+      functions.logger.warn('Failed to query unassigned_calls:', err);
+      return null;
+    }),
+  ]);
 
-  // 2. Query all calls from activity
-  const snapshot = await db.collectionGroup('activity').where('type', '==', 'Call').get();
-
-  const rawCalls = snapshot.docs.map(doc => {
+  // 2. Filter call activities for target date
+  const rawCalls = activitySnap.docs.map(doc => {
     const data = doc.data();
     return {
       id: doc.id,
@@ -413,28 +730,103 @@ export async function runCallsReport(dateString: string, recipients: string[], f
     return callDate >= targetStart && callDate <= targetEnd;
   });
 
-  // Fallback to Firestore captured inbound calls if live Aircall API returned nothing or had unconfigured credentials
-  if (!inboundReport || inboundReport.summary?.totalInbound === 0) {
-    functions.logger.info('Live Aircall inbound data not available or empty. Querying Firestore captured calls...');
-    try {
-      const unassignedSnap = await db.collection('unassigned_calls').get();
-      const unassignedCalls = unassignedSnap.docs
+  const unassignedCalls = unassignedSnap
+    ? unassignedSnap.docs
         .map(d => ({ id: d.id, ...d.data() }))
         .filter((c: any) => {
           if (!c.date) return false;
           const d = new Date(c.date);
           return d >= targetStart && d <= targetEnd;
-        });
+        })
+    : [];
 
-      const fsInboundReport = buildInboundReportFromFirestore(rawCalls, unassignedCalls, startEpoch);
-      if (fsInboundReport && fsInboundReport.summary.totalInbound > 0) {
-        functions.logger.info(`Reconstructed ${fsInboundReport.summary.totalInbound} inbound calls from Firestore.`);
-        inboundReport = fsInboundReport;
+  const fsInboundReport = buildInboundReportFromFirestore(rawCalls, unassignedCalls, startEpoch);
+
+  // Merge AirCall + Telcode + Firestore captured inbound calls (deduped by call key)
+  const mergedInboundCallMap = new Map<string, any>();
+  const addInboundCalls = (callsList: any[] | undefined, defaultProvider: string) => {
+    if (!Array.isArray(callsList)) return;
+    for (const c of callsList) {
+      const key = String(c.dedupeKey || `${c.provider || defaultProvider}:${c.id}`);
+      if (!mergedInboundCallMap.has(key)) {
+        mergedInboundCallMap.set(key, c);
       }
-    } catch (fsErr) {
-      functions.logger.warn('Failed to reconstruct inbound calls from Firestore:', fsErr);
+    }
+  };
+
+  addInboundCalls(aircallResult?.calls, 'aircall');
+  addInboundCalls(telcodeResult?.calls, 'telcode');
+  addInboundCalls(fsInboundReport?.calls, 'firestore');
+
+  const mergedInboundCalls = Array.from(mergedInboundCallMap.values());
+  const mergedNumbersMap = new Map<string, any>();
+  for (const src of [aircallResult?.numbersBreakdown, telcodeResult?.numbersBreakdown, fsInboundReport?.numbersBreakdown]) {
+    if (!Array.isArray(src)) continue;
+    for (const n of src) {
+      const key = `${n.name}__${n.digits || ''}`;
+      if (!mergedNumbersMap.has(key)) {
+        mergedNumbersMap.set(key, {
+          ...n,
+          totalInbound: 0,
+          totalAnswered: 0,
+          totalMissed: 0,
+        });
+      }
     }
   }
+
+  let mergedAnswered = 0;
+  let mergedMissed = 0;
+  let mergedInHoursMissed = 0;
+  let mergedOutOfHoursMissed = 0;
+
+  for (const c of mergedInboundCalls) {
+    const isAnswered = c.callType === 'answered';
+    const epochSec = c.startedAt ? Math.floor(new Date(c.startedAt).getTime() / 1000) : startEpoch;
+    const isOOH = c.missedReason === 'Out of Opening Hours' || isOutOfBusinessHours(epochSec);
+    if (isAnswered) {
+      mergedAnswered++;
+    } else {
+      mergedMissed++;
+      if (isOOH) mergedOutOfHoursMissed++;
+      else mergedInHoursMissed++;
+    }
+
+    const lineName = c.aircallNumberName || 'Team Line';
+    let matchedLine = Array.from(mergedNumbersMap.values()).find(n => n.name === lineName);
+    if (!matchedLine) {
+      matchedLine = {
+        numberId: 0,
+        name: lineName,
+        digits: '',
+        assignedUser: c.aircallUser?.name || resolveRepFromNumber(lineName),
+        totalInbound: 0,
+        totalAnswered: 0,
+        totalMissed: 0,
+      };
+      mergedNumbersMap.set(`${lineName}__`, matchedLine);
+    }
+    matchedLine.totalInbound++;
+    if (isAnswered) matchedLine.totalAnswered++;
+    else matchedLine.totalMissed++;
+  }
+
+  const totalInbound = mergedInboundCalls.length;
+  const inboundReport = totalInbound > 0
+    ? {
+        summary: {
+          totalInbound,
+          totalAnswered: mergedAnswered,
+          answeredRate: Math.round((mergedAnswered / totalInbound) * 100),
+          totalMissed: mergedMissed,
+          missedRate: Math.round((mergedMissed / totalInbound) * 100),
+          inHoursMissed: mergedInHoursMissed,
+          outOfHoursMissed: mergedOutOfHoursMissed,
+        },
+        numbersBreakdown: Array.from(mergedNumbersMap.values()),
+        calls: mergedInboundCalls,
+      }
+    : null;
 
   const totalInboundCallsCount = inboundReport?.summary?.totalInbound || 0;
 
