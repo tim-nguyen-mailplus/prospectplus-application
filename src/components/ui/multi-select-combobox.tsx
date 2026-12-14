@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Check, X, ChevronsUpDown, Search } from 'lucide-react';
+import { Check, X, ChevronsUpDown, Search, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import {
@@ -39,6 +39,8 @@ interface MultiSelectComboboxProps {
   showBulkActions?: boolean;
   maxVisibleChips?: number;
   contentClassName?: string;
+  loading?: boolean;
+  loadingMessage?: string;
 }
 
 function sortOptions(items: Option[]): Option[] {
@@ -81,6 +83,8 @@ export function MultiSelectCombobox({
   showBulkActions = false,
   maxVisibleChips = 6,
   contentClassName,
+  loading = false,
+  loadingMessage = 'Loading options...',
 }: MultiSelectComboboxProps) {
   const [open, setOpen] = React.useState(false);
   const [searchQuery, setSearchQuery] = React.useState('');
@@ -207,7 +211,11 @@ export function MultiSelectCombobox({
                 <X className="h-3 w-3" />
               </div>
             )}
-            <ChevronsUpDown className="h-3.5 w-3.5 opacity-50 text-slate-500 shrink-0" />
+            {loading ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#095c7b] shrink-0" />
+            ) : (
+              <ChevronsUpDown className="h-3.5 w-3.5 opacity-50 text-slate-500 shrink-0" />
+            )}
           </div>
         </Button>
       </PopoverTrigger>
@@ -275,12 +283,19 @@ export function MultiSelectCombobox({
             </div>
           )}
           <CommandList className="max-h-60 overflow-y-auto overscroll-contain p-1 text-xs">
-            <CommandEmpty className="py-6 text-center text-xs text-slate-500 space-y-1">
-              <Search className="h-4 w-4 mx-auto text-slate-400 stroke-1" />
-              <p className="font-medium text-slate-700 dark:text-slate-300">{emptyMessage}</p>
-              <p className="text-[11px] text-slate-400">Try typing a different name or keyword</p>
-            </CommandEmpty>
-            <CommandGroup>
+            {loading && options.length === 0 ? (
+              <div className="py-6 text-center text-xs text-slate-500 space-y-1.5">
+                <Loader2 className="h-4 w-4 mx-auto animate-spin text-[#095c7b]" />
+                <p className="font-medium text-slate-700 dark:text-slate-300">{loadingMessage}</p>
+              </div>
+            ) : (
+              <>
+                <CommandEmpty className="py-6 text-center text-xs text-slate-500 space-y-1">
+                  <Search className="h-4 w-4 mx-auto text-slate-400 stroke-1" />
+                  <p className="font-medium text-slate-700 dark:text-slate-300">{emptyMessage}</p>
+                  <p className="text-[11px] text-slate-400">Try typing a different name or keyword</p>
+                </CommandEmpty>
+                <CommandGroup>
               {displayedOptions.map((option) => {
                 const isChecked = selected.includes(option.value);
                 const searchKeywords = `${option.label} ${option.value} ${option.sublabel || ''}`;
@@ -324,6 +339,8 @@ export function MultiSelectCombobox({
                 );
               })}
             </CommandGroup>
+              </>
+            )}
             {isTruncated && (
               <div className="px-2.5 py-1.5 text-[10px] text-slate-400 border-t border-slate-100 dark:border-slate-800 text-center">
                 Showing first {maxRenderedOptions} matches — type to narrow results

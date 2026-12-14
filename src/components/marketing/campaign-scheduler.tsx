@@ -291,6 +291,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
   const [filterSelectedUsers, setFilterSelectedUsers] = useState<string[]>([]);
   const [filterExcludedUsers, setFilterExcludedUsers] = useState<string[]>([]);
   const [staffUsersDirectory, setStaffUsersDirectory] = useState<{ uid: string; name: string; email: string; role: string }[]>([]);
+  const [loadingStaffUsers, setLoadingStaffUsers] = useState<boolean>(true);
 
   // Query options scanned from leads
   const [uniqueCampaigns, setUniqueCampaigns] = useState<string[]>([]);
@@ -332,6 +333,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
 
   useEffect(() => {
     fetchCampaignsAndTemplates();
+    scanStaffUsers();
     scanUniqueLeadFields();
   }, []);
 
@@ -859,6 +861,28 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     return raw;
   };
 
+  const scanStaffUsers = async () => {
+    setLoadingStaffUsers(true);
+    try {
+      const usersSnap = await getDocs(collection(firestore, 'users'));
+      const staffList: { uid: string; name: string; email: string; role: string }[] = [];
+      usersSnap.docs.forEach((uDoc) => {
+        const uData = uDoc.data();
+        if (!isStaffUser(uData)) return;
+        const email = String(uData.email || '').trim();
+        const name = getStaffUserDisplayName(uData, email);
+        const role = String(uData.activeRole || (Array.isArray(uData.assignedRoles) && uData.assignedRoles[0]) || uData.role || 'Staff').trim();
+        staffList.push({ uid: uDoc.id, name, email, role });
+      });
+      staffList.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
+      setStaffUsersDirectory(staffList);
+    } catch (uErr) {
+      console.warn('Staff user directory scan warning:', uErr);
+    } finally {
+      setLoadingStaffUsers(false);
+    }
+  };
+
   const scanUniqueLeadFields = async () => {
     try {
       // 1. First scan franchisees collection to build ID <-> Name lookup maps
@@ -981,24 +1005,6 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
           a.label.localeCompare(b.label, undefined, { sensitivity: 'base', numeric: true })
         )
       );
-
-      // 3. Scan active internal staff users from users collection
-      try {
-        const usersSnap = await getDocs(collection(firestore, 'users'));
-        const staffList: { uid: string; name: string; email: string; role: string }[] = [];
-        usersSnap.docs.forEach((uDoc) => {
-          const uData = uDoc.data();
-          if (!isStaffUser(uData)) return;
-          const email = String(uData.email || '').trim();
-          const name = getStaffUserDisplayName(uData, email);
-          const role = String(uData.activeRole || (Array.isArray(uData.assignedRoles) && uData.assignedRoles[0]) || uData.role || 'Staff').trim();
-          staffList.push({ uid: uDoc.id, name, email, role });
-        });
-        staffList.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
-        setStaffUsersDirectory(staffList);
-      } catch (uErr) {
-        console.warn('Staff user directory scan warning:', uErr);
-      }
     } catch (error) {
       console.error('Lead scanning failed:', error);
     }
@@ -2515,8 +2521,15 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                                         }`}
                                       >
                                         <span className="text-xs font-semibold block leading-tight">All Staff</span>
-                                        <span className={`text-[10px] block mt-0.5 ${userSelectionMode === 'all_staff' ? 'text-sky-100' : 'text-slate-400'}`}>
-                                          Every active internal user ({staffUsersDirectory.length})
+                                        <span className={`text-[10px] mt-0.5 flex items-center gap-1 ${userSelectionMode === 'all_staff' ? 'text-sky-100' : 'text-slate-400'}`}>
+                                          {loadingStaffUsers && staffUsersDirectory.length === 0 ? (
+                                            <>
+                                              <Loader2 className="h-2.5 w-2.5 animate-spin inline" />
+                                              Loading staff...
+                                            </>
+                                          ) : (
+                                            `Every active internal user (${staffUsersDirectory.length})`
+                                          )}
                                         </span>
                                       </button>
                                       <button
@@ -2538,20 +2551,25 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
 
                                   {userSelectionMode === 'individual' ? (
                                     <div className="space-y-1">
-                                      <label className="text-[11px] font-semibold text-slate-700">
-                                        Select Staff Users ({filterSelectedUsers.length} selected)
+                                      <label className="text-[11px] font-semibold text-slate-700 flex items-center gap-1.5">
+                                        <span>Select Staff Users ({filterSelectedUsers.length} selected)</span>
+                                        {loadingStaffUsers && (
+                                          <Loader2 className="h-3 w-3 animate-spin text-[#095c7b]" />
+                                        )}
                                       </label>
                                       <MultiSelectCombobox
                                         options={staffUsersDirectory.map(u => ({
                                           value: u.uid,
                                           label: u.name,
-                                          sublabel: u.role ? `${u.role} · ${u.email}` : u.email,
+                                          sublabel: u.email,
                                         }))}
                                         selected={filterSelectedUsers}
                                         onSelectedChange={setFilterSelectedUsers}
-                                        placeholder="Select staff users..."
-                                        searchPlaceholder="Search by name, role, or email..."
+                                        placeholder={loadingStaffUsers && staffUsersDirectory.length === 0 ? 'Loading staff users...' : 'Select staff users...'}
+                                        searchPlaceholder="Search by name or email..."
                                         emptyMessage="No active staff users found"
+                                        loading={loadingStaffUsers}
+                                        loadingMessage="Loading staff users..."
                                         sortAlphabetically={true}
                                         showBulkActions={true}
                                         className="bg-white text-xs min-h-9"
@@ -2559,20 +2577,25 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                                     </div>
                                   ) : (
                                     <div className="space-y-1">
-                                      <label className="text-[11px] font-semibold text-slate-700">
-                                        Exclude Specific Staff (Optional)
+                                      <label className="text-[11px] font-semibold text-slate-700 flex items-center gap-1.5">
+                                        <span>Exclude Specific Staff (Optional)</span>
+                                        {loadingStaffUsers && (
+                                          <Loader2 className="h-3 w-3 animate-spin text-[#095c7b]" />
+                                        )}
                                       </label>
                                       <MultiSelectCombobox
                                         options={staffUsersDirectory.map(u => ({
                                           value: u.uid,
                                           label: u.name,
-                                          sublabel: u.role ? `${u.role} · ${u.email}` : u.email,
+                                          sublabel: u.email,
                                         }))}
                                         selected={filterExcludedUsers}
                                         onSelectedChange={setFilterExcludedUsers}
-                                        placeholder="None excluded..."
+                                        placeholder={loadingStaffUsers && staffUsersDirectory.length === 0 ? 'Loading staff users...' : 'None excluded...'}
                                         searchPlaceholder="Search staff member to exclude..."
                                         emptyMessage="No active staff users found"
+                                        loading={loadingStaffUsers}
+                                        loadingMessage="Loading staff users..."
                                         sortAlphabetically={true}
                                         showBulkActions={true}
                                         className="bg-white text-xs min-h-9"
