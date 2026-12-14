@@ -3,7 +3,6 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from '@/services/firebase-server';
 import { requireUser } from '@/lib/api-auth';
 import { calculateMonthlyValue } from '@/lib/mrr';
-import { applyCsFuelSurchargeUpdate } from '@/lib/cs-fuel-surcharge-server';
 import { syncCsOutcomeToAccountsEnquiry } from '@/lib/accounts-enquiry-server';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
 import { isOpenEnquiry } from '@/lib/accounts-enquiry-helper';
@@ -345,25 +344,15 @@ export async function POST(
       }
     }
 
-    let fsUpdated = false;
+    let fsChangeRequested = false;
     const currentFsValue = currentCompanyData.serviceFuelSurchargeValue;
     if (
       newFsRate !== undefined &&
       leadId &&
       Number(currentFsValue) !== newFsRate
     ) {
-      await applyCsFuelSurchargeUpdate({
-        leadId,
-        csRequestId: requestId,
-        requestType: reqData.requestType === 'cancellation' ? 'cancellation' : 'change_of_service',
-        newFuelSurchargeRate: newFsRate,
-        effectiveDate,
-        reason: `AM Escalation (${requestId}): ${resolutionNotes || 'Agreed with customer'}`,
-        actorName,
-        actorEmail,
-      });
-      fsUpdated = true;
-      changeSummaries.push(`Fuel Surcharge updated to ${newFsRate}% (synced to NetSuite)`);
+      fsChangeRequested = true;
+      changeSummaries.push(`Requested Fuel Surcharge (FS) change to ${newFsRate}% (emailed mailplusit@mailplus.com.au)`);
     }
 
     const appliedChangesSummary =
@@ -479,20 +468,30 @@ export async function POST(
       }
     }
 
-    // Notify IT & CS of applied changes
-    if (updatedServices || fsUpdated) {
+    // Notify IT & CS of applied changes / FS change request
+    if (updatedServices || fsChangeRequested) {
       const csNotifyEmail = existingEscalation.escalatedByEmail || 'sarah.hart@mailplus.com.au';
       try {
         await sendPhysicalEmail({
           to: 'mailplusit@mailplus.com.au',
           cc: [csNotifyEmail, actorEmail].filter(Boolean).join(', '),
-          subject: `[AM Service/Rate Update] ${companyName} (Effective ${effectiveDate})`,
+          subject: fsChangeRequested
+            ? `[AM Action / FS Change Request] ${companyName} (Effective ${effectiveDate})`
+            : `[AM Service/Rate Update] ${companyName} (Effective ${effectiveDate})`,
           html: `
             <div style="font-family: Inter, system-ui, sans-serif; color: #1e293b; max-width: 600px;">
-              <h2 style="color: #095c7b;">AM Escalation Update Applied — ${companyName}</h2>
-              <p><strong>Updated By:</strong> ${actorName} (${actorEmail})</p>
+              <h2 style="color: #095c7b;">AM Escalation Update — ${companyName}</h2>
+              <p><strong>Submitted By:</strong> ${actorName} (${actorEmail})</p>
               <p><strong>Effective Date:</strong> ${effectiveDate}${isFutureEffective ? ' (Scheduled)' : ' (Immediate)'}</p>
               <p><strong>Summary:</strong> ${appliedChangesSummary}</p>
+              ${
+                fsChangeRequested
+                  ? `<div style="background: #fffbeb; border: 1px solid #fcd34d; border-radius: 8px; padding: 12px 14px; margin: 12px 0;">
+                      <strong>Fuel Surcharge (FS) Change Request (IT Action Required):</strong><br />
+                      Current FS: ${currentFsValue ?? 'Default'}% &rarr; Requested FS: <strong>${newFsRate}%</strong>
+                    </div>`
+                  : ''
+              }
               ${resolutionNotes ? `<p><strong>Notes:</strong> ${resolutionNotes}</p>` : ''}
             </div>
           `,
@@ -509,7 +508,7 @@ export async function POST(
       amEscalation: nextEscalation,
       previousMRR,
       newMRR,
-      fsUpdated,
+      fsChangeRequested,
       appliedChangesSummary,
     });
   } catch (error: any) {

@@ -1,7 +1,19 @@
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
+import { findAllLeadsByPhoneNumberServer } from '@/services/firebase-server';
+import { normalizeAustralianPhone } from '@/lib/phone-utils';
 
 const db = getFirestore(adminApp);
+
+export type TelcodeEntityType = 'leads' | 'companies' | 'franchisees' | 'operators';
+
+export interface MatchedTelcodeEntity {
+  id: string;
+  type: TelcodeEntityType;
+  name: string;
+  subtitle?: string;
+  href: string;
+}
 
 export interface TelcodeCallReportRow {
   id: string;
@@ -24,10 +36,27 @@ export interface TelcodeCallReportRow {
   summary: string;
   transcript: string;
   recordingUrl?: string;
-  matchedEntityType: 'leads' | 'companies' | 'franchisees' | 'unassigned';
+  matchedEntityType: TelcodeEntityType | 'unassigned';
   matchedEntityId?: string;
   matchedEntityName?: string;
+  matchedEntities: MatchedTelcodeEntity[];
   author: string;
+}
+
+function getTelcodeEntityHref(type: TelcodeEntityType, id: string): string {
+  if (type === 'companies') return `/companies/${id}`;
+  if (type === 'leads') return `/leads/${id}`;
+  if (type === 'franchisees') return '/admin/franchisees/directory';
+  return '/admin/franchisees/operators';
+}
+
+function normalizePhoneKey(raw: string | undefined | null): string {
+  if (!raw) return '';
+  const au = normalizeAustralianPhone(raw);
+  if (au) return au;
+  const digits = String(raw).replace(/\D/g, '');
+  if (digits.length >= 8) return digits.slice(-8);
+  return digits;
 }
 
 export interface TelcodeCallsReportResponse {
@@ -107,6 +136,17 @@ export async function generateTelcodeCallsReport(
     const matchedEntityType: TelcodeCallReportRow['matchedEntityType'] =
       (d.matchedEntityType as any) || parentEntity?.type || 'unassigned';
     const matchedEntityId = d.matchedEntityId || parentEntity?.id || undefined;
+    const storedEntities: MatchedTelcodeEntity[] = Array.isArray(d.matchedEntities)
+      ? d.matchedEntities
+          .filter((e: any) => e && e.id && e.type)
+          .map((e: any) => ({
+            id: String(e.id),
+            type: e.type as TelcodeEntityType,
+            name: String(e.name || e.id),
+            ...(e.subtitle ? { subtitle: String(e.subtitle) } : {}),
+            href: getTelcodeEntityHref(e.type as TelcodeEntityType, String(e.id)),
+          }))
+      : [];
 
     return {
       id: docId,
@@ -132,6 +172,7 @@ export async function generateTelcodeCallsReport(
       matchedEntityType,
       matchedEntityId,
       matchedEntityName: d.matchedEntityName ? String(d.matchedEntityName) : undefined,
+      matchedEntities: storedEntities,
       author: String(
         (d.author && d.author !== 'Telcode' ? d.author : '') ||
           rawCall.user?.name ||
@@ -160,40 +201,193 @@ export async function generateTelcodeCallsReport(
     if (row) rows.push(row);
   }
 
-  // Hydrate missing matchedEntityName for matched leads/companies (batched, capped)
-  const missingNameRefs = rows.filter(
-    (r) => r.matchedEntityId && !r.matchedEntityName && (r.matchedEntityType === 'leads' || r.matchedEntityType === 'companies')
-  );
-  if (missingNameRefs.length > 0) {
-    const uniqueRefs = new Map<string, { col: 'leads' | 'companies'; id: string }>();
-    for (const r of missingNameRefs) {
-      if (r.matchedEntityId && (r.matchedEntityType === 'leads' || r.matchedEntityType === 'companies')) {
-        uniqueRefs.set(`${r.matchedEntityType}/${r.matchedEntityId}`, {
-          col: r.matchedEntityType,
-          id: r.matchedEntityId,
-        });
+  // Batch-resolve ALL linked Leads, Companies, Franchisees, and Operators for every unique phone number in the report
+  const phoneKeyToRaw = new Map<string, string>();
+  for (const r of rows) {
+    for (const raw of [r.callerNumber, r.callbackNumber]) {
+      const key = normalizePhoneKey(raw);
+      if (key && key.length >= 6 && !phoneKeyToRaw.has(key)) {
+        phoneKeyToRaw.set(key, raw);
       }
     }
-    const nameMap = new Map<string, string>();
+  }
+
+  const partnerMatchesByPhone = new Map<string, MatchedTelcodeEntity[]>();
+  const leadRefsByPhone = new Map<string, { id: string; type: 'leads' | 'companies' }[]>();
+
+  const [franSnap, opSnap] = await Promise.all([
+    db.collection('franchisees').get().catch(() => null),
+    db.collection('operators').get().catch(() => null),
+  ]);
+
+  const registerPartner = (rawPhone: unknown, entity: MatchedTelcodeEntity) => {
+    const key = normalizePhoneKey(typeof rawPhone === 'string' ? rawPhone : '');
+    if (!key || key.length < 6) return;
+    const list = partnerMatchesByPhone.get(key) || [];
+    if (!list.some((e) => e.type === entity.type && e.id === entity.id)) {
+      list.push(entity);
+      partnerMatchesByPhone.set(key, list);
+    }
+  };
+
+  const franchiseeNameById = new Map<string, string>();
+  franSnap?.docs.forEach((docSnap) => {
+    const d = docSnap.data() || {};
+    const name = String(d.franchiseeName || d.companyName || d.name || d.mainContact || 'Franchisee').trim();
+    franchiseeNameById.set(docSnap.id, name);
+    const entity: MatchedTelcodeEntity = {
+      id: docSnap.id,
+      type: 'franchisees',
+      name,
+      subtitle: d.mainContact && d.mainContact !== name ? String(d.mainContact) : undefined,
+      href: getTelcodeEntityHref('franchisees', docSnap.id),
+    };
+    registerPartner(d.mobile, entity);
+    registerPartner(d.phone, entity);
+    registerPartner(d.phoneNumber, entity);
+  });
+
+  opSnap?.docs.forEach((docSnap) => {
+    const d = docSnap.data() || {};
+    const name =
+      String(d.operatorName || '').trim() ||
+      [d.givenNames, d.surname].filter(Boolean).join(' ').trim() ||
+      [d.firstName, d.lastName].filter(Boolean).join(' ').trim() ||
+      'Operator';
+    const franchiseeName =
+      (d.franchiseeName ? String(d.franchiseeName) : '') ||
+      (d.mainFranchiseeId ? franchiseeNameById.get(String(d.mainFranchiseeId)) || '' : '');
+    const entity: MatchedTelcodeEntity = {
+      id: docSnap.id,
+      type: 'operators',
+      name,
+      subtitle: franchiseeName || undefined,
+      href: getTelcodeEntityHref('operators', docSnap.id),
+    };
+    registerPartner(d.contactPhone, entity);
+    registerPartner(d.phone, entity);
+    registerPartner(d.mobile, entity);
+    registerPartner(d.phoneNumber, entity);
+  });
+
+  // Resolve all leads/companies per unique phone number (batched to avoid overloading Firestore)
+  const phoneEntries = Array.from(phoneKeyToRaw.entries()).slice(0, 60);
+  const BATCH_SIZE = 10;
+  const uniqueLeadRefs = new Map<string, { col: 'leads' | 'companies'; id: string }>();
+
+  for (let i = 0; i < phoneEntries.length; i += BATCH_SIZE) {
+    const chunk = phoneEntries.slice(i, i + BATCH_SIZE);
     await Promise.all(
-      Array.from(uniqueRefs.entries())
-        .slice(0, 50)
-        .map(async ([key, ref]) => {
-          const snap = await db.collection(ref.col).doc(ref.id).get().catch(() => null);
-          const d = snap?.data();
-          if (d) {
-            const name = String(d.companyName || d.businessName || d.name || '').trim();
-            if (name) nameMap.set(key, name);
-          }
-        })
-    );
-    for (const r of rows) {
-      if (r.matchedEntityId && !r.matchedEntityName) {
-        const key = `${r.matchedEntityType}/${r.matchedEntityId}`;
-        if (nameMap.has(key)) {
-          r.matchedEntityName = nameMap.get(key);
+      chunk.map(async ([key, rawPhone]) => {
+        const matches = await findAllLeadsByPhoneNumberServer(rawPhone).catch(() => []);
+        leadRefsByPhone.set(key, matches);
+        for (const m of matches) {
+          uniqueLeadRefs.set(`${m.type}/${m.id}`, { col: m.type, id: m.id });
         }
+      })
+    );
+  }
+
+  // Also include any stored matchedEntityId that needs name hydration
+  for (const r of rows) {
+    if (r.matchedEntityId && (r.matchedEntityType === 'leads' || r.matchedEntityType === 'companies')) {
+      uniqueLeadRefs.set(`${r.matchedEntityType}/${r.matchedEntityId}`, {
+        col: r.matchedEntityType,
+        id: r.matchedEntityId,
+      });
+    }
+  }
+
+  const leadInfoMap = new Map<string, { name: string; subtitle?: string }>();
+  const refEntries = Array.from(uniqueLeadRefs.entries()).slice(0, 150);
+  for (let i = 0; i < refEntries.length; i += 25) {
+    const chunk = refEntries.slice(i, i + 25);
+    await Promise.all(
+      chunk.map(async ([key, ref]) => {
+        const snap = await db.collection(ref.col).doc(ref.id).get().catch(() => null);
+        const d = snap?.data();
+        if (d) {
+          const name = String(d.companyName || d.businessName || d.name || '').trim() || ref.id;
+          const subtitle = d.status ? String(d.status).trim() : undefined;
+          leadInfoMap.set(key, { name, subtitle });
+        }
+      })
+    );
+  }
+
+  const typeOrder: Record<TelcodeEntityType, number> = {
+    companies: 0,
+    leads: 1,
+    franchisees: 2,
+    operators: 3,
+  };
+
+  for (const r of rows) {
+    const mergedMap = new Map<string, MatchedTelcodeEntity>();
+
+    const addEntity = (entity: MatchedTelcodeEntity) => {
+      const k = `${entity.type}/${entity.id}`;
+      if (!mergedMap.has(k)) {
+        mergedMap.set(k, entity);
       }
+    };
+
+    // 1. Existing stored matchedEntities
+    for (const e of r.matchedEntities) {
+      const hydrated = leadInfoMap.get(`${e.type}/${e.id}`);
+      addEntity({
+        ...e,
+        name: hydrated?.name || e.name,
+        subtitle: hydrated?.subtitle || e.subtitle,
+      });
+    }
+
+    // 2. Stored primary matchedEntity
+    if (r.matchedEntityId && r.matchedEntityType !== 'unassigned') {
+      const hydrated = leadInfoMap.get(`${r.matchedEntityType}/${r.matchedEntityId}`);
+      const resolvedName = hydrated?.name || r.matchedEntityName || r.matchedEntityId;
+      if (!r.matchedEntityName && hydrated?.name) {
+        r.matchedEntityName = hydrated.name;
+      }
+      addEntity({
+        id: r.matchedEntityId,
+        type: r.matchedEntityType,
+        name: resolvedName,
+        subtitle: hydrated?.subtitle,
+        href: getTelcodeEntityHref(r.matchedEntityType, r.matchedEntityId),
+      });
+    }
+
+    // 3. Dynamically resolved leads, companies, franchisees, operators for caller/callback numbers
+    for (const raw of [r.callerNumber, r.callbackNumber]) {
+      const key = normalizePhoneKey(raw);
+      if (!key) continue;
+
+      for (const m of leadRefsByPhone.get(key) || []) {
+        const hydrated = leadInfoMap.get(`${m.type}/${m.id}`);
+        addEntity({
+          id: m.id,
+          type: m.type,
+          name: hydrated?.name || m.id,
+          subtitle: hydrated?.subtitle,
+          href: getTelcodeEntityHref(m.type, m.id),
+        });
+      }
+
+      for (const p of partnerMatchesByPhone.get(key) || []) {
+        addEntity(p);
+      }
+    }
+
+    const merged = Array.from(mergedMap.values()).sort(
+      (a, b) => typeOrder[a.type] - typeOrder[b.type] || a.name.localeCompare(b.name)
+    );
+    r.matchedEntities = merged;
+
+    if (r.matchedEntityType === 'unassigned' && merged.length > 0) {
+      r.matchedEntityType = merged[0].type;
+      r.matchedEntityId = merged[0].id;
+      r.matchedEntityName = merged[0].name;
     }
   }
 
@@ -227,6 +421,7 @@ export async function generateTelcodeCallsReport(
         r.callerName,
         r.businessName,
         r.matchedEntityName,
+        ...r.matchedEntities.map((e) => `${e.name} ${e.type} ${e.subtitle || ''}`),
         r.callReason,
         r.summary,
         r.author,

@@ -1,6 +1,11 @@
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-import { findAllLeadsByPhoneNumberServer, findFranchiseesByPhoneNumberServer, logTranscriptActivityServer } from '@/services/firebase-server';
+import {
+  findAllLeadsByPhoneNumberServer,
+  findFranchiseesByPhoneNumberServer,
+  findOperatorsByPhoneNumberServer,
+  logTranscriptActivityServer,
+} from '@/services/firebase-server';
 import { touchDebtLastContactedIfOverdue } from '@/lib/debt-management-server';
 import { getTelephonySettingsServer } from '@/services/telephony-server';
 import {
@@ -467,36 +472,67 @@ export async function syncTelcodeWebhookPayload(
     }
   }
 
-  // 5. Match CRM Lead / Company / Franchisee by phone number (caller_number, then callback_number fallback)
+  // 5. Match ALL CRM Leads / Companies / Franchisees / Operators by phone number (caller_number, then callback_number fallback)
   const candidateNumbers = [
     externalNumber,
     typeof aiDetails?.callback_number === 'string' ? aiDetails.callback_number.trim() : '',
   ].filter((num, idx, arr) => Boolean(num) && (idx === 0 || !phonesMatch(num, arr[0])));
 
   for (const candidatePhone of candidateNumbers) {
-    const leadMatches = await findAllLeadsByPhoneNumberServer(candidatePhone);
-    if (leadMatches.length > 0) {
-      const candidates = await Promise.all(
-        leadMatches.slice(0, 5).map(async (m) => {
-          const colName: 'leads' | 'companies' = m.type === 'companies' ? 'companies' : 'leads';
-          const snap = await db.collection(colName).doc(m.id).get().catch(() => null);
-          const d = snap?.data() || {};
-          const name = String(d.companyName || d.businessName || d.name || '').trim();
-          return { ...m, colName, name };
-        })
-      );
+    const [leadMatches, franchiseeMatches, operatorMatches] = await Promise.all([
+      findAllLeadsByPhoneNumberServer(candidatePhone),
+      findFranchiseesByPhoneNumberServer(candidatePhone),
+      findOperatorsByPhoneNumberServer(candidatePhone),
+    ]);
 
+    if (leadMatches.length === 0 && franchiseeMatches.length === 0 && operatorMatches.length === 0) {
+      continue;
+    }
+
+    const leadCandidates = await Promise.all(
+      leadMatches.slice(0, 15).map(async (m) => {
+        const colName: 'leads' | 'companies' = m.type === 'companies' ? 'companies' : 'leads';
+        const snap = await db.collection(colName).doc(m.id).get().catch(() => null);
+        const d = snap?.data() || {};
+        const name = String(d.companyName || d.businessName || d.name || '').trim() || m.id;
+        const subtitle = d.status ? String(d.status).trim() : undefined;
+        return { ...m, colName, name, subtitle };
+      })
+    );
+
+    const allMatchedEntities = [
+      ...leadCandidates.map((c) => ({
+        id: c.id,
+        type: c.colName as 'leads' | 'companies',
+        name: c.name,
+        ...(c.subtitle ? { subtitle: c.subtitle } : {}),
+      })),
+      ...franchiseeMatches.map((f) => ({
+        id: f.id,
+        type: 'franchisees' as const,
+        name: f.name || 'Franchisee',
+      })),
+      ...operatorMatches.map((o) => ({
+        id: o.id,
+        type: 'operators' as const,
+        name: o.name || 'Operator',
+        ...(o.franchiseeName ? { subtitle: o.franchiseeName } : {}),
+      })),
+    ];
+
+    if (leadCandidates.length > 0) {
       const hintBiz = typeof aiDetails?.business_name === 'string' ? aiDetails.business_name.trim().toLowerCase() : '';
       const bizMatched = hintBiz
-        ? candidates.find((c) => c.name && (c.name.toLowerCase().includes(hintBiz) || hintBiz.includes(c.name.toLowerCase())))
+        ? leadCandidates.find((c) => c.name && (c.name.toLowerCase().includes(hintBiz) || hintBiz.includes(c.name.toLowerCase())))
         : undefined;
-      const primary = bizMatched || candidates.find((c) => c.type === 'companies') || candidates[0];
+      const primary = bizMatched || leadCandidates.find((c) => c.type === 'companies') || leadCandidates[0];
       const col = primary.colName;
       const matchedActivityData = {
         ...activityData,
         matchedEntityId: primary.id,
         matchedEntityType: col,
         ...(primary.name ? { matchedEntityName: primary.name } : {}),
+        matchedEntities: allMatchedEntities,
       };
 
       await db.collection(col).doc(primary.id).collection('activity').doc(`telcode_${callId}`).set(matchedActivityData);
@@ -534,11 +570,10 @@ export async function syncTelcodeWebhookPayload(
         callId,
         matchedLeadId: primary.id,
         collectionType: col,
-        message: `Logged Telcode call ${callId} to ${col}/${primary.id}.`,
+        message: `Logged Telcode call ${callId} to ${col}/${primary.id} (${allMatchedEntities.length} total matched profiles).`,
       };
     }
 
-    const franchiseeMatches = await findFranchiseesByPhoneNumberServer(candidatePhone);
     if (franchiseeMatches.length > 0) {
       const fran = franchiseeMatches[0];
       await db.collection('franchisees').doc(fran.id).collection('activity').doc(`telcode_${callId}`).set({
@@ -546,6 +581,7 @@ export async function syncTelcodeWebhookPayload(
         matchedEntityId: fran.id,
         matchedEntityType: 'franchisees',
         ...(fran.name ? { matchedEntityName: fran.name } : {}),
+        matchedEntities: allMatchedEntities,
       });
       return {
         success: true,
@@ -554,6 +590,26 @@ export async function syncTelcodeWebhookPayload(
         matchedLeadId: fran.id,
         collectionType: 'franchisees',
         message: `Logged Telcode call ${callId} to franchisees/${fran.id}.`,
+      };
+    }
+
+    if (operatorMatches.length > 0) {
+      const op = operatorMatches[0];
+      await db.collection('unassigned_calls').doc(`telcode_${callId}`).set({
+        ...activityData,
+        matchedEntityId: op.id,
+        matchedEntityType: 'operators',
+        matchedEntityName: op.name,
+        matchedEntities: allMatchedEntities,
+        createdAt: new Date().toISOString(),
+      });
+      return {
+        success: true,
+        reference: `telcode_${callId}`,
+        callId,
+        matchedLeadId: op.id,
+        collectionType: 'operators',
+        message: `Logged Telcode call ${callId} matched to operator ${op.name}.`,
       };
     }
   }

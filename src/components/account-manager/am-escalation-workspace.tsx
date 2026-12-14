@@ -436,7 +436,7 @@ export function AmEscalationWorkspace({ requestId }: { requestId: string }) {
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="am-fs-rate" className="text-xs font-semibold text-slate-700">
-                    Fuel Surcharge Rate (%) <span className="text-slate-400 font-normal">(Current: {currentFsLabel})</span>
+                    Request Fuel Surcharge (FS) Change (%) <span className="text-slate-400 font-normal">(Current: {currentFsLabel})</span>
                   </Label>
                   <Input
                     id="am-fs-rate"
@@ -446,9 +446,12 @@ export function AmEscalationWorkspace({ requestId }: { requestId: string }) {
                     max="100"
                     value={newFuelSurchargeRate}
                     onChange={(e) => setNewFuelSurchargeRate(e.target.value)}
-                    placeholder="Leave blank to keep unchanged"
+                    placeholder="Leave blank if no FS change needed"
                     className="h-9 text-xs tabular-nums"
                   />
+                  <p className="text-[11px] text-slate-500">
+                    AMs cannot change FS directly — entering a new rate emails <span className="font-medium">mailplusit@mailplus.com.au</span> to action the change.
+                  </p>
                 </div>
               </div>
 

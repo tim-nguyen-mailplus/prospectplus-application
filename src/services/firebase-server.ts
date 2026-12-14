@@ -174,6 +174,46 @@ export async function findFranchiseesByPhoneNumberServer(
 }
 
 /**
+ * Finds operators matching a phone number on `contactPhone`, `phone`, `mobile`, or `phoneNumber`.
+ */
+export async function findOperatorsByPhoneNumberServer(
+    phoneNumber: string
+): Promise<{ id: string; type: 'operators'; name: string; franchiseeName?: string }[]> {
+    const targetDigits = phoneNumber.replace(/\D/g, '').slice(-8);
+    if (targetDigits.length < 6) return [];
+
+    const allOpsSnap = await db.collection('operators').get();
+    const results: { id: string; type: 'operators'; name: string; franchiseeName?: string }[] = [];
+    const seen = new Set<string>();
+
+    allOpsSnap.forEach(doc => {
+        if (seen.has(doc.id)) return;
+        const data = doc.data() || {};
+        const candidates = [data.contactPhone, data.phone, data.mobile, data.phoneNumber];
+        const matched = candidates.some(raw => {
+            const digits = String(raw || '').replace(/\D/g, '');
+            return digits.length >= 6 && digits.endsWith(targetDigits);
+        });
+        if (matched) {
+            seen.add(doc.id);
+            const name =
+                String(data.operatorName || '').trim() ||
+                [data.givenNames, data.surname].filter(Boolean).join(' ').trim() ||
+                [data.firstName, data.lastName].filter(Boolean).join(' ').trim() ||
+                'Operator';
+            results.push({
+                id: doc.id,
+                type: 'operators',
+                name,
+                ...(data.franchiseeName ? { franchiseeName: String(data.franchiseeName) } : {}),
+            });
+        }
+    });
+
+    return results;
+}
+
+/**
  * Checks if a call activity already exists by callId.
  */
 export async function findActivityByCallIdServer(leadId: string, collectionType: 'leads' | 'companies', callId: string) {

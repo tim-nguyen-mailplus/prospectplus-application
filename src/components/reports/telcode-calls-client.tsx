@@ -10,12 +10,14 @@ import {
   Building2,
   Calendar,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Copy,
   Download,
   ExternalLink,
   FileText,
+  Layers,
   PhoneCall,
   Search,
   UserCheck,
@@ -36,9 +38,56 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { formatAustralianMobileDisplay, normalizeAustralianPhone } from '@/lib/phone-utils';
 import { cn } from '@/lib/utils';
-import type { TelcodeCallReportRow, TelcodeCallsReportResponse } from '@/services/telcode-reporting-server';
+import type {
+  MatchedTelcodeEntity,
+  TelcodeCallReportRow,
+  TelcodeCallsReportResponse,
+  TelcodeEntityType,
+} from '@/services/telcode-reporting-server';
+
+const ENTITY_TYPE_META: Record<
+  TelcodeEntityType,
+  { label: string; plural: string; badgeClass: string }
+> = {
+  companies: {
+    label: 'Company',
+    plural: 'Companies',
+    badgeClass: 'bg-sky-50 text-[#095c7b] border-sky-200',
+  },
+  leads: {
+    label: 'Lead',
+    plural: 'Leads',
+    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  },
+  franchisees: {
+    label: 'Franchisee',
+    plural: 'Franchisees',
+    badgeClass: 'bg-violet-50 text-violet-700 border-violet-200',
+  },
+  operators: {
+    label: 'Operator',
+    plural: 'Operators',
+    badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+  },
+};
+
+function summarizeEntityTypes(entities: MatchedTelcodeEntity[]): string {
+  const counts = new Map<TelcodeEntityType, number>();
+  for (const e of entities) {
+    counts.set(e.type, (counts.get(e.type) || 0) + 1);
+  }
+  const order: TelcodeEntityType[] = ['companies', 'leads', 'franchisees', 'operators'];
+  return order
+    .filter((t) => (counts.get(t) || 0) > 0)
+    .map((t) => {
+      const n = counts.get(t)!;
+      return `${n} ${n === 1 ? ENTITY_TYPE_META[t].label : ENTITY_TYPE_META[t].plural}`;
+    })
+    .join(' · ');
+}
 
 interface TelcodeFilterState {
   fromDate: string;
@@ -173,8 +222,14 @@ export default function TelcodeCallsClient() {
     const escape = (val: unknown) => `"${String(val ?? '').replace(/"/g, '""')}"`;
     const lines = [
       headers.join(','),
-      ...report.calls.map((c) =>
-        [
+      ...report.calls.map((c) => {
+        const matchedNames = c.matchedEntities?.length
+          ? c.matchedEntities.map((e) => `${e.name} (${ENTITY_TYPE_META[e.type].label})`).join('; ')
+          : c.matchedEntityName || '';
+        const matchedTypes = c.matchedEntities?.length
+          ? Array.from(new Set(c.matchedEntities.map((e) => ENTITY_TYPE_META[e.type].label))).join('; ')
+          : c.matchedEntityType;
+        return [
           c.date,
           c.direction,
           c.author,
@@ -183,8 +238,8 @@ export default function TelcodeCallsClient() {
           c.callerNumber,
           c.callbackNumber,
           c.businessName,
-          c.matchedEntityName || '',
-          c.matchedEntityType,
+          matchedNames,
+          matchedTypes,
           c.priority,
           c.messageTeam,
           c.callReason,
@@ -192,8 +247,8 @@ export default function TelcodeCallsClient() {
           c.summary,
         ]
           .map(escape)
-          .join(',')
-      ),
+          .join(',');
+      }),
     ];
     const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -228,14 +283,17 @@ export default function TelcodeCallsClient() {
 
   const matchStatusOptions = [
     { value: 'all', label: 'All Call Records' },
-    { value: 'matched', label: 'Matched to Lead / Company' },
+    { value: 'matched', label: 'Matched to CRM Profile' },
     { value: 'unassigned', label: 'Unassigned' },
   ];
 
   const getEntityHref = (row: TelcodeCallReportRow) => {
+    if (row.matchedEntities?.length === 1) return row.matchedEntities[0].href;
     if (!row.matchedEntityId) return null;
     if (row.matchedEntityType === 'companies') return `/companies/${row.matchedEntityId}`;
     if (row.matchedEntityType === 'leads') return `/leads/${row.matchedEntityId}`;
+    if (row.matchedEntityType === 'franchisees') return '/admin/franchisees/directory';
+    if (row.matchedEntityType === 'operators') return '/admin/franchisees/operators';
     return null;
   };
 
@@ -609,7 +667,103 @@ export default function TelcodeCallsClient() {
                           </td>
 
                           <td className="px-4 py-3">
-                            {href ? (
+                            {row.matchedEntities && row.matchedEntities.length > 1 ? (
+                              <div className="flex flex-col items-start gap-1">
+                                <Popover>
+                                  <PopoverTrigger asChild>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-[#095c7b]/10 text-[#095c7b] border border-[#095c7b]/25 hover:bg-[#095c7b]/15 transition-colors"
+                                    >
+                                      <Layers className="h-3.5 w-3.5 shrink-0" />
+                                      <span>Multiple Matches ({row.matchedEntities.length})</span>
+                                      <ChevronDown className="h-3 w-3 opacity-70" />
+                                    </button>
+                                  </PopoverTrigger>
+                                  <PopoverContent
+                                    align="start"
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="w-80 p-0 bg-white shadow-lg border-slate-200"
+                                  >
+                                    <div className="px-3 py-2.5 border-b border-slate-100 bg-slate-50/80">
+                                      <div className="text-xs font-semibold text-slate-800">
+                                        {row.matchedEntities.length} Linked CRM Profiles
+                                      </div>
+                                      <div className="text-[11px] text-slate-500 mt-0.5">
+                                        Phone {displayPhone} matches multiple records
+                                      </div>
+                                    </div>
+                                    <div className="max-h-64 overflow-y-auto divide-y divide-slate-100">
+                                      {row.matchedEntities.map((entity) => {
+                                        const meta = ENTITY_TYPE_META[entity.type];
+                                        return (
+                                          <Link
+                                            key={`${entity.type}-${entity.id}`}
+                                            href={entity.href}
+                                            target="_blank"
+                                            className="flex items-center justify-between gap-2 px-3 py-2 hover:bg-slate-50 transition-colors"
+                                          >
+                                            <div className="min-w-0">
+                                              <div className="text-xs font-medium text-[#095c7b] truncate">
+                                                {entity.name}
+                                              </div>
+                                              {entity.subtitle && (
+                                                <div className="text-[11px] text-slate-500 truncate">
+                                                  {entity.subtitle}
+                                                </div>
+                                              )}
+                                            </div>
+                                            <div className="flex items-center gap-1.5 shrink-0">
+                                              <Badge
+                                                variant="outline"
+                                                className={cn('text-[10px] px-1.5 py-0 font-medium', meta.badgeClass)}
+                                              >
+                                                {meta.label}
+                                              </Badge>
+                                              <ExternalLink className="h-3 w-3 text-slate-400" />
+                                            </div>
+                                          </Link>
+                                        );
+                                      })}
+                                    </div>
+                                  </PopoverContent>
+                                </Popover>
+                                <span className="text-[11px] text-slate-500">
+                                  {summarizeEntityTypes(row.matchedEntities)}
+                                </span>
+                              </div>
+                            ) : row.matchedEntities && row.matchedEntities.length === 1 ? (
+                              (() => {
+                                const entity = row.matchedEntities[0];
+                                const meta = ENTITY_TYPE_META[entity.type];
+                                return (
+                                  <div className="flex flex-col items-start gap-1">
+                                    <Link
+                                      href={entity.href}
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="inline-flex items-center gap-1 font-medium text-[#095c7b] hover:underline"
+                                    >
+                                      <span>{entity.name || 'CRM Profile'}</span>
+                                      <ExternalLink className="h-3 w-3 shrink-0" />
+                                    </Link>
+                                    <div className="flex items-center gap-1.5">
+                                      <Badge
+                                        variant="outline"
+                                        className={cn('text-[10px] px-1.5 py-0 font-medium', meta.badgeClass)}
+                                      >
+                                        {meta.label}
+                                      </Badge>
+                                      {entity.subtitle && (
+                                        <span className="text-[11px] text-slate-500 truncate max-w-[140px]">
+                                          {entity.subtitle}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })()
+                            ) : href ? (
                               <div className="flex flex-col items-start gap-0.5">
                                 <Link
                                   href={href}
@@ -771,10 +925,12 @@ export default function TelcodeCallsClient() {
                   )}
                 </div>
                 <SheetTitle className="text-xl text-slate-900">
-                  {selectedCall.matchedEntityName ||
-                    selectedCall.businessName ||
-                    selectedCall.callerName ||
-                    formatPhoneReadable(selectedCall.callerNumber)}
+                  {selectedCall.matchedEntities && selectedCall.matchedEntities.length > 1
+                    ? `${selectedCall.matchedEntities.length} Linked Profiles · ${formatPhoneReadable(selectedCall.callerNumber)}`
+                    : selectedCall.matchedEntityName ||
+                      selectedCall.businessName ||
+                      selectedCall.callerName ||
+                      formatPhoneReadable(selectedCall.callerNumber)}
                 </SheetTitle>
                 <SheetDescription className="text-xs text-slate-500 tabular-nums">
                   {selectedCall.date
@@ -785,8 +941,60 @@ export default function TelcodeCallsClient() {
                 </SheetDescription>
               </SheetHeader>
 
-              {/* Linked CRM Profile */}
-              {getEntityHref(selectedCall) && (
+              {/* Linked CRM Profiles */}
+              {selectedCall.matchedEntities && selectedCall.matchedEntities.length > 0 ? (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                      <Layers className="h-3.5 w-3.5 text-[#095c7b]" />
+                      {selectedCall.matchedEntities.length === 1
+                        ? `Linked ${ENTITY_TYPE_META[selectedCall.matchedEntities[0].type].label}`
+                        : `Linked CRM Profiles (${selectedCall.matchedEntities.length})`}
+                    </div>
+                    {selectedCall.matchedEntities.length > 1 && (
+                      <span className="text-[11px] text-slate-500">
+                        {summarizeEntityTypes(selectedCall.matchedEntities)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="space-y-2 max-h-60 overflow-y-auto pr-0.5">
+                    {selectedCall.matchedEntities.map((entity) => {
+                      const meta = ENTITY_TYPE_META[entity.type];
+                      return (
+                        <div
+                          key={`${entity.type}-${entity.id}`}
+                          className="flex items-center justify-between gap-3 p-3 rounded-lg bg-[#d0dfcd]/40 border border-[#1A3D33]/15"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <Badge
+                                variant="outline"
+                                className={cn('text-[10px] px-1.5 py-0 font-medium', meta.badgeClass)}
+                              >
+                                {meta.label}
+                              </Badge>
+                              {entity.subtitle && (
+                                <span className="text-[11px] text-[#2A4E43] truncate">
+                                  {entity.subtitle}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-sm font-semibold text-[#1A3D33] truncate mt-1">
+                              {entity.name}
+                            </div>
+                          </div>
+                          <Button size="sm" asChild className="bg-[#095c7b] hover:bg-[#07475f] text-white shrink-0">
+                            <Link href={entity.href} target="_blank">
+                              Open
+                              <ExternalLink className="h-3.5 w-3.5 ml-1.5" />
+                            </Link>
+                          </Button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : getEntityHref(selectedCall) ? (
                 <div className="flex items-center justify-between p-3 rounded-lg bg-[#d0dfcd]/40 border border-[#1A3D33]/15">
                   <div>
                     <div className="text-[11px] uppercase tracking-wider font-semibold text-[#2A4E43]">
@@ -803,7 +1011,7 @@ export default function TelcodeCallsClient() {
                     </Link>
                   </Button>
                 </div>
-              )}
+              ) : null}
 
               {/* Metadata Grid */}
               <div className="grid grid-cols-2 gap-3 bg-slate-50 p-3.5 rounded-lg border border-slate-200/80 text-sm">
