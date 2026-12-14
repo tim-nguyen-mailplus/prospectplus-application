@@ -129,7 +129,15 @@ export async function generateTelcodeCallsReport(
       matchedEntityType,
       matchedEntityId,
       matchedEntityName: d.matchedEntityName ? String(d.matchedEntityName) : undefined,
-      author: String(d.author || 'Telcode'),
+      author: String(
+        (d.author && d.author !== 'Telcode' ? d.author : '') ||
+          rawCall.user?.name ||
+          rawCall.agent_name ||
+          d.aiAgentName ||
+          d.rawTelcodePayload?.agent ||
+          d.email ||
+          'Telcode'
+      ),
     };
   };
 
@@ -215,6 +223,8 @@ export async function generateTelcodeCallsReport(
         r.matchedEntityName,
         r.callReason,
         r.summary,
+        r.author,
+        r.direction,
       ]
         .filter(Boolean)
         .join(' ')

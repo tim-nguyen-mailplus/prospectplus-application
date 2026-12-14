@@ -279,7 +279,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       if (path === '/admin/tickets/reporting') return 'analytics-reports';
       return 'service-desk';
     }
-    if (path.startsWith('/appointments') || path.startsWith('/calls') || path.startsWith('/unassigned-calls') || path.startsWith('/unassigned_calls') || path.startsWith('/transcripts') || path.startsWith('/check-ins') || path.startsWith('/operations/training-appointments') || path.startsWith('/operations/run-schedules')) {
+    if (path.startsWith('/appointments') || path.startsWith('/calls') || path.startsWith('/reports/telcode-calls') || path.startsWith('/unassigned-calls') || path.startsWith('/unassigned_calls') || path.startsWith('/transcripts') || path.startsWith('/check-ins') || path.startsWith('/operations/training-appointments') || path.startsWith('/operations/run-schedules')) {
       if (path === '/appointment-reporting' || path === '/appointments/reporting') return 'analytics-reports';
       return 'ops-history';
     }
@@ -650,6 +650,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/operations/training-appointments': { label: 'Franchisee Training', category: 'Operations & History', icon: CalendarCheck, href: '/operations/training-appointments' },
     '/my-inbound-calls': { label: 'My Inbound Calls', category: 'Operations & History', icon: PhoneIncoming, href: '/my-inbound-calls' },
     '/calls': { label: 'All Calls', category: 'Operations & History', icon: Phone, href: '/calls' },
+    '/reports/telcode-calls': { label: 'Telcode Calls', category: 'Operations & History', icon: PhoneCall, href: '/reports/telcode-calls' },
     '/unassigned-calls': { label: 'Unassigned Calls', category: 'Operations & History', icon: HelpCircle, href: '/unassigned-calls' },
     '/transcripts': { label: 'All Transcripts', category: 'Operations & History', icon: FileText, href: '/transcripts' },
     '/check-ins': { label: 'Check-ins', category: 'Operations & History', icon: CheckSquare, href: '/check-ins' },
@@ -710,7 +711,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       if (pathname.startsWith('/admin/franchisees')) {
         setExpandedStates(prev => ({ ...prev, 'franchisees': true }));
       }
-      if (pathname.startsWith('/appointments') || pathname.startsWith('/calls') || pathname.startsWith('/unassigned_calls') || pathname.startsWith('/unassigned-calls') || pathname.startsWith('/transcripts') || pathname.startsWith('/check-ins')) {
+      if (pathname.startsWith('/appointments') || pathname.startsWith('/calls') || pathname.startsWith('/reports/telcode-calls') || pathname.startsWith('/unassigned_calls') || pathname.startsWith('/unassigned-calls') || pathname.startsWith('/transcripts') || pathname.startsWith('/check-ins')) {
         setExpandedStates(prev => ({ ...prev, 'history': true }));
       }
       if (pathname.startsWith('/admin/tickets')) {
@@ -1387,6 +1388,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           if (canViewHistoryCallsTranscripts) {
             if (hasLinkedAircallNumber) items.push({ href: '/my-inbound-calls', label: 'My Inbound Calls', icon: PhoneIncoming });
             items.push({ href: '/calls', label: 'All Calls', icon: Phone });
+            items.push({ href: '/reports/telcode-calls', label: 'Telcode Calls', icon: PhoneCall });
             items.push({ href: '/unassigned-calls', label: 'Unassigned Calls', icon: HelpCircle });
             if (effectiveUid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2') {
               items.push({ href: '/transcripts', label: 'All Transcripts', icon: FileText });
@@ -3344,6 +3346,7 @@ const getPageNameFromPath = (path: string) => {
   if (path === '/appointments') return 'Appointments';
   if (path === '/appointment-reporting' || path === '/appointments/reporting') return 'Appointment Reporting';
   if (path === '/calls') return 'Calls';
+  if (path === '/reports/telcode-calls') return 'Telcode Calls';
   if (path === '/visit-notes') return 'Visit Notes';
   if (path === '/app-tickets') return 'App Tickets';
   if (path === '/app-tickets/create') return 'Create Ticket';

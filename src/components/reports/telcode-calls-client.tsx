@@ -115,9 +115,11 @@ export default function TelcodeCallsClient() {
     if (!report?.calls?.length) return;
     const headers = [
       'Date',
+      'Direction',
+      'User / Agent',
       'Call ID',
       'Caller Name',
-      'Caller Number',
+      'External Number',
       'Callback Number',
       'Business Name',
       'Matched Entity',
@@ -134,6 +136,8 @@ export default function TelcodeCallsClient() {
       ...report.calls.map((c) =>
         [
           c.date,
+          c.direction,
+          c.author,
           c.callId,
           c.callerName,
           c.callerNumber,
@@ -381,10 +385,11 @@ export default function TelcodeCallsClient() {
                 <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-600">
                   <tr>
                     <th className="text-left px-4 py-3 font-semibold">Date / Time</th>
-                    <th className="text-left px-4 py-3 font-semibold">Caller & Number</th>
+                    <th className="text-left px-4 py-3 font-semibold">Direction &amp; User / Agent</th>
+                    <th className="text-left px-4 py-3 font-semibold">External Contact &amp; Number</th>
                     <th className="text-left px-4 py-3 font-semibold">Business / CRM Profile</th>
-                    <th className="text-left px-4 py-3 font-semibold">Team & Priority</th>
-                    <th className="text-left px-4 py-3 font-semibold">Reason & Summary</th>
+                    <th className="text-left px-4 py-3 font-semibold">Team &amp; Priority</th>
+                    <th className="text-left px-4 py-3 font-semibold">Reason &amp; Summary</th>
                     <th className="text-left px-4 py-3 font-semibold">Duration</th>
                     <th className="text-right px-4 py-3 font-semibold">Details</th>
                   </tr>
@@ -393,13 +398,31 @@ export default function TelcodeCallsClient() {
                   {report.calls.map((row) => {
                     const href = getEntityHref(row);
                     const isUrgent = row.priority.toUpperCase() === 'URGENT';
+                    const isOutbound = row.direction === 'outbound';
                     return (
                       <tr key={row.callId} className="hover:bg-slate-50/70">
                         <td className="px-4 py-3 whitespace-nowrap text-slate-700">
                           {row.date ? format(new Date(row.date), 'dd MMM yyyy, HH:mm') : '—'}
                         </td>
                         <td className="px-4 py-3">
-                          <div className="font-medium text-slate-900">{row.callerName || 'Unknown Caller'}</div>
+                          <Badge
+                            variant="outline"
+                            className={
+                              isOutbound
+                                ? 'text-[11px] bg-blue-50 text-blue-700 border-blue-200'
+                                : 'text-[11px] bg-emerald-50 text-emerald-700 border-emerald-200'
+                            }
+                          >
+                            {isOutbound ? 'Outbound' : 'Inbound'}
+                          </Badge>
+                          <div className="text-xs font-medium text-slate-800 mt-1">
+                            {row.author || row.aiAgentName || 'Telcode'}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="font-medium text-slate-900">
+                            {row.callerName || row.matchedEntityName || (isOutbound ? 'Called Contact' : 'Unknown Caller')}
+                          </div>
                           <div className="text-xs text-slate-500 font-mono">{row.callerNumber || row.callbackNumber || '—'}</div>
                         </td>
                         <td className="px-4 py-3">
@@ -477,7 +500,7 @@ export default function TelcodeCallsClient() {
                   )}
                 </DialogTitle>
                 <DialogDescription>
-                  Call ID: {selectedCall.callId} • {selectedCall.aiAgentName || 'Telcode'}
+                  {selectedCall.direction === 'outbound' ? 'Outbound' : 'Inbound'} • User/Agent: {selectedCall.author || selectedCall.aiAgentName || 'Telcode'} • Call ID: {selectedCall.callId}
                 </DialogDescription>
               </DialogHeader>
 
