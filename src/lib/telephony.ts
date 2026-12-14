@@ -134,15 +134,25 @@ export function getRepresentativePhoneNumber(
   );
 }
 
+export interface OutboundCallTargetMetadata {
+  contactName?: string;
+  contactType?: 'contact' | 'operator' | 'franchisee' | 'company';
+  description?: string;
+  entityCollection?: string;
+  entityId?: string;
+}
+
 /**
  * Initiates an outbound call.
  * - For Telcode with a configured `telcodeUserId` (extension), triggers Telcode's REST click-to-dial endpoint (`POST /api/telcode/outbound-call`).
+ * - When `target` has `contactType` of `'contact' | 'operator' | 'franchisee'` and `contactName`, syncs to Telcode's address book.
  * - Otherwise opens the native application URI protocol (`aircall:` / `dialpad:` / `telcode:`).
  */
 export function initiateOutboundCall(
   phoneNumber: string,
   providerOrUser?: TelephonyProviderType | Partial<UserProfile> | null,
-  globalDefault: TelephonyProviderType = 'aircall'
+  globalDefault: TelephonyProviderType = 'aircall',
+  target?: OutboundCallTargetMetadata
 ): void {
   if (typeof window === 'undefined' || !phoneNumber) return;
 
@@ -160,20 +170,34 @@ export function initiateOutboundCall(
     const cleanDigits = phoneNumber.trim().replace(/[^\d+]/g, '');
     if (!cleanDigits || cleanDigits === '+') return;
 
-    console.log('[Telcode Click-to-Dial] Calling /api/telcode/outbound-call with:', {
+    const payload: Record<string, string> = {
       extension,
       number: cleanDigits,
-    });
+    };
+    if (target?.contactName?.trim()) {
+      payload.contactName = target.contactName.trim();
+    }
+    if (target?.contactType) {
+      payload.contactType = target.contactType;
+    }
+    if (target?.description?.trim()) {
+      payload.description = target.description.trim();
+    }
+    if (target?.entityCollection?.trim()) {
+      payload.entityCollection = target.entityCollection.trim();
+    }
+    if (target?.entityId?.trim()) {
+      payload.entityId = target.entityId.trim();
+    }
+
+    console.log('[Telcode Click-to-Dial] Calling /api/telcode/outbound-call with:', payload);
 
     void import('@/lib/auth-fetch')
       .then(({ authFetch }) =>
         authFetch('/api/telcode/outbound-call', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            extension,
-            number: cleanDigits,
-          }),
+          body: JSON.stringify(payload),
         })
       )
       .then(async (res) => {
@@ -280,9 +304,9 @@ export function canManageCallLink(
 
   const roleRaw = String(
     options?.activeRoleOverride ||
-      (userProfile as any)?.activeRole ||
-      (userProfile as any)?.role ||
-      ''
+    (userProfile as any)?.activeRole ||
+    (userProfile as any)?.role ||
+    ''
   )
     .trim()
     .toLowerCase();

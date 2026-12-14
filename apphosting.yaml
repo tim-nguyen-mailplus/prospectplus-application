@@ -72,5 +72,7 @@ env:
     secret: TELCODE_WEBHOOK_SECRET
   - variable: TELCODE_SIGNING_SECRET
     secret: TELCODE_SIGNING_SECRET
+  - variable: TELCODE_ACCOUNT_ID
+    secret: TELCODE_ACCOUNT_ID
 
 # Re-trigger rollout: 2026-10-21T12:42:00+11:00

@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {
   isMailPlusHeadOfficePhone,
   getQuoteOrSignupPhoneValidationError,
+  normalizeAustralianPhone,
+  phonesMatch,
+  getAustralianPhoneVariations,
 } from './phone-utils';
 
 test('isMailPlusHeadOfficePhone detects 1300656595 across formats', () => {
@@ -65,4 +68,29 @@ test('getQuoteOrSignupPhoneValidationError validates Signup for both Service and
     ),
     null
   );
+});
+
+test('normalizeAustralianPhone & phonesMatch handle +61, 61, 04, 4, and landlines', () => {
+  assert.equal(normalizeAustralianPhone('+61491570156'), '0491570156');
+  assert.equal(normalizeAustralianPhone('61491570156'), '0491570156');
+  assert.equal(normalizeAustralianPhone('0491 570 156'), '0491570156');
+  assert.equal(normalizeAustralianPhone('491570156'), '0491570156');
+  assert.equal(normalizeAustralianPhone('+61 2 8530 5672'), '0285305672');
+  assert.equal(normalizeAustralianPhone('(02) 8530 5672'), '0285305672');
+
+  assert.equal(phonesMatch('+61491570156', '0491570156'), true);
+  assert.equal(phonesMatch('+61491570156', '0491 570 156'), true);
+  assert.equal(phonesMatch('+61491570156', '491570156'), true);
+  assert.equal(phonesMatch('+61285305672', '(02) 8530 5672'), true);
+  assert.equal(phonesMatch('+61491570156', '0491570999'), false);
+});
+
+test('getAustralianPhoneVariations includes domestic and +61 variants', () => {
+  const vars = getAustralianPhoneVariations('+61491570156');
+  assert.ok(vars.includes('+61491570156'));
+  assert.ok(vars.includes('61491570156'));
+  assert.ok(vars.includes('0491570156'));
+  assert.ok(vars.includes('491570156'));
+  assert.ok(vars.includes('0491 570 156'));
+  assert.ok(vars.includes('+61 491 570 156'));
 });

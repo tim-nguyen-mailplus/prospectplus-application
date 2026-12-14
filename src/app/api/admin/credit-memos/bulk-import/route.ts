@@ -17,6 +17,8 @@ import {
   cleanInvoiceDocNumber,
   CreditMemoImportGroup,
 } from '@/lib/credit-memo-import-utils';
+import { resolveBillOwnershipAttribution } from '@/lib/invoice-visibility';
+import { loadFranchiseeOwnershipRecords } from '@/lib/invoice-visibility-server';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -322,6 +324,7 @@ export async function POST(req: NextRequest) {
 
     // Live commit: write dedicated customer_credit_memos docs, update parent invoices + leads mirrors, post GL JEs
     const now = new Date().toISOString();
+    const franOwnership = await loadFranchiseeOwnershipRecords(db);
     let importedCount = 0;
     let markedCreditedCount = 0;
     let markedPartialCount = 0;
@@ -411,7 +414,13 @@ export async function POST(req: NextRequest) {
           }
         }
 
-        const cmDoc: CustomerCreditMemo = {
+        const cmAttr = resolveBillOwnershipAttribution({
+          franchisees: franOwnership,
+          invoiceData: invData,
+          invoiceOrBillDate: group.creditDate || invData.invoiceDate,
+        });
+
+        const cmDoc: CustomerCreditMemo & { ownerUserId?: string } = {
           id: group.deterministicId,
           internalId: group.internalId,
           creditMemoInternalId: group.creditMemoInternalId,
@@ -428,8 +437,9 @@ export async function POST(req: NextRequest) {
           customerInternalId: group.customerInternalId,
           companyName:
             invData.companyName || invData.customerName || group.companyName,
-          franchiseeId: String(invData.franchiseeId || ''),
-          franchiseeName: String(invData.franchiseeName || ''),
+          franchiseeId: cmAttr.franchiseeId || String(invData.franchiseeId || ''),
+          franchiseeName: cmAttr.franchiseeName || String(invData.franchiseeName || ''),
+          ...(cmAttr.ownerUserId ? { ownerUserId: cmAttr.ownerUserId } : {}),
           amountExGst: group.amountExGst,
           gstAmount: group.gstAmount,
           amountIncGst: group.amountIncGst,
@@ -476,8 +486,8 @@ export async function POST(req: NextRequest) {
             customerId: String(invData.customerId || group.customerInternalId || ''),
             customerName:
               invData.companyName || invData.customerName || group.companyName,
-            franchiseeId: String(invData.franchiseeId || ''),
-            franchiseeName: String(invData.franchiseeName || ''),
+            franchiseeId: cmAttr.franchiseeId || String(invData.franchiseeId || ''),
+            franchiseeName: cmAttr.franchiseeName || String(invData.franchiseeName || ''),
             amountExGst: group.amountExGst,
             gstAmount: group.gstAmount,
             amountIncGst: group.amountIncGst,

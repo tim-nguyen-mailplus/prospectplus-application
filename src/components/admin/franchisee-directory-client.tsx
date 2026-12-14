@@ -320,8 +320,14 @@ export default function FranchiseeDirectoryClient() {
 
   const handleCallFranchisee = async (franchisee: Franchisee, phoneNumber: string) => {
     if (!phoneNumber) return;
-    initiateOutboundCall(phoneNumber, userProfile);
     const franId = String(franchisee.id || franchisee.internalId || '').trim();
+    const franName = franchisee.name || franchisee.mainContact || franId;
+    initiateOutboundCall(phoneNumber, userProfile, undefined, {
+      contactName: franName,
+      contactType: 'franchisee',
+      description: 'Franchisee',
+      ...(franId ? { entityCollection: 'franchisees', entityId: franId } : {}),
+    });
     if (!franId) return;
     try {
       await logFranchiseeActivity(

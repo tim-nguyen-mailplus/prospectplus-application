@@ -84,20 +84,60 @@ const getCallTranscriptByCallIdFlow = ai.defineFlow(
 
       if (telcodeTranscript?.utterances?.length) {
         const content = JSON.stringify(telcodeTranscript.utterances);
+        const rawAnalysis = telcodeTranscript.analysis;
+        const summaryText = telcodeTranscript.summary || rawAnalysis?.summary || '';
+        const overallSentiment = rawAnalysis?.sentiment?.overall;
+        const mappedAnalysis =
+          rawAnalysis || summaryText
+            ? {
+                summary: summaryText || 'Telcode AI call analysis',
+                sentiment: (typeof overallSentiment === 'number'
+                  ? overallSentiment > 0.2
+                    ? 'Positive'
+                    : overallSentiment < -0.2
+                      ? 'Negative'
+                      : 'Neutral'
+                  : 'Neutral') as 'Positive' | 'Negative' | 'Neutral',
+                actionItems: Array.isArray(rawAnalysis?.action_items)
+                  ? rawAnalysis.action_items.map(String)
+                  : [],
+                keyTopics: Array.isArray(rawAnalysis?.objections)
+                  ? rawAnalysis.objections
+                      .map((o: any) => (typeof o === 'string' ? o : o?.topic || o?.name || ''))
+                      .filter(Boolean)
+                  : [],
+              }
+            : undefined;
+
         if (leadId) {
           await logTranscriptActivityServer(leadId, targetCollection, {
             content,
             author: leadAuthor,
             callId: callId,
             telephonyProvider: 'telcode',
+            ...(telcodeTranscript.recordingId ? { telcodeRecordingId: telcodeTranscript.recordingId } : {}),
             ...(telcodeTranscript.recordingUrl ? { recordingUrl: telcodeTranscript.recordingUrl } : {}),
             ...(phoneNumberHint ? { phoneNumber: phoneNumberHint } : {}),
             ...(callDateHint ? { date: callDateHint } : {}),
+            ...(mappedAnalysis ? { analysis: mappedAnalysis } : {}),
           });
-          if (activityDocRef && telcodeTranscript.recordingId && !recordingIdHint) {
-            await activityDocRef
-              .set({ telcodeRecordingId: telcodeTranscript.recordingId }, { merge: true })
-              .catch(() => {});
+          if (activityDocRef) {
+            const actPatch: Record<string, any> = {};
+            if (telcodeTranscript.recordingId && !recordingIdHint) {
+              actPatch.telcodeRecordingId = telcodeTranscript.recordingId;
+            }
+            if (telcodeTranscript.recordingUrl) {
+              actPatch.recordingUrl = telcodeTranscript.recordingUrl;
+            }
+            if (rawAnalysis) {
+              actPatch.telcodeAnalysis = rawAnalysis;
+            }
+            if (summaryText) {
+              actPatch.transcriptSummary = summaryText;
+            }
+            if (Object.keys(actPatch).length > 0) {
+              await activityDocRef.set(actPatch, { merge: true }).catch(() => {});
+            }
           }
         }
         return { transcriptFound: true, content };

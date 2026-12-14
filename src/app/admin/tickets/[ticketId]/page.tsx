@@ -3012,9 +3012,14 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                                   onClick={() => {
                                     const phone = franchiseeInfo.mobile;
                                     if (!phone) return;
-                                    initiateOutboundCall(phone, userProfile);
                                     const franId = String(franchiseeInfo.id || franchiseeInfo.internalId || "").trim();
                                     const franName = franchiseeInfo.name || franchiseeInfo.mainContact || "Franchisee";
+                                    initiateOutboundCall(phone, userProfile, undefined, {
+                                      contactName: franName,
+                                      contactType: 'franchisee',
+                                      description: 'Franchisee',
+                                      ...(franId ? { entityCollection: 'franchisees', entityId: franId } : {}),
+                                    });
                                     const payload = buildInitiatedCallActivity(phone, userProfile, {
                                       author: userProfile?.displayName || userProfile?.email || "Unknown",
                                       email: userProfile?.email || undefined,

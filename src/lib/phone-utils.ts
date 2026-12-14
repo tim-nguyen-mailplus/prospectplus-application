@@ -213,3 +213,96 @@ export function getQuoteOrSignupPhoneValidationError(
 
   return null;
 }
+
+/**
+ * Normalizes any Australian phone number (mobile, landline, or 13/1300/1800)
+ * across +61, 61, 0061, +610, spaces, dashes, and parentheses into canonical
+ * domestic digits (e.g. '0491570156', '0285305672', '1300656595').
+ */
+export function normalizeAustralianPhone(input: string | null | undefined): string {
+  if (!input) return '';
+  let digits = String(input).replace(/\D/g, '');
+  if (!digits) return '';
+
+  // Handle 00610... or 0061...
+  if (digits.startsWith('00610') && digits.length >= 13) {
+    digits = '0' + digits.slice(5);
+  } else if (digits.startsWith('0061') && digits.length >= 12) {
+    const rest = digits.slice(4);
+    digits = rest.startsWith('13') || rest.startsWith('18') ? rest : `0${rest}`;
+  } else if (digits.startsWith('610') && digits.length === 12) {
+    // Accidental +6104... / +6102...
+    digits = '0' + digits.slice(3);
+  } else if (digits.startsWith('61') && digits.length === 11) {
+    // Standard +614... / +612... / 614...
+    digits = '0' + digits.slice(2);
+  } else if (digits.startsWith('61') && (digits.slice(2).startsWith('1300') || digits.slice(2).startsWith('1800'))) {
+    digits = digits.slice(2);
+  } else if (digits.length === 9 && !digits.startsWith('0')) {
+    // 9-digit subscriber number without leading 0 (e.g. '491570156')
+    digits = '0' + digits;
+  }
+
+  return digits;
+}
+
+/**
+ * Compares two phone numbers after Australian normalization.
+ * Matches '+61491570156', '0491570156', '491570156', '0491 570 156', etc.
+ */
+export function phonesMatch(
+  a: string | null | undefined,
+  b: string | null | undefined
+): boolean {
+  const na = normalizeAustralianPhone(a);
+  const nb = normalizeAustralianPhone(b);
+  if (!na || !nb) return false;
+  if (na === nb) return true;
+  if (na.length >= 9 && nb.length >= 9) {
+    return na.slice(-9) === nb.slice(-9);
+  }
+  return false;
+}
+
+/**
+ * Generates common Australian formatting variations for Firestore exact-match queries.
+ */
+export function getAustralianPhoneVariations(phoneNumber: string): string[] {
+  const rawDigits = String(phoneNumber || '').replace(/\D/g, '');
+  const variations = new Set<string>();
+  if (!rawDigits) return [];
+
+  variations.add(rawDigits);
+  variations.add(`+${rawDigits}`);
+
+  const local = normalizeAustralianPhone(phoneNumber);
+  if (local) {
+    variations.add(local);
+    if (local.length === 10 && local.startsWith('0')) {
+      const withoutZero = local.substring(1);
+      variations.add(withoutZero);
+      variations.add(`61${withoutZero}`);
+      variations.add(`+61${withoutZero}`);
+
+      if (local.startsWith('04')) {
+        variations.add(`${local.substring(0, 4)} ${local.substring(4, 7)} ${local.substring(7)}`);
+        variations.add(`${local.substring(0, 4)}-${local.substring(4, 7)}-${local.substring(7)}`);
+        variations.add(`+61 ${withoutZero.substring(0, 3)} ${withoutZero.substring(3, 6)} ${withoutZero.substring(6)}`);
+        variations.add(`61 ${withoutZero.substring(0, 3)} ${withoutZero.substring(3, 6)} ${withoutZero.substring(6)}`);
+      } else {
+        variations.add(`${local.substring(0, 2)} ${local.substring(2, 6)} ${local.substring(6)}`);
+        variations.add(`(${local.substring(0, 2)}) ${local.substring(2, 6)} ${local.substring(6)}`);
+        variations.add(`(${local.substring(0, 2)})${local.substring(2)}`);
+        variations.add(`+61 ${withoutZero.substring(0, 1)} ${withoutZero.substring(1, 5)} ${withoutZero.substring(5)}`);
+        variations.add(`61 ${withoutZero.substring(0, 1)} ${withoutZero.substring(1, 5)} ${withoutZero.substring(5)}`);
+      }
+    } else if ((local.startsWith('1300') || local.startsWith('1800')) && local.length === 10) {
+      variations.add(`${local.substring(0, 4)} ${local.substring(4, 7)} ${local.substring(7)}`);
+      variations.add(`${local.substring(0, 4)}-${local.substring(4, 7)}-${local.substring(7)}`);
+    }
+  }
+
+  const trimmed = String(phoneNumber).trim();
+  if (trimmed) variations.add(trimmed);
+  return Array.from(variations);
+}

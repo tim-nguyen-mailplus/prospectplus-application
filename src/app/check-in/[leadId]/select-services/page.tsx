@@ -422,6 +422,10 @@ function SelectServicesContent() {
         await updateLeadServices(lead.id, serviceSelectionsForDb);
 
         if (mode === 'signup' && !isLpoNetworkBucket && (values.localmileAccess || lead?.hasCreatedJob === true || lead?.localMileTrialsRemaining !== undefined)) {
+          const todayStr = format(new Date(), 'yyyy-MM-dd');
+          const chosenStartStr = values.startDate ? format(values.startDate, 'yyyy-MM-dd') : todayStr;
+          const effectiveStartDate = chosenStartStr >= todayStr ? chosenStartStr : todayStr;
+
           for (const serviceName of values.selectedServices) {
             const isPmpo = serviceName.toLowerCase().includes('pmpo') || serviceName.toLowerCase().includes('outgoing mail lodgement');
             const freq = values.frequencies[serviceName];
@@ -429,13 +433,13 @@ function SelectServicesContent() {
             if (isPmpo && isRecurring) {
               try {
                 const freqArr = Array.isArray(freq) ? freq : (typeof freq === 'string' ? freq.split(',').map((f: string) => f.trim()).filter(Boolean) : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']);
-                await fetch('/api/localmile/scheduled-jobs', {
+                const schedRes = await fetch('/api/localmile/scheduled-jobs', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({
                     companyId: lead.id,
                     parentId: "",
-                    startDate: values.startDate ? format(values.startDate, 'yyyy-MM-dd') : format(new Date(), 'yyyy-MM-dd'),
+                    startDate: effectiveStartDate,
                     frequency: freqArr,
                     service: 'site-to-australia post',
                     userRole: 'customer',
@@ -468,8 +472,22 @@ function SelectServicesContent() {
                     }
                   })
                 });
-              } catch (e) {
+                if (!schedRes.ok) {
+                  const errJson = await schedRes.json().catch(() => ({}));
+                  console.error('Failed to create localmile schedule in check-in signup:', errJson);
+                  toast({
+                    variant: 'destructive',
+                    title: 'LocalMile Schedule Warning',
+                    description: errJson?.message || `Could not create ${serviceName} schedule in LocalMile Plus.`,
+                  });
+                }
+              } catch (e: any) {
                 console.error('Failed to create localmile schedule in check-in signup', e);
+                toast({
+                  variant: 'destructive',
+                  title: 'LocalMile Schedule Warning',
+                  description: e?.message || `Could not create ${serviceName} schedule in LocalMile Plus.`,
+                });
               }
             }
           }

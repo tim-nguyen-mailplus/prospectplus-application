@@ -424,3 +424,135 @@ export function filterInvoicesByOwnershipPeriod<T extends Record<string, any>>(
       };
     });
 }
+
+export interface BillOwnershipAttributionResult {
+  franchiseeId: string;
+  franchiseeName: string;
+  ownerUserId?: string;
+  isHistoricalOwner: boolean;
+}
+
+/**
+ * Resolves the correct franchiseeId, franchiseeName, and ownerUserId for an
+ * imported or auto-generated franchisee bill, ensuring historical invoices
+ * (or bills tagged "Old <Franchisee>") are attributed to the former owner
+ * even after the customer company has been moved to the new owner.
+ */
+export function resolveBillOwnershipAttribution(params: {
+  franchisees: FranchiseeOwnershipRecord[];
+  billFranchiseeName?: string;
+  billFranchiseeId?: string;
+  invoiceData?: Record<string, any>;
+  companyData?: Record<string, any>;
+  invoiceOrBillDate?: unknown;
+  existingBillFranchiseeId?: string;
+}): BillOwnershipAttributionResult {
+  const {
+    franchisees,
+    billFranchiseeName = '',
+    billFranchiseeId = '',
+    invoiceData = {},
+    companyData = {},
+    invoiceOrBillDate,
+    existingBillFranchiseeId = '',
+  } = params;
+
+  const cleanBillName = String(billFranchiseeName || '').trim();
+  const cleanBillId = String(billFranchiseeId || '').trim();
+  const invName = String(invoiceData.franchisee || invoiceData.franchiseeName || '').trim();
+  const invId = String(
+    invoiceData.franchiseeId || invoiceData.franchisee_id || invoiceData.franchiseeInternalId || ''
+  ).trim();
+  const compName = String(companyData.franchisee || companyData.franchiseeName || '').trim();
+  const compId = String(
+    companyData.franchisee_id || companyData.franchiseeId || companyData.franchiseeInternalId || ''
+  ).trim();
+
+  const isExplicitOldName = /^old\s+/i.test(cleanBillName);
+  const baseBillName = isExplicitOldName ? cleanBillName.replace(/^old\s+/i, '').trim() : cleanBillName;
+  const differsFromCompany = Boolean(
+    cleanBillName &&
+      compName &&
+      baseBillName.toLowerCase() !== compName.toLowerCase()
+  );
+  const skipCompanyFallback = isExplicitOldName || differsFromCompany;
+
+  const franchiseeName =
+    cleanBillName || invName || (!skipCompanyFallback ? compName : '') || compName || '';
+
+  const matchedFran =
+    findMatchingFranchisee(
+      franchisees,
+      cleanBillId || invId || (!skipCompanyFallback ? compId : ''),
+      baseBillName || invName || (!skipCompanyFallback ? compName : '')
+    ) ||
+    findMatchingFranchisee(franchisees, compId, compName);
+
+  const recordYmd = normalizeToYmd(
+    invoiceOrBillDate ?? invoiceData.invoiceDate ?? invoiceData.tranDate
+  );
+
+  let matchedHistoryEntry:
+    | NonNullable<Franchisee['ownershipHistory']>[number]
+    | undefined;
+  let isHistoricalOwner = false;
+
+  if (matchedFran && Array.isArray(matchedFran.ownershipHistory) && matchedFran.ownershipHistory.length > 0) {
+    const closedEntries = matchedFran.ownershipHistory.filter((h) => Boolean(normalizeToYmd(h.endDate)));
+
+    if (recordYmd) {
+      // If explicit "Old ..." or date matches a closed (former owner) period, prefer the former owner
+      const matchingClosed = closedEntries.find((h) => {
+        const s = normalizeToYmd(h.startDate);
+        const e = normalizeToYmd(h.endDate);
+        return (!s || recordYmd >= s) && (!e || recordYmd <= e);
+      });
+      if (matchingClosed) {
+        matchedHistoryEntry = matchingClosed;
+        isHistoricalOwner = true;
+      } else if (!isExplicitOldName) {
+        const matchingOpen = matchedFran.ownershipHistory.find((h) => {
+          if (normalizeToYmd(h.endDate)) return false;
+          const s = normalizeToYmd(h.startDate);
+          return !s || recordYmd >= s;
+        });
+        if (matchingOpen) {
+          matchedHistoryEntry = matchingOpen;
+        }
+      }
+    }
+
+    if (!matchedHistoryEntry && isExplicitOldName && closedEntries.length > 0) {
+      matchedHistoryEntry = closedEntries[closedEntries.length - 1];
+      isHistoricalOwner = true;
+    }
+  }
+
+  let resolvedFranchiseeId =
+    cleanBillId ||
+    invId ||
+    (!skipCompanyFallback ? compId : '') ||
+    existingBillFranchiseeId ||
+    '';
+
+  if (!resolvedFranchiseeId && matchedFran) {
+    resolvedFranchiseeId = String(matchedFran.internalId || matchedFran.id || '');
+  }
+  if (!resolvedFranchiseeId) {
+    resolvedFranchiseeId = franchiseeName;
+  }
+
+  const ownerUserId =
+    matchedHistoryEntry?.userId && matchedHistoryEntry.userId !== 'unknown'
+      ? String(matchedHistoryEntry.userId)
+      : !isHistoricalOwner && matchedFran?.currentOwnerUserId
+        ? String(matchedFran.currentOwnerUserId)
+        : undefined;
+
+  return {
+    franchiseeId: String(resolvedFranchiseeId || franchiseeName || ''),
+    franchiseeName: String(franchiseeName || resolvedFranchiseeId || ''),
+    ...(ownerUserId ? { ownerUserId } : {}),
+    isHistoricalOwner,
+  };
+}

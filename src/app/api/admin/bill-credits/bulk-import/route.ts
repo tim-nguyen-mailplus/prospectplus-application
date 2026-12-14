@@ -14,6 +14,8 @@ import type {
 } from '@/lib/accounting-types';
 import { cleanInvoiceDocNumber } from '@/lib/credit-memo-import-utils';
 import { BillCreditImportGroup } from '@/lib/bill-credit-import-utils';
+import { resolveBillOwnershipAttribution } from '@/lib/invoice-visibility';
+import { loadFranchiseeOwnershipRecords } from '@/lib/invoice-visibility-server';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -336,6 +338,7 @@ export async function POST(req: NextRequest) {
     }
 
     const now = new Date().toISOString();
+    const franOwnership = await loadFranchiseeOwnershipRecords(db);
     let importedCount = 0;
     let billsMarkedCreditedCount = 0;
     let billsPartialCreditCount = 0;
@@ -402,7 +405,15 @@ export async function POST(req: NextRequest) {
             ? 'Full'
             : 'Partial';
 
-        const bcDoc: FranchiseeBillCredit = {
+        const bcAttr = resolveBillOwnershipAttribution({
+          franchisees: franOwnership,
+          billFranchiseeName: String(bData.franchiseeName || ''),
+          billFranchiseeId: String(bData.franchiseeId || ''),
+          invoiceOrBillDate: resolvedDate || bData.invoiceDate || bData.billDate,
+        });
+        const resolvedOwnerUserId = bData.ownerUserId || bcAttr.ownerUserId;
+
+        const bcDoc: FranchiseeBillCredit & { ownerUserId?: string } = {
           id: group.deterministicId,
           internalId: group.internalId,
           billCreditInternalId: group.billCreditInternalId,
@@ -419,8 +430,9 @@ export async function POST(req: NextRequest) {
           linkedCreditMemoNumber: group.linkedCreditMemoNumber,
           linkedCreditMemoDocId: linkedCm?.docId || null,
           linkedCreditMemoPath: linkedCm?.path || null,
-          franchiseeId: String(bData.franchiseeId || ''),
-          franchiseeName: String(bData.franchiseeName || ''),
+          franchiseeId: bcAttr.franchiseeId || String(bData.franchiseeId || ''),
+          franchiseeName: bcAttr.franchiseeName || String(bData.franchiseeName || ''),
+          ...(resolvedOwnerUserId ? { ownerUserId: String(resolvedOwnerUserId) } : {}),
           amountExGst: group.amountExGst,
           gstAmount: group.gstAmount,
           amountIncGst: group.amountIncGst,
@@ -480,8 +492,8 @@ export async function POST(req: NextRequest) {
             companyId: String(bData.linkedCompanyId || ''),
             customerId: String(bData.customerId || ''),
             customerName: String(bData.customerName || ''),
-            franchiseeId: String(bData.franchiseeId || ''),
-            franchiseeName: String(bData.franchiseeName || ''),
+            franchiseeId: bcAttr.franchiseeId || String(bData.franchiseeId || ''),
+            franchiseeName: bcAttr.franchiseeName || String(bData.franchiseeName || ''),
             amountExGst: group.amountExGst,
             gstAmount: group.gstAmount,
             amountIncGst: group.amountIncGst,

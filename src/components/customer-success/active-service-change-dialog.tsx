@@ -570,7 +570,19 @@ export function ActiveServiceChangeDialog({
                       type="button"
                       onClick={() => {
                         const phone = request.contactPhone!;
-                        initiateOutboundCall(phone, userProfile);
+                        const callerContactName = request.requestedBy || request.contactName;
+                        initiateOutboundCall(
+                          phone,
+                          userProfile,
+                          undefined,
+                          callerContactName
+                            ? {
+                                contactName: callerContactName,
+                                contactType: 'contact',
+                                description: request.companyName || 'Service Change Request',
+                              }
+                            : undefined
+                        );
                         const targetId = request.leadId || leadId;
                         if (targetId) {
                           logActivity(

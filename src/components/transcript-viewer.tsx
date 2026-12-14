@@ -15,6 +15,7 @@ import { useToast } from '@/hooks/use-toast';
 import { Badge } from './ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { getAllUsers } from '@/services/firebase';
+import { TelcodeAudioPlayer } from '@/components/telephony/telcode-audio-player';
 
 interface TranscriptViewerProps {
     transcript: Transcript;
@@ -195,6 +196,14 @@ export function TranscriptViewer({ transcript, leadId, leadName, onAnalysisCompl
     return (
         <div className="flex flex-col md:flex-row gap-4 h-[70vh]">
             <ScrollArea className="flex-1 md:w-1/2">
+                {(transcript.recordingUrl?.startsWith('/api/telcode/') || transcript.telcodeRecordingId) && (
+                    <div className="px-4 pt-3 pb-2 border-b bg-slate-50/60">
+                        <TelcodeAudioPlayer
+                            recordingUrl={transcript.recordingUrl}
+                            telcodeRecordingId={transcript.telcodeRecordingId}
+                        />
+                    </div>
+                )}
                 <div className="p-4 space-y-6">
                     {groupedUtterances.map((group, groupIndex) => (
                         <div key={groupIndex} className="flex items-start gap-3">

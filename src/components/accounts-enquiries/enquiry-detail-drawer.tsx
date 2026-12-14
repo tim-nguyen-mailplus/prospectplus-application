@@ -3417,8 +3417,14 @@ export function EnquiryDetailPanel({
                             onClick={async () => {
                               const mobile = franchiseeInfo.franchiseeMobile!;
                               const provider = resolveUserTelephonyProvider(userProfile);
-                              const providerLabel = provider === 'dialpad' ? 'Dialpad' : 'AirCall';
-                              initiateOutboundCall(mobile, userProfile);
+                              const providerLabel = provider === 'dialpad' ? 'Dialpad' : provider === 'telcode' ? 'Telcode' : 'AirCall';
+                              const franName = franchiseeInfo.franchiseeContact || franchiseeInfo.franchiseeName || enquiry.franchisee || 'Franchisee';
+                              initiateOutboundCall(mobile, userProfile, undefined, {
+                                contactName: franName,
+                                contactType: 'franchisee',
+                                description: 'Franchisee',
+                                ...(franchiseeInfo.franchiseeId ? { entityCollection: 'franchisees', entityId: String(franchiseeInfo.franchiseeId) } : {}),
+                              });
                               await callEndpoint(
                                 `/api/accounts-enquiries/${enquiry.id}/follow-up`,
                                 {

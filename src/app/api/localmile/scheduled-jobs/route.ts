@@ -31,23 +31,51 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, message: `Company ${companyId} does not exist in LocalMile application database` }, { status: 400 });
     }
 
-    const localMileApiKey = process.env.LOCALMILE_PLUS_API_KEY || process.env.PROSPECTPLUS_API_KEY || '454e75f843954875ccff72537d7702ba1ab6f65c';
+    const candidateApiKeys = Array.from(
+      new Set(
+        [
+          process.env.LOCALMILE_PLUS_API_KEY,
+          process.env.PROSPECTPLUS_API_KEY,
+          process.env.EXTERNAL_API_KEY,
+          '454e75f843954875ccff72537d7702ba1ab6f65c',
+        ].filter(Boolean) as string[]
+      )
+    );
+
+    const todayStr = new Date().toISOString().split('T')[0];
+    const requestedStartDate = typeof restPayload?.startDate === 'string' ? restPayload.startDate.split('T')[0] : '';
+    const effectiveStartDate =
+      requestedStartDate && /^\d{4}-\d{2}-\d{2}$/.test(requestedStartDate) && requestedStartDate >= todayStr
+        ? requestedStartDate
+        : todayStr;
 
     // Forward the request to the LocalMile Plus Backend with empty parent_id
-    const response = await fetch(`https://us-central1-localmile-plus.cloudfunctions.net/api/api/v1/companies/${companyId}/scheduled-jobs`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': localMileApiKey
-      },
-      body: JSON.stringify({
-        ...restPayload,
-        parentId: '',
-        parent_id: ''
-      })
-    });
+    let response: Response | null = null;
+    for (const apiKey of candidateApiKeys) {
+      response = await fetch(`https://us-central1-localmile-plus.cloudfunctions.net/api/api/v1/companies/${companyId}/scheduled-jobs`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': apiKey
+        },
+        body: JSON.stringify({
+          ...restPayload,
+          frequency,
+          startDate: effectiveStartDate,
+          parentId: '',
+          parent_id: ''
+        })
+      });
+      if (response.status !== 401 && response.status !== 403) {
+        break;
+      }
+    }
 
-    const data = await response.json();
+    if (!response) {
+      return NextResponse.json({ success: false, message: 'No response from LocalMile Plus API' }, { status: 502 });
+    }
+
+    const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
       console.error('LocalMile Plus API Error:', data);

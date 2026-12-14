@@ -4,6 +4,7 @@ import React, { useMemo, useState, useEffect } from 'react';
 import Link from 'next/link';
 import type { DateRange } from 'react-day-picker';
 import { getTelephonyProviderLabel } from '@/lib/telephony';
+import { TelcodeAudioPlayer } from '@/components/telephony/telcode-audio-player';
 
 function resolveActivityCallProvider(item: { telephonyProvider?: string; notes?: string }): 'telcode' | 'dialpad' | 'aircall' {
   if (item.telephonyProvider === 'telcode' || item.notes?.toLowerCase().includes('telcode')) return 'telcode';
@@ -51,11 +52,9 @@ import { cn, formatInTimezone, safeFormatDate } from '@/lib/utils';
 import { authFetch } from '@/lib/auth-fetch';
 import { useToast } from '@/hooks/use-toast';
 import type { Activity, EmailRecord, Lead, Note, Transcript } from '@/lib/types';
-import {
-  resolveActivityAttachments,
-  type CsRequestAttachmentSource,
-} from '@/lib/activity-attachments';
+import type { CsRequestAttachmentSource } from '@/lib/activity-attachments';
 import type { ReassignCallTarget } from '@/components/reassign-call-dialog';
+import { ActivityLogSection } from '@/components/activity-log-section';
 
 export type HistorySectionFilter = 'all' | 'notes' | 'calls' | 'activity' | 'emails' | 'bucket';
 
@@ -599,7 +598,6 @@ export function LeadHistoryTab({
   // Pagination for every History section
   const notesPagination = useSectionPagination(filteredNotes, appliedFilters);
   const callsPagination = useSectionPagination(combinedFilteredCalls, appliedFilters);
-  const activityPagination = useSectionPagination(filteredActivities, appliedFilters);
   const emailsPagination = useSectionPagination(filteredEmails, appliedFilters);
   const bucketPagination = useSectionPagination(filteredBucketHistory, appliedFilters);
 
@@ -1057,18 +1055,27 @@ export function LeadHistoryTab({
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
-                          {recordingAssetUrl && (
-                            <Button
-                              asChild
-                              variant="outline"
-                              size="sm"
-                              className="h-7 px-2.5 text-xs border-blue-200 text-blue-700 hover:bg-blue-50/50 hover:text-blue-800 font-semibold"
-                            >
-                              <a href={recordingAssetUrl} target="_blank" rel="noopener noreferrer">
-                                <ExternalLink className="mr-1.5 h-3 w-3" />
-                                Recording Link
-                              </a>
-                            </Button>
+                          {provider === 'telcode' &&
+                          (call.telcodeRecordingId || recordingAssetUrl?.startsWith('/api/telcode/')) ? (
+                            <TelcodeAudioPlayer
+                              recordingUrl={recordingAssetUrl}
+                              telcodeRecordingId={call.telcodeRecordingId}
+                              compact
+                            />
+                          ) : (
+                            recordingAssetUrl && (
+                              <Button
+                                asChild
+                                variant="outline"
+                                size="sm"
+                                className="h-7 px-2.5 text-xs border-blue-200 text-blue-700 hover:bg-blue-50/50 hover:text-blue-800 font-semibold"
+                              >
+                                <a href={recordingAssetUrl} target="_blank" rel="noopener noreferrer">
+                                  <ExternalLink className="mr-1.5 h-3 w-3" />
+                                  Recording Link
+                                </a>
+                              </Button>
+                            )
                           )}
                           {call.callId &&
                             (() => {
@@ -1153,219 +1160,19 @@ export function LeadHistoryTab({
 
       {/* Activity Log Section */}
       {(historyFilter === 'all' || historyFilter === 'activity') && (
-        <Card className="border-slate-200/80 shadow-xs bg-white">
-          <CardHeader className="pb-3 border-b border-slate-100 flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
-            <CardTitle className="flex items-center gap-2 text-base font-bold text-slate-900">
-              <ActivityIcon className="w-4 h-4 text-[#095c7b]" />
-              Activity Log
-              <Badge variant="secondary" className="ml-1 bg-slate-100 text-slate-700 font-bold text-xs px-2 py-0">
-                {isFilteringApplied && filteredActivities.length !== sortedActivities.length
-                  ? `${filteredActivities.length} of ${sortedActivities.length}`
-                  : filteredActivities.length}
-              </Badge>
-            </CardTitle>
-            <HistoryRowsPerPageSelector
-              totalItems={activityPagination.totalItems}
-              pageSize={activityPagination.pageSize}
-              onPageSizeChange={activityPagination.setPageSize}
-            />
-          </CardHeader>
-
-          <CardContent className="pt-4">
-            {activityPagination.pagedItems.length > 0 ? (
-              <div
-                className={cn(
-                  'divide-y divide-slate-100',
-                  activityPagination.pageSize === 0 && 'max-h-[560px] overflow-y-auto pr-1'
-                )}
-              >
-                {activityPagination.pagedItems.map((a) => {
-                  const isCall = a.type === 'Call' && a.callId;
-                  const actProvider = resolveActivityCallProvider(a);
-                  const actProviderLabel = getTelephonyProviderLabel(actProvider);
-                  const isDialpadAct = actProvider === 'dialpad';
-                  const isTelcodeAct = actProvider === 'telcode';
-                  const recordingAssetUrl =
-                    a.recordingAssetUrl ||
-                    a.recordingUrl ||
-                    (a as any).recording ||
-                    (actProvider === 'aircall' && a.callId
-                      ? `https://assets.aircall.io/calls/${a.callId}/recording/info`
-                      : undefined);
-                  const isInitiated =
-                    a.type === 'Call' &&
-                    !a.callId &&
-                    (a.notes?.includes('Initiated call') ||
-                      a.aircallStatus === 'initiated' ||
-                      a.telephonyStatus === 'initiated');
-
-                  const { label: catLabel, badgeClass, iconBgClass, Icon: CatIcon } = classifyActivity(a);
-                  const displayText = a.type === 'Call' ? cleanCallNotes(a.notes) : a.notes;
-                  const isLongText = (displayText || '').length > 180;
-                  const expandKey = `activity-${a.id}`;
-                  const isExpanded = Boolean(expandedIds[expandKey]);
-                  const activityAttachments = resolveActivityAttachments(
-                    a,
-                    csRequests,
-                    (lead as any)?.attachments
-                  );
-
-                  return (
-                    <div
-                      key={a.id}
-                      className="py-2.5 first:pt-0 last:pb-0 flex items-start gap-3 hover:bg-slate-50/70 rounded-lg px-2 -mx-2 transition-colors"
-                    >
-                      <div
-                        className={cn(
-                          'mt-0.5 w-6 h-6 rounded-full flex items-center justify-center shrink-0',
-                          iconBgClass
-                        )}
-                      >
-                        <CatIcon className="w-3.5 h-3.5" />
-                      </div>
-
-                      <div className="flex-1 min-w-0 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-1.5 sm:gap-4">
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <div className="text-xs text-slate-800 leading-relaxed">
-                            <p className={cn('font-medium', isLongText && !isExpanded && 'line-clamp-2')}>
-                              {displayText}
-                            </p>
-                            {isLongText && (
-                              <button
-                                type="button"
-                                onClick={() => toggleExpand(expandKey)}
-                                className="text-[11px] font-semibold text-[#095c7b] hover:underline mt-0.5 cursor-pointer"
-                              >
-                                {isExpanded ? 'Show less' : 'Show more'}
-                              </button>
-                            )}
-                            {activityAttachments.length > 0 && (
-                              <div className="flex flex-wrap gap-1.5 mt-1.5">
-                                {activityAttachments.map((att, idx) => (
-                                  <a
-                                    key={`${a.id}-att-${idx}`}
-                                    href={att.url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-sky-50 border border-sky-200 text-[#095c7b] hover:bg-sky-100/80 font-semibold text-[11px] transition-colors"
-                                    title={`Open ${att.name}`}
-                                  >
-                                    <FileText className="w-3 h-3 shrink-0" />
-                                    <span className="truncate max-w-[200px]">{att.name}</span>
-                                    <ExternalLink className="w-2.5 h-2.5 opacity-70 shrink-0" />
-                                  </a>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
-                            <Badge
-                              variant="outline"
-                              className={cn('text-[10px] px-1.5 py-0 font-semibold h-4', badgeClass)}
-                            >
-                              {catLabel}
-                            </Badge>
-                            {a.author && (
-                              <span className="inline-flex items-center gap-1 bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded font-medium">
-                                <User className="w-2.5 h-2.5 text-slate-500" />
-                                {a.author}
-                              </span>
-                            )}
-                            {isInitiated && (
-                              <>
-                                <span
-                                  className={`inline-flex items-center text-[10px] font-medium px-1.5 py-0.5 rounded border ${
-                                    isDialpadAct
-                                      ? 'bg-purple-50 text-purple-700 border-purple-200'
-                                      : 'bg-amber-50 text-amber-700 border-amber-200'
-                                  }`}
-                                  title={`Call initiated client-side; awaiting ${actProviderLabel} webhook completion to attach Call ID`}
-                                >
-                                  Initiated via {actProviderLabel} (Pending Sync)
-                                </span>
-                                {(isDialpadAct || isTelcodeAct) && (
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    className={`h-5 px-1.5 text-[10px] font-medium inline-flex items-center gap-1 ${
-                                      isTelcodeAct
-                                        ? 'text-blue-700 hover:text-blue-800 hover:bg-blue-100/60'
-                                        : 'text-purple-700 hover:text-purple-800 hover:bg-purple-100/60'
-                                    }`}
-                                    onClick={() =>
-                                      isTelcodeAct
-                                        ? handleSyncTelcodeCall(
-                                            a.id,
-                                            a.phoneNumber || lead.customerPhone || (lead as any).phone
-                                          )
-                                        : onSyncDialpadCall(
-                                            a.id,
-                                            a.phoneNumber || lead.customerPhone || (lead as any).phone
-                                          )
-                                    }
-                                    disabled={isTelcodeAct ? syncingTelcodeActivityId === a.id : syncingDialpadActivityId === a.id}
-                                    title={`Check ${actProviderLabel} for concluded call details and sync Call ID`}
-                                  >
-                                    {(isTelcodeAct ? syncingTelcodeActivityId === a.id : syncingDialpadActivityId === a.id) ? (
-                                      <Loader2 className="w-2.5 h-2.5 animate-spin" />
-                                    ) : (
-                                      <RefreshCw className="w-2.5 h-2.5" />
-                                    )}
-                                    Sync {actProviderLabel}
-                                  </Button>
-                                )}
-                              </>
-                            )}
-                            {isCall && (
-                              <>
-                                <span>
-                                  {actProviderLabel} ID:{' '}
-                                  <code className="bg-muted px-1 rounded font-mono text-[9px]">{a.callId}</code>
-                                </span>
-                                {a.duration && <span>• Duration: {a.duration}</span>}
-                                {recordingAssetUrl && (
-                                  <a
-                                    href={recordingAssetUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="text-blue-600 hover:underline inline-flex items-center gap-0.5 font-medium"
-                                  >
-                                    <ExternalLink className="w-2.5 h-2.5" />
-                                    Recording
-                                  </a>
-                                )}
-                              </>
-                            )}
-                          </div>
-                        </div>
-
-                        <span
-                          className="text-[11px] text-slate-500 shrink-0 tabular-nums whitespace-nowrap"
-                          title={formatFullTimestamp(a.date)}
-                        >
-                          {formatCompactTimestamp(a.date)}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <p className="text-sm text-muted-foreground text-center py-6">
-                {isFilteringApplied ? 'No activity matches the selected filters.' : 'No activity found.'}
-              </p>
-            )}
-
-            <HistoryPaginationFooter
-              page={activityPagination.page}
-              totalPages={activityPagination.totalPages}
-              pageSize={activityPagination.pageSize}
-              totalItems={activityPagination.totalItems}
-              onPageChange={activityPagination.setPage}
-            />
-          </CardContent>
-        </Card>
+        <ActivityLogSection
+          activities={filteredActivities}
+          totalUnfilteredCount={sortedActivities.length}
+          isFilteringApplied={isFilteringApplied}
+          attachments={(lead as any)?.attachments}
+          csRequests={csRequests}
+          fallbackPhone={lead.customerPhone || (lead as any).phone}
+          cleanCallNotes={cleanCallNotes}
+          syncingDialpadActivityId={syncingDialpadActivityId}
+          syncingTelcodeActivityId={syncingTelcodeActivityId}
+          onSyncDialpadCall={onSyncDialpadCall}
+          onSyncTelcodeCall={handleSyncTelcodeCall}
+        />
       )}
 
       {/* Emails Section */}

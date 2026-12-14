@@ -942,7 +942,18 @@ export function TopUsersClient() {
                               type="button"
                               onClick={() => {
                                 const phone = stat.phone!;
-                                initiateOutboundCall(phone, userProfile);
+                                initiateOutboundCall(
+                                  phone,
+                                  userProfile,
+                                  undefined,
+                                  stat.contactName
+                                    ? {
+                                        contactName: stat.contactName,
+                                        contactType: 'contact',
+                                        description: stat.name || 'Top Users Scan',
+                                      }
+                                    : undefined
+                                );
                                 const targetId = stat.companyId || stat.id;
                                 if (targetId) {
                                   logActivity(

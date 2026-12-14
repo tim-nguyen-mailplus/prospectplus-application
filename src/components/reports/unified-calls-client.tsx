@@ -879,6 +879,11 @@ export default function UnifiedCallsClient({
           description={pageDescription}
           actions={
             <div className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" size="sm" asChild className="bg-white/95">
+                <Link href="/reports/telcode-calls">
+                  Virtual Assistant / Telcode Report
+                </Link>
+              </Button>
               {reportData && (
                 <div className="flex items-center gap-1.5 mr-1">
                   {reportData.providerStatus.telcode && (

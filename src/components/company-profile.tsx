@@ -71,7 +71,7 @@ import { ActiveServiceChangeDialog } from '@/components/customer-success/active-
 import { getOnboardingRequestByLeadId } from '@/services/onboarding-service'
 import type { OnboardingRequest } from '@/lib/types'
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
-import type { Lead, LeadStatus, Note, Address, Invoice, VisitNote, DiscoveryData, UserProfile } from '@/lib/types'
+import type { Lead, LeadStatus, Note, Address, Invoice, VisitNote, DiscoveryData, UserProfile, Activity } from '@/lib/types'
 import { EmailVerificationBadge } from '@/components/ui/email-verification-badge'
 import { verifyEmailsClient } from '@/lib/verify-email-client'
 import { LocalMileStatusBadge } from './localmile-status-badge'
@@ -112,7 +112,7 @@ import { Switch } from '@/components/ui/switch'
 import { Checkbox } from '@/components/ui/checkbox'
 import { DiscoveryRadarChart } from './discovery-radar-chart'
 import { logActivity, updateLeadDetails, getAllUsers, getCompanyFromFirebase, deleteAdditionalAddress, getOperatorsForFranchisee, getAllFranchisees, isLostLeadStatus } from '@/services/firebase'
-import { initiateOutboundCall, resolveUserTelephonyProvider, buildInitiatedCallActivity } from '@/lib/telephony'
+import { initiateOutboundCall, resolveUserTelephonyProvider, buildInitiatedCallActivity, type OutboundCallTargetMetadata } from '@/lib/telephony'
 import { MobileCallQrButton } from '@/components/telephony/mobile-call-qr-button'
 import { formatInTimezone, parseDateString, safeFormatDate, getLeadDisplayDateValue, getLeadDisplayDateLabel, getInvoiceLineItems } from '@/lib/utils'
 import { filterInvoicesByOwnershipPeriod, isUnrestrictedInvoiceViewer } from '@/lib/invoice-visibility'
@@ -120,7 +120,7 @@ import { getMergedCancellationHierarchy, autoMapLostOutcome, getCancellationType
 import { extractCancellationAttachments, getScheduledCancellationFinishInfo, isScheduledCancellationActive } from '@/lib/scheduled-cancellation-helper'
 import { RetentionHistoryCard } from '@/components/customer-success/retention-history-card'
 import { ServiceChangeHistoryCard } from '@/components/customer-success/service-change-history-card'
-import { resolveActivityAttachments } from '@/lib/activity-attachments'
+import { ActivityLogSection } from '@/components/activity-log-section'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from './ui/dialog'
 import { Label } from './ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select'
@@ -2459,10 +2459,11 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
 
   const [dialerInsightsOpen, setDialerInsightsOpen] = useState(false);
   const [pendingDialData, setPendingDialData] = useState<DialerInsightsData | null>(null);
+  const [pendingCallTarget, setPendingCallTarget] = useState<OutboundCallTargetMetadata | undefined>(undefined);
 
-  const executeCall = (phoneNumber: string) => {
+  const executeCall = (phoneNumber: string, target?: OutboundCallTargetMetadata) => {
     if (!phoneNumber) return;
-    initiateOutboundCall(phoneNumber, userProfile);
+    initiateOutboundCall(phoneNumber, userProfile, undefined, target);
     logActivity(
       company.id,
       buildInitiatedCallActivity(phoneNumber, userProfile, {
@@ -2488,9 +2489,14 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
 
   const handleInitiateFranchiseeCall = (phoneNumber: string) => {
     if (!phoneNumber || phoneNumber === '-') return;
-    initiateOutboundCall(phoneNumber, userProfile);
     const franId = String(franchiseeDetails?.id || franchiseeDetails?.internalId || company.franchisee_id || '').trim();
     const franName = franchiseeDetails?.name || company.franchisee || 'Franchisee';
+    initiateOutboundCall(phoneNumber, userProfile, undefined, {
+      contactName: franName,
+      contactType: 'franchisee',
+      description: 'Franchisee',
+      ...(franId ? { entityCollection: 'franchisees', entityId: franId } : {}),
+    });
     logActivity(
       company.id,
       buildInitiatedCallActivity(phoneNumber, userProfile, {
@@ -2507,7 +2513,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
     );
   };
 
-  const handleInitiateCall = (phoneNumber: string) => {
+  const handleInitiateCall = (phoneNumber: string, target?: OutboundCallTargetMetadata) => {
     if (!phoneNumber) return;
 
     const opener = company.suggestedOpener || company.discoveryData?.suggestedOpener || (company as any)['Suggessted Opener'] || (company as any)['Suggested Opener'];
@@ -2521,8 +2527,9 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
     );
 
     if (!hasInsights) {
-      executeCall(phoneNumber);
+      executeCall(phoneNumber, target);
     } else {
+      setPendingCallTarget(target);
       setPendingDialData({
         leadId: company.id,
         companyName: company.companyName,
@@ -3762,7 +3769,18 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                                 variant="ghost"
                                 size="icon"
                                 className="h-6 w-6 ml-1 text-muted-foreground hover:text-foreground"
-                                onClick={() => handleInitiateCall(contact.phone)}
+                                onClick={() =>
+                                  handleInitiateCall(
+                                    contact.phone,
+                                    contact.name
+                                      ? {
+                                          contactName: contact.name,
+                                          contactType: 'contact',
+                                          description: company.companyName,
+                                        }
+                                      : undefined
+                                  )
+                                }
                                 title="Call"
                               >
                                 <PhoneCall className="h-3 w-3" />
@@ -3794,7 +3812,18 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                               variant="ghost"
                               size="icon"
                               className="h-6 w-6 ml-1 text-muted-foreground hover:text-foreground"
-                              onClick={() => handleInitiateCall((contact as any).mobile)}
+                              onClick={() =>
+                                handleInitiateCall(
+                                  (contact as any).mobile,
+                                  contact.name
+                                    ? {
+                                        contactName: contact.name,
+                                        contactType: 'contact',
+                                        description: company.companyName,
+                                      }
+                                    : undefined
+                                )
+                              }
                               title="Call"
                             >
                               <PhoneCall className="h-3 w-3" />
@@ -5075,44 +5104,15 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                     ))}
                     {sortedCalls.length === 0 && <p className="text-sm text-muted-foreground text-center py-4">No calls found.</p>}
                   </TabsContent>
-                  <TabsContent value="activity" className="space-y-2 pt-4">
-                    {sortedActivities.map(a => {
-                      const activityAttachments = resolveActivityAttachments(
-                        a,
-                        csRequests,
-                        (company as any)?.attachments
-                      );
-                      return (
-                        <div key={a.id} className="text-xs flex justify-between border-b pb-2 last:border-b-0 gap-4">
-                          <div className="flex flex-col gap-1">
-                            <span className="font-medium text-foreground whitespace-pre-line">{a.notes}</span>
-                            {activityAttachments.length > 0 && (
-                              <div className="flex flex-wrap gap-1.5 mt-0.5">
-                                {activityAttachments.map((att, idx) => (
-                                  <a
-                                    key={`${a.id}-att-${idx}`}
-                                    href={att.url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-sky-50 border border-sky-200 text-[#095c7b] hover:bg-sky-100/80 font-semibold text-[11px] transition-colors"
-                                    title={`Open ${att.name}`}
-                                  >
-                                    <FileText className="w-3 h-3 shrink-0" />
-                                    <span className="truncate max-w-[200px]">{att.name}</span>
-                                    <ExternalLink className="w-2.5 h-2.5 opacity-70 shrink-0" />
-                                  </a>
-                                ))}
-                              </div>
-                            )}
-                            {a.author && (
-                              <span className="text-[11px] text-muted-foreground">Performed by: {a.author}</span>
-                            )}
-                          </div>
-                          <span className="text-muted-foreground shrink-0">{safeFormatDate(a.date, 'PPpp')}</span>
-                        </div>
-                      );
-                    })}
-                    {sortedActivities.length === 0 && <p className="text-sm text-muted-foreground text-center py-4">No activity found.</p>}
+                  <TabsContent value="activity" className="pt-4">
+                    <ActivityLogSection
+                      activities={sortedActivities}
+                      withCard={false}
+                      showInlineSearch
+                      attachments={(company as any)?.attachments}
+                      csRequests={csRequests}
+                      fallbackPhone={company.customerPhone || (company as any).phone}
+                    />
                   </TabsContent>
                   <TabsContent value="emails" className="space-y-4 pt-4">
                     {sortedEmails.map(email => {
@@ -5545,7 +5545,8 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
         data={pendingDialData}
         onConfirmDial={() => {
           if (pendingDialData) {
-            executeCall(pendingDialData.phoneNumber || '');
+            executeCall(pendingDialData.phoneNumber || '', pendingCallTarget);
+            setPendingCallTarget(undefined);
           }
         }}
       />

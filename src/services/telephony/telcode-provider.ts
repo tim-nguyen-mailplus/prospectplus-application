@@ -1,3 +1,6 @@
+import { adminApp } from '@/lib/firebase-admin';
+import { getFirestore } from 'firebase-admin/firestore';
+
 /**
  * Telcode (CallPlatform) API Client and Provider Adapter
  * Base URL: https://api.callplatform.com.au/v1
@@ -87,6 +90,13 @@ export function getTelcodeApiKey(): string | null {
   return key || null;
 }
 
+export function getTelcodeAccountId(): number | null {
+  const raw = (process.env.TELCODE_ACCOUNT_ID || '').trim().replace(/^["']|["']$/g, '');
+  if (!raw) return null;
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
 export function getTelcodeAuthHeaders(apiKeyOverride?: string): Record<string, string> | null {
   const key = apiKeyOverride?.trim() || getTelcodeApiKey();
   if (!key) return null;
@@ -155,6 +165,183 @@ function normalizeTelcodeDialNumber(raw: string): string {
     return `+${cleaned}`;
   }
   return cleaned;
+}
+
+export type TelcodeAddressBookContactType = 'contact' | 'operator' | 'franchisee';
+
+/**
+ * Creates an entry in the Telcode / Pulse address book (POST /v1/address-book).
+ */
+export async function createTelcodeAddressBookContact(params: {
+  name: string;
+  target: string;
+  description?: string;
+  accountId?: number;
+  idempotencyKey?: string;
+}): Promise<{
+  success: boolean;
+  id?: number | string;
+  name?: string;
+  accountId?: number;
+  createdAt?: string;
+  error?: string;
+  raw?: any;
+}> {
+  const headers = getTelcodeAuthHeaders();
+  if (!headers) {
+    return { success: false, error: 'Telcode API key is not configured.' };
+  }
+
+  const accountId = params.accountId ?? getTelcodeAccountId();
+  if (!accountId) {
+    return { success: false, error: 'TELCODE_ACCOUNT_ID is not configured.' };
+  }
+
+  const normalizedTarget = normalizeTelcodeDialNumber(params.target);
+  const name = params.name.trim();
+  if (!normalizedTarget || !name) {
+    return { success: false, error: 'Contact name and destination target are required.' };
+  }
+
+  const baseUrl = getTelcodeBaseUrl();
+  const idempotencyKey = params.idempotencyKey || crypto.randomUUID();
+  const requestBody = {
+    account_id: accountId,
+    name,
+    destinations: [
+      {
+        target: normalizedTarget,
+        description: (params.description || '').trim(),
+      },
+    ],
+  };
+
+  try {
+    const res = await fetch(`${baseUrl}/address-book`, {
+      method: 'POST',
+      headers: {
+        ...headers,
+        'Idempotency-Key': idempotencyKey,
+      },
+      body: JSON.stringify(requestBody),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        success: false,
+        error: data?.message || data?.error || `Telcode address-book create failed (${res.status})`,
+        raw: data,
+      };
+    }
+
+    const entry = data?.data || data;
+    return {
+      success: true,
+      id: entry?.id,
+      name: entry?.name || name,
+      accountId: entry?.account_id ?? accountId,
+      createdAt: entry?.created_at,
+      raw: data,
+    };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Error creating Telcode address book contact' };
+  }
+}
+
+/**
+ * Ensures a contact, operator, or franchisee exists in the Telcode address book.
+ * Checks Firestore `telcode_address_book` first so existing entries are never recreated.
+ */
+export async function ensureTelcodeAddressBookEntry(params: {
+  phoneNumber: string;
+  contactName: string;
+  contactType: TelcodeAddressBookContactType;
+  description?: string;
+  entityCollection?: string;
+  entityId?: string;
+}): Promise<{
+  success: boolean;
+  created: boolean;
+  telcodeId?: number | string;
+  error?: string;
+}> {
+  const normalizedPhone = normalizeTelcodeDialNumber(params.phoneNumber);
+  const contactName = params.contactName.trim();
+  if (!normalizedPhone || !contactName) {
+    return { success: false, created: false, error: 'Missing phoneNumber or contactName' };
+  }
+
+  const db = getFirestore(adminApp);
+  const docRef = db.collection('telcode_address_book').doc(normalizedPhone);
+
+  try {
+    const existing = await docRef.get();
+    if (existing.exists) {
+      const data = existing.data();
+      if (data?.telcodeId !== undefined && data?.telcodeId !== null) {
+        return {
+          success: true,
+          created: false,
+          telcodeId: data.telcodeId,
+        };
+      }
+    }
+  } catch (err) {
+    console.warn('[Telcode Provider] Failed to check telcode_address_book cache:', err);
+  }
+
+  const description = params.description?.trim() || params.contactType;
+  const created = await createTelcodeAddressBookContact({
+    name: contactName,
+    target: normalizedPhone,
+    description,
+  });
+
+  if (!created.success || created.id === undefined || created.id === null) {
+    return {
+      success: false,
+      created: false,
+      error: created.error || 'Failed to create Telcode address book entry',
+    };
+  }
+
+  const nowIso = new Date().toISOString();
+  try {
+    await docRef.set(
+      {
+        telcodeId: created.id,
+        name: created.name || contactName,
+        accountId: created.accountId ?? getTelcodeAccountId(),
+        contactType: params.contactType,
+        phoneNumber: normalizedPhone,
+        description,
+        createdAt: created.createdAt || nowIso,
+        updatedAt: nowIso,
+        ...(params.entityCollection ? { entityCollection: params.entityCollection } : {}),
+        ...(params.entityId ? { entityId: params.entityId } : {}),
+      },
+      { merge: true }
+    );
+  } catch (err) {
+    console.warn('[Telcode Provider] Failed to store telcode_address_book record in Firestore:', err);
+  }
+
+  if (params.entityCollection && params.entityId) {
+    try {
+      await db.collection(params.entityCollection).doc(params.entityId).set(
+        { telcodeAddressBookId: created.id },
+        { merge: true }
+      );
+    } catch (err) {
+      console.warn('[Telcode Provider] Failed to update entity telcodeAddressBookId:', err);
+    }
+  }
+
+  return {
+    success: true,
+    created: true,
+    telcodeId: created.id,
+  };
 }
 
 /**
@@ -491,6 +678,7 @@ export async function fetchTelcodeTranscript(
   summary?: string;
   recordingUrl?: string;
   recordingId?: string | number;
+  analysis?: TelcodeRecordingAnalysis['analysis'];
 }> {
   const headers = getTelcodeAuthHeaders(apiKeyOverride);
   if (!headers || !callId) {
@@ -505,9 +693,21 @@ export async function fetchTelcodeTranscript(
 
     const payload = resolved.payload;
     const recordingId = resolved.resolvedRecordingId;
+    let analysis: TelcodeRecordingAnalysis['analysis'] | undefined = payload.analysis || undefined;
+    if (!analysis && recordingId) {
+      const analysisResp = await fetchTelcodeRecordingAnalysis(recordingId, apiKeyOverride, baseUrlOverride);
+      if (analysisResp?.analysed && analysisResp.analysis) {
+        analysis = analysisResp.analysis;
+      }
+    }
     const rawTranscript = payload.transcript || payload.transcription || payload.utterances || payload.lines;
-    const summary = typeof payload.summary === 'string' && payload.summary.trim() ? payload.summary.trim() : undefined;
-    const recordingUrl = payload.recording_url || payload.recordingUrl || undefined;
+    const summary =
+      (typeof payload.summary === 'string' && payload.summary.trim() ? payload.summary.trim() : undefined) ||
+      (typeof analysis?.summary === 'string' && analysis.summary.trim() ? analysis.summary.trim() : undefined);
+    const recordingUrl =
+      payload.recording_url ||
+      payload.recordingUrl ||
+      (recordingId ? getTelcodeAudioProxyUrl(recordingId) : undefined);
 
     if (Array.isArray(rawTranscript) && rawTranscript.length > 0) {
       const utterances = rawTranscript.map((item: any) => ({
@@ -516,7 +716,7 @@ export async function fetchTelcodeTranscript(
         ...(typeof item.start_time === 'number' ? { startTime: item.start_time } : {}),
         ...(typeof item.end_time === 'number' ? { endTime: item.end_time } : {}),
       })).filter((u) => u.text.trim().length > 0);
-      return { transcriptFound: utterances.length > 0, utterances, summary, recordingUrl, recordingId };
+      return { transcriptFound: utterances.length > 0, utterances, summary, recordingUrl, recordingId, analysis };
     }
 
     if (typeof rawTranscript === 'string' && rawTranscript.trim().length > 0) {
@@ -528,13 +728,44 @@ export async function fetchTelcodeTranscript(
         summary,
         recordingUrl,
         recordingId,
+        analysis,
       };
     }
 
-    return { transcriptFound: false, utterances: [], summary, recordingUrl, recordingId };
+    return { transcriptFound: false, utterances: [], summary, recordingUrl, recordingId, analysis };
   } catch (err) {
     console.error('[Telcode Provider] fetchTelcodeTranscript error:', err);
     return { transcriptFound: false, utterances: [] };
+  }
+}
+
+export function getTelcodeAudioProxyUrl(recordingId: string | number): string {
+  return `/api/telcode/recordings/${encodeURIComponent(String(recordingId))}/audio`;
+}
+
+/**
+ * Fetches a fresh short-lived S3 presigned audio download URL via /media/recordings/{id}/download.
+ */
+export async function fetchTelcodeRecordingDownloadUrl(
+  recordingId: string | number,
+  apiKeyOverride?: string,
+  baseUrlOverride?: string
+): Promise<string | null> {
+  const headers = getTelcodeAuthHeaders(apiKeyOverride);
+  if (!headers || !recordingId) return null;
+  const baseUrl = getTelcodeBaseUrl(baseUrlOverride);
+  try {
+    const res = await fetch(
+      `${baseUrl}/media/recordings/${encodeURIComponent(String(recordingId))}/download`,
+      { headers, cache: 'no-store' }
+    );
+    if (!res.ok) return null;
+    const json = await res.json().catch(() => null);
+    const url = json?.data?.url || json?.url || null;
+    return typeof url === 'string' && url.trim() ? url.trim() : null;
+  } catch (err) {
+    console.error('[Telcode Provider] fetchTelcodeRecordingDownloadUrl error:', err);
+    return null;
   }
 }
 

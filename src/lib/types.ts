@@ -125,6 +125,9 @@ export interface Activity {
   recordingUrl?: string;
   recordingAssetUrl?: string;
   recording?: string;
+  telcodeRecordingId?: string | number;
+  telcodeAnalysis?: Record<string, any>;
+  transcriptSummary?: string;
   disposition?: string;
   durationSeconds?: number;
   durationLabel?: string;
@@ -146,27 +149,27 @@ export interface Activity {
 }
 
 export interface Note {
-    id: string;
-    date: string;
-    author: string;
-    content: string;
-    syncedWithNetSuite?: boolean;
+  id: string;
+  date: string;
+  author: string;
+  content: string;
+  syncedWithNetSuite?: boolean;
 }
 
 export interface Task {
-    id: string;
-    title: string;
-    dueDate: string;
-    isCompleted: boolean;
-    createdAt: string;
-    completedAt?: string;
-    author: string;
-    dialerAssigned?: string;
-    outlookEventId?: string;
-    durationMinutes?: number;
-    snoozedUntil?: string;
-    snoozedAt?: string;
-    snoozedBy?: string;
+  id: string;
+  title: string;
+  dueDate: string;
+  isCompleted: boolean;
+  createdAt: string;
+  completedAt?: string;
+  author: string;
+  dialerAssigned?: string;
+  outlookEventId?: string;
+  durationMinutes?: number;
+  snoozedUntil?: string;
+  snoozedAt?: string;
+  snoozedBy?: string;
 }
 
 export type AppointmentStatus = 'Completed' | 'Cancelled' | 'No Show' | 'Rescheduled' | 'Pending';
@@ -212,15 +215,16 @@ export interface TranscriptAnalysis {
   keyTopics: string[];
 }
 export interface Transcript {
-    id: string;
-    date: string;
-    author: string;
-    content: string; // This will now be a JSON string of utterances
-    callId: string;
-    analysis?: TranscriptAnalysis;
-    phoneNumber?: string;
-    recordingUrl?: string;
-    telephonyProvider?: string;
+  id: string;
+  date: string;
+  author: string;
+  content: string; // This will now be a JSON string of utterances
+  callId: string;
+  analysis?: TranscriptAnalysis;
+  phoneNumber?: string;
+  recordingUrl?: string;
+  telephonyProvider?: string;
+  telcodeRecordingId?: string | number;
 }
 
 export type EmailVerificationStatus = 'deliverable' | 'risky' | 'undeliverable' | 'unknown';
@@ -465,180 +469,180 @@ export interface BranchLocation {
 }
 
 export interface InvoiceItem {
-    service: string;
-    rate: number;
-    qty: number;
-    totalAmount: number;
-    itemDetails?: string;
-    itemName?: string;
-    item?: string;
-    itemRate?: number;
-    quantity?: number;
-    amount?: number;
-    gstApplicable?: string;
+  service: string;
+  rate: number;
+  qty: number;
+  totalAmount: number;
+  itemDetails?: string;
+  itemName?: string;
+  item?: string;
+  itemRate?: number;
+  quantity?: number;
+  amount?: number;
+  gstApplicable?: string;
 }
 
 export interface InvoiceBillingAddress {
-    companyName?: string;
-    name?: string;
-    poBox?: string;
-    street?: string;
-    street1?: string;
-    street2?: string;
-    city?: string;
-    suburb?: string;
-    state?: string;
-    postcode?: string;
-    postalCode?: string;
-    abn?: string;
+  companyName?: string;
+  name?: string;
+  poBox?: string;
+  street?: string;
+  street1?: string;
+  street2?: string;
+  city?: string;
+  suburb?: string;
+  state?: string;
+  postcode?: string;
+  postalCode?: string;
+  abn?: string;
 }
 
 export interface Invoice {
-    id?: string;
-    documentId?: string;
-    invoiceDocumentID?: string;
-    invoiceInternalID?: string;
-    invoiceDate?: string;
-    dueDate?: string;
-    paidDate?: string | null;
-    rawPaidDate?: string | null;
-    isPaid?: boolean;
-    terms?: string;
-    customerInvoiceTerms?: string;
-    maapBankAcctNo?: string;
-    periodStartDate?: string;
-    periodEndDate?: string;
-    invoiceTotal: number | string;
-    invoiceType: string;
-    invoiceURL?: string;
-    invoiceStatus?: string;
-    status?: string;
-    syncedWithNetSuite?: boolean;
-    customerPO?: string;
-    poNumber?: string;
-    items?: InvoiceItem[];
-    billingAddress?: InvoiceBillingAddress;
-    companyAddress?: InvoiceBillingAddress | any;
-    abn?: string;
-    companyAbn?: string;
-    companyName?: string;
-    customerName?: string;
-    customerId?: string;
-    franchiseeId?: string;
-    franchiseeName?: string;
-    location?: string;
-    department?: string;
-    linkedBillId?: string;
-    linkedBillNumber?: string;
-    linkedBillSubtotalExGst?: number;
-    linkedBillGstTotal?: number;
-    linkedBillTotalIncGst?: number;
-    linkedBillStatus?: string;
-    franchisorRetainedExGst?: number;
-    franchisorEffectiveMarginPercent?: number;
-    paidAt?: string | null;
-    paymentReference?: string | null;
-    createdByUser?: {
-        uid?: string | null;
-        name?: string;
-        role?: string;
-    };
-    createdAt?: string;
-    updatedAt?: string;
+  id?: string;
+  documentId?: string;
+  invoiceDocumentID?: string;
+  invoiceInternalID?: string;
+  invoiceDate?: string;
+  dueDate?: string;
+  paidDate?: string | null;
+  rawPaidDate?: string | null;
+  isPaid?: boolean;
+  terms?: string;
+  customerInvoiceTerms?: string;
+  maapBankAcctNo?: string;
+  periodStartDate?: string;
+  periodEndDate?: string;
+  invoiceTotal: number | string;
+  invoiceType: string;
+  invoiceURL?: string;
+  invoiceStatus?: string;
+  status?: string;
+  syncedWithNetSuite?: boolean;
+  customerPO?: string;
+  poNumber?: string;
+  items?: InvoiceItem[];
+  billingAddress?: InvoiceBillingAddress;
+  companyAddress?: InvoiceBillingAddress | any;
+  abn?: string;
+  companyAbn?: string;
+  companyName?: string;
+  customerName?: string;
+  customerId?: string;
+  franchiseeId?: string;
+  franchiseeName?: string;
+  location?: string;
+  department?: string;
+  linkedBillId?: string;
+  linkedBillNumber?: string;
+  linkedBillSubtotalExGst?: number;
+  linkedBillGstTotal?: number;
+  linkedBillTotalIncGst?: number;
+  linkedBillStatus?: string;
+  franchisorRetainedExGst?: number;
+  franchisorEffectiveMarginPercent?: number;
+  paidAt?: string | null;
+  paymentReference?: string | null;
+  createdByUser?: {
+    uid?: string | null;
+    name?: string;
+    role?: string;
+  };
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface InvoiceTemplateLine {
-    id: string;
-    itemId: string;
-    itemName: string;
-    itemCode?: string;
-    displayName?: string;
-    itemType: 'service' | 'extra';
-    isFixedRate: boolean;
-    frequency: string;
-    rateType?: 'per_service' | 'monthly';
-    qty: number;
-    rate: number;
-    amount: number;
-    itemDetails: string;
-    isAutoCalculated: boolean;
-    gstApplicable?: 'Yes' | 'No' | boolean;
+  id: string;
+  itemId: string;
+  itemName: string;
+  itemCode?: string;
+  displayName?: string;
+  itemType: 'service' | 'extra';
+  isFixedRate: boolean;
+  frequency: string;
+  rateType?: 'per_service' | 'monthly';
+  qty: number;
+  rate: number;
+  amount: number;
+  itemDetails: string;
+  isAutoCalculated: boolean;
+  gstApplicable?: 'Yes' | 'No' | boolean;
 }
 
 export interface CustomerInvoiceTemplate {
-    id: string; // Always 'default'
-    companyId: string;
-    customerId?: string;
-    companyName: string;
-    invoiceType?: string;
-    location?: string;
-    department?: string;
-    includeAdminFee: boolean;
-    adminFeeQty: number;
-    adminFeeRate: number;
-    includeFuelSurcharge?: boolean;
-    fuelSurchargePercent?: number;
-    lines: InvoiceTemplateLine[];
-    billingAddressOverride?: {
-        companyName?: string;
-        poBox?: string;
-        street1?: string;
-        street2?: string;
-        suburb?: string;
-        state?: string;
-        postcode?: string;
-        abn?: string;
-    };
-    createdAt: string;
-    updatedAt: string;
-    updatedBy?: {
-        uid?: string;
-        name?: string;
-        email?: string;
-        role?: string;
-    };
+  id: string; // Always 'default'
+  companyId: string;
+  customerId?: string;
+  companyName: string;
+  invoiceType?: string;
+  location?: string;
+  department?: string;
+  includeAdminFee: boolean;
+  adminFeeQty: number;
+  adminFeeRate: number;
+  includeFuelSurcharge?: boolean;
+  fuelSurchargePercent?: number;
+  lines: InvoiceTemplateLine[];
+  billingAddressOverride?: {
+    companyName?: string;
+    poBox?: string;
+    street1?: string;
+    street2?: string;
+    suburb?: string;
+    state?: string;
+    postcode?: string;
+    abn?: string;
+  };
+  createdAt: string;
+  updatedAt: string;
+  updatedBy?: {
+    uid?: string;
+    name?: string;
+    email?: string;
+    role?: string;
+  };
 }
 
 export interface ServiceSelection {
-    id?: string;
-    name: string;
-    frequency: ('Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri')[] | 'Adhoc' | string;
-    rate?: number;
-    /** Billing basis: 'per_service' (default, multiplied by billable days) or 'monthly' (flat monthly rate, qty = 1). */
-    rateType?: 'per_service' | 'monthly';
-    quantity?: number;
-    trialStartDate?: string;
-    trialEndDate?: string;
-    startDate?: string;
-    endDate?: string;
-    description?: string;
-    details?: string;
+  id?: string;
+  name: string;
+  frequency: ('Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri')[] | 'Adhoc' | string;
+  rate?: number;
+  /** Billing basis: 'per_service' (default, multiplied by billable days) or 'monthly' (flat monthly rate, qty = 1). */
+  rateType?: 'per_service' | 'monthly';
+  quantity?: number;
+  trialStartDate?: string;
+  trialEndDate?: string;
+  startDate?: string;
+  endDate?: string;
+  description?: string;
+  details?: string;
 }
 
 export interface ScfRecord {
-    id: string;
-    leadId: string;
-    contactId: string;
-    services: ServiceSelection[];
-    products?: any[];
-    startDate: string;
-    status: 'Pending' | 'Accepted' | 'Cancelled' | 'Signed' | 'Quote Accepted';
-    createdAt: string;
-    updatedAt?: string;
-    createdBy?: string;
-    createdByName?: string;
-    createdByEmail?: string;
-    createdByUid?: string;
-    acceptedAt?: string;
-    signedAt?: string;
-    url: string;
-    uploadedPdfUrl?: string;
-    uploadedPdfName?: string;
-    uploadedPdfAt?: string;
-    uploadedPdfBy?: string;
-    bankLocationId?: string;
-    bankLocationName?: string;
-    accountType?: 'BAU' | 'J2' | 'Corporate / Multisite' | 'Corporate' | 'Multisite' | 'Standard' | string;
+  id: string;
+  leadId: string;
+  contactId: string;
+  services: ServiceSelection[];
+  products?: any[];
+  startDate: string;
+  status: 'Pending' | 'Accepted' | 'Cancelled' | 'Signed' | 'Quote Accepted';
+  createdAt: string;
+  updatedAt?: string;
+  createdBy?: string;
+  createdByName?: string;
+  createdByEmail?: string;
+  createdByUid?: string;
+  acceptedAt?: string;
+  signedAt?: string;
+  url: string;
+  uploadedPdfUrl?: string;
+  uploadedPdfName?: string;
+  uploadedPdfAt?: string;
+  uploadedPdfBy?: string;
+  bankLocationId?: string;
+  bankLocationName?: string;
+  accountType?: 'BAU' | 'J2' | 'Corporate / Multisite' | 'Corporate' | 'Multisite' | 'Standard' | string;
 }
 
 export interface VisitNoteAnalysis {
@@ -1520,7 +1524,7 @@ export interface KeyFactSheetData {
   sentAt?: string;
   sentByUid?: string;
   sentByName?: string;
-  
+
   // Information Memorandum (IM) Specific Fields (From Official IM Template)
   dateBusinessStarted?: string;
   numberOfOwners?: number | string;
@@ -1679,7 +1683,7 @@ export interface EOIData {
   signerEmail?: string;
   signatureDataUrl?: string;
   documents?: ProspectDocument[];
-  
+
   // Section 1: Entity Structure & Company Details
   entityStructure?: 'SOLE TRADER' | 'PARTNERSHIP' | 'PTY LTD COMPANY' | 'LTD COMPANY';
   companyName?: string;
@@ -1993,22 +1997,22 @@ export interface FranchiseProspect {
   employment?: string;
   message?: string;
   status:
-    | 'New'
-    | 'Deed Signed'
-    | 'IM Sent'
-    | 'Contacted'
-    | 'Under Review'
-    | 'EOI Signed'
-    | 'Deposit Paid'
-    | 'NAB Pending'
-    | 'NAB Confirmed'
-    | 'Legal Instructions Sent'
-    | 'Disclosure 14-Day Lock'
-    | 'FA Executed'
-    | 'Training Scheduled'
-    | 'Converted'
-    | 'Rejected'
-    | 'Archived';
+  | 'New'
+  | 'Deed Signed'
+  | 'IM Sent'
+  | 'Contacted'
+  | 'Under Review'
+  | 'EOI Signed'
+  | 'Deposit Paid'
+  | 'NAB Pending'
+  | 'NAB Confirmed'
+  | 'Legal Instructions Sent'
+  | 'Disclosure 14-Day Lock'
+  | 'FA Executed'
+  | 'Training Scheduled'
+  | 'Converted'
+  | 'Rejected'
+  | 'Archived';
   brochureSent?: boolean;
   brochureSentAt?: string;
   emailLogs?: ProspectEmailLog[];
@@ -2056,7 +2060,7 @@ export interface BrandProfile {
   id: string;
   updatedAt: string; // ISO Timestamp
   updatedBy: string; // User UID
-  
+
   // 1. Initial Wizard Core Strategy Inputs
   strategy: {
     positioning: string;      // Core value proposition mapping
@@ -2069,13 +2073,13 @@ export interface BrandProfile {
       valueProposition: string;
     }>;
   };
-  
+
   // 2. Voice Guidelines & Style Examples
   voice: {
     toneKeywords: string[];         // e.g., ["Professional", "Urgent"]
     soundsLikeUsExamples: string[]; // "This sounds like us" example snippets
   };
-  
+
   // 3. Centralized Corporate Design Tokens
   designTokens: {
     primaryColor: string; // Hex string mapping ProspectPlus (#095c7b)
@@ -2083,7 +2087,7 @@ export interface BrandProfile {
     fontFamily: string;   // Typography rule mapping "Inter, sans-serif"
     logoUrl?: string;     // URL for the company logo asset
   };
-  
+
   // 4. "Marketing Brain" Continuous Learning Layer
   marketingBrainContext: {
     topPerformingKeywords: string[];
@@ -2105,7 +2109,7 @@ export type RetentionStrategy = typeof RETENTION_STRATEGIES[number];
 
 export function normalizeRetentionStrategy(strategy?: string): string {
   if (!strategy) return 'Keep Existing Services & Pricing';
-  
+
   switch (strategy) {
     case 'Keep Existing':
     case 'Keep Existing Services & Pricing':
@@ -2204,17 +2208,17 @@ export interface CSRequest {
   multiCustomerRole?: 'parent' | 'child' | 'multisite';
   parentCompanyId?: string;
   parentCompanyName?: string;
-  
+
   // Contact details
   contactName?: string;
   contactEmail?: string;
   contactPhone?: string;
-  
+
   // Service change details
   serviceChangeCategories?: ServiceChangeCategory[];
   requestedServices?: ServiceSelection[];
   effectiveDate?: string;
-  
+
   // Cancellation details
   cancellationType?: string;
   cancellationTheme?: string;
@@ -2226,7 +2230,7 @@ export interface CSRequest {
   trueServiceCancellationDate?: string;
   savedDate?: string;
   saveStrategy?: string;
-  
+
   // Commission processing flags
   processCommission?: boolean;
   isEligibleForCommission?: boolean;
@@ -2240,7 +2244,7 @@ export interface CSRequest {
   previousMRR?: number;
   newMRR?: number;
   mrrDelta?: number;
-  
+
   // Request metadata
   attachments?: Array<{
     name: string;

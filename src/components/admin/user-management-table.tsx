@@ -112,6 +112,7 @@ export function UserManagementTable({
   const [newLastName, setNewLastName] = useState('');
   const [newLoginEmail, setNewLoginEmail] = useState('');
   const [newHistoricalFranchiseeIds, setNewHistoricalFranchiseeIds] = useState<string[]>([]);
+  const [newLegacyFranchiseeIdInput, setNewLegacyFranchiseeIdInput] = useState('');
   const [newAssignedRoles, setNewAssignedRoles] = useState<UserRole[]>([]);
   const [newDefaultRole, setNewDefaultRole] = useState<UserRole | ''>('');
   const [newLinkedSalesRep, setNewLinkedSalesRep] = useState('');
@@ -460,6 +461,7 @@ export function UserManagementTable({
           ? (userToEdit as any).historicalFranchiseeIds.map(String)
           : []
       );
+      setNewLegacyFranchiseeIdInput('');
       setNewPersonalEmail(userToEdit.personalEmail || '');
       setNewAbn(userToEdit.abn || '');
       setNewStreet(userToEdit.addressDetails?.street || '');
@@ -3563,6 +3565,31 @@ export function UserManagementTable({
                     emptyMessage="No matching franchisees"
                     sortAlphabetically={true}
                   />
+                  <div className="flex items-center gap-2">
+                    <Input
+                      value={newLegacyFranchiseeIdInput}
+                      onChange={(e) => setNewLegacyFranchiseeIdInput(e.target.value)}
+                      placeholder="Add deleted NetSuite Franchisee ID (e.g. 1818654)"
+                      className="h-8 text-xs flex-1"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-8 text-xs shrink-0"
+                      onClick={() => {
+                        const clean = newLegacyFranchiseeIdInput.trim();
+                        if (!clean) return;
+                        setNewHistoricalFranchiseeIds((prev) =>
+                          Array.from(new Set([...prev, clean]))
+                        );
+                        setNewLegacyFranchiseeIdInput('');
+                      }}
+                    >
+                      <Plus className="h-3.5 w-3.5 mr-1" />
+                      Add Legacy ID
+                    </Button>
+                  </div>
                   <p className="text-[11px] text-muted-foreground">
                     Grants a former owner read access to their historical leads and pre-takeover invoices (up to their endDate in ownership history).
                   </p>

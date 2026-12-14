@@ -5,6 +5,7 @@ import { requireUser } from '@/lib/api-auth';
 import { EXCLUDED_ACCOUNTING_UIDS } from '@/lib/lead-permissions';
 import { GroupedBillImportPayload, cleanInvoiceNumber } from '@/lib/bill-import-helper';
 import { invalidateAccountingOverviewCache } from '@/lib/accounting-server';
+import { resolveBillOwnershipAttribution } from '@/lib/invoice-visibility';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -553,37 +554,17 @@ export async function POST(req: NextRequest) {
         ? String(invoiceData.invoiceDate).slice(0, 7)
         : new Date().toISOString().slice(0, 7);
 
-      const franchiseeName =
-        bill.franchiseeName ||
-        invoiceData.franchisee ||
-        invoiceData.franchiseeName ||
-        companyData.franchisee ||
-        companyData.franchiseeName ||
-        '';
-
-      let resolvedFranchiseeId =
-        bill.franchiseeId ||
-        invoiceData.franchiseeId ||
-        invoiceData.franchisee_id ||
-        invoiceData.franchiseeInternalId ||
-        companyData.franchisee_id ||
-        companyData.franchiseeId ||
-        companyData.franchiseeInternalId ||
-        existingData.franchiseeId ||
-        '';
-
-      if (!resolvedFranchiseeId && franchiseeName) {
-        const targetName = franchiseeName.trim().toLowerCase();
-        const matched = franList.find((f: any) => {
-          const fn = String(f.name || f.franchiseeName || '').trim().toLowerCase();
-          return fn && (fn === targetName || fn.includes(targetName) || targetName.includes(fn));
-        });
-        if (matched) {
-          resolvedFranchiseeId = matched.internalId || matched.id || franchiseeName;
-        } else {
-          resolvedFranchiseeId = franchiseeName;
-        }
-      }
+      const attribution = resolveBillOwnershipAttribution({
+        franchisees: franList,
+        billFranchiseeName: bill.franchiseeName,
+        billFranchiseeId: bill.franchiseeId,
+        invoiceData,
+        companyData,
+        invoiceOrBillDate: invoiceData.invoiceDate || bill.billDate,
+        existingBillFranchiseeId: existingData.franchiseeId,
+      });
+      const franchiseeName = attribution.franchiseeName;
+      const resolvedFranchiseeId = attribution.franchiseeId;
 
       const customerName =
         bill.companyName ||
@@ -626,6 +607,7 @@ export async function POST(req: NextRequest) {
         customerName: String(customerName || ''),
         franchiseeId: String(resolvedFranchiseeId || franchiseeName || ''),
         franchiseeName: String(franchiseeName || resolvedFranchiseeId || ''),
+        ...(attribution.ownerUserId ? { ownerUserId: attribution.ownerUserId } : {}),
         billingMonth,
         invoiceDate: invoiceData.invoiceDate || bill.billDate || null,
         billDate: bill.billDate || invoiceData.invoiceDate || existingData.billDate || new Date().toISOString().slice(0, 10),

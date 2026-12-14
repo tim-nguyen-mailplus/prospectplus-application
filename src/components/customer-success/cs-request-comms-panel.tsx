@@ -937,7 +937,20 @@ export function CsRequestCommsPanel({
                     size="sm"
                     variant="outline"
                     disabled={!selectedPhone.trim()}
-                    onClick={() => initiateOutboundCall(selectedPhone.trim(), userProfile)}
+                    onClick={() =>
+                      initiateOutboundCall(
+                        selectedPhone.trim(),
+                        userProfile,
+                        undefined,
+                        contactName
+                          ? {
+                              contactName,
+                              contactType: 'contact',
+                              description: companyName || 'CS Comms',
+                            }
+                          : undefined
+                      )
+                    }
                     className="h-9 px-3 text-xs border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/10 shrink-0 focus-visible:ring-2 focus-visible:ring-[#095c7b]"
                   >
                     <PhoneCall className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />

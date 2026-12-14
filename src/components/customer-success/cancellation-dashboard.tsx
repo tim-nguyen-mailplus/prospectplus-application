@@ -485,7 +485,18 @@ export default function CancellationDashboard() {
   const handleInitiateCall = async (req: CancellationRequest, phoneNumber: string) => {
     if (!phoneNumber) return;
     try {
-      initiateOutboundCall(phoneNumber, userProfile);
+      initiateOutboundCall(
+        phoneNumber,
+        userProfile,
+        undefined,
+        req.contactName
+          ? {
+              contactName: req.contactName,
+              contactType: 'contact',
+              description: req.companyName || 'Cancellation Request',
+            }
+          : undefined
+      );
       const newCallsCount = (req.callsCount || 0) + 1;
 
       // Update local state

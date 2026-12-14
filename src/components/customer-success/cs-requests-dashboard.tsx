@@ -1553,7 +1553,18 @@ export default function CSRequestsDashboard() {
 
   const handleInitiateCall = async (req: CSRequest, phoneNumber: string) => {
     if (!phoneNumber) return;
-    initiateOutboundCall(phoneNumber, userProfile);
+    initiateOutboundCall(
+      phoneNumber,
+      userProfile,
+      undefined,
+      req.contactName
+        ? {
+            contactName: req.contactName,
+            contactType: 'contact',
+            description: req.companyName || 'CS Request',
+          }
+        : undefined
+    );
     try {
       const currentCalls = (req as any).callsCount || 0;
       const newCallsCount = currentCalls + 1;

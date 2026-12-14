@@ -131,6 +131,22 @@ export const STANDARD_BILL_FIELDS: StandardBillField[] = [
     ]
   },
   {
+    key: 'franchiseeId',
+    label: 'Franchisee / Vendor Internal ID',
+    required: false,
+    description: 'Optional NetSuite Vendor / Franchisee Internal ID (e.g. 1818654) for historical attribution.',
+    aliases: [
+      'franchisee id',
+      'franchiseeid',
+      'franchisee internal id',
+      'vendor id',
+      'vendor internal id',
+      'supplier id',
+      'entity id',
+      'entity internal id'
+    ]
+  },
+  {
     key: 'billDate',
     label: 'Bill Date',
     required: true,
@@ -537,6 +553,7 @@ export function groupCsvRowsIntoBills(
     const rawCustId = mapping.customerInternalId ? row[mapping.customerInternalId] : '';
     const rawCompName = mapping.companyName ? row[mapping.companyName] : '';
     const rawFranName = mapping.franchiseeName ? row[mapping.franchiseeName] : '';
+    const rawFranId = mapping.franchiseeId ? row[mapping.franchiseeId] : '';
     const rawDate = mapping.billDate ? row[mapping.billDate] : '';
     const rawDueDate = mapping.dueDate ? row[mapping.dueDate] : '';
     const rawStatus = mapping.billStatus ? row[mapping.billStatus] : '';
@@ -549,6 +566,7 @@ export function groupCsvRowsIntoBills(
     const billDocumentNumber = String(rawBillNum || rawBillInternalId || `BILL_ROW_${i + 1}`).trim();
     const invoiceDocumentNumber = cleanInvoiceNumber(rawInvNum || rawInvInternalId || '');
     const franchiseeName = String(rawFranName || '').trim();
+    const franchiseeId = String(rawFranId || '').trim();
 
     // Grouping key: uniquely identifies this vendor bill
     const groupingKey = billDocumentNumber.toLowerCase();
@@ -566,6 +584,7 @@ export function groupCsvRowsIntoBills(
           customerInternalId: rawCustId ? String(rawCustId).trim() : undefined,
           companyName: rawCompName ? String(rawCompName).trim() : undefined,
           franchiseeName,
+          ...(franchiseeId ? { franchiseeId } : {}),
           billDate: formatBillDate(rawDate),
           rawBillDate: rawDate ? String(rawDate).trim() : undefined,
           dueDate: rawDueDate ? formatBillDate(rawDueDate) : undefined,
@@ -598,6 +617,9 @@ export function groupCsvRowsIntoBills(
     }
     if (!bill.franchiseeName && franchiseeName) {
       bill.franchiseeName = franchiseeName;
+    }
+    if (!bill.franchiseeId && franchiseeId) {
+      bill.franchiseeId = franchiseeId;
     }
 
     // Track explicit column GST / Total if mapped by user

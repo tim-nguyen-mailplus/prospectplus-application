@@ -290,7 +290,21 @@ export async function acceptScfAction(leadId: string, scfId: string) {
         console.log(`[SCF Accept] Updated live services for lead ${leadId} immediately.`);
 
         // Sync PMPO service to LocalMile scheduled_jobs for immediate effective dates
-        await syncPmpoToLocalMileServer(leadId, leadData, acceptedServices, effectiveDateStr);
+        const syncRes = await syncPmpoToLocalMileServer(leadId, leadData, acceptedServices, effectiveDateStr);
+        if (!syncRes.success) {
+          console.error(`[SCF Accept] LocalMile PMPO scheduled_jobs sync failed for ${leadId}:`, syncRes.message);
+          try {
+            await leadRef.collection('activity').add({
+              type: 'Update',
+              notes: `Warning: Failed to sync PMPO schedule to LocalMile Plus (${syncRes.message || 'Unknown error'}).`,
+              author: 'System (SCF Acceptance)',
+              createdAt: nowStr,
+              date: nowStr
+            });
+          } catch (actLogErr) {
+            console.warn('[SCF Accept] Could not log LocalMile sync failure activity:', actLogErr);
+          }
+        }
       }
 
       await leadRef.update(statusUpdates);

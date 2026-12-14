@@ -428,7 +428,18 @@ export function DebtActionDrawer({
     const provider = resolveUserTelephonyProvider(userProfile);
     const providerLabel = provider === 'dialpad' ? 'Dialpad' : 'AirCall';
 
-    initiateOutboundCall(cleanPhone, userProfile);
+    initiateOutboundCall(
+      cleanPhone,
+      userProfile,
+      undefined,
+      contactName
+        ? {
+            contactName,
+            contactType: 'contact',
+            description: account.companyName || 'Debt Management',
+          }
+        : undefined
+    );
     setActiveDialingNumber(cleanPhone);
 
     if (contactName) {

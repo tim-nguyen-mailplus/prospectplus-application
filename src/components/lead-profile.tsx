@@ -127,7 +127,7 @@ import { RequestAssignmentDialog } from '@/components/request-assignment-dialog'
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react'
 import type { Lead, Contact, Activity, Note, Transcript, Task, DiscoveryData, Appointment, Address, LeadStatus, VisitNote, CompanyInsight, UserProfile, Invoice } from '@/lib/types'
 import { invokeAiFlow } from '@/lib/ai-client';
-import { initiateOutboundCall, resolveUserTelephonyProvider, buildInitiatedCallActivity } from '@/lib/telephony'
+import { initiateOutboundCall, resolveUserTelephonyProvider, buildInitiatedCallActivity, type OutboundCallTargetMetadata } from '@/lib/telephony'
 import { MobileCallQrButton } from '@/components/telephony/mobile-call-qr-button'
 import { logActivity, updateLeadAvatar, updateLeadStatus, updateLeadDialerRep, getLeadFromFirebase, addTaskToLead, updateTaskInLead, snoozeTaskInLead, clearTaskSnoozeInLead, updateTaskCompletion, deleteTaskFromLead, updateLeadDiscoveryData, logCallActivity, deleteLead, getLastNote, getLastActivity, updateLeadFieldSales, updateLeadDetails, updateLeadServices, updateContactInLead, updateLeadNextBestAction, deleteContactFromLead, getScfRecords, updateScfStatus, updateScfPdfUrl, logBucketChange, addCompanyInsight, getAllUsers, setupMultiFranchiseeArchitecture, getSiblingLeads, ensureLeadFranchiseeId, deleteAdditionalAddress, updateNoteActivity, mergeMultipleLeads, dismissDuplicateWarning, getOperatorsForFranchisee, getCompanyFromFirebase, getServices, isLostLeadStatus, getPendingItemsForLead, resolvePendingItemsForLead, getAllFranchisees, safeGetStatus } from '@/services/firebase'
 import { ResolvePendingItemsModal, type AppointmentResolution, type TaskResolution } from '@/components/resolve-pending-items-modal'
@@ -6103,10 +6103,11 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
 
   const [dialerInsightsOpen, setDialerInsightsOpen] = useState(false);
   const [pendingDialData, setPendingDialData] = useState<DialerInsightsData | null>(null);
+  const [pendingCallTarget, setPendingCallTarget] = useState<OutboundCallTargetMetadata | undefined>(undefined);
 
-  const executeCall = (targetLeadId: string, phoneNumber: string) => {
+  const executeCall = (targetLeadId: string, phoneNumber: string, target?: OutboundCallTargetMetadata) => {
     if (!phoneNumber) return;
-    initiateOutboundCall(phoneNumber, userProfile);
+    initiateOutboundCall(phoneNumber, userProfile, undefined, target);
     logActivity(
       targetLeadId,
       buildInitiatedCallActivity(phoneNumber, userProfile, {
@@ -6128,7 +6129,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     );
   };
 
-  const handleInitiateCall = (targetLeadId: string, phoneNumber: string) => {
+  const handleInitiateCall = (targetLeadId: string, phoneNumber: string, target?: OutboundCallTargetMetadata) => {
     if (!phoneNumber) return;
 
     const opener = lead.suggestedOpener || lead.discoveryData?.suggestedOpener || (lead as any)['Suggessted Opener'] || (lead as any)['Suggested Opener'];
@@ -6142,8 +6143,9 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     );
 
     if (!hasInsights) {
-      executeCall(targetLeadId, phoneNumber);
+      executeCall(targetLeadId, phoneNumber, target);
     } else {
+      setPendingCallTarget(target);
       setPendingDialData({
         leadId: targetLeadId,
         companyName: lead.companyName,
@@ -10431,7 +10433,19 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                           variant="ghost"
                                           size="icon"
                                           className="h-6 w-6 rounded-md text-[#095c7b] hover:text-[#095c7b] hover:bg-[#095c7b]/10"
-                                          onClick={() => handleInitiateCall(lead.id, contact.phone)}
+                                          onClick={() =>
+                                            handleInitiateCall(
+                                              lead.id,
+                                              contact.phone,
+                                              contact.name
+                                                ? {
+                                                    contactName: contact.name,
+                                                    contactType: 'contact',
+                                                    description: lead.companyName,
+                                                  }
+                                                : undefined
+                                            )
+                                          }
                                           title="Call"
                                         >
                                           <PhoneCall className="h-3.5 w-3.5" />
@@ -10476,7 +10490,19 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                           variant="ghost"
                                           size="icon"
                                           className="h-6 w-6 rounded-md text-[#095c7b] hover:text-[#095c7b] hover:bg-[#095c7b]/10"
-                                          onClick={() => handleInitiateCall(lead.id, (contact as any).mobile)}
+                                          onClick={() =>
+                                            handleInitiateCall(
+                                              lead.id,
+                                              (contact as any).mobile,
+                                              contact.name
+                                                ? {
+                                                    contactName: contact.name,
+                                                    contactType: 'contact',
+                                                    description: lead.companyName,
+                                                  }
+                                                : undefined
+                                            )
+                                          }
                                           title="Call"
                                         >
                                           <PhoneCall className="h-3.5 w-3.5" />
@@ -16168,7 +16194,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         data={pendingDialData}
         onConfirmDial={() => {
           if (pendingDialData) {
-            executeCall(pendingDialData.leadId || lead.id, pendingDialData.phoneNumber || '');
+            executeCall(pendingDialData.leadId || lead.id, pendingDialData.phoneNumber || '', pendingCallTarget);
+            setPendingCallTarget(undefined);
           }
         }}
       />

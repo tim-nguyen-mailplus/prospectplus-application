@@ -3,8 +3,14 @@ import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { findAllLeadsByPhoneNumberServer, findFranchiseesByPhoneNumberServer, logTranscriptActivityServer } from '@/services/firebase-server';
 import { touchDebtLastContactedIfOverdue } from '@/lib/debt-management-server';
 import { getTelephonySettingsServer } from '@/services/telephony-server';
-import { fetchTelcodeCallsInRange, fetchTelcodeRecordingAnalysis, fetchTelcodeTranscript } from './telcode-provider';
+import {
+  fetchTelcodeCallsInRange,
+  fetchTelcodeRecordingAnalysis,
+  fetchTelcodeTranscript,
+  getTelcodeAudioProxyUrl,
+} from './telcode-provider';
 import type { TranscriptAnalysis } from '@/lib/types';
+import { normalizeAustralianPhone, phonesMatch } from '@/lib/phone-utils';
 
 const db = getFirestore(adminApp);
 
@@ -20,20 +26,7 @@ export interface TelcodeWebhookSyncResult {
 }
 
 function normalizeDigits(phone: string | undefined | null): string {
-  if (!phone) return '';
-  return String(phone).replace(/\D/g, '');
-}
-
-function phonesMatch(a: string | undefined | null, b: string | undefined | null): boolean {
-  const da = normalizeDigits(a);
-  const db = normalizeDigits(b);
-  if (!da || !db) return false;
-  if (da === db) return true;
-  // Match Australian local (0402712233) against E.164 (61402712233) via last 9 digits
-  if (da.length >= 9 && db.length >= 9) {
-    return da.slice(-9) === db.slice(-9);
-  }
-  return false;
+  return normalizeAustralianPhone(phone) || String(phone || '').replace(/\D/g, '');
 }
 
 function formatDuration(seconds: number | undefined | null): string {
@@ -288,17 +281,17 @@ export async function syncTelcodeWebhookPayload(
   const externalNumber = direction === 'outbound' ? (toNumber || fromNumber) : (fromNumber || toNumber);
 
   const durationSeconds = Number(unwrapped.duration_seconds ?? unwrapped.duration ?? 0) || 0;
-  const recordingUrl = String(unwrapped.recording_url || unwrapped.recordingUrl || unwrapped.recording || '').trim();
-  const recordingId = unwrapped.recording_id || (unwrapped.has_recording ? unwrapped.id : undefined);
+  let recordingUrl = String(unwrapped.recording_url || unwrapped.recordingUrl || unwrapped.recording || '').trim();
+  let recordingId = unwrapped.recording_id || (unwrapped.has_recording ? unwrapped.id : undefined);
   let telcodeAnalysis = unwrapped.analysis || null;
   if (!telcodeAnalysis && recordingId) {
-    const analysisResp = await fetchTelcodeRecordingAnalysis(recordingId);
+    const analysisResp = await fetchTelcodeRecordingAnalysis(recordingId, settings.telcode?.apiKey, settings.telcode?.baseUrl);
     if (analysisResp?.analysed && analysisResp.analysis) {
       telcodeAnalysis = analysisResp.analysis;
     }
   }
 
-  const summary = String(unwrapped.summary || unwrapped.ai_summary || telcodeAnalysis?.summary || '').trim();
+  let summary = String(unwrapped.summary || unwrapped.ai_summary || telcodeAnalysis?.summary || '').trim();
   let rawTranscript: unknown = unwrapped.transcript || unwrapped.transcription || unwrapped.utterances || unwrapped.lines;
   const status = String(unwrapped.status || unwrapped.disposition || unwrapped.outcome || telcodeAnalysis?.outcome || 'completed').trim();
   const timestampIso = unwrapped.ended_at || unwrapped.started_at || unwrapped.timestamp || payload.created_at || new Date().toISOString();
@@ -319,10 +312,22 @@ export async function syncTelcodeWebhookPayload(
         callDate: timestampIso,
       }
     );
+    if (fetched.recordingId && !recordingId) {
+      recordingId = fetched.recordingId;
+    }
+    if (fetched.analysis && !telcodeAnalysis) {
+      telcodeAnalysis = fetched.analysis;
+    }
+    if (fetched.summary && !summary) {
+      summary = fetched.summary;
+    }
     if (fetched.transcriptFound && fetched.utterances.length > 0) {
       utterances = normalizeTelcodeUtterances(fetched.utterances, authorName);
       rawTranscript = fetched.rawText || fetched.utterances;
     }
+  }
+  if (recordingId && (!recordingUrl || recordingUrl.includes('s3.') || recordingUrl.includes('X-Amz-'))) {
+    recordingUrl = getTelcodeAudioProxyUrl(recordingId);
   }
   const transcriptText =
     typeof rawTranscript === 'string'
@@ -364,6 +369,7 @@ export async function syncTelcodeWebhookPayload(
     ...(recordingUrl ? { recordingUrl } : {}),
     ...(recordingId ? { telcodeRecordingId: recordingId } : {}),
     ...(telcodeAnalysis ? { telcodeAnalysis } : {}),
+    ...(summary ? { transcriptSummary: summary } : {}),
     ...(transcriptText ? { transcript: transcriptText } : {}),
     ...(utterances.length > 0 ? { transcriptUtterances: utterances } : {}),
     ...(aiAgentName ? { aiAgentName } : {}),
@@ -399,6 +405,7 @@ export async function syncTelcodeWebhookPayload(
         phoneNumber: externalNumber,
         date: activityData.date,
         ...(recordingUrl ? { recordingUrl } : {}),
+        ...(recordingId ? { telcodeRecordingId: recordingId } : {}),
         telephonyProvider: 'telcode',
         ...(mappedAnalysis ? { analysis: mappedAnalysis } : {}),
       });
@@ -460,13 +467,39 @@ export async function syncTelcodeWebhookPayload(
     }
   }
 
-  // 5. Match CRM Lead / Company / Franchisee by phone number
-  if (externalNumber) {
-    const leadMatches = await findAllLeadsByPhoneNumberServer(externalNumber);
+  // 5. Match CRM Lead / Company / Franchisee by phone number (caller_number, then callback_number fallback)
+  const candidateNumbers = [
+    externalNumber,
+    typeof aiDetails?.callback_number === 'string' ? aiDetails.callback_number.trim() : '',
+  ].filter((num, idx, arr) => Boolean(num) && (idx === 0 || !phonesMatch(num, arr[0])));
+
+  for (const candidatePhone of candidateNumbers) {
+    const leadMatches = await findAllLeadsByPhoneNumberServer(candidatePhone);
     if (leadMatches.length > 0) {
-      const primary = leadMatches[0];
-      const col = primary.type === 'companies' ? 'companies' : 'leads';
-      await db.collection(col).doc(primary.id).collection('activity').doc(`telcode_${callId}`).set(activityData);
+      const candidates = await Promise.all(
+        leadMatches.slice(0, 5).map(async (m) => {
+          const colName: 'leads' | 'companies' = m.type === 'companies' ? 'companies' : 'leads';
+          const snap = await db.collection(colName).doc(m.id).get().catch(() => null);
+          const d = snap?.data() || {};
+          const name = String(d.companyName || d.businessName || d.name || '').trim();
+          return { ...m, colName, name };
+        })
+      );
+
+      const hintBiz = typeof aiDetails?.business_name === 'string' ? aiDetails.business_name.trim().toLowerCase() : '';
+      const bizMatched = hintBiz
+        ? candidates.find((c) => c.name && (c.name.toLowerCase().includes(hintBiz) || hintBiz.includes(c.name.toLowerCase())))
+        : undefined;
+      const primary = bizMatched || candidates.find((c) => c.type === 'companies') || candidates[0];
+      const col = primary.colName;
+      const matchedActivityData = {
+        ...activityData,
+        matchedEntityId: primary.id,
+        matchedEntityType: col,
+        ...(primary.name ? { matchedEntityName: primary.name } : {}),
+      };
+
+      await db.collection(col).doc(primary.id).collection('activity').doc(`telcode_${callId}`).set(matchedActivityData);
       await db.collection(col).doc(primary.id).set(
         {
           lastCallId: callId,
@@ -488,7 +521,7 @@ export async function syncTelcodeWebhookPayload(
           content: JSON.stringify(fallbackUtterances),
           author: authorName,
           callId,
-          phoneNumber: externalNumber,
+          phoneNumber: candidatePhone,
           date: activityData.date,
           ...(recordingUrl ? { recordingUrl } : {}),
           telephonyProvider: 'telcode',
@@ -505,10 +538,15 @@ export async function syncTelcodeWebhookPayload(
       };
     }
 
-    const franchiseeMatches = await findFranchiseesByPhoneNumberServer(externalNumber);
+    const franchiseeMatches = await findFranchiseesByPhoneNumberServer(candidatePhone);
     if (franchiseeMatches.length > 0) {
       const fran = franchiseeMatches[0];
-      await db.collection('franchisees').doc(fran.id).collection('activity').doc(`telcode_${callId}`).set(activityData);
+      await db.collection('franchisees').doc(fran.id).collection('activity').doc(`telcode_${callId}`).set({
+        ...activityData,
+        matchedEntityId: fran.id,
+        matchedEntityType: 'franchisees',
+        ...(fran.name ? { matchedEntityName: fran.name } : {}),
+      });
       return {
         success: true,
         reference: `telcode_${callId}`,

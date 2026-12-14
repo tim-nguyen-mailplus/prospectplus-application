@@ -519,7 +519,18 @@ export function OnboardingRequestsClient() {
                             type="button"
                             onClick={() => {
                               const phone = req.contactPhone!;
-                              initiateOutboundCall(phone, userProfile);
+                              initiateOutboundCall(
+                                phone,
+                                userProfile,
+                                undefined,
+                                req.contactName
+                                  ? {
+                                      contactName: req.contactName,
+                                      contactType: 'contact',
+                                      description: req.companyName || 'Onboarding Request',
+                                    }
+                                  : undefined
+                              );
                               const targetId = req.companyId || (req as any).leadId;
                               if (targetId) {
                                 logActivity(

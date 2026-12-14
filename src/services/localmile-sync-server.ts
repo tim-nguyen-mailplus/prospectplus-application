@@ -68,8 +68,23 @@ export async function syncPmpoToLocalMileServer(
       return { success: true, message: 'No recurring days specified.' };
     }
 
-    const startDateVal = effectiveDateStr || new Date().toISOString().split('T')[0];
-    const localMileApiKey = process.env.LOCALMILE_PLUS_API_KEY || process.env.PROSPECTPLUS_API_KEY || '454e75f843954875ccff72537d7702ba1ab6f65c';
+    const todayStr = new Date().toISOString().split('T')[0];
+    const normalizedEffective = effectiveDateStr ? String(effectiveDateStr).split('T')[0] : '';
+    // LocalMile scheduled_jobs cannot be created with a past startDate (e.g. when an older SCF is accepted later)
+    const startDateVal =
+      normalizedEffective && /^\d{4}-\d{2}-\d{2}$/.test(normalizedEffective) && normalizedEffective >= todayStr
+        ? normalizedEffective
+        : todayStr;
+    const candidateApiKeys = Array.from(
+      new Set(
+        [
+          process.env.LOCALMILE_PLUS_API_KEY,
+          process.env.PROSPECTPLUS_API_KEY,
+          process.env.EXTERNAL_API_KEY,
+          '454e75f843954875ccff72537d7702ba1ab6f65c',
+        ].filter(Boolean) as string[]
+      )
+    );
 
     const rawAddress = (typeof leadData?.postalAddress === 'object' ? leadData?.postalAddress?.street : leadData?.postalAddress) ||
       (typeof leadData?.address === 'object' ? leadData?.address?.street : leadData?.address) ||
@@ -132,18 +147,24 @@ export async function syncPmpoToLocalMileServer(
 
     console.log(`[LocalMile Sync] Updating PMPO scheduled_job for lead ${leadId} (Date: ${startDateVal}, Freq: ${frequencyArray.join(',')})...`);
 
-    const response = await fetch(`https://us-central1-localmile-plus.cloudfunctions.net/api/api/v1/companies/${leadId}/scheduled-jobs`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': localMileApiKey
-      },
-      body: JSON.stringify(schedPayload)
-    });
+    let response: Response | null = null;
+    for (const apiKey of candidateApiKeys) {
+      response = await fetch(`https://us-central1-localmile-plus.cloudfunctions.net/api/api/v1/companies/${leadId}/scheduled-jobs`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': apiKey
+        },
+        body: JSON.stringify(schedPayload)
+      });
+      if (response.status !== 401 && response.status !== 403) {
+        break;
+      }
+    }
 
-    if (!response.ok) {
-      const errText = await response.text();
-      console.error(`[LocalMile Sync Error] Failed to update scheduled_jobs for ${leadId}: ${response.status} ${errText}`);
+    if (!response || !response.ok) {
+      const errText = response ? await response.text() : 'No response from LocalMile Plus API';
+      console.error(`[LocalMile Sync Error] Failed to update scheduled_jobs for ${leadId}: ${response?.status} ${errText}`);
       return { success: false, message: errText };
     }
 

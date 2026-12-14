@@ -717,14 +717,25 @@ export async function generateUnifiedCallsReport(
                     const dir: 'inbound' | 'outbound' = String(d.direction || '').toLowerCase().includes('out')
                       ? 'outbound'
                       : 'inbound';
-                    const rawPayload = d.rawTelcodePayload?.data?.call || d.rawTelcodePayload?.data || d.rawTelcodePayload || {};
+                    const rawPayload =
+                      d.rawTelcodePayload?.data?.call ||
+                      d.rawTelcodePayload?.call ||
+                      d.rawTelcodePayload?.data ||
+                      d.rawTelcodePayload ||
+                      {};
                     return {
                       call_id: rawId,
                       id: rawId,
                       direction: dir,
                       status: String(d.telephonyStatus || d.disposition || d.status || 'completed'),
-                      from: dir === 'inbound' ? (d.phoneNumber || rawPayload.from || rawPayload.caller || '') : (rawPayload.from || rawPayload.agent_number || ''),
-                      to: dir === 'outbound' ? (d.phoneNumber || rawPayload.to || rawPayload.destination || '') : (rawPayload.to || rawPayload.destination || ''),
+                      from:
+                        dir === 'inbound'
+                          ? d.phoneNumber || rawPayload.from || rawPayload.caller || rawPayload.caller_number || ''
+                          : rawPayload.from || rawPayload.agent_number || '',
+                      to:
+                        dir === 'outbound'
+                          ? d.phoneNumber || rawPayload.to || rawPayload.destination || rawPayload.called_number || ''
+                          : rawPayload.to || rawPayload.destination || rawPayload.called_number || '',
                       agent_id: rawPayload.user?.extension || rawPayload.agent_id || rawPayload.user_id || undefined,
                       agent_name: d.author && d.author !== 'Telcode' ? d.author : (rawPayload.user?.name || rawPayload.agent_name || undefined),
                       agent_email: d.email || rawPayload.user?.email || rawPayload.agent_email || undefined,

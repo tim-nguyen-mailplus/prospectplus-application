@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { resolveViewerCommissionFranchiseeIds } from '@/lib/commission-server';
 import {
   filterInvoicesByOwnershipPeriod,
+  resolveBillOwnershipAttribution,
   type FranchiseeOwnershipRecord,
 } from '@/lib/invoice-visibility';
 import type { UserProfile } from '@/lib/types';
@@ -94,6 +95,58 @@ function runTests() {
 
   const hoBills = filterInvoicesByOwnershipPeriod(bills, hoProfile, [alexandria]);
   assert.equal(hoBills.length, 4);
+  passed++;
+
+  // 3. Bill import ownership attribution when company moved to new owner (Alexandria 2086652)
+  const movedCompany = {
+    franchisee: 'Alexandria',
+    franchisee_id: '2086652',
+  };
+
+  // 3a. CSV has "Old Alexandria" + Vendor ID 1818654
+  const attrWithOldId = resolveBillOwnershipAttribution({
+    franchisees: [alexandria],
+    billFranchiseeName: 'Old Alexandria',
+    billFranchiseeId: '1818654',
+    companyData: movedCompany,
+    invoiceOrBillDate: '2026-11-20',
+  });
+  assert.equal(attrWithOldId.franchiseeId, '1818654');
+  assert.equal(attrWithOldId.franchiseeName, 'Old Alexandria');
+  assert.equal(attrWithOldId.ownerUserId, 'tanvi-uid');
+  assert.equal(attrWithOldId.isHistoricalOwner, true);
+
+  // 3b. CSV has "Old Alexandria" without Vendor ID -> does NOT inherit Shannon's 2086652 owner
+  const attrOldNameOnly = resolveBillOwnershipAttribution({
+    franchisees: [alexandria],
+    billFranchiseeName: 'Old Alexandria',
+    companyData: movedCompany,
+    invoiceOrBillDate: '2026-11-20',
+  });
+  assert.equal(attrOldNameOnly.franchiseeName, 'Old Alexandria');
+  assert.equal(attrOldNameOnly.ownerUserId, 'tanvi-uid');
+  assert.equal(attrOldNameOnly.isHistoricalOwner, true);
+
+  // 3c. Pre-takeover invoice dated 2026-11-25 even if bill says "Alexandria" -> Tanvi
+  const attrPreTakeoverDate = resolveBillOwnershipAttribution({
+    franchisees: [alexandria],
+    billFranchiseeName: 'Alexandria',
+    companyData: movedCompany,
+    invoiceOrBillDate: '2026-11-25',
+  });
+  assert.equal(attrPreTakeoverDate.ownerUserId, 'tanvi-uid');
+  assert.equal(attrPreTakeoverDate.isHistoricalOwner, true);
+
+  // 3d. Post-takeover invoice dated 2026-12-05 -> Shannon (2086652)
+  const attrPostTakeoverDate = resolveBillOwnershipAttribution({
+    franchisees: [alexandria],
+    billFranchiseeName: 'Alexandria',
+    companyData: movedCompany,
+    invoiceOrBillDate: '2026-12-05',
+  });
+  assert.equal(attrPostTakeoverDate.franchiseeId, '2086652');
+  assert.equal(attrPostTakeoverDate.ownerUserId, 'shannon-uid');
+  assert.equal(attrPostTakeoverDate.isHistoricalOwner, false);
   passed++;
 
   console.log(`All ${passed} commission-visibility test groups passed.`);

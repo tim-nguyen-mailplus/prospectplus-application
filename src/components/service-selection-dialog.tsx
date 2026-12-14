@@ -2958,20 +2958,25 @@ export function ServiceSelectionDialog({
           // Handle LocalMile schedule creation ONLY for confirmed existing LocalMile customers
           const hasLocalMileAccess = !isLpoNetworkBucket && (values.createLocalMileAccount || lead?.hasCreatedJob === true || lead?.localMileTrialsRemaining !== undefined || selectedContacts.some(c => c?.accessToLocalMile === 'yes'));
           if (hasLocalMileAccess) {
+            const todayStr = format(new Date(), 'yyyy-MM-dd');
+            const chosenStartStr = values.startDate ? format(values.startDate, 'yyyy-MM-dd') : todayStr;
+            const effectiveStartDate = chosenStartStr >= todayStr ? chosenStartStr : todayStr;
+
             for (const s of serviceSelections) {
               const isPmpo = s.name.toLowerCase().includes('pmpo') || s.name.toLowerCase().includes('outgoing mail lodgement');
               const isRecurring = Array.isArray(s.frequency) || (typeof s.frequency === 'string' && s.frequency.toLowerCase() !== 'adhoc');
-              if (isPmpo && isRecurring) {
+              const shouldSyncSchedule = values.createLocalMileSchedules?.[s.name] !== false;
+              if (isPmpo && isRecurring && shouldSyncSchedule) {
                 try {
                   const normDays = normalizeFrequencyDays(s.frequency);
                   const freqArr = Array.isArray(normDays) && normDays.length > 0 ? normDays : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
-                  await fetch('/api/localmile/scheduled-jobs', {
+                  const schedRes = await fetch('/api/localmile/scheduled-jobs', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                       companyId: lead.id,
                       parentId: "",
-                      startDate: values.startDate ? format(values.startDate, 'yyyy-MM-dd') : format(new Date(), 'yyyy-MM-dd'),
+                      startDate: effectiveStartDate,
                       frequency: freqArr,
                       service: 'site-to-australia post',
                       userRole: 'customer',
@@ -3004,8 +3009,22 @@ export function ServiceSelectionDialog({
                       }
                     })
                   });
-                } catch (e) {
+                  if (!schedRes.ok) {
+                    const errJson = await schedRes.json().catch(() => ({}));
+                    console.error('Failed to create localmile schedule:', errJson);
+                    toast({
+                      variant: 'destructive',
+                      title: 'LocalMile Schedule Warning',
+                      description: errJson?.message || `Could not create ${s.name} schedule in LocalMile Plus.`,
+                    });
+                  }
+                } catch (e: any) {
                   console.error('Failed to create localmile schedule', e);
+                  toast({
+                    variant: 'destructive',
+                    title: 'LocalMile Schedule Warning',
+                    description: e?.message || `Could not create ${s.name} schedule in LocalMile Plus.`,
+                  });
                 }
               }
             }

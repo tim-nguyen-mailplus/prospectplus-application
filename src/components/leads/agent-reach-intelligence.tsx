@@ -121,9 +121,20 @@ export function UnifiedIntelligenceHub({
   const { user, userProfile } = useAuth();
   const [isRunningDossier, setIsRunningDossier] = useState(false);
 
-  const handleDialPhone = (phoneNumber: string) => {
+  const handleDialPhone = (phoneNumber: string, contactName?: string | null) => {
     if (!phoneNumber) return;
-    initiateOutboundCall(phoneNumber, userProfile);
+    initiateOutboundCall(
+      phoneNumber,
+      userProfile,
+      undefined,
+      contactName
+        ? {
+            contactName,
+            contactType: 'contact',
+            description: lead?.companyName || 'Decision Maker',
+          }
+        : undefined
+    );
     if (lead?.id) {
       logActivity(
         lead.id,
@@ -800,7 +811,7 @@ export function UnifiedIntelligenceHub({
                               {effectivePhone && (
                                 <button
                                   type="button"
-                                  onClick={() => handleDialPhone(effectivePhone)}
+                                  onClick={() => handleDialPhone(effectivePhone, isCompanyPhone ? undefined : topDecisionMaker.name)}
                                   className="inline-flex items-center gap-1 text-slate-700 hover:text-[#095c7b] dark:text-slate-300 font-medium cursor-pointer"
                                   title="Click to call"
                                 >
@@ -2050,7 +2061,7 @@ export function UnifiedIntelligenceHub({
                                 <Phone className="w-3 h-3 text-slate-400 shrink-0" />
                                 <button
                                   type="button"
-                                  onClick={() => handleDialPhone(c.phone!)}
+                                  onClick={() => handleDialPhone(c.phone!, c.name)}
                                   className="hover:underline hover:text-[#095c7b] cursor-pointer text-left"
                                   title={`Call ${c.phone}`}
                                 >
@@ -2214,9 +2225,20 @@ export function FindDecisionMakersDialog({
   const { userProfile } = useAuth();
   const [open, setOpen] = useState(false);
 
-  const handleDialPhone = async (phoneNumber?: string | null) => {
+  const handleDialPhone = async (phoneNumber?: string | null, contactName?: string | null) => {
     if (!phoneNumber) return;
-    initiateOutboundCall(phoneNumber, userProfile);
+    initiateOutboundCall(
+      phoneNumber,
+      userProfile,
+      undefined,
+      contactName
+        ? {
+            contactName,
+            contactType: 'contact',
+            description: lead?.companyName || 'Decision Maker',
+          }
+        : undefined
+    );
     if (lead?.id) {
       try {
         await logActivity(
@@ -2431,7 +2453,7 @@ export function FindDecisionMakersDialog({
                                   <Phone className="w-2.5 h-2.5 text-slate-400 shrink-0" />
                                   <button
                                     type="button"
-                                    onClick={() => handleDialPhone(effectivePhone)}
+                                    onClick={() => handleDialPhone(effectivePhone, isCompanyPhone ? undefined : c.name)}
                                     className="hover:underline hover:text-[#095c7b] cursor-pointer text-left"
                                     title={`Call ${effectivePhone}`}
                                   >

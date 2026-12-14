@@ -13,6 +13,8 @@ import {
   isValidApplicationInvoiceForBill,
   resolveServiceAccountingCodes,
 } from './accounting-types';
+import { resolveBillOwnershipAttribution } from './invoice-visibility';
+import { loadFranchiseeOwnershipRecords } from './invoice-visibility-server';
 
 /**
  * Fetches the merged Chart of Accounts from Firestore 'chart_of_accounts' merged with DEFAULT_CHART_OF_ACCOUNTS.
@@ -290,6 +292,21 @@ export async function syncFranchiseeBillAndLedgerForInvoice(
       servicesCatalog,
       existingBill,
     });
+
+  // 4b. Attribute historical-period bills to the former owner (even if the company moved to a new owner)
+  const franOwnershipList = await loadFranchiseeOwnershipRecords(db);
+  const attribution = resolveBillOwnershipAttribution({
+    franchisees: franOwnershipList,
+    invoiceData: enrichedInvoiceData,
+    invoiceOrBillDate: enrichedInvoiceData.invoiceDate || bill.billDate,
+    existingBillFranchiseeId: existingBill?.franchiseeId,
+  });
+  if (attribution.ownerUserId) {
+    (bill as any).ownerUserId = attribution.ownerUserId;
+  }
+  if (attribution.isHistoricalOwner && attribution.franchiseeId) {
+    bill.franchiseeId = attribution.franchiseeId;
+  }
 
   // 5. Persist Franchisee Bill in top-level `franchisee_bills` collection
   await billRef.set(bill, { merge: true });
