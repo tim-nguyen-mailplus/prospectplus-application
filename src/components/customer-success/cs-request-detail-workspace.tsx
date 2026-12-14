@@ -23,6 +23,10 @@ import { useExistingServices } from '@/hooks/use-existing-services';
 import { LossReasonPicker } from '@/components/loss-reason-picker';
 import { ServiceSelectionDialog } from '@/components/service-selection-dialog';
 import { CsRequestCommsPanel } from '@/components/customer-success/cs-request-comms-panel';
+import {
+  ServiceScheduleEditor,
+  normalizeServiceSelections,
+} from '@/components/customer-success/service-schedule-editor';
 import { getMergedCancellationHierarchy } from '@/lib/cancellation-reasons-mapper';
 import { buildFranchiseeOutcomeEmailContent } from '@/lib/cancellation-franchisee-email-template';
 import { CLEAR_CANCELLATION_FIELDS } from '@/lib/scheduled-cancellation-helper';
@@ -74,13 +78,7 @@ function calculateTotalMRR(services: ServiceSelection[]): number {
 }
 
 function normalizeInitialServices(services: any[]): ServiceSelection[] {
-  if (!Array.isArray(services)) return [];
-  return services.map((s) => ({
-    name: String(s.name || s.serviceName || 'Service'),
-    rate: Number(s.rate ?? s.price ?? 0),
-    frequency: Array.isArray(s.frequency) ? s.frequency : (s.frequency || ['Mon']),
-    rateType: s.rateType === 'monthly' ? 'monthly' : 'per_service',
-  }));
+  return normalizeServiceSelections(services);
 }
 
 type WorkspaceCSRequest = CSRequest & {
@@ -1367,165 +1365,11 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
                   </div>
 
                   {/* Services Editor */}
-                  <div className="space-y-2.5">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <Label className="text-xs font-bold text-slate-800">Active / Requested Services</Label>
-                      <div className="flex items-center gap-1.5">
-                        <SearchableSelect
-                          value={selectedServiceToAdd}
-                          onValueChange={(val) => {
-                            if (!val) return;
-                            if (val === '__custom__') {
-                              setIsAddingCustomService(true);
-                              setSelectedServiceToAdd('');
-                            } else {
-                              const matched = existingServices.find(
-                                (s) => s.name.toLowerCase() === val.toLowerCase()
-                              );
-                              const defaultFreqParts = matched?.defaultFrequency
-                                ? matched.defaultFrequency
-                                    .split(',')
-                                    .map((d) => d.trim())
-                                    .filter((d): d is typeof DAYS_OF_WEEK[number] =>
-                                      (DAYS_OF_WEEK as readonly string[]).includes(d)
-                                    )
-                                : [];
-                              const frequency: any =
-                                matched?.defaultFrequency?.toLowerCase() === 'adhoc'
-                                  ? 'Adhoc'
-                                  : defaultFreqParts.length > 0
-                                    ? defaultFreqParts
-                                    : ['Mon'];
-                              setEditServices((prev) => [
-                                ...prev,
-                                {
-                                  name: val,
-                                  rate: matched?.defaultRate ?? 0,
-                                  frequency,
-                                  rateType: 'per_service',
-                                },
-                              ]);
-                              setSelectedServiceToAdd('');
-                            }
-                          }}
-                          options={serviceAddOptions}
-                          sortAlphabetically={false}
-                          placeholder="+ Add service..."
-                          searchPlaceholder="Search services..."
-                          emptyMessage="No matching services"
-                          triggerClassName="h-8 w-56 text-xs bg-white"
-                          contentClassName="w-72"
-                        />
-                      </div>
-                    </div>
-
-                    {isAddingCustomService && (
-                      <div className="flex gap-2">
-                        <Input
-                          value={customServiceName}
-                          onChange={(e) => setCustomServiceName(e.target.value)}
-                          placeholder="Custom service name..."
-                          className="h-8 text-xs"
-                        />
-                        <Button
-                          type="button"
-                          size="sm"
-                          onClick={() => {
-                            if (customServiceName.trim()) {
-                              setEditServices((prev) => [
-                                ...prev,
-                                { name: customServiceName.trim(), rate: 0, frequency: ['Mon'], rateType: 'per_service' },
-                              ]);
-                              setCustomServiceName('');
-                              setIsAddingCustomService(false);
-                            }
-                          }}
-                          className="h-8 text-xs bg-[#095c7b] text-white"
-                        >
-                          <Plus className="w-3.5 h-3.5 mr-1" /> Add
-                        </Button>
-                        <Button type="button" size="sm" variant="ghost" onClick={() => setIsAddingCustomService(false)} className="h-8">
-                          <X className="w-3.5 h-3.5" />
-                        </Button>
-                      </div>
-                    )}
-
-                    <div className="space-y-2">
-                      {editServices.map((svc, idx) => (
-                        <div key={idx} className="p-3 rounded-lg border border-slate-200 bg-slate-50/70 space-y-2">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-bold text-slate-900">{svc.name}</span>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => setEditServices((prev) => prev.filter((_, i) => i !== idx))}
-                              className="h-6 w-6 p-0 text-rose-600 hover:bg-rose-50"
-                              aria-label={`Remove ${svc.name}`}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </Button>
-                          </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                            <div>
-                              <Label className="text-[11px] text-slate-600">Rate ($)</Label>
-                              <Input
-                                type="number"
-                                step="0.01"
-                                value={svc.rate ?? 0}
-                                onChange={(e) => {
-                                  const val = Number(e.target.value) || 0;
-                                  setEditServices((prev) => prev.map((item, i) => (i === idx ? { ...item, rate: val } : item)));
-                                }}
-                                className="h-8 text-xs bg-white tabular-nums"
-                              />
-                            </div>
-                            <div>
-                              <Label className="text-[11px] text-slate-600">Billing Basis</Label>
-                              <Select
-                                value={svc.rateType || 'per_service'}
-                                onValueChange={(val: 'per_service' | 'monthly') =>
-                                  setEditServices((prev) => prev.map((item, i) => (i === idx ? { ...item, rateType: val } : item)))
-                                }
-                              >
-                                <SelectTrigger className="h-8 text-xs bg-white">
-                                  <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value="per_service" className="text-xs">Per Service</SelectItem>
-                                  <SelectItem value="monthly" className="text-xs">Flat Monthly</SelectItem>
-                                </SelectContent>
-                              </Select>
-                            </div>
-                            <div>
-                              <span className="text-[11px] text-slate-600 block mb-1">Days</span>
-                              <div className="flex gap-1">
-                                {DAYS_OF_WEEK.map((day) => {
-                                  const currentDays = Array.isArray(svc.frequency) ? svc.frequency : [];
-                                  const active = currentDays.includes(day);
-                                  return (
-                                    <button
-                                      key={day}
-                                      type="button"
-                                      onClick={() => {
-                                        const next = active ? currentDays.filter((d) => d !== day) : [...currentDays, day];
-                                        setEditServices((prev) => prev.map((item, i) => (i === idx ? { ...item, frequency: next } : item)));
-                                      }}
-                                      className={`px-1.5 py-1 rounded text-[10px] font-semibold border ${
-                                        active ? 'bg-[#095c7b] text-white border-[#095c7b]' : 'bg-white text-slate-600 border-slate-200'
-                                      }`}
-                                    >
-                                      {day[0]}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
+                  <ServiceScheduleEditor
+                    services={editServices}
+                    onChange={setEditServices}
+                    title="Active / Requested Services"
+                  />
 
                   {/* Effective Date */}
                   <div className="p-3.5 rounded-lg border border-slate-200 bg-slate-50/80 space-y-2">
@@ -1747,6 +1591,15 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
                           <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-500">%</span>
                         </div>
                       </div>
+
+                      {/* Agreed Services & Frequency (for Save / FS Save & Notification Email) */}
+                      <ServiceScheduleEditor
+                        services={editServices}
+                        onChange={setEditServices}
+                        title="Agreed Services & Frequency"
+                        collapsible
+                        defaultExpanded={false}
+                      />
 
                       {/* Customer Acceptance Method */}
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">

@@ -41,6 +41,7 @@ import { MobileCallQrButton } from '@/components/telephony/mobile-call-qr-button
 import { sendFieldSalesOutcomeToNetSuite } from '@/services/netsuite-field-sales-proxy';
 import { ServiceSelectionDialog } from '@/components/service-selection-dialog';
 import { ManageCancellationDialog } from '@/components/customer-success/manage-cancellation-dialog';
+import { ServiceScheduleEditor } from '@/components/customer-success/service-schedule-editor';
 import { CLEAR_CANCELLATION_FIELDS } from '@/lib/scheduled-cancellation-helper';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Switch } from '@/components/ui/switch';
@@ -4549,6 +4550,15 @@ export default function CSRequestsDashboard() {
                         </div>
                       </div>
 
+                      {/* Agreed Services & Frequency (accessible for Save, FS Save & Notification Email) */}
+                      <ServiceScheduleEditor
+                        services={editServices}
+                        onChange={setEditServices}
+                        title="Agreed Services Schedule"
+                        collapsible
+                        defaultExpanded={false}
+                      />
+
                       {/* Customer Acceptance Route Selector */}
                       <div className="pt-2 border-t border-emerald-200/80">
                         <Label className="text-xs font-bold text-slate-800 mb-1.5 block">
@@ -4793,167 +4803,6 @@ export default function CSRequestsDashboard() {
                               rows={2}
                               className="text-xs bg-white"
                             />
-                          </div>
-
-                          {/* Toggle to Review / Adjust Agreed Services */}
-                          <div className="pt-2 border-t border-slate-200">
-                            <div className="flex items-center justify-between">
-                              <div>
-                                <span className="text-xs font-bold text-slate-800 block">Agreed Services Schedule</span>
-                                <span className="text-[11px] text-slate-500">
-                                  {editServices.length} service(s) configured • Total Est. ${calculateTotalMRR(editServices).toFixed(2)}/mo
-                                </span>
-                              </div>
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={() => setShowServiceEditorInRetention(!showServiceEditorInRetention)}
-                                className="h-7 text-xs border-slate-300 font-semibold"
-                              >
-                                {showServiceEditorInRetention ? 'Hide Service Editor' : 'Review / Adjust Services'}
-                              </Button>
-                            </div>
-
-                            {/* Collapsible Service Editor */}
-                            {showServiceEditorInRetention && (
-                              <div className="mt-3 p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-3">
-                                <div className="flex items-center justify-between">
-                                  <span className="text-xs font-bold text-[#095c7b]">Adjust Rates &amp; Days of Week</span>
-                                  {!isAddingCustomService && (
-                                    <SearchableSelect
-                                      value={selectedServiceToAdd}
-                                      onValueChange={(val) => {
-                                        if (!val) return;
-                                        if (val === '__custom__') {
-                                          setIsAddingCustomService(true);
-                                        } else {
-                                          handleAddService(val);
-                                        }
-                                      }}
-                                      options={availableServiceAddOptions}
-                                      sortAlphabetically={false}
-                                      placeholder="+ Add Service"
-                                      searchPlaceholder="Search services..."
-                                      emptyMessage="No matching services"
-                                      triggerClassName="h-7 w-[170px] text-xs bg-white border-dashed border-[#095c7b] text-[#095c7b] px-2.5 font-semibold"
-                                      contentClassName="w-72"
-                                    />
-                                  )}
-                                </div>
-
-                                {/* Custom Service Name Input Box */}
-                                {isAddingCustomService && (
-                                  <div className="p-2.5 rounded-lg border border-sky-200 bg-sky-50 flex items-center gap-2">
-                                    <Input
-                                      type="text"
-                                      placeholder="Enter custom service name"
-                                      value={customServiceName}
-                                      onChange={(e) => setCustomServiceName(e.target.value)}
-                                      className="h-7 text-xs bg-white flex-1"
-                                      autoFocus
-                                    />
-                                    <Button
-                                      type="button"
-                                      size="sm"
-                                      onClick={() => handleAddService(customServiceName)}
-                                      className="h-7 text-xs bg-[#095c7b] text-white"
-                                    >
-                                      Add
-                                    </Button>
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="sm"
-                                      onClick={() => setIsAddingCustomService(false)}
-                                      className="h-7 text-xs text-slate-500"
-                                    >
-                                      Cancel
-                                    </Button>
-                                  </div>
-                                )}
-
-                                {/* Service Items */}
-                                <div className="space-y-2">
-                                  {editServices.map((srv, idx) => {
-                                    const currentDays = parseFrequencyDays(srv.frequency);
-                                    const isAdhoc = srv.frequency === 'Adhoc';
-                                    const serviceMonthlyCost = calculateServiceMonthlyCost(srv.rate || 0, srv.frequency);
-                                    return (
-                                      <div key={srv.id || idx} className="p-2.5 rounded-md bg-white border border-slate-200 space-y-2">
-                                        <div className="flex items-center justify-between">
-                                          <div className="flex items-center gap-2">
-                                            <span className="font-bold text-xs text-slate-900 bg-slate-100 px-2 py-0.5 rounded">{srv.name}</span>
-                                            <span className="text-[11px] font-semibold text-[#095c7b]">Est. ${serviceMonthlyCost.toFixed(2)}/mo</span>
-                                          </div>
-                                          <Button
-                                            type="button"
-                                            variant="ghost"
-                                            size="sm"
-                                            onClick={() => setEditServices(editServices.filter((_, i) => i !== idx))}
-                                            className="h-6 px-1.5 text-rose-600 hover:bg-rose-50 text-[11px]"
-                                          >
-                                            <Trash2 className="w-3 h-3 mr-1" /> Remove
-                                          </Button>
-                                        </div>
-
-                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 items-center">
-                                          <div>
-                                            <div className="flex flex-wrap items-center gap-1">
-                                              {DAYS_OF_WEEK.map((day) => {
-                                                const isSelected = !isAdhoc && currentDays.includes(day);
-                                                return (
-                                                  <button
-                                                    key={day}
-                                                    type="button"
-                                                    onClick={() => handleToggleServiceDay(idx, day)}
-                                                    className={`h-6 px-2 text-[11px] font-bold rounded transition-all ${isSelected ? 'bg-[#095c7b] text-white shadow-2xs' : 'bg-slate-50 text-slate-600 border border-slate-200'
-                                                      }`}
-                                                  >
-                                                    {day}
-                                                  </button>
-                                                );
-                                              })}
-                                              <button
-                                                type="button"
-                                                onClick={() => handleSetAllDays(idx)}
-                                                className="h-6 px-1.5 text-[10px] rounded border bg-white text-slate-600 hover:bg-slate-100"
-                                              >
-                                                All (M-F)
-                                              </button>
-                                              <button
-                                                type="button"
-                                                onClick={() => handleSetAdhoc(idx)}
-                                                className={`h-6 px-1.5 text-[10px] rounded border transition-all ${isAdhoc ? 'bg-amber-100 text-amber-900 border-amber-300 font-bold' : 'bg-white text-slate-600'
-                                                  }`}
-                                              >
-                                                Adhoc
-                                              </button>
-                                            </div>
-                                          </div>
-
-                                          <div className="flex items-center justify-end gap-2">
-                                            <Label className="text-[11px] text-slate-600">Rate ($):</Label>
-                                            <Input
-                                              type="number"
-                                              step="0.01"
-                                              value={srv.rate ?? 0}
-                                              onChange={(e) => {
-                                                const val = parseFloat(e.target.value) || 0;
-                                                const updated = [...editServices];
-                                                updated[idx] = { ...updated[idx], rate: val };
-                                                setEditServices(updated);
-                                              }}
-                                              className="h-7 w-24 text-xs text-right bg-white"
-                                            />
-                                          </div>
-                                        </div>
-                                      </div>
-                                    );
-                                  })}
-                                </div>
-                              </div>
-                            )}
                           </div>
 
                           {/* Compliance / Authorization Affirmation */}

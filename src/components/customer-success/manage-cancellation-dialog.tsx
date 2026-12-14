@@ -27,10 +27,14 @@ import { LossReasonPicker } from '@/components/loss-reason-picker';
 import { useAuth } from '@/hooks/use-auth';
 import { useToast } from '@/hooks/use-toast';
 import { firestore } from '@/lib/firebase';
-import { collection, getDocs } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs } from 'firebase/firestore';
 import { getMergedCancellationHierarchy } from '@/lib/cancellation-reasons-mapper';
 import { isFranchiseeRole } from '@/lib/lead-permissions';
-import { RETENTION_STRATEGIES } from '@/lib/types';
+import { RETENTION_STRATEGIES, ServiceSelection } from '@/lib/types';
+import {
+  ServiceScheduleEditor,
+  normalizeServiceSelections,
+} from '@/components/customer-success/service-schedule-editor';
 import {
   AlertTriangle,
   Award,
@@ -115,6 +119,7 @@ export function ManageCancellationDialog({
   const [savedDate, setSavedDate] = useState('');
   const [processCommission, setProcessCommission] = useState(false);
   const [newFuelSurchargeRate, setNewFuelSurchargeRate] = useState('');
+  const [editServices, setEditServices] = useState<ServiceSelection[]>([]);
 
   // Optional notification email (unchecked by default to prevent accidental duplicate emails)
   const [sendNotificationEmail, setSendNotificationEmail] = useState(false);
@@ -136,7 +141,22 @@ export function ManageCancellationDialog({
     setSavedDate(today);
     setProcessCommission(Boolean(initialProcessCommission));
     setNewFuelSurchargeRate('');
+    setEditServices([]);
     setSendNotificationEmail(false);
+
+    if (leadId) {
+      getDoc(doc(firestore, 'companies', leadId))
+        .then(async (compSnap) => {
+          const snap = compSnap.exists() ? compSnap : await getDoc(doc(firestore, 'leads', leadId));
+          if (snap.exists()) {
+            const data = snap.data();
+            if (Array.isArray(data.services)) {
+              setEditServices(normalizeServiceSelections(data.services));
+            }
+          }
+        })
+        .catch(() => {});
+    }
 
     if (!propThemes || propThemes.length === 0) {
       getDocs(collection(firestore, 'cancellation_hierarchy'))
@@ -303,6 +323,7 @@ export function ManageCancellationDialog({
           savedDate: mode === 'mark_saved' ? savedDate : undefined,
           processCommission: mode === 'mark_saved' ? processCommission : undefined,
           newFuelSurchargeRate: mode === 'mark_saved' ? parsedFuelSurchargeRate : undefined,
+          services: mode === 'mark_saved' ? editServices : undefined,
           userDisplayName,
           userEmail,
           callerUid: user?.uid || null,
@@ -326,6 +347,8 @@ export function ManageCancellationDialog({
               leadId,
               companyName,
               saveStrategy: action === 'mark_saved' ? saveStrategy : undefined,
+              savedDate: action === 'mark_saved' ? savedDate : undefined,
+              services: action === 'mark_saved' ? editServices : undefined,
               cancellationTheme: themeObj?.name || '',
               cancellationWhy: whyObj?.name || '',
               cancellationReason: reasonObj?.name || 'Updated Cancellation',
@@ -568,6 +591,15 @@ export function ManageCancellationDialog({
                   </span>
                 </div>
               </div>
+
+              <ServiceScheduleEditor
+                services={editServices}
+                onChange={setEditServices}
+                title="Agreed Services & Frequency"
+                collapsible
+                defaultExpanded={false}
+                disabled={submitting}
+              />
             </div>
           ) : (
             <div className="space-y-4">

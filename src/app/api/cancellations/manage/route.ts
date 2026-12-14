@@ -42,6 +42,7 @@ const ManageCancellationSchema = z.object({
   savedDate: z.string().optional().nullable(),
   processCommission: z.boolean().optional(),
   newFuelSurchargeRate: z.number().min(0).max(100).optional().nullable(),
+  services: z.array(z.any()).optional(),
   userDisplayName: z.string().optional(),
   userEmail: z.string().optional(),
   callerUid: z.string().optional().nullable(),
@@ -459,6 +460,7 @@ export async function POST(req: NextRequest) {
           : undefined;
       const notesVal = data.notes || '';
 
+      const hasServicesPayload = Array.isArray(data.services);
       const reqUpdates: Record<string, any> = {
         status: 'Saved',
         saveStrategy: strategy,
@@ -466,6 +468,7 @@ export async function POST(req: NextRequest) {
         processCommission: commissionFlag,
         isEligibleForCommission: commissionFlag,
         ...(parsedFuelRate !== undefined ? { newFuelSurchargeRate: parsedFuelRate } : {}),
+        ...(hasServicesPayload ? { updatedServices: data.services } : {}),
         notes: notesVal,
         processedBy: actor,
         processedAt: nowIso,
@@ -480,6 +483,8 @@ export async function POST(req: NextRequest) {
 
       const saveUpdates: Record<string, any> = {
         ...CLEAR_CANCELLATION_FIELDS,
+        ...(hasServicesPayload ? { services: data.services } : {}),
+        serviceChangeRequested: false,
         status: 'Won',
         customerStatus: 'Won',
         netsuiteLeadStatus: 'CUSTOMER - Signed',
