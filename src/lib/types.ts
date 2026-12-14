@@ -2195,6 +2195,24 @@ export interface CancellationRequest {
 export type CSRequestType = 'change_of_service' | 'cancellation';
 export type ServiceChangeCategory = 'price_change' | 'frequency_change' | 'add_service' | 'remove_service';
 
+export interface CsAmEscalation {
+  status: 'pending' | 'in_progress' | 'resolved' | 'returned_to_cs';
+  escalatedAt: string;
+  escalatedBy: string;
+  escalatedByEmail?: string;
+  assignedAmName: string;
+  assignedAmEmail: string;
+  assignedAmUid?: string;
+  reasons: string[];
+  notes: string;
+  resolvedAt?: string;
+  resolvedBy?: string;
+  resolutionAction?: 'applied_by_am' | 'resell_scf_sent' | 'returned_to_cs';
+  resolutionNotes?: string;
+  appliedChangesSummary?: string;
+  scfId?: string;
+}
+
 export interface CSRequest {
   id: string;
   leadId: string;
@@ -2257,7 +2275,12 @@ export interface CSRequest {
   requestedBy?: string;
   capturedBy?: string;
   notes?: string;
-  status: 'Pending' | 'In Progress' | 'Completed' | 'Service Change Processed' | 'Saved' | 'Cancelled' | string;
+  status: 'Pending' | 'In Progress' | 'Escalated to AM' | 'Completed' | 'Service Change Processed' | 'Saved' | 'Cancelled' | string;
+  source?: string;
+  sourceEnquiryId?: string;
+  newFuelSurchargeRate?: number;
+  outreachHistory?: any[];
+  amEscalation?: CsAmEscalation;
   originalServices?: ServiceSelection[];
   updatedServices?: ServiceSelection[];
   processedBy?: string;

@@ -256,7 +256,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       return 'search-ai';
     }
     if (path === '/leads/map') return 'field-logistics';
-    if (path.startsWith('/leads') || path.startsWith('/inbound-leads') || path.startsWith('/franchisee-leads') || path.startsWith('/admin/marketing/import-leads') || path.startsWith('/franchisee-lead-verification') || path.startsWith('/admin/in-review-leads') || path.startsWith('/admin/mass-link-customers') || path.startsWith('/admin/all-leads') || path.startsWith('/admin/unassigned-leads') || path.startsWith('/account-manager/overview') || path.startsWith('/account-manager/pipeline') || path.startsWith('/multisites') || path.startsWith('/account-manager/multisites') || path.startsWith('/signed-customers') || path.startsWith('/sales-commission') || path.startsWith('/lost-customers')) {
+    if (path.startsWith('/leads') || path.startsWith('/inbound-leads') || path.startsWith('/franchisee-leads') || path.startsWith('/admin/marketing/import-leads') || path.startsWith('/franchisee-lead-verification') || path.startsWith('/admin/in-review-leads') || path.startsWith('/admin/mass-link-customers') || path.startsWith('/admin/all-leads') || path.startsWith('/admin/unassigned-leads') || path.startsWith('/account-manager/overview') || path.startsWith('/account-manager/pipeline') || path.startsWith('/account-manager/escalations') || path.startsWith('/multisites') || path.startsWith('/account-manager/multisites') || path.startsWith('/signed-customers') || path.startsWith('/sales-commission') || path.startsWith('/lost-customers')) {
       return 'sales-crm';
     }
     if (path.startsWith('/customer-success') && !path.includes('/reporting')) {
@@ -586,6 +586,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/leads/archive': { label: 'Archived Leads', category: 'Sales & CRM', icon: Archive, href: '/leads/archive' },
     '/account-manager/overview': { label: 'AM Overview', category: 'Sales & CRM', icon: LayoutDashboard, href: '/account-manager/overview' },
     '/account-manager/pipeline': { label: 'AM Pipeline', category: 'Sales & CRM', icon: ListTodo, href: '/account-manager/pipeline' },
+    '/account-manager/escalations': { label: 'AM Escalations', category: 'Sales & CRM', icon: UserCheck, href: '/account-manager/escalations' },
     '/multisites': { label: 'MultiSites', category: 'Sales & CRM', icon: Network, href: '/multisites' },
     '/account-manager/multisites': { label: 'MultiSites', category: 'Sales & CRM', icon: Network, href: '/account-manager/multisites' },
     '/signed-customers': { label: 'Signed Customers', category: 'Sales & CRM', icon: Star, href: '/signed-customers' },
@@ -1275,6 +1276,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         if (canViewLeadManagementArchive) items.push({ href: '/leads/archive', label: 'Archived Leads', icon: Archive });
         if (canViewAccountManagerPipeline) items.push({ href: '/account-manager/overview', label: 'AM Overview', icon: LayoutDashboard });
         if (canViewAccountManagerPipeline) items.push({ href: '/account-manager/pipeline', label: 'AM Pipeline', icon: ListTodo });
+        if (canViewAccountManagerPipeline || canViewCustomerSuccessPipeline) items.push({ href: '/account-manager/escalations', label: 'AM Escalations', icon: UserCheck });
         if (canViewAccountManagerPipeline || canViewMultisite) items.push({ href: '/multisites', label: 'MultiSites', icon: Network });
         if (canViewCustomers) {
           items.push({ href: '/signed-customers', label: 'Signed Customers', icon: Star });
@@ -3296,6 +3298,7 @@ const CUSTOM_TIMER_PATHS = [
   '/sales-snapshot',
   '/account-manager/overview',
   '/account-manager/pipeline',
+  '/account-manager/escalations',
   '/customer-success/overview',
   '/admin/tickets/overview',
   '/admin/debt-management/overview',

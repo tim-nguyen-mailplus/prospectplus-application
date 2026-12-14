@@ -17,6 +17,14 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 import { Checkbox } from '@/components/ui/checkbox';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { useExistingServices } from '@/hooks/use-existing-services';
@@ -65,6 +73,7 @@ import {
   Trash2,
   TrendingUp,
   UploadCloud,
+  UserCheck,
   UserMinus,
   Wrench,
   X,
@@ -133,6 +142,14 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
 
   // Cancellation / Save state
   const [selectedCancellationType, setSelectedCancellationType] = useState('Customer');
+
+  // AM Escalation state
+  const [amModalOpen, setAmModalOpen] = useState(false);
+  const [amUsers, setAmUsers] = useState<Array<{ uid: string; displayName: string; email: string }>>([]);
+  const [selectedAmEmail, setSelectedAmEmail] = useState('');
+  const [amReasons, setAmReasons] = useState<string[]>(['Rate / Pricing Negotiation']);
+  const [amNotes, setAmNotes] = useState('');
+  const [escalatingToAm, setEscalatingToAm] = useState(false);
   const [cancelSaveStrategy, setCancelSaveStrategy] = useState<RetentionStrategy>('Keep Existing Services & Pricing');
   const [cancelSavedDate, setCancelSavedDate] = useState('');
   const [processCommission, setProcessCommission] = useState(true);
@@ -1171,6 +1188,33 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
                 </Link>
               </Button>
             )}
+            {!['Cancelled', 'Service Change Processed', 'Saved', 'Completed', 'Escalated to AM'].includes(reqDoc.status) && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={async () => {
+                  setAmModalOpen(true);
+                  if (amUsers.length === 0) {
+                    try {
+                      const res = await authFetch('/api/accounts-enquiries/am-users');
+                      const json = await res.json();
+                      if (json?.success && Array.isArray(json.users)) {
+                        setAmUsers(json.users);
+                        if (!selectedAmEmail && json.users[0]?.email) {
+                          setSelectedAmEmail(json.users[0].email);
+                        }
+                      }
+                    } catch {
+                      // ignore
+                    }
+                  }
+                }}
+                className="bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100 h-8 text-xs font-semibold"
+              >
+                <UserCheck className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                Escalate to AM
+              </Button>
+            )}
           </div>
         </div>
 
@@ -1212,6 +1256,52 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
             </div>
           }
         />
+
+        {reqDoc.amEscalation && (
+          <div
+            role="status"
+            className="rounded-xl border border-amber-300 bg-amber-50/90 px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+          >
+            <div className="flex items-start gap-2.5">
+              <UserCheck className="w-4 h-4 text-amber-800 shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-bold text-amber-950">
+                    Escalated to AM: {reqDoc.amEscalation.assignedAmName}
+                  </span>
+                  <Badge className="bg-white text-amber-900 border border-amber-300 text-[10px] font-semibold">
+                    {reqDoc.amEscalation.status === 'resolved'
+                      ? 'AM Resolved'
+                      : reqDoc.amEscalation.status === 'in_progress'
+                        ? 'AM In Progress'
+                        : reqDoc.amEscalation.status === 'returned_to_cs'
+                          ? 'Returned to CS'
+                          : 'Pending AM Review'}
+                  </Badge>
+                </div>
+                {reqDoc.amEscalation.reasons?.length > 0 && (
+                  <p className="text-xs text-amber-900">
+                    <span className="font-semibold">Reasons:</span> {reqDoc.amEscalation.reasons.join(', ')}
+                  </p>
+                )}
+                {reqDoc.amEscalation.notes && (
+                  <p className="text-xs text-amber-900/90">{reqDoc.amEscalation.notes}</p>
+                )}
+                {reqDoc.amEscalation.appliedChangesSummary && (
+                  <p className="text-xs font-semibold text-emerald-900 bg-emerald-50 border border-emerald-200 rounded px-2 py-1 mt-1">
+                    AM Resolution: {reqDoc.amEscalation.appliedChangesSummary}
+                  </p>
+                )}
+              </div>
+            </div>
+            <Button variant="outline" size="sm" asChild className="bg-white h-8 text-xs shrink-0">
+              <Link href={`/account-manager/escalations/${encodeURIComponent(reqDoc.id)}`}>
+                Open AM Workspace
+                <ExternalLink className="w-3 h-3 ml-1.5 text-slate-400" aria-hidden="true" />
+              </Link>
+            </Button>
+          </div>
+        )}
 
         {reqDoc.isMultiCustomer && (
           <div
@@ -1966,6 +2056,148 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
           onSuccess={handleResellSuccess}
         />
       )}
+
+      <Dialog open={amModalOpen} onOpenChange={setAmModalOpen}>
+        <DialogContent className="sm:max-w-[520px]">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-[#1A3D33]">
+              <UserCheck className="w-5 h-5 text-amber-700" aria-hidden="true" />
+              Escalate to Account Manager
+            </DialogTitle>
+            <DialogDescription>
+              Involve an Account Manager to discuss rates, frequency, services, or Fuel Surcharge with {reqDoc.companyName}. This will be tracked on CS Requests, Accounts Enquiries, and Reporting.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold text-slate-700">Assign Account Manager</Label>
+              <SearchableSelect
+                value={selectedAmEmail}
+                onValueChange={setSelectedAmEmail}
+                placeholder="Select Account Manager..."
+                searchPlaceholder="Search AMs..."
+                options={amUsers.map((u) => ({
+                  value: u.email,
+                  label: u.displayName,
+                  sublabel: u.email,
+                }))}
+                triggerClassName="w-full h-9 text-xs bg-white border-slate-200"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label className="text-xs font-semibold text-slate-700">Escalation Reasons</Label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {[
+                  'Rate / Pricing Negotiation',
+                  'Service Frequency / Scope',
+                  'Fuel Surcharge (FS) Review',
+                  'Add / Remove Services',
+                  'Retention / Competitor Threat',
+                ].map((reason) => {
+                  const checked = amReasons.includes(reason);
+                  return (
+                    <label
+                      key={reason}
+                      className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer rounded border border-slate-200 px-2.5 py-1.5 hover:bg-slate-50"
+                    >
+                      <Checkbox
+                        checked={checked}
+                        onCheckedChange={(val) => {
+                          setAmReasons((prev) =>
+                            val ? [...prev, reason] : prev.filter((r) => r !== reason)
+                          );
+                        }}
+                      />
+                      <span>{reason}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="am-escalation-notes" className="text-xs font-semibold text-slate-700">
+                Context & Notes for Account Manager
+              </Label>
+              <Textarea
+                id="am-escalation-notes"
+                rows={3}
+                value={amNotes}
+                onChange={(e) => setAmNotes(e.target.value)}
+                placeholder="Summarize what the customer is asking for and what the AM needs to discuss or update..."
+                className="text-xs"
+              />
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setAmModalOpen(false)} disabled={escalatingToAm}>
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              disabled={!selectedAmEmail || escalatingToAm}
+              className="bg-[#095c7b] hover:bg-[#07475f] text-white"
+              onClick={async () => {
+                const chosen = amUsers.find((u) => u.email === selectedAmEmail);
+                if (!chosen) return;
+                setEscalatingToAm(true);
+                try {
+                  const res = await authFetch('/api/cs-requests/escalate-am', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      requestId: reqDoc.id,
+                      assignedAmName: chosen.displayName,
+                      assignedAmEmail: chosen.email,
+                      assignedAmUid: chosen.uid,
+                      reasons: amReasons,
+                      notes: amNotes,
+                    }),
+                  });
+                  const json = await res.json();
+                  if (!res.ok || !json?.success) {
+                    throw new Error(json?.error || 'Failed to escalate to AM');
+                  }
+                  setReqDoc((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          status: 'Escalated to AM',
+                          amEscalation: json.amEscalation,
+                        }
+                      : prev
+                  );
+                  toast({
+                    title: 'Escalated to Account Manager',
+                    description: `${reqDoc.companyName} escalated to ${chosen.displayName}.`,
+                  });
+                  setAmModalOpen(false);
+                } catch (err: any) {
+                  toast({
+                    title: 'Escalation failed',
+                    description: err?.message || 'Could not escalate request to AM.',
+                    variant: 'destructive',
+                  });
+                } finally {
+                  setEscalatingToAm(false);
+                }
+              }}
+            >
+              {escalatingToAm ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                  Escalating...
+                </>
+              ) : (
+                'Confirm & Escalate to AM'
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

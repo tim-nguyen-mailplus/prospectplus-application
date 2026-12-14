@@ -16,6 +16,9 @@ export async function GET(req: NextRequest) {
     const matchStatusParam = searchParams.get('matchStatus');
     const matchStatus: 'all' | 'matched' | 'unassigned' =
       matchStatusParam === 'matched' || matchStatusParam === 'unassigned' ? matchStatusParam : 'all';
+    const directionParam = searchParams.get('direction');
+    const direction: 'all' | 'inbound' | 'outbound' =
+      directionParam === 'inbound' || directionParam === 'outbound' ? directionParam : 'all';
     const search = searchParams.get('search') || '';
 
     const report = await generateTelcodeCallsReport({
@@ -24,6 +27,7 @@ export async function GET(req: NextRequest) {
       priority,
       messageTeam,
       matchStatus,
+      direction,
       search,
     });
 

@@ -152,6 +152,13 @@ export const STATUS_METADATA_MAP: Record<AccountsEnquiryStatus, StatusMetadata> 
     badgeClass: 'bg-rose-100 text-rose-900 border-rose-300',
     rowClass: 'bg-rose-50/85 hover:bg-rose-100/70',
   },
+  am_followup: {
+    label: 'Escalated to AM',
+    owner: 'AM',
+    colorCode: 'amber',
+    badgeClass: 'bg-amber-100 text-amber-900 border-amber-300',
+    rowClass: 'bg-amber-50/70 hover:bg-amber-100/60',
+  },
   saved: {
     label: 'Saved (Same Rate)',
     owner: 'Sarah',
@@ -241,12 +248,45 @@ export function isWaitingOnCustomer(
  * Returns true when an enquiry is actively shared/handled by both CS and Finance.
  */
 export function isDualTeamEnquiry(
-  enquiry: Pick<AccountsEnquiry, 'isParallelOwnership' | 'csTrack' | 'financeFranchiseeTrack'>
+  enquiry: Pick<AccountsEnquiry, 'isParallelOwnership' | 'csTrack' | 'financeFranchiseeTrack' | 'amTrack'>
 ): boolean {
-  return Boolean(
-    enquiry.isParallelOwnership ||
-      (enquiry.csTrack?.enabled && enquiry.financeFranchiseeTrack?.enabled)
+  const activeCount =
+    (enquiry.csTrack?.enabled ? 1 : 0) +
+    (enquiry.financeFranchiseeTrack?.enabled ? 1 : 0) +
+    (enquiry.amTrack?.enabled ? 1 : 0);
+  return Boolean(enquiry.isParallelOwnership || activeCount >= 2);
+}
+
+/**
+ * Formats the multi-hop escalation chain (e.g. "Accounts → Sarah → AM (John Doe)").
+ */
+export function getEscalationChainLabel(
+  enquiry: Pick<
+    AccountsEnquiry,
+    'isStraightToSarah' | 'csTrack' | 'amTrack' | 'assignedCsUserName' | 'accountManager' | 'csRequestDocId' | 'status'
+  >
+): string | undefined {
+  const hasCs = Boolean(
+    enquiry.csTrack?.enabled ||
+      enquiry.isStraightToSarah ||
+      enquiry.csRequestDocId ||
+      enquiry.status === 'sarah_cancellation_risk' ||
+      enquiry.status === 'sarah_followup'
   );
+  const hasAm = Boolean(enquiry.amTrack?.enabled || enquiry.status === 'am_followup');
+  if (!hasCs && !hasAm) return undefined;
+
+  const parts = ['Accounts'];
+  if (hasCs) {
+    const csName = enquiry.csTrack?.assignedToName || enquiry.assignedCsUserName || 'Sarah';
+    const shortCs = csName.toLowerCase().includes('sarah') ? 'Sarah' : csName;
+    parts.push(shortCs);
+  }
+  if (hasAm) {
+    const amName = enquiry.amTrack?.assignedToName || enquiry.accountManager;
+    parts.push(amName ? `AM (${amName})` : 'AM');
+  }
+  return parts.join(' → ');
 }
 
 /**
@@ -258,6 +298,8 @@ export function getEnquiryOwnerUserName(
     | 'owner'
     | 'currentHandler'
     | 'assignedCsUserName'
+    | 'accountManager'
+    | 'amTrack'
     | 'ppPic'
     | 'loggedBy'
     | 'closedBy'
@@ -266,9 +308,11 @@ export function getEnquiryOwnerUserName(
 ): string | undefined {
   const candidate = enquiry.closedAt
     ? enquiry.closedBy || enquiry.currentHandler || enquiry.ppPic || enquiry.loggedBy
-    : enquiry.owner === 'Sarah'
-      ? enquiry.assignedCsUserName || enquiry.currentHandler || enquiry.ppPic || enquiry.loggedBy
-      : enquiry.currentHandler || enquiry.ppPic || enquiry.loggedBy;
+    : enquiry.owner === 'AM'
+      ? enquiry.amTrack?.assignedToName || enquiry.accountManager || enquiry.currentHandler || enquiry.ppPic || enquiry.loggedBy
+      : enquiry.owner === 'Sarah'
+        ? enquiry.assignedCsUserName || enquiry.currentHandler || enquiry.ppPic || enquiry.loggedBy
+        : enquiry.currentHandler || enquiry.ppPic || enquiry.loggedBy;
   const trimmed = candidate?.trim();
   if (!trimmed || trimmed === enquiry.owner) return undefined;
   return trimmed;
@@ -665,6 +709,7 @@ export function calculateWeeklyEnquiryMetrics(
   let sarahFollowUpCount = 0;
   let franchiseeFollowUpCount = 0;
   let cancellationRiskCount = 0;
+  let amEscalatedCount = 0;
 
   let savedCount = 0;
   let savedMonthlyRevenue = 0;
@@ -681,6 +726,7 @@ export function calculateWeeklyEnquiryMetrics(
     sarahFollowup: 0,
     franchiseeFollowup: 0,
     csPending: 0,
+    amFollowup: 0,
   };
 
   const outcomeBreakdown = {
@@ -741,6 +787,8 @@ export function calculateWeeklyEnquiryMetrics(
         byOpenStage.franchiseeFollowup += 1;
       } else if (item.status === 'sarah_cancellation_risk') {
         byOpenStage.csPending += 1;
+      } else if (item.status === 'am_followup') {
+        byOpenStage.amFollowup += 1;
       }
 
       const existingHandler = handlerMap.get(currentHandler) || {
@@ -812,13 +860,15 @@ export function calculateWeeklyEnquiryMetrics(
     if (
       item.status === 'sarah_cancellation_risk' ||
       item.status === 'sarah_followup' ||
-      item.status === 'franchisee_followup'
+      item.status === 'franchisee_followup' ||
+      item.status === 'am_followup'
     ) {
       atRiskTotalMrr += spend;
       if (item.isStraightToSarah) straightToSarahCount += 1;
       if (item.status === 'sarah_followup') sarahFollowUpCount += 1;
       if (item.status === 'franchisee_followup') franchiseeFollowUpCount += 1;
       if (item.status === 'sarah_cancellation_risk') cancellationRiskCount += 1;
+      if (item.status === 'am_followup' || item.amTrack?.enabled) amEscalatedCount += 1;
 
       atRiskAccounts.push({
         id: item.id,
@@ -1050,6 +1100,12 @@ export function calculateWeeklyEnquiryMetrics(
       escalationReasonLabel,
       sarahAttemptCount: item.sarahFollowUpAttempts?.length || 0,
       sarahOutcomeLabel,
+      escalatedToAm: Boolean(item.amTrack?.enabled || item.status === 'am_followup'),
+      dateEscalatedToAm: item.amTrack?.escalatedAt,
+      assignedAmName: item.amTrack?.assignedToName || item.accountManager,
+      amEscalationReasonLabel: (item.amTrack?.reasons || []).join(', ') || undefined,
+      amOutcomeLabel: item.amTrack?.outcome,
+      escalationChainLabel: getEscalationChainLabel(item),
       finalSurchargeRate,
       otherMonthlyReduction: Number(otherReduction.toFixed(2)),
       creditIssuedAmount: Number(creditIssuedAmount.toFixed(2)),
@@ -1088,6 +1144,7 @@ export function calculateWeeklyEnquiryMetrics(
       sarahFollowUpCount,
       franchiseeFollowUpCount,
       cancellationRiskCount,
+      amEscalatedCount,
       accounts: atRiskAccounts,
     },
     outcomes: {

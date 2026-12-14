@@ -257,6 +257,11 @@ export function WeeklyReportPanel() {
         'Escalation reason',
         'Sarah contact attempts',
         'Sarah outcome',
+        'Escalated to AM',
+        'Date escalated to AM',
+        'Assigned AM',
+        'AM Outcome',
+        'Escalation Chain',
         'Final surcharge %',
         'Other price / service reduction per month ($)',
         'One-Off Credit Issued ($)',
@@ -295,6 +300,11 @@ export function WeeklyReportPanel() {
         r.escalationReasonLabel || '',
         r.sarahAttemptCount > 0 ? `${r.sarahAttemptCount}/3` : '',
         r.sarahOutcomeLabel || '',
+        r.escalatedToAm ? 'Yes' : 'No',
+        fmtCsvDate(r.dateEscalatedToAm),
+        r.assignedAmName || '',
+        r.amOutcomeLabel || '',
+        r.escalationChainLabel || '',
         r.isFuelSurcharge && r.finalSurchargeRate !== undefined
           ? `${r.finalSurchargeRate.toFixed(2)}%`
           : '',
@@ -1003,6 +1013,7 @@ export function WeeklyReportPanel() {
                 { label: 'Sarah Following Up', count: metrics.funnelCounts.byOpenStage.sarahFollowup, dot: 'bg-orange-500', bar: 'bg-orange-500' },
                 { label: 'Waiting on Franchisee', count: metrics.funnelCounts.byOpenStage.franchiseeFollowup, dot: 'bg-yellow-500', bar: 'bg-yellow-500' },
                 { label: 'With Sarah (At Risk)', count: metrics.funnelCounts.byOpenStage.csPending, dot: 'bg-rose-500', bar: 'bg-rose-500' },
+                { label: 'With AM (Escalated)', count: metrics.funnelCounts.byOpenStage.amFollowup ?? 0, dot: 'bg-amber-600', bar: 'bg-amber-600' },
               ];
               const maxStage = Math.max(1, ...stages.map((s) => s.count));
               return stages.map((stage) => (

@@ -118,6 +118,11 @@ function getStatusPill(row: ReportRow): { label: string; cls: string } {
         label: 'Open — Sarah Follow-up',
         cls: 'bg-amber-50 text-amber-800 border-amber-200',
       };
+    case 'am_followup':
+      return {
+        label: row.assignedAmName ? `Open — With AM (${row.assignedAmName})` : 'Open — With AM',
+        cls: 'bg-amber-100 text-amber-900 border-amber-300 font-semibold',
+      };
     case 'franchisee_followup':
       return {
         label: 'Open — Chasing Franchisee',
@@ -688,6 +693,18 @@ export function ExcelMasterReportTable({
                                 ? `${row.sarahAttemptCount}/3`
                                 : '—'
                             }
+                          />
+                          <AuditField
+                            label="Escalation chain"
+                            value={row.escalationChainLabel || '—'}
+                          />
+                          <AuditField
+                            label="Escalated to AM"
+                            value={row.escalatedToAm ? `${fmtDate(row.dateEscalatedToAm)}${row.assignedAmName ? ` (${row.assignedAmName})` : ''}` : 'No'}
+                          />
+                          <AuditField
+                            label="AM outcome"
+                            value={row.amOutcomeLabel || '—'}
                           />
                         </div>
 

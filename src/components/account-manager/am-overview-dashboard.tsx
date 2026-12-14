@@ -298,6 +298,13 @@ export default function AmOverviewDashboard() {
               <Button
                 asChild
                 variant="outline"
+                className="bg-amber-50 border-amber-300 text-amber-950 hover:bg-amber-100 shadow-sm"
+              >
+                <Link href="/account-manager/escalations">CS Escalations</Link>
+              </Button>
+              <Button
+                asChild
+                variant="outline"
                 className="bg-white border-[#1A3D33]/15 text-[#1A3D33] hover:bg-white/90 shadow-sm"
               >
                 <Link href="/account-manager/reports">AM Reports</Link>

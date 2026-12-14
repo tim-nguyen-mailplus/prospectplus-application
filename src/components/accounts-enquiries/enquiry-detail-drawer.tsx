@@ -1794,17 +1794,25 @@ export function EnquiryDetailPanel({
 
         {(enquiry.isParallelOwnership ||
           enquiry.csTrack?.enabled ||
+          enquiry.amTrack?.enabled ||
           enquiry.financeFranchiseeTrack?.enabled) && (
             <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs font-semibold text-slate-900">
                   Who&rsquo;s Working This Enquiry
                 </div>
-                {enquiry.isParallelOwnership && (
-                  <Badge className="bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/25 text-[11px] font-medium">
-                    Shared: CS + Finance
-                  </Badge>
-                )}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(enquiry.csTrack?.enabled || enquiry.isStraightToSarah) && enquiry.amTrack?.enabled && (
+                    <Badge className="bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-medium">
+                      Accounts → {enquiry.csTrack?.assignedToName || enquiry.assignedCsUserName || 'Sarah'} → AM ({enquiry.amTrack.assignedToName || enquiry.accountManager || 'Assigned'})
+                    </Badge>
+                  )}
+                  {enquiry.isParallelOwnership && (
+                    <Badge className="bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/25 text-[11px] font-medium">
+                      Shared: CS + Finance
+                    </Badge>
+                  )}
+                </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2 shadow-2xs">
@@ -1915,6 +1923,48 @@ export function EnquiryDetailPanel({
                   )}
                 </div>
               </div>
+
+              {enquiry.amTrack?.enabled && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-amber-950">
+                      Account Manager ({enquiry.amTrack.assignedToName || enquiry.accountManager || 'Assigned AM'})
+                    </span>
+                    <Badge
+                      variant="outline"
+                      className={
+                        enquiry.amTrack.status === 'resolved'
+                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200 text-[10px]'
+                          : 'bg-amber-100 text-amber-900 border-amber-300 text-[10px]'
+                      }
+                    >
+                      {enquiry.amTrack.status === 'resolved'
+                        ? 'AM Resolved'
+                        : enquiry.amTrack.status === 'in_progress'
+                          ? 'AM In Progress'
+                          : 'Pending AM Review'}
+                    </Badge>
+                  </div>
+                  {enquiry.amTrack.reasons && enquiry.amTrack.reasons.length > 0 && (
+                    <p className="text-[11px] text-amber-900">
+                      <span className="font-semibold">Reasons:</span> {enquiry.amTrack.reasons.join(', ')}
+                    </p>
+                  )}
+                  {enquiry.amTrack.notes && (
+                    <p className="text-[11px] text-amber-900/90">{enquiry.amTrack.notes}</p>
+                  )}
+                  {enquiry.csRequestDocId && (
+                    <div className="pt-1">
+                      <a
+                        href={`/account-manager/escalations/${encodeURIComponent(enquiry.csRequestDocId)}`}
+                        className="text-[11px] font-semibold text-[#095c7b] hover:underline"
+                      >
+                        Open AM Escalation Workspace →
+                      </a>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 

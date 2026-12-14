@@ -63,6 +63,21 @@ export interface FinanceFranchiseeTrackState {
   resolvedBy?: string;
 }
 
+export interface AmTrackState {
+  enabled: boolean;
+  status: 'not_required' | 'pending' | 'in_progress' | 'resolved';
+  assignedToName?: string;
+  assignedToEmail?: string;
+  assignedToUid?: string;
+  escalatedAt?: string;
+  escalatedBy?: string;
+  reasons?: string[];
+  notes?: string;
+  outcome?: string;
+  resolvedAt?: string;
+  resolvedBy?: string;
+}
+
 export type AccountsEnquiryChannel = 'phone' | 'email';
 
 export type AccountsEnquiryStatus =
@@ -74,6 +89,7 @@ export type AccountsEnquiryStatus =
   | 'sarah_followup'
   | 'franchisee_followup'
   | 'sarah_cancellation_risk'
+  | 'am_followup'
   | 'saved'
   | 'saved_service_change'
   | 'service_change_completed'
@@ -81,7 +97,7 @@ export type AccountsEnquiryStatus =
   | 'closed_no_change'
   | 'cancelled';
 
-export type AccountsEnquiryOwner = 'Accounts' | 'Sarah' | 'Franchisee';
+export type AccountsEnquiryOwner = 'Accounts' | 'Sarah' | 'AM' | 'Franchisee';
 
 export type AccountsEnquiryColor =
   | 'green'
@@ -257,6 +273,7 @@ export interface AccountsEnquiry {
 
   csTrack?: CsTrackState;
   financeFranchiseeTrack?: FinanceFranchiseeTrackState;
+  amTrack?: AmTrackState;
   isParallelOwnership?: boolean;
   previousState?: {
     status: AccountsEnquiryStatus;
@@ -266,6 +283,7 @@ export interface AccountsEnquiry {
     isParallelOwnership?: boolean;
     csTrack?: CsTrackState;
     financeFranchiseeTrack?: FinanceFranchiseeTrackState;
+    amTrack?: AmTrackState;
     actionLabel: string;
     savedAt: string;
   };
@@ -351,6 +369,7 @@ export interface WeeklyEnquiryReportMetrics {
     sarahFollowUpCount: number;
     franchiseeFollowUpCount: number;
     cancellationRiskCount: number;
+    amEscalatedCount?: number;
     accounts: Array<{
       id: string;
       companyName: string;
@@ -379,6 +398,7 @@ export interface WeeklyEnquiryReportMetrics {
       sarahFollowup: number;
       franchiseeFollowup: number;
       csPending: number;
+      amFollowup?: number;
     };
   };
   outcomeBreakdown: {
@@ -443,6 +463,12 @@ export interface WeeklyEnquiryReportMetrics {
     escalationReasonLabel?: string;
     sarahAttemptCount: number;
     sarahOutcomeLabel?: string;
+    escalatedToAm?: boolean;
+    dateEscalatedToAm?: string;
+    assignedAmName?: string;
+    amEscalationReasonLabel?: string;
+    amOutcomeLabel?: string;
+    escalationChainLabel?: string;
     finalSurchargeRate?: number;
     otherMonthlyReduction: number;
     creditIssuedAmount: number;

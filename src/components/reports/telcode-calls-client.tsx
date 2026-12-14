@@ -5,10 +5,14 @@ import Link from 'next/link';
 import { format, subDays } from 'date-fns';
 import {
   AlertTriangle,
-  Bot,
+  ArrowDownLeft,
+  ArrowUpRight,
   Building2,
   Calendar,
-  CheckCircle2,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
   Download,
   ExternalLink,
   FileText,
@@ -19,7 +23,6 @@ import {
   Volume2,
 } from 'lucide-react';
 import { PageHeader } from '@/components/ui/page-header';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -27,21 +30,38 @@ import { SearchableSelect } from '@/components/ui/searchable-select';
 import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 import { useStagedFilters } from '@/hooks/use-staged-filters';
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet';
+import { formatAustralianMobileDisplay, normalizeAustralianPhone } from '@/lib/phone-utils';
+import { cn } from '@/lib/utils';
 import type { TelcodeCallReportRow, TelcodeCallsReportResponse } from '@/services/telcode-reporting-server';
 
 interface TelcodeFilterState {
   fromDate: string;
   toDate: string;
+  direction: 'all' | 'inbound' | 'outbound';
   priority: string;
   messageTeam: string;
   matchStatus: 'all' | 'matched' | 'unassigned';
   search: string;
+}
+
+const PAGE_SIZE = 25;
+
+function formatPhoneReadable(raw: string): string {
+  if (!raw) return '—';
+  const norm = normalizeAustralianPhone(raw);
+  if (norm && norm.startsWith('04') && norm.length === 10) {
+    return formatAustralianMobileDisplay(norm);
+  }
+  if (norm && norm.length === 10 && norm.startsWith('0')) {
+    return `${norm.slice(0, 2)} ${norm.slice(2, 6)} ${norm.slice(6)}`;
+  }
+  return raw;
 }
 
 export default function TelcodeCallsClient() {
@@ -50,6 +70,7 @@ export default function TelcodeCallsClient() {
     return {
       fromDate: format(subDays(today, 14), 'yyyy-MM-dd'),
       toDate: format(today, 'yyyy-MM-dd'),
+      direction: 'all',
       priority: 'all',
       messageTeam: 'all',
       matchStatus: 'all',
@@ -71,6 +92,8 @@ export default function TelcodeCallsClient() {
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [selectedCall, setSelectedCall] = React.useState<TelcodeCallReportRow | null>(null);
+  const [copiedId, setCopiedId] = React.useState<string | null>(null);
+  const [currentPage, setCurrentPage] = React.useState(1);
 
   const fetchReport = React.useCallback(async (filters: TelcodeFilterState) => {
     setLoading(true);
@@ -81,6 +104,7 @@ export default function TelcodeCallsClient() {
       const params = new URLSearchParams({
         from: fromIso,
         to: toIso,
+        direction: filters.direction,
         priority: filters.priority,
         messageTeam: filters.messageTeam,
         matchStatus: filters.matchStatus,
@@ -92,6 +116,7 @@ export default function TelcodeCallsClient() {
         throw new Error(json.error || 'Failed to load Telcode calls report');
       }
       setReport(json);
+      setCurrentPage(1);
     } catch (err: any) {
       setError(err?.message || 'Failed to load Telcode calls report');
     } finally {
@@ -109,6 +134,21 @@ export default function TelcodeCallsClient() {
 
   const handleReset = () => {
     resetFilters();
+  };
+
+  const handleQuickFilter = (patch: Partial<TelcodeFilterState>) => {
+    applyFilters((prev) => ({ ...prev, ...patch }));
+    updateDraftFilter('matchStatus', patch.matchStatus ?? draftFilters.matchStatus);
+    if (patch.priority !== undefined) updateDraftFilter('priority', patch.priority);
+    if (patch.direction !== undefined) updateDraftFilter('direction', patch.direction);
+  };
+
+  const handleCopyPhone = (e: React.MouseEvent, callId: string, phone: string) => {
+    e.stopPropagation();
+    if (!phone) return;
+    navigator.clipboard?.writeText(phone).catch(() => {});
+    setCopiedId(callId);
+    setTimeout(() => setCopiedId((prev) => (prev === callId ? null : prev)), 1500);
   };
 
   const handleExportCsv = () => {
@@ -180,6 +220,12 @@ export default function TelcodeCallsClient() {
     [report?.availableTeams]
   );
 
+  const directionOptions = [
+    { value: 'all', label: 'All Directions' },
+    { value: 'inbound', label: 'Inbound' },
+    { value: 'outbound', label: 'Outbound' },
+  ];
+
   const matchStatusOptions = [
     { value: 'all', label: 'All Call Records' },
     { value: 'matched', label: 'Matched to Lead / Company' },
@@ -193,37 +239,149 @@ export default function TelcodeCallsClient() {
     return null;
   };
 
-  return (
-    <div className="min-h-screen bg-[#d0dfcd] px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-      <PageHeader
-        title="Telcode & Virtual Assistant Calls"
-        description="Inbound AI assistant & Telcode webhook calls matched by normalized Australian phone number (+61 / 04) against ProspectPlus leads and companies."
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" asChild className="bg-white">
-              <Link href="/calls">
-                <PhoneCall className="h-4 w-4 mr-1.5" />
-                Unified Calls Report
-              </Link>
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleExportCsv}
-              disabled={!report?.calls?.length}
-              className="bg-white"
-            >
-              <Download className="h-4 w-4 mr-1.5" />
-              Export CSV
-            </Button>
-          </div>
-        }
-      />
+  const totalCalls = report?.summary.totalCalls ?? 0;
+  const matchedCalls = report?.summary.matchedCalls ?? 0;
+  const unassignedCalls = report?.summary.unassignedCalls ?? 0;
+  const urgentCalls = report?.summary.urgentCalls ?? 0;
+  const inboundCalls = report?.summary.inboundCalls ?? 0;
+  const outboundCalls = report?.summary.outboundCalls ?? 0;
+  const matchRate = totalCalls > 0 ? Math.round((matchedCalls / totalCalls) * 100) : 0;
 
-      {/* Filter Bar */}
-      <Card className="bg-white shadow-sm border-slate-200/80">
-        <CardContent className="pt-5 pb-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4 items-end">
+  const allCalls = report?.calls || [];
+  const totalPages = Math.max(1, Math.ceil(allCalls.length / PAGE_SIZE));
+  const paginatedCalls = React.useMemo(() => {
+    const start = (currentPage - 1) * PAGE_SIZE;
+    return allCalls.slice(start, start + PAGE_SIZE);
+  }, [allCalls, currentPage]);
+
+  return (
+    <div className="min-h-screen bg-[#d0dfcd] pb-12">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-5">
+        <PageHeader
+          title="Telcode & Virtual Assistant Calls"
+          description="Inbound and outbound Telcode & Virtual Assistant calls matched by normalized Australian phone number (+61 / 04) against ProspectPlus leads and companies."
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" size="sm" asChild className="bg-white/95 border-[#1A3D33]/15 hover:bg-white">
+                <Link href="/calls">
+                  <PhoneCall className="h-4 w-4 mr-1.5 text-[#095c7b]" />
+                  Unified Calls Report
+                </Link>
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleExportCsv}
+                disabled={!allCalls.length}
+                className="bg-white/95 border-[#1A3D33]/15 hover:bg-white"
+              >
+                <Download className="h-4 w-4 mr-1.5 text-[#095c7b]" />
+                Export CSV
+              </Button>
+            </div>
+          }
+        />
+
+        {/* Cohesive KPI Summary Strip */}
+        <section
+          aria-label="Call summary metrics"
+          className="bg-white rounded-xl border border-[#1A3D33]/10 shadow-sm overflow-hidden"
+        >
+          <div className="grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
+            <button
+              type="button"
+              onClick={() => handleQuickFilter({ matchStatus: 'all', direction: 'all', priority: 'all' })}
+              className="text-left px-5 py-4 hover:bg-slate-50/80 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] focus-visible:ring-inset"
+            >
+              <div className="text-xs font-medium text-[#2A4E43] uppercase tracking-wider">
+                Total Telcode Calls
+              </div>
+              <div className="mt-1.5 flex items-baseline gap-3">
+                <span className="text-3xl font-bold tracking-tight text-slate-900 tabular-nums">
+                  {totalCalls}
+                </span>
+                <span className="text-xs text-slate-500 tabular-nums">
+                  {inboundCalls} in · {outboundCalls} out
+                </span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleQuickFilter({ matchStatus: 'matched' })}
+              className={cn(
+                'text-left px-5 py-4 hover:bg-emerald-50/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] focus-visible:ring-inset',
+                appliedFilters.matchStatus === 'matched' && 'bg-emerald-50/50'
+              )}
+            >
+              <div className="text-xs font-medium text-[#2A4E43] uppercase tracking-wider flex items-center gap-1.5">
+                <Check className="h-3.5 w-3.5 text-emerald-600" />
+                Matched to CRM
+              </div>
+              <div className="mt-1.5 flex items-baseline gap-2.5">
+                <span className="text-3xl font-bold tracking-tight text-emerald-700 tabular-nums">
+                  {matchedCalls}
+                </span>
+                <span className="text-xs font-medium text-emerald-700/80 tabular-nums">
+                  {matchRate}% match rate
+                </span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleQuickFilter({ matchStatus: 'unassigned' })}
+              className={cn(
+                'text-left px-5 py-4 hover:bg-amber-50/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] focus-visible:ring-inset',
+                appliedFilters.matchStatus === 'unassigned' && 'bg-amber-50/50'
+              )}
+            >
+              <div className="text-xs font-medium text-[#2A4E43] uppercase tracking-wider flex items-center gap-1.5">
+                <Building2 className="h-3.5 w-3.5 text-amber-600" />
+                Unassigned
+              </div>
+              <div className="mt-1.5 flex items-baseline gap-2.5">
+                <span className="text-3xl font-bold tracking-tight text-amber-700 tabular-nums">
+                  {unassignedCalls}
+                </span>
+                <span className="text-xs text-slate-500">
+                  {unassignedCalls > 0 ? 'Needs profile link' : 'All matched'}
+                </span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleQuickFilter({ priority: urgentCalls > 0 ? 'URGENT' : 'all' })}
+              className="text-left px-5 py-4 hover:bg-rose-50/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] focus-visible:ring-inset"
+            >
+              <div className="text-xs font-medium text-[#2A4E43] uppercase tracking-wider flex items-center gap-1.5">
+                <AlertTriangle className={cn('h-3.5 w-3.5', urgentCalls > 0 ? 'text-rose-600' : 'text-slate-400')} />
+                Urgent Priority
+              </div>
+              <div className="mt-1.5 flex items-baseline gap-2.5">
+                <span
+                  className={cn(
+                    'text-3xl font-bold tracking-tight tabular-nums',
+                    urgentCalls > 0 ? 'text-rose-700' : 'text-slate-400'
+                  )}
+                >
+                  {urgentCalls}
+                </span>
+                <span className="text-xs text-slate-500">
+                  {urgentCalls > 0 ? 'Requires follow-up' : 'None flagged'}
+                </span>
+              </div>
+            </button>
+          </div>
+        </section>
+
+        {/* Staged Filter Bar */}
+        <section
+          aria-label="Filter calls"
+          className="bg-white rounded-xl border border-[#1A3D33]/10 shadow-sm px-5 py-4"
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3.5 items-end">
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                 <Calendar className="h-3.5 w-3.5 text-slate-500" />
@@ -234,6 +392,7 @@ export default function TelcodeCallsClient() {
                 value={draftFilters.fromDate}
                 onChange={(e) => updateDraftFilter('fromDate', e.target.value)}
                 onKeyDown={(e) => onFilterKeyDown(e, handleApply)}
+                className="h-9"
               />
             </div>
 
@@ -247,19 +406,37 @@ export default function TelcodeCallsClient() {
                 value={draftFilters.toDate}
                 onChange={(e) => updateDraftFilter('toDate', e.target.value)}
                 onKeyDown={(e) => onFilterKeyDown(e, handleApply)}
+                className="h-9"
               />
             </div>
 
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                <AlertTriangle className="h-3.5 w-3.5 text-slate-500" />
-                Priority
+                <PhoneCall className="h-3.5 w-3.5 text-slate-500" />
+                Direction
               </label>
               <SearchableSelect
-                value={draftFilters.priority}
-                onValueChange={(v) => updateDraftFilter('priority', v || 'all')}
-                options={priorityOptions}
-                placeholder="All Priorities"
+                value={draftFilters.direction}
+                onValueChange={(v) =>
+                  updateDraftFilter('direction', (v as TelcodeFilterState['direction']) || 'all')
+                }
+                options={directionOptions}
+                placeholder="All Directions"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <UserCheck className="h-3.5 w-3.5 text-slate-500" />
+                Match Status
+              </label>
+              <SearchableSelect
+                value={draftFilters.matchStatus}
+                onValueChange={(v) =>
+                  updateDraftFilter('matchStatus', (v as TelcodeFilterState['matchStatus']) || 'all')
+                }
+                options={matchStatusOptions}
+                placeholder="All Call Records"
               />
             </div>
 
@@ -278,16 +455,14 @@ export default function TelcodeCallsClient() {
 
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                <UserCheck className="h-3.5 w-3.5 text-slate-500" />
-                CRM Match Status
+                <AlertTriangle className="h-3.5 w-3.5 text-slate-500" />
+                Priority
               </label>
               <SearchableSelect
-                value={draftFilters.matchStatus}
-                onValueChange={(v) =>
-                  updateDraftFilter('matchStatus', (v as TelcodeFilterState['matchStatus']) || 'all')
-                }
-                options={matchStatusOptions}
-                placeholder="All Call Records"
+                value={draftFilters.priority}
+                onValueChange={(v) => updateDraftFilter('priority', v || 'all')}
+                options={priorityOptions}
+                placeholder="All Priorities"
               />
             </div>
 
@@ -297,15 +472,21 @@ export default function TelcodeCallsClient() {
                 Search
               </label>
               <Input
-                placeholder="Phone, business, reason..."
+                placeholder="Phone, user, business..."
                 value={draftFilters.search}
                 onChange={(e) => updateDraftFilter('search', e.target.value)}
                 onKeyDown={(e) => onFilterKeyDown(e, handleApply)}
+                className="h-9"
               />
             </div>
           </div>
 
-          <div className="mt-4 flex justify-end">
+          <div className="mt-3.5 pt-3 border-t border-slate-100 flex items-center justify-between gap-3">
+            <p className="text-xs text-slate-500">
+              {hasUnappliedFilters
+                ? 'Filter changes staged — click Apply Filters to refresh.'
+                : `Showing ${allCalls.length} call${allCalls.length === 1 ? '' : 's'} for selected range.`}
+            </p>
             <ApplyFiltersButton
               onApply={handleApply}
               onReset={handleReset}
@@ -314,248 +495,390 @@ export default function TelcodeCallsClient() {
               isLoading={loading}
             />
           </div>
-        </CardContent>
-      </Card>
+        </section>
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card className="bg-white shadow-sm">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs font-medium text-slate-500 uppercase tracking-wider flex items-center justify-between">
-              Total Telcode Calls
-              <Bot className="h-4 w-4 text-[#095c7b]" />
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-slate-900">{report?.summary.totalCalls ?? 0}</div>
-          </CardContent>
-        </Card>
-
-        <Card className="bg-white shadow-sm">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs font-medium text-slate-500 uppercase tracking-wider flex items-center justify-between">
-              Urgent Priority
-              <AlertTriangle className="h-4 w-4 text-rose-600" />
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-rose-700">{report?.summary.urgentCalls ?? 0}</div>
-          </CardContent>
-        </Card>
-
-        <Card className="bg-white shadow-sm">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs font-medium text-slate-500 uppercase tracking-wider flex items-center justify-between">
-              Matched to CRM Profile
-              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-emerald-700">{report?.summary.matchedCalls ?? 0}</div>
-          </CardContent>
-        </Card>
-
-        <Card className="bg-white shadow-sm">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs font-medium text-slate-500 uppercase tracking-wider flex items-center justify-between">
-              Unassigned Calls
-              <Building2 className="h-4 w-4 text-amber-600" />
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-amber-700">{report?.summary.unassignedCalls ?? 0}</div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Results Table */}
-      <Card className="bg-white shadow-sm">
-        <CardContent className="p-0">
+        {/* Call Log Table */}
+        <section
+          aria-label="Telcode call log"
+          className="bg-white rounded-xl border border-[#1A3D33]/10 shadow-sm overflow-hidden"
+        >
           {error ? (
-            <div className="p-6 text-sm text-rose-600">{error}</div>
+            <div className="p-6 text-sm text-rose-700 bg-rose-50/50 border-b border-rose-100 flex items-center justify-between">
+              <span>{error}</span>
+              <Button variant="outline" size="sm" onClick={() => fetchReport(appliedFilters)}>
+                Retry
+              </Button>
+            </div>
           ) : loading ? (
-            <div className="p-8 text-center text-sm text-slate-500">Loading Telcode call records...</div>
-          ) : !report?.calls?.length ? (
-            <div className="p-8 text-center text-sm text-slate-500">
-              No Telcode webhook call records found for the selected filters.
+            <div className="p-10 space-y-3">
+              {[...Array(5)].map((_, idx) => (
+                <div key={idx} className="h-11 bg-slate-100 animate-pulse rounded-md" />
+              ))}
+            </div>
+          ) : !allCalls.length ? (
+            <div className="p-12 text-center space-y-2">
+              <PhoneCall className="h-8 w-8 text-slate-300 mx-auto" />
+              <div className="text-sm font-medium text-slate-700">No Telcode calls match these filters</div>
+              <p className="text-xs text-slate-500">
+                Try expanding the date range or resetting your active filters.
+              </p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-600">
-                  <tr>
-                    <th className="text-left px-4 py-3 font-semibold">Date / Time</th>
-                    <th className="text-left px-4 py-3 font-semibold">Direction &amp; User / Agent</th>
-                    <th className="text-left px-4 py-3 font-semibold">External Contact &amp; Number</th>
-                    <th className="text-left px-4 py-3 font-semibold">Business / CRM Profile</th>
-                    <th className="text-left px-4 py-3 font-semibold">Team &amp; Priority</th>
-                    <th className="text-left px-4 py-3 font-semibold">Reason &amp; Summary</th>
-                    <th className="text-left px-4 py-3 font-semibold">Duration</th>
-                    <th className="text-right px-4 py-3 font-semibold">Details</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {report.calls.map((row) => {
-                    const href = getEntityHref(row);
-                    const isUrgent = row.priority.toUpperCase() === 'URGENT';
-                    const isOutbound = row.direction === 'outbound';
-                    return (
-                      <tr key={row.callId} className="hover:bg-slate-50/70">
-                        <td className="px-4 py-3 whitespace-nowrap text-slate-700">
-                          {row.date ? format(new Date(row.date), 'dd MMM yyyy, HH:mm') : '—'}
-                        </td>
-                        <td className="px-4 py-3">
-                          <Badge
-                            variant="outline"
-                            className={
-                              isOutbound
-                                ? 'text-[11px] bg-blue-50 text-blue-700 border-blue-200'
-                                : 'text-[11px] bg-emerald-50 text-emerald-700 border-emerald-200'
-                            }
-                          >
-                            {isOutbound ? 'Outbound' : 'Inbound'}
-                          </Badge>
-                          <div className="text-xs font-medium text-slate-800 mt-1">
-                            {row.author || row.aiAgentName || 'Telcode'}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="font-medium text-slate-900">
-                            {row.callerName || row.matchedEntityName || (isOutbound ? 'Called Contact' : 'Unknown Caller')}
-                          </div>
-                          <div className="text-xs text-slate-500 font-mono">{row.callerNumber || row.callbackNumber || '—'}</div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="font-medium text-slate-900">
-                            {row.matchedEntityName || row.businessName || 'Unmatched'}
-                          </div>
-                          {href ? (
-                            <Link
-                              href={href}
-                              className="inline-flex items-center gap-1 text-xs text-[#095c7b] hover:underline mt-0.5"
-                            >
-                              View {row.matchedEntityType === 'companies' ? 'Company' : 'Lead'}
-                              <ExternalLink className="h-3 w-3" />
-                            </Link>
-                          ) : (
-                            <Badge variant="outline" className="text-[11px] bg-amber-50 text-amber-800 border-amber-200 mt-0.5">
-                              Unassigned
-                            </Badge>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 space-y-1">
-                          {row.priority && (
-                            <Badge
-                              variant={isUrgent ? 'destructive' : 'secondary'}
-                              className="text-[11px] mr-1"
-                            >
-                              {row.priority}
-                            </Badge>
-                          )}
-                          {row.messageTeam && (
-                            <div className="text-xs text-slate-600">{row.messageTeam}</div>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 max-w-md">
-                          {row.callReason && (
-                            <div className="text-xs font-semibold text-slate-800">{row.callReason}</div>
-                          )}
-                          <div className="text-xs text-slate-600 line-clamp-2">{row.summary || '—'}</div>
-                        </td>
-                        <td className="px-4 py-3 whitespace-nowrap text-slate-700">
-                          {row.durationLabel || `${row.durationSeconds}s`}
-                        </td>
-                        <td className="px-4 py-3 text-right whitespace-nowrap">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setSelectedCall(row)}
-                          >
-                            <FileText className="h-3.5 w-3.5 mr-1" />
-                            Inspect
-                          </Button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Transcript & Recording Dialog */}
-      <Dialog open={Boolean(selectedCall)} onOpenChange={(open) => !open && setSelectedCall(null)}>
-        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
-          {selectedCall && (
             <>
-              <DialogHeader>
-                <DialogTitle className="flex items-center gap-2">
-                  <span>{selectedCall.businessName || selectedCall.callerName || selectedCall.callerNumber}</span>
-                  {selectedCall.priority && (
-                    <Badge variant={selectedCall.priority.toUpperCase() === 'URGENT' ? 'destructive' : 'secondary'}>
-                      {selectedCall.priority}
-                    </Badge>
-                  )}
-                </DialogTitle>
-                <DialogDescription>
-                  {selectedCall.direction === 'outbound' ? 'Outbound' : 'Inbound'} • User/Agent: {selectedCall.author || selectedCall.aiAgentName || 'Telcode'} • Call ID: {selectedCall.callId}
-                </DialogDescription>
-              </DialogHeader>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="bg-slate-50/90 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-600">
+                    <tr>
+                      <th className="text-left px-4 py-3 font-semibold">Date / Time</th>
+                      <th className="text-left px-4 py-3 font-semibold">Direction &amp; User</th>
+                      <th className="text-left px-4 py-3 font-semibold">External Number</th>
+                      <th className="text-left px-4 py-3 font-semibold">CRM Profile / Business</th>
+                      <th className="text-left px-4 py-3 font-semibold">AI Context &amp; Notes</th>
+                      <th className="text-right px-4 py-3 font-semibold">Duration</th>
+                      <th className="text-right px-4 py-3 font-semibold">Inspect</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {paginatedCalls.map((row) => {
+                      const href = getEntityHref(row);
+                      const isUrgent = row.priority.toUpperCase() === 'URGENT';
+                      const isOutbound = row.direction === 'outbound';
+                      const rawPhone = row.callerNumber || row.callbackNumber || '';
+                      const displayPhone = formatPhoneReadable(rawPhone);
+                      const profileLabel = row.matchedEntityName || row.businessName || '';
+                      const showDistinctCallerName =
+                        Boolean(row.callerName) &&
+                        row.callerName.toLowerCase() !== profileLabel.toLowerCase();
 
-              <div className="space-y-4 text-sm">
-                <div className="grid grid-cols-2 gap-3 bg-slate-50 p-3 rounded-lg border border-slate-200">
-                  <div>
-                    <div className="text-xs text-slate-500">Caller Number</div>
-                    <div className="font-mono">{selectedCall.callerNumber || '—'}</div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-slate-500">Callback Number</div>
-                    <div className="font-mono">{selectedCall.callbackNumber || '—'}</div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-slate-500">Message Team</div>
-                    <div>{selectedCall.messageTeam || '—'}</div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-slate-500">Call Reason</div>
-                    <div>{selectedCall.callReason || '—'}</div>
-                  </div>
-                </div>
+                      return (
+                        <tr
+                          key={row.callId}
+                          onClick={() => setSelectedCall(row)}
+                          className="hover:bg-slate-50/80 transition-colors cursor-pointer group"
+                        >
+                          <td className="px-4 py-3 whitespace-nowrap text-slate-700 tabular-nums text-xs sm:text-sm">
+                            {row.date ? format(new Date(row.date), 'dd MMM yyyy, HH:mm') : '—'}
+                          </td>
 
-                {selectedCall.recordingUrl && (
-                  <div className="space-y-1.5">
-                    <div className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                      <Volume2 className="h-3.5 w-3.5" />
-                      Call Recording
-                    </div>
-                    <audio controls src={selectedCall.recordingUrl} className="w-full" />
-                  </div>
-                )}
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={cn(
+                                  'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border',
+                                  isOutbound
+                                    ? 'bg-sky-50 text-[#095c7b] border-sky-200'
+                                    : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                )}
+                              >
+                                {isOutbound ? (
+                                  <ArrowUpRight className="h-3 w-3" />
+                                ) : (
+                                  <ArrowDownLeft className="h-3 w-3" />
+                                )}
+                                {isOutbound ? 'Outbound' : 'Inbound'}
+                              </span>
+                            </div>
+                            <div className="text-xs font-medium text-slate-800 mt-1">
+                              {row.author || row.aiAgentName || 'Telcode'}
+                            </div>
+                          </td>
 
-                {selectedCall.summary && (
-                  <div className="space-y-1">
-                    <div className="text-xs font-semibold text-slate-700">AI Summary</div>
-                    <p className="text-slate-700 bg-slate-50 p-3 rounded-md border border-slate-200">
-                      {selectedCall.summary}
-                    </p>
-                  </div>
-                )}
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-mono text-xs sm:text-sm font-medium text-slate-900 tabular-nums">
+                                {displayPhone}
+                              </span>
+                              {rawPhone && (
+                                <button
+                                  type="button"
+                                  aria-label={`Copy ${rawPhone}`}
+                                  onClick={(e) => handleCopyPhone(e, row.callId, rawPhone)}
+                                  className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded hover:bg-slate-200/70 text-slate-500 transition-opacity"
+                                >
+                                  {copiedId === row.callId ? (
+                                    <Check className="h-3 w-3 text-emerald-600" />
+                                  ) : (
+                                    <Copy className="h-3 w-3" />
+                                  )}
+                                </button>
+                              )}
+                            </div>
+                            {showDistinctCallerName && (
+                              <div className="text-xs text-slate-500 mt-0.5">{row.callerName}</div>
+                            )}
+                          </td>
 
-                {selectedCall.transcript && (
-                  <div className="space-y-1">
-                    <div className="text-xs font-semibold text-slate-700">Transcript</div>
-                    <pre className="whitespace-pre-wrap text-xs text-slate-700 bg-slate-50 p-3 rounded-md border border-slate-200 font-sans leading-relaxed">
-                      {selectedCall.transcript}
-                    </pre>
+                          <td className="px-4 py-3">
+                            {href ? (
+                              <div className="flex flex-col items-start gap-0.5">
+                                <Link
+                                  href={href}
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="inline-flex items-center gap-1 font-medium text-[#095c7b] hover:underline"
+                                >
+                                  <span>{profileLabel || 'CRM Profile'}</span>
+                                  <ExternalLink className="h-3 w-3 shrink-0" />
+                                </Link>
+                                <span className="text-[11px] text-slate-500 capitalize">
+                                  {row.matchedEntityType === 'companies' ? 'Company' : 'Lead'}
+                                </span>
+                              </div>
+                            ) : (
+                              <div className="flex flex-col items-start gap-1">
+                                {profileLabel && (
+                                  <span className="font-medium text-slate-800">{profileLabel}</span>
+                                )}
+                                <Badge
+                                  variant="outline"
+                                  className="text-[11px] bg-amber-50 text-amber-800 border-amber-200 font-medium"
+                                >
+                                  Unassigned
+                                </Badge>
+                              </div>
+                            )}
+                          </td>
+
+                          <td className="px-4 py-3 max-w-md">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {isUrgent && (
+                                <Badge variant="destructive" className="text-[10px] px-1.5 py-0">
+                                  URGENT
+                                </Badge>
+                              )}
+                              {row.messageTeam && (
+                                <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
+                                  {row.messageTeam}
+                                </Badge>
+                              )}
+                              {row.recordingUrl && (
+                                <Badge
+                                  variant="outline"
+                                  className="text-[10px] px-1.5 py-0 bg-slate-50 text-slate-700 border-slate-200"
+                                >
+                                  <Volume2 className="h-2.5 w-2.5 mr-1 text-[#095c7b]" />
+                                  Audio
+                                </Badge>
+                              )}
+                              {row.callReason && (
+                                <span className="text-xs font-semibold text-slate-800">
+                                  {row.callReason}
+                                </span>
+                              )}
+                            </div>
+                            {row.summary ? (
+                              <p className="text-xs text-slate-600 line-clamp-2 mt-1">{row.summary}</p>
+                            ) : (
+                              !row.callReason &&
+                              !row.recordingUrl &&
+                              !row.messageTeam && (
+                                <span className="text-xs text-slate-400">Standard Telcode call</span>
+                              )
+                            )}
+                          </td>
+
+                          <td className="px-4 py-3 whitespace-nowrap text-right text-slate-700 tabular-nums text-xs sm:text-sm">
+                            {row.durationLabel || `${row.durationSeconds}s`}
+                          </td>
+
+                          <td className="px-4 py-3 text-right whitespace-nowrap">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedCall(row);
+                              }}
+                              className="h-8 text-xs border-slate-200 hover:border-[#095c7b] hover:text-[#095c7b]"
+                            >
+                              <FileText className="h-3.5 w-3.5 mr-1" />
+                              Inspect
+                            </Button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Pagination Footer */}
+              <div className="px-4 py-3 border-t border-slate-100 bg-slate-50/50 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-600">
+                <span className="tabular-nums">
+                  Showing {(currentPage - 1) * PAGE_SIZE + 1}–
+                  {Math.min(currentPage * PAGE_SIZE, allCalls.length)} of {allCalls.length} calls
+                </span>
+                {totalPages > 1 && (
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={currentPage <= 1}
+                      onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                      className="h-7 px-2 bg-white"
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5 mr-0.5" />
+                      Prev
+                    </Button>
+                    <span className="px-2 tabular-nums font-medium">
+                      Page {currentPage} of {totalPages}
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={currentPage >= totalPages}
+                      onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                      className="h-7 px-2 bg-white"
+                    >
+                      Next
+                      <ChevronRight className="h-3.5 w-3.5 ml-0.5" />
+                    </Button>
                   </div>
                 )}
               </div>
             </>
           )}
-        </DialogContent>
-      </Dialog>
+        </section>
+      </div>
+
+      {/* Right-Side Call Inspector Drawer */}
+      <Sheet open={Boolean(selectedCall)} onOpenChange={(open) => !open && setSelectedCall(null)}>
+        <SheetContent className="w-full sm:max-w-xl overflow-y-auto bg-white">
+          {selectedCall && (
+            <div className="space-y-5">
+              <SheetHeader className="border-b border-slate-100 pb-4">
+                <div className="flex flex-wrap items-center gap-2 mb-1">
+                  <Badge
+                    variant="outline"
+                    className={
+                      selectedCall.direction === 'outbound'
+                        ? 'bg-sky-50 text-[#095c7b] border-sky-200'
+                        : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    }
+                  >
+                    {selectedCall.direction === 'outbound' ? 'Outbound' : 'Inbound'}
+                  </Badge>
+                  {selectedCall.priority && (
+                    <Badge
+                      variant={
+                        selectedCall.priority.toUpperCase() === 'URGENT' ? 'destructive' : 'secondary'
+                      }
+                    >
+                      {selectedCall.priority}
+                    </Badge>
+                  )}
+                  {selectedCall.messageTeam && (
+                    <Badge variant="secondary">{selectedCall.messageTeam}</Badge>
+                  )}
+                </div>
+                <SheetTitle className="text-xl text-slate-900">
+                  {selectedCall.matchedEntityName ||
+                    selectedCall.businessName ||
+                    selectedCall.callerName ||
+                    formatPhoneReadable(selectedCall.callerNumber)}
+                </SheetTitle>
+                <SheetDescription className="text-xs text-slate-500 tabular-nums">
+                  {selectedCall.date
+                    ? format(new Date(selectedCall.date), 'dd MMM yyyy, HH:mm')
+                    : '—'}{' '}
+                  · {selectedCall.durationLabel || `${selectedCall.durationSeconds}s`} ·{' '}
+                  {selectedCall.author || selectedCall.aiAgentName || 'Telcode'}
+                </SheetDescription>
+              </SheetHeader>
+
+              {/* Linked CRM Profile */}
+              {getEntityHref(selectedCall) && (
+                <div className="flex items-center justify-between p-3 rounded-lg bg-[#d0dfcd]/40 border border-[#1A3D33]/15">
+                  <div>
+                    <div className="text-[11px] uppercase tracking-wider font-semibold text-[#2A4E43]">
+                      Linked {selectedCall.matchedEntityType === 'companies' ? 'Company' : 'Lead'}
+                    </div>
+                    <div className="text-sm font-semibold text-[#1A3D33]">
+                      {selectedCall.matchedEntityName || selectedCall.businessName || selectedCall.matchedEntityId}
+                    </div>
+                  </div>
+                  <Button size="sm" asChild className="bg-[#095c7b] hover:bg-[#07475f] text-white">
+                    <Link href={getEntityHref(selectedCall)!}>
+                      Open Profile
+                      <ExternalLink className="h-3.5 w-3.5 ml-1.5" />
+                    </Link>
+                  </Button>
+                </div>
+              )}
+
+              {/* Metadata Grid */}
+              <div className="grid grid-cols-2 gap-3 bg-slate-50 p-3.5 rounded-lg border border-slate-200/80 text-sm">
+                <div>
+                  <div className="text-[11px] uppercase tracking-wider text-slate-500">
+                    External Number
+                  </div>
+                  <div className="font-mono font-medium text-slate-900 tabular-nums mt-0.5">
+                    {formatPhoneReadable(selectedCall.callerNumber)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] uppercase tracking-wider text-slate-500">
+                    Callback Number
+                  </div>
+                  <div className="font-mono font-medium text-slate-900 tabular-nums mt-0.5">
+                    {formatPhoneReadable(selectedCall.callbackNumber)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] uppercase tracking-wider text-slate-500">
+                    User / Agent
+                  </div>
+                  <div className="font-medium text-slate-800 mt-0.5">
+                    {selectedCall.author || selectedCall.aiAgentName || 'Telcode'}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] uppercase tracking-wider text-slate-500">
+                    Call Reason
+                  </div>
+                  <div className="font-medium text-slate-800 mt-0.5">
+                    {selectedCall.callReason || '—'}
+                  </div>
+                </div>
+              </div>
+
+              {/* Recording */}
+              {selectedCall.recordingUrl && (
+                <div className="space-y-1.5">
+                  <div className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                    <Volume2 className="h-3.5 w-3.5 text-[#095c7b]" />
+                    Call Recording
+                  </div>
+                  <audio controls src={selectedCall.recordingUrl} className="w-full" />
+                </div>
+              )}
+
+              {/* AI Summary */}
+              {selectedCall.summary && (
+                <div className="space-y-1.5">
+                  <div className="text-xs font-semibold text-slate-700">AI Call Summary</div>
+                  <p className="text-sm text-slate-700 bg-slate-50 p-3.5 rounded-lg border border-slate-200/80 leading-relaxed">
+                    {selectedCall.summary}
+                  </p>
+                </div>
+              )}
+
+              {/* Transcript */}
+              {selectedCall.transcript && (
+                <div className="space-y-1.5">
+                  <div className="text-xs font-semibold text-slate-700">Transcript</div>
+                  <pre className="whitespace-pre-wrap text-xs text-slate-700 bg-slate-50 p-3.5 rounded-lg border border-slate-200/80 font-sans leading-relaxed">
+                    {selectedCall.transcript}
+                  </pre>
+                </div>
+              )}
+
+              <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-400 font-mono">
+                Call ID: {selectedCall.callId}
+              </div>
+            </div>
+          )}
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }

@@ -1233,6 +1233,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         leadId: lead.id,
         leadAuthor: authorName,
         provider,
+        collectionType: isSignedOrWonCompany(lead) ? 'companies' : 'leads',
       });
 
       if (result?.transcriptFound) {
@@ -13824,20 +13825,38 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                         </div>
                       )}
                       {activeCsRequest ? (
-                        <Button
-                          className="w-full justify-between font-semibold bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300 hover:border-amber-400 shadow-2xs transition-all h-9 text-xs"
-                          variant="outline"
-                          onClick={() => setIsActiveCsDialogOpen(true)}
-                          title="Click to view, edit, or cancel this active service change request"
-                        >
-                          <div className="flex items-center gap-2 truncate">
-                            <Wrench className="h-3.5 w-3.5 text-amber-700 shrink-0" />
-                            <span className="truncate">Service Change Request</span>
-                          </div>
-                          <Badge variant="outline" className="bg-amber-200/90 text-amber-900 border-amber-400 text-[10px] uppercase font-bold shrink-0">
-                            Pending
-                          </Badge>
-                        </Button>
+                        <div className="space-y-1.5">
+                          <Button
+                            className="w-full justify-between font-semibold bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300 hover:border-amber-400 shadow-2xs transition-all h-9 text-xs"
+                            variant="outline"
+                            onClick={() => setIsActiveCsDialogOpen(true)}
+                            title="Click to view, edit, or cancel this active service change request"
+                          >
+                            <div className="flex items-center gap-2 truncate">
+                              <Wrench className="h-3.5 w-3.5 text-amber-700 shrink-0" />
+                              <span className="truncate">Service Change Request</span>
+                            </div>
+                            <Badge variant="outline" className="bg-amber-200/90 text-amber-900 border-amber-400 text-[10px] uppercase font-bold shrink-0">
+                              {activeCsRequest.status === 'Escalated to AM' ? 'Escalated to AM' : 'Pending'}
+                            </Badge>
+                          </Button>
+                          {(activeCsRequest.status === 'Escalated to AM' ||
+                            activeCsRequest.amEscalation?.status === 'pending' ||
+                            activeCsRequest.amEscalation?.status === 'in_progress') && (
+                            <Button
+                              asChild
+                              variant="outline"
+                              className="w-full justify-between font-semibold bg-[#095c7b]/10 hover:bg-[#095c7b]/15 text-[#095c7b] border-[#095c7b]/30 h-8 text-xs"
+                            >
+                              <Link href={`/account-manager/escalations/${encodeURIComponent(activeCsRequest.id)}`}>
+                                <span className="truncate">
+                                  Open AM Escalation Workspace{activeCsRequest.amEscalation?.assignedAmName ? ` (${activeCsRequest.amEscalation.assignedAmName})` : ''}
+                                </span>
+                                <ExternalLink className="h-3 w-3 shrink-0 ml-1" />
+                              </Link>
+                            </Button>
+                          )}
+                        </div>
                       ) : canBtn('btnRequestServiceChange') ? (
                         <Button
                           className="w-full justify-start font-medium bg-white hover:bg-slate-50 text-slate-700 border-slate-200 h-9 text-xs"

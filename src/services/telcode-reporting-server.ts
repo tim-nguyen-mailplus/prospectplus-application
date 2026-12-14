@@ -37,6 +37,8 @@ export interface TelcodeCallsReportResponse {
     urgentCalls: number;
     matchedCalls: number;
     unassignedCalls: number;
+    inboundCalls: number;
+    outboundCalls: number;
     byTeam: Record<string, number>;
     byPriority: Record<string, number>;
   };
@@ -50,6 +52,7 @@ export interface TelcodeCallsReportParams {
   priority?: string;
   messageTeam?: string;
   matchStatus?: 'all' | 'matched' | 'unassigned';
+  direction?: 'all' | 'inbound' | 'outbound';
   search?: string;
 }
 
@@ -213,6 +216,9 @@ export async function generateTelcodeCallsReport(
     if (params.matchStatus === 'unassigned' && r.matchedEntityType !== 'unassigned') {
       return false;
     }
+    if (params.direction && params.direction !== 'all' && r.direction !== params.direction) {
+      return false;
+    }
     if (searchLower) {
       const hay = [
         r.callId,
@@ -239,11 +245,15 @@ export async function generateTelcodeCallsReport(
   let urgentCalls = 0;
   let matchedCalls = 0;
   let unassignedCalls = 0;
+  let inboundCalls = 0;
+  let outboundCalls = 0;
 
   for (const r of filtered) {
     if (r.priority.toUpperCase() === 'URGENT') urgentCalls += 1;
     if (r.matchedEntityType === 'unassigned') unassignedCalls += 1;
     else matchedCalls += 1;
+    if (r.direction === 'outbound') outboundCalls += 1;
+    else inboundCalls += 1;
 
     const teamKey = r.messageTeam || 'Unspecified';
     byTeam[teamKey] = (byTeam[teamKey] || 0) + 1;
@@ -259,6 +269,8 @@ export async function generateTelcodeCallsReport(
       urgentCalls,
       matchedCalls,
       unassignedCalls,
+      inboundCalls,
+      outboundCalls,
       byTeam,
       byPriority,
     },

@@ -23,6 +23,7 @@ import {
   AccountsEnquiryType,
   AccountsEnquiryTypeConfig,
   AccountsEnquiryTypeDefaultTrack,
+  AmTrackState,
   CsTrackState,
   FinanceFranchiseeTrackState,
   FranchiseeChaseLog,
@@ -65,6 +66,7 @@ const COLLECTION = 'accounts_enquiries';
 const UNPROCESSED_CS_REQUEST_STATUSES = new Set([
   'Pending',
   'In Progress',
+  'Escalated to AM',
   'Save Stage',
 ]);
 
@@ -3351,6 +3353,16 @@ export async function syncCsOutcomeToAccountsEnquiry(input: {
           }
         : undefined;
 
+      const nextAmTrack: AmTrackState | undefined = enquiry.amTrack?.enabled
+        ? {
+            ...enquiry.amTrack,
+            status: 'resolved',
+            outcome: nextStatus,
+            resolvedAt: nowIso,
+            resolvedBy: input.actor,
+          }
+        : undefined;
+
       const finOpen = Boolean(
         enquiry.financeFranchiseeTrack?.enabled &&
           enquiry.financeFranchiseeTrack.status !== 'resolved'
@@ -3364,6 +3376,7 @@ export async function syncCsOutcomeToAccountsEnquiry(input: {
           currentHandler: enquiry.loggedBy || 'Accounts Team',
           isParallelOwnership: false,
           ...(nextCsTrack ? { csTrack: nextCsTrack } : {}),
+          ...(nextAmTrack ? { amTrack: nextAmTrack } : {}),
           ...(resolvedFinalRate !== undefined
             ? { finalSurchargeRate: resolvedFinalRate }
             : {}),
@@ -3399,6 +3412,7 @@ export async function syncCsOutcomeToAccountsEnquiry(input: {
         currentHandler: input.actor,
         isParallelOwnership: false,
         ...(nextCsTrack ? { csTrack: nextCsTrack } : {}),
+        ...(nextAmTrack ? { amTrack: nextAmTrack } : {}),
         ...(resolvedFinalRate !== undefined
           ? { finalSurchargeRate: resolvedFinalRate }
           : {}),

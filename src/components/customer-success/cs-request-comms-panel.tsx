@@ -585,12 +585,12 @@ export function CsRequestCommsPanel({
                   <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto pr-1">
                     {contacts
                       .filter((c) => c.email)
-                      .map((c) => {
+                      .map((c, idx) => {
                         const inTo = toRecipients.some((e) => e.toLowerCase() === c.email.toLowerCase());
                         const inCc = ccRecipients.some((e) => e.toLowerCase() === c.email.toLowerCase());
                         return (
                           <div
-                            key={c.id}
+                            key={c.id ? `${c.id}-${idx}` : `${c.email}-${idx}`}
                             className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 text-[11px]"
                           >
                             <span className="font-medium text-slate-800 truncate max-w-[140px]" title={`${c.name} (${c.email})`}>
@@ -1089,9 +1089,9 @@ export function CsRequestCommsPanel({
             </div>
           ) : (
             <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
-              {sortedHistory.map((item) => (
+              {sortedHistory.map((item, idx) => (
                 <div
-                  key={item.id}
+                  key={item.id ? `${item.id}-${idx}` : `${item.timestamp}-${idx}`}
                   className="flex items-start gap-2.5 pb-3 border-b border-slate-100 last:border-b-0 last:pb-0"
                 >
                   <div

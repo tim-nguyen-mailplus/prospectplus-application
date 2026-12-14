@@ -997,6 +997,7 @@ export default function CSRequestsDashboard() {
       // 2. Status filter
       if (appliedFilters.statusFilter !== 'all') {
         if (appliedFilters.statusFilter === 'Pending' && req.status !== 'Pending') return false;
+        if (appliedFilters.statusFilter === 'Escalated to AM' && req.status !== 'Escalated to AM') return false;
         if (appliedFilters.statusFilter === 'Completed' && req.status !== 'Completed' && req.status !== 'Service Change Processed' && req.status !== 'Saved') return false;
         if (appliedFilters.statusFilter === 'Service Change Processed' && req.status !== 'Completed' && req.status !== 'Service Change Processed') return false;
         if (appliedFilters.statusFilter === 'Saved' && req.status !== 'Saved') return false;
@@ -2888,6 +2889,7 @@ export default function CSRequestsDashboard() {
                   options={[
                     { value: "all", label: "All Statuses" },
                     { value: "Pending", label: `Pending Action (${stats.pending})` },
+                    { value: "Escalated to AM", label: "Escalated to AM" },
                     { value: "Completed", label: `All Resolved (${stats.resolved})` },
                     { value: "Service Change Processed", label: "Service Change Processed" },
                     { value: "Saved", label: "Saved (Retained)" },
@@ -3592,21 +3594,37 @@ export default function CSRequestsDashboard() {
 
                           {/* Status Badge */}
                           <TableCell className="px-4 py-4 align-top whitespace-nowrap">
-                            <Badge
-                              variant={
-                                req.status === 'Pending' ? 'outline' :
-                                  req.status === 'Completed' || req.status === 'Service Change Processed' || req.status === 'Saved' ? 'default' : 'secondary'
-                              }
-                              className={`text-[11px] font-bold px-2.5 py-0.5 inline-flex items-center gap-1.5 ${req.status === 'Pending' ? 'border-amber-400 text-amber-900 bg-amber-50' :
-                                  req.status === 'Saved' ? 'bg-emerald-600 text-white' :
-                                    req.status === 'Completed' || req.status === 'Service Change Processed' ? 'bg-sky-700 text-white' :
-                                      req.status === 'Cancelled' ? 'bg-rose-600 text-white' :
-                                        'bg-slate-200 text-slate-700'
-                                }`}
-                            >
-                              {req.status === 'Pending' && <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" aria-hidden="true" />}
-                              {req.status === 'Completed' || req.status === 'Service Change Processed' ? 'Service Change Processed' : req.status}
-                            </Badge>
+                            <div className="flex flex-col items-start gap-1">
+                              <Badge
+                                variant={
+                                  req.status === 'Pending' || req.status === 'Escalated to AM' ? 'outline' :
+                                    req.status === 'Completed' || req.status === 'Service Change Processed' || req.status === 'Saved' ? 'default' : 'secondary'
+                                }
+                                className={`text-[11px] font-bold px-2.5 py-0.5 inline-flex items-center gap-1.5 ${req.status === 'Pending' ? 'border-amber-400 text-amber-900 bg-amber-50' :
+                                    req.status === 'Escalated to AM' ? 'border-amber-500 text-amber-950 bg-amber-100' :
+                                    req.status === 'Saved' ? 'bg-emerald-600 text-white' :
+                                      req.status === 'Completed' || req.status === 'Service Change Processed' ? 'bg-sky-700 text-white' :
+                                        req.status === 'Cancelled' ? 'bg-rose-600 text-white' :
+                                          'bg-slate-200 text-slate-700'
+                                  }`}
+                              >
+                                {(req.status === 'Pending' || req.status === 'Escalated to AM') && <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" aria-hidden="true" />}
+                                {req.status === 'Completed' || req.status === 'Service Change Processed' ? 'Service Change Processed' : req.status}
+                              </Badge>
+                              {req.status === 'Escalated to AM' && req.amEscalation?.assignedAmName && (
+                                <span className="text-[11px] font-medium text-amber-900">
+                                  → {req.amEscalation.assignedAmName}
+                                </span>
+                              )}
+                              {(req as any).sourceEnquiryId && (
+                                <Link
+                                  href={`/admin/accounts-enquiries?enquiryId=${encodeURIComponent((req as any).sourceEnquiryId)}`}
+                                  className="text-[10px] font-medium text-[#095c7b] hover:underline"
+                                >
+                                  Linked Enquiry
+                                </Link>
+                              )}
+                            </div>
                           </TableCell>
 
                           {/* Action Buttons */}

@@ -79,7 +79,7 @@ export function AccountsEnquiriesDashboard() {
   const [ownerFilter, setOwnerFilter] = useState('all');
   const [colorFilter, setColorFilter] = useState('all');
   const [queueScope, setQueueScope] = useState<
-    'finance_action' | 'follow_up_due' | 'with_cs' | 'franchisee_followup' | 'closed' | 'all'
+    'finance_action' | 'follow_up_due' | 'with_cs' | 'with_am' | 'franchisee_followup' | 'closed' | 'all'
   >('finance_action');
   const [sortField, setSortField] = useState<
     'companyName' | 'franchisee' | 'enquiryType' | 'monthlySpend' | 'owner' | 'status' | 'createdAt'
@@ -228,6 +228,9 @@ export function AccountsEnquiriesDashboard() {
     const isCsOpen = (e: AccountsEnquiry) =>
       ['sarah_cancellation_risk', 'sarah_followup'].includes(e.status) ||
       Boolean(e.csTrack?.enabled && e.csTrack.status !== 'resolved');
+    const isAmOpen = (e: AccountsEnquiry) =>
+      e.status === 'am_followup' ||
+      Boolean(e.amTrack?.enabled && e.amTrack.status !== 'resolved');
     const isFranchiseeOpen = (e: AccountsEnquiry) =>
       e.status === 'franchisee_followup' ||
       Boolean(
@@ -237,6 +240,7 @@ export function AccountsEnquiriesDashboard() {
     const financeAction = enquiries.filter(isFinanceOpen).length;
     const followUpDue = enquiries.filter((e) => getCustomerFollowUpDueInfo(e).isDue).length;
     const withCs = enquiries.filter(isCsOpen).length;
+    const withAm = enquiries.filter(isAmOpen).length;
     const franchiseeFollowup = enquiries.filter(isFranchiseeOpen).length;
     const closed = enquiries.filter(
       (e) => FINAL_CLOSED_STATUSES.includes(e.status) && !e.isParallelOwnership
@@ -245,6 +249,7 @@ export function AccountsEnquiriesDashboard() {
       financeAction,
       followUpDue,
       withCs,
+      withAm,
       franchiseeFollowup,
       closed,
       all: enquiries.length,
@@ -269,6 +274,11 @@ export function AccountsEnquiriesDashboard() {
           ['sarah_cancellation_risk', 'sarah_followup'].includes(item.status) ||
           Boolean(item.csTrack?.enabled && item.csTrack.status !== 'resolved');
         if (!csOpen) return false;
+      } else if (queueScope === 'with_am') {
+        const amOpen =
+          item.status === 'am_followup' ||
+          Boolean(item.amTrack?.enabled && item.amTrack.status !== 'resolved');
+        if (!amOpen) return false;
       } else if (queueScope === 'franchisee_followup') {
         const franOpen =
           item.status === 'franchisee_followup' ||
@@ -543,7 +553,8 @@ export function AccountsEnquiriesDashboard() {
   };
 
   const renderDualTrackPills = (item: AccountsEnquiry, compact = false) => {
-    if (!isDualTeamEnquiry(item)) return null;
+    const hasAm = Boolean(item.amTrack?.enabled || item.status === 'am_followup');
+    if (!isDualTeamEnquiry(item) && !hasAm) return null;
     const csStatus = item.csTrack?.status || 'pending';
     const csLabel =
       csStatus === 'resolved'
@@ -557,6 +568,18 @@ export function AccountsEnquiriesDashboard() {
         : csStatus === 'in_progress'
           ? 'bg-amber-50 text-amber-800 border-amber-200'
           : 'bg-rose-50 text-rose-800 border-rose-200';
+
+    const amStatus = item.amTrack?.status || 'pending';
+    const amLabel =
+      amStatus === 'resolved'
+        ? `AM: Done`
+        : amStatus === 'in_progress'
+          ? `AM: In Progress`
+          : `AM: ${item.amTrack?.assignedToName || item.accountManager || 'Pending'}`;
+    const amCls =
+      amStatus === 'resolved'
+        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+        : 'bg-amber-100 text-amber-900 border-amber-300';
 
     const finStatus = item.financeFranchiseeTrack?.status || 'pending_chase';
     const finLabel =
@@ -578,12 +601,21 @@ export function AccountsEnquiriesDashboard() {
 
     return (
       <div className={`flex flex-wrap items-center gap-1 ${compact ? 'mt-1' : ''}`}>
-        <span className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium border ${csCls}`}>
-          {csLabel}
-        </span>
-        <span className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium border ${finCls}`}>
-          {finLabel}
-        </span>
+        {item.csTrack?.enabled && (
+          <span className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium border ${csCls}`}>
+            {csLabel}
+          </span>
+        )}
+        {hasAm && (
+          <span className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium border ${amCls}`}>
+            {amLabel}
+          </span>
+        )}
+        {item.financeFranchiseeTrack?.enabled && (
+          <span className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium border ${finCls}`}>
+            {finLabel}
+          </span>
+        )}
       </div>
     );
   };
@@ -712,6 +744,7 @@ export function AccountsEnquiriesDashboard() {
                 { id: 'finance_action' as const, label: 'Needs Finance Action', count: scopeCounts.financeAction },
                 { id: 'follow_up_due' as const, label: 'Follow-up Due (3+ wd)', count: scopeCounts.followUpDue },
                 { id: 'with_cs' as const, label: 'CS Follow-up (Sarah)', count: scopeCounts.withCs },
+                { id: 'with_am' as const, label: 'AM Escalated', count: scopeCounts.withAm },
                 { id: 'franchisee_followup' as const, label: 'Franchisee Follow-up', count: scopeCounts.franchiseeFollowup },
                 { id: 'closed' as const, label: 'Closed / Resolved', count: scopeCounts.closed },
                 { id: 'all' as const, label: 'All Enquiries', count: scopeCounts.all },

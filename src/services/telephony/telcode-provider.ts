@@ -553,7 +553,9 @@ async function resolveTelcodeRecordingPayload(
   baseUrl: string,
   headers: Record<string, string>,
   callId: string,
-  hints?: TelcodeTranscriptHints
+  hints?: TelcodeTranscriptHints,
+  apiKeyOverride?: string,
+  baseUrlOverride?: string
 ): Promise<{ payload: any; resolvedRecordingId?: string | number } | null> {
   const fetchRecordingById = async (id: string | number) => {
     const res = await fetch(`${baseUrl}/media/recordings/${encodeURIComponent(String(id))}`, {
@@ -590,7 +592,7 @@ async function resolveTelcodeRecordingPayload(
     if (payload) return { payload };
   }
 
-  const callPayload = await fetchTelcodeCall(callId);
+  const callPayload = await fetchTelcodeCall(callId, apiKeyOverride, baseUrlOverride);
   if (callPayload) {
     return { payload: callPayload };
   }
@@ -686,7 +688,14 @@ export async function fetchTelcodeTranscript(
   }
   const baseUrl = getTelcodeBaseUrl(baseUrlOverride);
   try {
-    const resolved = await resolveTelcodeRecordingPayload(baseUrl, headers, callId, hints);
+    const resolved = await resolveTelcodeRecordingPayload(
+      baseUrl,
+      headers,
+      callId,
+      hints,
+      apiKeyOverride,
+      baseUrlOverride
+    );
     if (!resolved?.payload) {
       return { transcriptFound: false, utterances: [] };
     }

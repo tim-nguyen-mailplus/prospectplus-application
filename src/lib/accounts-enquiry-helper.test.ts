@@ -10,6 +10,7 @@ import {
   formatMultiCustomerLabel,
   formatOwnerWithUserName,
   getEnquiryOwnerUserName,
+  getEscalationChainLabel,
   getStatusMetadata,
   isDualTeamEnquiry,
   isEligibleForThreeDayReminder,
@@ -412,4 +413,64 @@ test('resolveMultiCustomerInfo detects parent, child, multisite, and standard ac
   assert.equal(multisite.isMultiCustomer, true);
   assert.equal(multisite.role, 'multisite');
   assert.equal(formatMultiCustomerLabel(multisite), 'Multi-Customer (Multi-Site / Corporate)');
+});
+
+test('am_followup status metadata, escalation chain label, and weekly metrics', () => {
+  const meta = getStatusMetadata('am_followup');
+  assert.equal(meta.owner, 'AM');
+  assert.equal(meta.label, 'Escalated to AM');
+  assert.equal(meta.colorCode, 'amber');
+
+  const chain = getEscalationChainLabel({
+    isStraightToSarah: true,
+    assignedCsUserName: 'Sarah Hart',
+    csTrack: { enabled: true, status: 'in_progress', assignedToName: 'Sarah Hart' },
+    amTrack: { enabled: true, status: 'pending', assignedToName: 'John Smith' },
+    status: 'am_followup',
+  });
+  assert.equal(chain, 'Accounts → Sarah → AM (John Smith)');
+
+  const now = new Date('2026-12-10T10:00:00.000Z').toISOString();
+  const metrics = calculateWeeklyEnquiryMetrics(
+    [
+      {
+        id: 'enq-am-1',
+        companyName: 'Test Co',
+        franchisee: 'Sydney CBD',
+        enquiryType: 'fuel_surcharge',
+        channel: 'email',
+        summary: 'Rate review',
+        monthlySpend: 650,
+        isHighValue500Plus: true,
+        currentFuelSurchargeRate: 32.8,
+        status: 'am_followup',
+        owner: 'AM',
+        colorCode: 'amber',
+        currentHandler: 'John Smith',
+        straightToSarahReasons: ['high_value_500_plus'],
+        isStraightToSarah: true,
+        sarahFollowUpAttempts: [],
+        csTrack: { enabled: true, status: 'in_progress', assignedToName: 'Sarah Hart' },
+        amTrack: {
+          enabled: true,
+          status: 'pending',
+          assignedToName: 'John Smith',
+          escalatedAt: now,
+          reasons: ['Rate / Pricing Negotiation'],
+        },
+        loggedBy: 'Finance User',
+        createdAt: now,
+        updatedAt: now,
+        timeline: [],
+      } as unknown as AccountsEnquiry,
+    ],
+    '2026-12-01T00:00:00.000Z',
+    '2026-12-31T23:59:59.999Z'
+  );
+
+  assert.equal(metrics.funnelCounts.byOpenStage.amFollowup, 1);
+  assert.equal(metrics.atRisk.amEscalatedCount, 1);
+  assert.equal(metrics.enquiryRows[0].escalatedToAm, true);
+  assert.equal(metrics.enquiryRows[0].assignedAmName, 'John Smith');
+  assert.equal(metrics.enquiryRows[0].escalationChainLabel, 'Accounts → Sarah → AM (John Smith)');
 });
