@@ -237,6 +237,9 @@ export async function POST(request: Request) {
           if (connoteNumber) {
             dataToValidate.connoteNumber = connoteNumber;
           }
+          if (pkgData.service_type && !dataToValidate.serviceType) {
+            dataToValidate.serviceType = pkgData.service_type;
+          }
 
           if (!dataToValidate.customerCompany || dataToValidate.customerCompany === 'Unknown Company') {
             dataToValidate.customerCompany = customerName || 'Unknown Company';

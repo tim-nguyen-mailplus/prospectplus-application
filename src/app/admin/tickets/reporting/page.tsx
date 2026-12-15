@@ -34,25 +34,31 @@ import {
   UserCheck,
   Package,
   Send,
-  BarChart3
+  BarChart3,
+  Flame,
+  Crown,
+  Users,
+  Gauge,
+  CalendarClock,
+  Layers
 } from "lucide-react";
 import {
-  BarChart,
-  Bar,
+  AreaChart,
+  Area,
+  PieChart,
+  Pie,
   XAxis,
   YAxis,
   CartesianGrid,
   Tooltip,
   ResponsiveContainer,
   Cell,
-  LabelList,
 } from "recharts";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { DateRangePicker } from "@/components/ui/date-range-picker";
 import type { DateRange } from "react-day-picker";
-import { startOfDay, endOfDay } from "date-fns";
+import { startOfDay, endOfDay, startOfMonth, endOfMonth, format } from "date-fns";
 import { ApplyFiltersButton, onFilterKeyDown } from "@/components/ui/apply-filters-button";
 import { useStagedFilters } from "@/hooks/use-staged-filters";
 import Link from "next/link";
@@ -65,6 +71,14 @@ export default function TicketReportingPage() {
   const { canView } = usePermissions();
   const [tickets, setTickets] = useState<any[]>([]);
   const [loadingTickets, setLoadingTickets] = useState(true);
+  const defaultCreatedDateRange = useMemo<DateRange>(() => {
+    const now = new Date();
+    return {
+      from: startOfMonth(now),
+      to: endOfMonth(now),
+    };
+  }, []);
+
   const {
     draftFilters,
     appliedFilters,
@@ -78,13 +92,15 @@ export default function TicketReportingPage() {
     selectedSource: string;
     selectedSlaFilter: string;
     selectedRaisedBy: string;
+    selectedServiceType: string;
     createdDateRange: DateRange | undefined;
   }>({
     searchQuery: "",
     selectedSource: "all",
     selectedSlaFilter: "all",
     selectedRaisedBy: "all",
-    createdDateRange: undefined,
+    selectedServiceType: "all",
+    createdDateRange: defaultCreatedDateRange,
   });
 
   // Load all tickets in real-time
@@ -155,6 +171,22 @@ export default function TicketReportingPage() {
     return Number.isNaN(parsed.getTime()) ? null : parsed;
   };
 
+  const getTicketServiceType = (ticket: any): string => {
+    const raw = String(ticket.trackingData?.serviceType || ticket.serviceType || "").trim();
+    if (!raw || raw.toUpperCase() === "N/A") return "Unspecified";
+    return raw;
+  };
+
+  const serviceTypeOptions = useMemo(() => {
+    const unique = new Set<string>();
+    tickets.forEach((t) => unique.add(getTicketServiceType(t)));
+    const sorted = Array.from(unique).sort((a, b) => a.localeCompare(b));
+    return [
+      { value: "all", label: "All Service Types" },
+      ...sorted.map((s) => ({ value: s, label: s })),
+    ];
+  }, [tickets]);
+
   const filteredTickets = useMemo(() => {
     return tickets.filter((t) => {
       if (appliedFilters.createdDateRange?.from || appliedFilters.createdDateRange?.to) {
@@ -177,6 +209,9 @@ export default function TicketReportingPage() {
       if (appliedFilters.selectedRaisedBy !== "all") {
         const raisedBy = t.raisedBy || "Receiver";
         if (raisedBy !== appliedFilters.selectedRaisedBy) return false;
+      }
+      if (appliedFilters.selectedServiceType !== "all") {
+        if (getTicketServiceType(t) !== appliedFilters.selectedServiceType) return false;
       }
       if (appliedFilters.searchQuery.trim()) {
         const q = appliedFilters.searchQuery.toLowerCase();
@@ -213,6 +248,28 @@ export default function TicketReportingPage() {
       "Delivery Carriers": 0,
       Other: 0,
     };
+    const priorityCounts: Record<string, number> = {
+      Urgent: 0,
+      High: 0,
+      Standard: 0,
+    };
+    const tierCounts: Record<string, number> = {
+      VIP: 0,
+      "National Account": 0,
+      Standard: 0,
+    };
+    const assigneeCounts: Record<string, number> = {};
+    const companyCounts: Record<string, number> = {};
+    const serviceTypeCounts: Record<string, number> = {};
+    const franchiseeCounts: Record<string, number> = {};
+    const stateCounts: Record<string, number> = {};
+    const dailyCreationCounts: Record<string, { label: string; count: number; sortKey: number }> = {};
+    let totalOpenAgeHours = 0;
+    let openWithAgeCount = 0;
+    let unassignedCount = 0;
+    let overdueFollowUps = 0;
+    let masterCaseCount = 0;
+    const todayStart = startOfDay(new Date()).getTime();
 
     filteredTickets.forEach((t) => {
       // Status categorization
@@ -229,6 +286,17 @@ export default function TicketReportingPage() {
         resolved++;
       } else {
         open++;
+        const createdAt = getTicketCreatedAt(t);
+        if (createdAt) {
+          totalOpenAgeHours += Math.max(0, (Date.now() - createdAt.getTime()) / (1000 * 60 * 60));
+          openWithAgeCount++;
+        }
+        if (t.followUpDate) {
+          const followUp = new Date(t.followUpDate);
+          if (!Number.isNaN(followUp.getTime()) && followUp.getTime() < todayStart) {
+            overdueFollowUps++;
+          }
+        }
       }
 
       // Damaged/Lost specifics
@@ -266,6 +334,66 @@ export default function TicketReportingPage() {
       const raisedBy = t.raisedBy || "Receiver";
       raisedByCounts[raisedBy] = (raisedByCounts[raisedBy] || 0) + 1;
 
+      // Priority & Customer Tier
+      const priorityRaw = String(t.priority || "Standard").toLowerCase();
+      const priorityKey =
+        priorityRaw === "urgent" ? "Urgent" : priorityRaw === "high" ? "High" : "Standard";
+      priorityCounts[priorityKey] = (priorityCounts[priorityKey] || 0) + 1;
+
+      const tierRaw = t.customerTier || "Standard";
+      const tierKey =
+        tierRaw === "VIP" || tierRaw === "National Account" ? tierRaw : "Standard";
+      tierCounts[tierKey] = (tierCounts[tierKey] || 0) + 1;
+
+      // Assigned Staff
+      const assignee = (t.assignedUserName || t.assignedUser || "").trim();
+      if (!assignee) {
+        unassignedCount++;
+        assigneeCounts["Unassigned"] = (assigneeCounts["Unassigned"] || 0) + 1;
+      } else {
+        assigneeCounts[assignee] = (assigneeCounts[assignee] || 0) + 1;
+      }
+
+      // Customer Company
+      const company = (t.customerCompany || t.companyName || t.customerName || "").trim();
+      if (company) {
+        companyCounts[company] = (companyCounts[company] || 0) + 1;
+      }
+
+      // Delivery Speed / Service Type
+      const svc = getTicketServiceType(t);
+      serviceTypeCounts[svc] = (serviceTypeCounts[svc] || 0) + 1;
+
+      // Franchisee / Hub
+      const fran = (t.franchisee || "").trim();
+      if (fran && fran !== "N/A") {
+        franchiseeCounts[fran] = (franchiseeCounts[fran] || 0) + 1;
+      }
+
+      // Master Cases
+      if (t.isMasterCase === true) {
+        masterCaseCount++;
+      }
+
+      // Destination State (from receiverAddress)
+      const addr = String(t.receiverAddress || "");
+      const stateMatch = addr.match(/\b(NSW|VIC|QLD|WA|SA|TAS|ACT|NT)\b/i);
+      if (stateMatch) {
+        const st = stateMatch[1].toUpperCase();
+        stateCounts[st] = (stateCounts[st] || 0) + 1;
+      }
+
+      // Daily creation trend
+      const createdAt = getTicketCreatedAt(t);
+      if (createdAt) {
+        const dayKey = format(createdAt, "yyyy-MM-dd");
+        const label = format(createdAt, "dd MMM");
+        if (!dailyCreationCounts[dayKey]) {
+          dailyCreationCounts[dayKey] = { label, count: 0, sortKey: startOfDay(createdAt).getTime() };
+        }
+        dailyCreationCounts[dayKey].count++;
+      }
+
       // Enquiry type
       if (Array.isArray(t.enquiryType)) {
         t.enquiryType.forEach((eq: string) => {
@@ -292,21 +420,23 @@ export default function TicketReportingPage() {
       statusCounts,
       sourceCounts,
       enquiryCounts,
-      raisedByCounts
+      raisedByCounts,
+      priorityCounts,
+      tierCounts,
+      assigneeCounts,
+      companyCounts,
+      serviceTypeCounts,
+      franchiseeCounts,
+      stateCounts,
+      dailyCreationCounts,
+      avgOpenAgeHours: openWithAgeCount > 0 ? Math.round(totalOpenAgeHours / openWithAgeCount) : 0,
+      unassignedCount,
+      overdueFollowUps,
+      masterCaseCount,
     };
   }, [filteredTickets]);
 
-  const enquiryChartData = useMemo(() => {
-    return Object.entries(stats.enquiryCounts)
-      .map(([name, count]) => ({
-        name,
-        count,
-        percentage: stats.total > 0 ? Math.round((count / stats.total) * 100) : 0,
-      }))
-      .sort((a, b) => b.count - a.count);
-  }, [stats.enquiryCounts, stats.total]);
-
-  const ENQUIRY_BAR_COLORS = [
+  const ENQUIRY_CHART_COLORS = [
     "#095c7b",
     "#0d9488",
     "#0284c7",
@@ -314,8 +444,77 @@ export default function TicketReportingPage() {
     "#e11d48",
     "#7c3aed",
     "#1A3D33",
-    "#64748b",
   ];
+  const ENQUIRY_OTHER_COLOR = "#64748b";
+
+  const enquiryChartData = useMemo(() => {
+    const totalTags = Object.values(stats.enquiryCounts).reduce((sum, n) => sum + n, 0);
+    return Object.entries(stats.enquiryCounts)
+      .map(([name, count]) => {
+        const rawPct = totalTags > 0 ? (count / totalTags) * 100 : 0;
+        const pctLabel = rawPct > 0 && rawPct < 1 ? "<1%" : `${Math.round(rawPct)}%`;
+        return {
+          name,
+          count,
+          percentage: Math.round(rawPct),
+          pctLabel,
+        };
+      })
+      .sort((a, b) => b.count - a.count);
+  }, [stats.enquiryCounts]);
+
+  const enquiryDonutData = useMemo(() => {
+    const top = enquiryChartData.slice(0, 7).map((item, idx) => ({
+      ...item,
+      color: ENQUIRY_CHART_COLORS[idx % ENQUIRY_CHART_COLORS.length],
+    }));
+    const rest = enquiryChartData.slice(7);
+    if (rest.length > 0) {
+      const restCount = rest.reduce((sum, item) => sum + item.count, 0);
+      const totalTags = enquiryChartData.reduce((sum, item) => sum + item.count, 0);
+      const rawPct = totalTags > 0 ? (restCount / totalTags) * 100 : 0;
+      top.push({
+        name: `Other Categories (${rest.length})`,
+        count: restCount,
+        percentage: Math.round(rawPct),
+        pctLabel: rawPct > 0 && rawPct < 1 ? "<1%" : `${Math.round(rawPct)}%`,
+        color: ENQUIRY_OTHER_COLOR,
+      });
+    }
+    return top;
+  }, [enquiryChartData]);
+
+  const dailyTrendData = useMemo(() => {
+    return Object.values(stats.dailyCreationCounts)
+      .sort((a, b) => a.sortKey - b.sortKey)
+      .slice(-30);
+  }, [stats.dailyCreationCounts]);
+
+  const topAssignees = useMemo(() => {
+    return Object.entries(stats.assigneeCounts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6);
+  }, [stats.assigneeCounts]);
+
+  const topCompanies = useMemo(() => {
+    return Object.entries(stats.companyCounts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6);
+  }, [stats.companyCounts]);
+
+  const serviceTypeEntries = useMemo(() => {
+    return Object.entries(stats.serviceTypeCounts).sort((a, b) => b[1] - a[1]);
+  }, [stats.serviceTypeCounts]);
+
+  const topFranchisees = useMemo(() => {
+    return Object.entries(stats.franchiseeCounts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6);
+  }, [stats.franchiseeCounts]);
+
+  const stateEntries = useMemo(() => {
+    return Object.entries(stats.stateCounts).sort((a, b) => b[1] - a[1]);
+  }, [stats.stateCounts]);
 
   const handleExportCsv = () => {
     if (filteredTickets.length === 0) return;
@@ -324,7 +523,7 @@ export default function TicketReportingPage() {
       exportAccess.openExportRequest("Ticket Reporting CSV", `${filteredTickets.length} tickets`);
       return;
     }
-    const headers = ["Ticket No", "Barcode / ID", "Created Date", "Raised By", "Status", "SLA State", "Source", "Original Recipient", "Corrected Recipient", "Corrected Address"];
+    const headers = ["Ticket No", "Barcode / ID", "Created Date", "Service Type", "Franchisee", "Raised By", "Priority", "Customer Tier", "Assigned To", "Status", "SLA State", "Source", "Original Recipient", "Corrected Recipient", "Corrected Address"];
     const escapeCsv = (val: any) => `"${String(val ?? "").replace(/"/g, '""')}"`;
     const rows = filteredTickets.map((t) => {
       const createdAt = getTicketCreatedAt(t);
@@ -332,7 +531,12 @@ export default function TicketReportingPage() {
         escapeCsv(t.ticketNumber || t.id),
         escapeCsv(t.trackingIdentifier || "N/A"),
         escapeCsv(createdAt ? createdAt.toISOString() : "N/A"),
+        escapeCsv(getTicketServiceType(t)),
+        escapeCsv(t.franchisee || "N/A"),
         escapeCsv(t.raisedBy || "Receiver"),
+        escapeCsv(t.priority || "Standard"),
+        escapeCsv(t.customerTier || "Standard"),
+        escapeCsv(t.assignedUserName || t.assignedUser || "Unassigned"),
         escapeCsv(t.status || "Open"),
         escapeCsv(getSlaState(t)),
         escapeCsv(t.source || "CRM"),
@@ -356,12 +560,29 @@ export default function TicketReportingPage() {
     return <FullScreenLoader message="Loading ticket intelligence..." />;
   }
 
+  // Color helper for Ticket Status badges
+  const getStatusBadgeColor = (status: string) => {
+    switch (status) {
+      case "Closed":
+      case "Resolved":
+        return "bg-emerald-50 text-emerald-700 border-emerald-200";
+      case "Awaiting Operations":
+      case "Awaiting IT":
+        return "bg-amber-50 text-amber-700 border-amber-200";
+      case "Lost in Transit":
+      case "Damaged":
+        return "bg-rose-50 text-rose-700 border-rose-200";
+      default:
+        return "bg-sky-50 text-sky-700 border-sky-200";
+    }
+  };
+
   // Color helper for SLA badges
   const getSlaBadgeColor = (type: string) => {
     switch (type) {
       case "Within SLA": return "bg-emerald-50 text-emerald-700 border-emerald-200";
       case "Approaching SLA": return "bg-amber-50 text-amber-700 border-amber-200";
-      case "Breached": return "bg-rose-50 text-rose-700 border-rose-200 animate-pulse";
+      case "Breached": return "bg-rose-50 text-rose-700 border-rose-200";
       default: return "bg-slate-100 text-slate-600 border-slate-200";
     }
   };
@@ -370,16 +591,10 @@ export default function TicketReportingPage() {
 
   return (
     <div className="flex-1 bg-[#d0dfcd] min-h-screen p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1700px] mx-auto">
-      {/* EXECUTIVE HERO HEADER */}
+      {/* HEADER */}
       <PageHeader
-        eyebrow={
-          <Badge className="bg-white text-[#1A3D33] border-[#1A3D33]/10 text-xs font-medium px-2.5 py-0.5 flex items-center gap-1.5 shadow-xs">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            Live SLA Monitoring
-          </Badge>
-        }
         title="Ticket Reporting"
-        description="Track ticket resolution times, response SLAs, and delivery quality trends."
+        description="Operational SLA compliance, enquiry volume trends, creator breakdown, and delivery quality metrics."
         actions={
           <>
             <Button
@@ -427,13 +642,16 @@ export default function TicketReportingPage() {
           />
         </CardHeader>
         <CardContent className="p-4 sm:p-5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-600">Search Ticket / Barcode / Recipient</label>
+              <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <Search className="h-3.5 w-3.5 text-slate-500" />
+                Search Ticket / Barcode / Recipient
+              </label>
               <div className="relative">
                 <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <Input
-                  placeholder="Search ticket #, barcode, or recipient..."
+                  placeholder="Ticket #, barcode, or recipient..."
                   value={draftFilters.searchQuery}
                   onChange={(e) => updateDraftFilter("searchQuery", e.target.value)}
                   onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
@@ -442,6 +660,7 @@ export default function TicketReportingPage() {
                 {draftFilters.searchQuery && (
                   <button
                     type="button"
+                    aria-label="Clear search"
                     onClick={() => updateDraftFilter("searchQuery", "")}
                     className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
                   >
@@ -451,34 +670,44 @@ export default function TicketReportingPage() {
               </div>
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-600">Origin Channel</label>
-              <Select value={draftFilters.selectedSource} onValueChange={(val) => updateDraftFilter("selectedSource", val)}>
-                <SelectTrigger className="h-9 text-xs bg-white">
-                  <SelectValue placeholder="All Channels" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Channels</SelectItem>
-                  <SelectItem value="CRM">CRM Direct</SelectItem>
-                  <SelectItem value="Website">Website / Portal API</SelectItem>
-                  <SelectItem value="Email">Email</SelectItem>
-                  <SelectItem value="Phone">Phone Call</SelectItem>
-                </SelectContent>
-              </Select>
+              <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <Laptop className="h-3.5 w-3.5 text-slate-500" />
+                Origin Channel
+              </label>
+              <SearchableSelect
+                value={draftFilters.selectedSource}
+                onValueChange={(val) => updateDraftFilter("selectedSource", val)}
+                options={[
+                  { value: "all", label: "All Channels" },
+                  { value: "CRM", label: "CRM Direct" },
+                  { value: "Website", label: "Website / Portal API" },
+                  { value: "Email", label: "Email" },
+                  { value: "Phone", label: "Phone Call" },
+                ]}
+                placeholder="All Channels"
+                searchPlaceholder="Search channel..."
+                triggerClassName="h-9 text-xs bg-white w-full"
+              />
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-600">SLA Benchmark State</label>
-              <Select value={draftFilters.selectedSlaFilter} onValueChange={(val) => updateDraftFilter("selectedSlaFilter", val)}>
-                <SelectTrigger className="h-9 text-xs bg-white">
-                  <SelectValue placeholder="All SLA States" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All SLA States</SelectItem>
-                  <SelectItem value="Within SLA">Within SLA (&lt;12h)</SelectItem>
-                  <SelectItem value="Approaching SLA">Approaching SLA (12h–24h)</SelectItem>
-                  <SelectItem value="Breached">Breached SLA (&gt;24h)</SelectItem>
-                  <SelectItem value="Resolved / Paused">Resolved / Paused</SelectItem>
-                </SelectContent>
-              </Select>
+              <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <Clock className="h-3.5 w-3.5 text-slate-500" />
+                SLA Benchmark State
+              </label>
+              <SearchableSelect
+                value={draftFilters.selectedSlaFilter}
+                onValueChange={(val) => updateDraftFilter("selectedSlaFilter", val)}
+                options={[
+                  { value: "all", label: "All SLA States" },
+                  { value: "Within SLA", label: "Within SLA (<12h)" },
+                  { value: "Approaching SLA", label: "Approaching SLA (12h–24h)" },
+                  { value: "Breached", label: "Breached SLA (>24h)" },
+                  { value: "Resolved / Paused", label: "Resolved / Paused" },
+                ]}
+                placeholder="All SLA States"
+                searchPlaceholder="Search SLA state..."
+                triggerClassName="h-9 text-xs bg-white w-full"
+              />
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
@@ -502,6 +731,20 @@ export default function TicketReportingPage() {
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <Gauge className="h-3.5 w-3.5 text-slate-500" />
+                Delivery Speed / Service
+              </label>
+              <SearchableSelect
+                value={draftFilters.selectedServiceType}
+                onValueChange={(val) => updateDraftFilter("selectedServiceType", val)}
+                options={serviceTypeOptions}
+                placeholder="All Service Types"
+                searchPlaceholder="Search service type..."
+                triggerClassName="h-9 text-xs bg-white w-full"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                 <Calendar className="h-3.5 w-3.5 text-slate-500" />
                 Ticket Created Date
               </label>
@@ -520,38 +763,42 @@ export default function TicketReportingPage() {
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
         <Card
           onClick={() => applyFilters((prev) => ({ ...prev, selectedSlaFilter: "all" }))}
-          className="group relative overflow-hidden border border-slate-200/80 shadow-sm rounded-2xl bg-white hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200 cursor-pointer"
+          className={`group border shadow-sm rounded-2xl bg-white hover:shadow-md hover:border-[#095c7b]/40 transition-all duration-150 cursor-pointer ${
+            appliedFilters.selectedSlaFilter === "all" ? "border-slate-200/90" : "border-slate-200/70"
+          }`}
         >
-          <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#095c7b] via-sky-500 to-[#103d39]" />
-          <CardContent className="p-5 flex flex-col justify-between h-full min-h-[116px]">
+          <CardContent className="p-5 flex flex-col justify-between h-full min-h-[112px]">
             <div className="flex justify-between items-start">
               <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Total Tickets</span>
-              <div className="p-2 bg-[#095c7b]/10 text-[#095c7b] group-hover:bg-[#095c7b] group-hover:text-white transition-colors rounded-xl">
+              <div className="p-2 bg-[#095c7b]/10 text-[#095c7b] rounded-xl">
                 <Ticket className="h-4 w-4" />
               </div>
             </div>
             <div className="mt-2">
-              <span className="text-2xl sm:text-3xl font-black text-slate-900 tabular-nums tracking-tight block">{stats.total.toLocaleString()}</span>
-              <span className="text-[11px] font-medium text-slate-500">cumulative volume</span>
+              <span className="text-2xl sm:text-3xl font-bold text-slate-900 tabular-nums tracking-tight block">{stats.total.toLocaleString()}</span>
+              <span className="text-[11px] font-medium text-slate-500">
+                {stats.avgOpenAgeHours > 0 ? `avg open age ${stats.avgOpenAgeHours}h` : "cumulative volume"}
+              </span>
             </div>
           </CardContent>
         </Card>
 
         <Card
-          onClick={() => applyFilters((prev) => ({ ...prev, selectedSlaFilter: "Resolved / Paused" }))}
-          className="group relative overflow-hidden border border-slate-200/80 shadow-sm rounded-2xl bg-white hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200 cursor-pointer"
+          onClick={() => applyFilters((prev) => ({ ...prev, selectedSlaFilter: prev.selectedSlaFilter === "Resolved / Paused" ? "all" : "Resolved / Paused" }))}
+          className={`group border shadow-sm rounded-2xl bg-white hover:shadow-md hover:border-emerald-400/60 transition-all duration-150 cursor-pointer ${
+            appliedFilters.selectedSlaFilter === "Resolved / Paused" ? "border-emerald-500 ring-2 ring-emerald-500/20" : "border-slate-200/80"
+          }`}
         >
-          <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-emerald-500 via-teal-400 to-green-600" />
-          <CardContent className="p-5 flex flex-col justify-between h-full min-h-[116px]">
+          <CardContent className="p-5 flex flex-col justify-between h-full min-h-[112px]">
             <div className="flex justify-between items-start">
               <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Resolved</span>
-              <div className="p-2 bg-emerald-500/10 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white transition-colors rounded-xl">
+              <div className="p-2 bg-emerald-500/10 text-emerald-600 rounded-xl">
                 <CheckCircle2 className="h-4 w-4" />
               </div>
             </div>
             <div className="mt-2">
-              <span className="text-2xl sm:text-3xl font-black text-emerald-600 tabular-nums tracking-tight block">{stats.resolved.toLocaleString()}</span>
-              <span className="text-[11px] font-medium text-emerald-700">
+              <span className="text-2xl sm:text-3xl font-bold text-emerald-700 tabular-nums tracking-tight block">{stats.resolved.toLocaleString()}</span>
+              <span className="text-[11px] font-medium text-emerald-700/80">
                 {stats.total > 0 ? Math.round((stats.resolved / stats.total) * 100) : 0}% resolution rate
               </span>
             </div>
@@ -559,54 +806,57 @@ export default function TicketReportingPage() {
         </Card>
 
         <Card
-          onClick={() => applyFilters((prev) => ({ ...prev, selectedSlaFilter: "Within SLA" }))}
-          className="group relative overflow-hidden border border-slate-200/80 shadow-sm rounded-2xl bg-white hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200 cursor-pointer"
+          onClick={() => applyFilters((prev) => ({ ...prev, selectedSlaFilter: prev.selectedSlaFilter === "Within SLA" ? "all" : "Within SLA" }))}
+          className={`group border shadow-sm rounded-2xl bg-white hover:shadow-md hover:border-sky-400/60 transition-all duration-150 cursor-pointer ${
+            appliedFilters.selectedSlaFilter === "Within SLA" ? "border-sky-500 ring-2 ring-sky-500/20" : "border-slate-200/80"
+          }`}
         >
-          <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-blue-500 via-sky-400 to-cyan-600" />
-          <CardContent className="p-5 flex flex-col justify-between h-full min-h-[116px]">
+          <CardContent className="p-5 flex flex-col justify-between h-full min-h-[112px]">
             <div className="flex justify-between items-start">
               <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Active Backlog</span>
-              <div className="p-2 bg-blue-500/10 text-blue-600 group-hover:bg-blue-600 group-hover:text-white transition-colors rounded-xl">
+              <div className="p-2 bg-sky-500/10 text-sky-600 rounded-xl">
                 <Clock className="h-4 w-4" />
               </div>
             </div>
             <div className="mt-2">
-              <span className="text-2xl sm:text-3xl font-black text-blue-600 tabular-nums tracking-tight block">{stats.open.toLocaleString()}</span>
-              <span className="text-[11px] font-medium text-slate-500">in-progress / open</span>
+              <span className="text-2xl sm:text-3xl font-bold text-sky-700 tabular-nums tracking-tight block">{stats.open.toLocaleString()}</span>
+              <span className="text-[11px] font-medium text-slate-500">
+                {stats.unassignedCount > 0 ? `${stats.unassignedCount} unassigned` : "in-progress / open"}
+              </span>
             </div>
           </CardContent>
         </Card>
 
         <Card
-          onClick={() => applyFilters((prev) => ({ ...prev, selectedSlaFilter: "Breached" }))}
-          className="group relative overflow-hidden border border-slate-200/80 shadow-sm rounded-2xl bg-white hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200 cursor-pointer"
+          onClick={() => applyFilters((prev) => ({ ...prev, selectedSlaFilter: prev.selectedSlaFilter === "Breached" ? "all" : "Breached" }))}
+          className={`group border shadow-sm rounded-2xl bg-white hover:shadow-md hover:border-rose-400/60 transition-all duration-150 cursor-pointer ${
+            appliedFilters.selectedSlaFilter === "Breached" ? "border-rose-500 ring-2 ring-rose-500/20" : "border-slate-200/80"
+          }`}
         >
-          <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-rose-500 via-red-400 to-pink-600" />
-          <CardContent className="p-5 flex flex-col justify-between h-full min-h-[116px]">
+          <CardContent className="p-5 flex flex-col justify-between h-full min-h-[112px]">
             <div className="flex justify-between items-start">
               <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">SLA Breaches</span>
-              <div className="p-2 bg-rose-500/10 text-rose-600 group-hover:bg-rose-600 group-hover:text-white transition-colors rounded-xl">
+              <div className="p-2 bg-rose-500/10 text-rose-600 rounded-xl">
                 <AlertCircle className="h-4 w-4" />
               </div>
             </div>
             <div className="mt-2">
-              <span className="text-2xl sm:text-3xl font-black text-rose-600 tabular-nums tracking-tight block">{stats.breachedSla.toLocaleString()}</span>
+              <span className="text-2xl sm:text-3xl font-bold text-rose-600 tabular-nums tracking-tight block">{stats.breachedSla.toLocaleString()}</span>
               <span className="text-[11px] font-medium text-rose-600/80">no activity &gt; 24h</span>
             </div>
           </CardContent>
         </Card>
 
-        <Card className="group relative overflow-hidden border border-slate-200/80 shadow-sm rounded-2xl bg-white hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200 col-span-2 lg:col-span-1">
-          <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-amber-500 via-orange-400 to-yellow-500" />
-          <CardContent className="p-5 flex flex-col justify-between h-full min-h-[116px]">
+        <Card className="border border-slate-200/80 shadow-sm rounded-2xl bg-white col-span-2 lg:col-span-1">
+          <CardContent className="p-5 flex flex-col justify-between h-full min-h-[112px]">
             <div className="flex justify-between items-start">
               <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Incorrect Address</span>
-              <div className="p-2 bg-amber-500/10 text-amber-600 group-hover:bg-amber-500 group-hover:text-white transition-colors rounded-xl">
+              <div className="p-2 bg-amber-500/10 text-amber-600 rounded-xl">
                 <ShieldAlert className="h-4 w-4" />
               </div>
             </div>
             <div className="mt-2">
-              <span className="text-2xl sm:text-3xl font-black text-amber-600 tabular-nums tracking-tight block">{stats.incorrectReceiver.toLocaleString()}</span>
+              <span className="text-2xl sm:text-3xl font-bold text-amber-700 tabular-nums tracking-tight block">{stats.incorrectReceiver.toLocaleString()}</span>
               <span className="text-[11px] font-medium text-slate-500">packages flagged / corrected</span>
             </div>
           </CardContent>
@@ -746,7 +996,7 @@ export default function TicketReportingPage() {
               {/* SLA Breached progress */}
               <div className="space-y-1.5">
                 <div className="flex justify-between text-xs font-semibold text-slate-700">
-                  <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-rose-500 animate-pulse" /> Breached SLA (&gt;24h)</span>
+                  <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-rose-500" /> Breached SLA (&gt;24h)</span>
                   <span className="tabular-nums font-bold text-rose-600">{stats.breachedSla} ({stats.total > 0 ? Math.round((stats.breachedSla / stats.total) * 100) : 0}%)</span>
                 </div>
                 <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
@@ -882,6 +1132,371 @@ export default function TicketReportingPage() {
 
       </div>
 
+      {/* DAILY TICKET CREATION TREND */}
+      <Card className="border border-slate-200/80 shadow-sm rounded-2xl bg-white overflow-hidden">
+        <CardHeader className="border-b border-slate-100 bg-slate-50/50 py-4 px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <CardTitle className="text-sm font-bold text-slate-800 flex items-center gap-2">
+              <TrendingUp className="h-4 w-4 text-[#095c7b]" />
+              Ticket Creation Volume Trend
+            </CardTitle>
+            <CardDescription className="text-xs text-slate-500">
+              Daily ticket creation volume (up to last 30 active days in the current filtered view).
+            </CardDescription>
+          </div>
+          <Badge variant="secondary" className="text-[11px] bg-slate-100 text-slate-700 font-semibold w-fit tabular-nums">
+            {dailyTrendData.length} {dailyTrendData.length === 1 ? "Day" : "Days"}
+          </Badge>
+        </CardHeader>
+        <CardContent className="p-6">
+          {dailyTrendData.length === 0 ? (
+            <div className="text-center text-xs text-slate-400 italic py-10">
+              No ticket creation dates available for the active filter selection.
+            </div>
+          ) : (
+            <div className="h-[220px] w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={dailyTrendData} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="ticketTrendGradient" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#095c7b" stopOpacity={0.22} />
+                      <stop offset="95%" stopColor="#095c7b" stopOpacity={0.0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                  <XAxis
+                    dataKey="label"
+                    tick={{ fontSize: 11, fill: "#64748b" }}
+                    axisLine={{ stroke: "#e2e8f0" }}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    allowDecimals={false}
+                    tick={{ fontSize: 11, fill: "#64748b" }}
+                    axisLine={false}
+                    tickLine={false}
+                    width={36}
+                  />
+                  <Tooltip
+                    content={({ active, payload }) => {
+                      if (!active || !payload?.length) return null;
+                      const item = payload[0].payload as { label: string; count: number };
+                      return (
+                        <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-md text-xs">
+                          <p className="font-bold text-slate-800">{item.label}</p>
+                          <p className="text-slate-600 mt-0.5 tabular-nums">
+                            <span className="font-bold text-[#095c7b]">{item.count.toLocaleString()}</span> tickets created
+                          </p>
+                        </div>
+                      );
+                    }}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="count"
+                    stroke="#095c7b"
+                    strokeWidth={2}
+                    fill="url(#ticketTrendGradient)"
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* PRIORITY, CUSTOMER TIER, STAFF WORKLOAD & TOP ACCOUNTS */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Priority & Customer Tier */}
+        <Card className="border border-slate-200/80 shadow-sm rounded-2xl bg-white overflow-hidden">
+          <CardHeader className="border-b border-slate-100 bg-slate-50/50 py-4 px-6">
+            <CardTitle className="text-sm font-bold text-slate-800 flex items-center gap-2">
+              <Flame className="h-4 w-4 text-amber-600" />
+              Priority &amp; Customer Tier
+            </CardTitle>
+            <CardDescription className="text-xs text-slate-500">
+              Urgency levels and account tier mix.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="p-6 space-y-6">
+            <div className="space-y-3">
+              <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block border-b border-slate-100 pb-1.5">
+                Priority Level
+              </span>
+              <div className="grid grid-cols-3 gap-2.5">
+                {[
+                  { key: "Urgent", cls: "bg-rose-50/80 border-rose-200/80 text-rose-700" },
+                  { key: "High", cls: "bg-amber-50/80 border-amber-200/80 text-amber-700" },
+                  { key: "Standard", cls: "bg-slate-50/80 border-slate-200/80 text-slate-700" },
+                ].map((p) => (
+                  <div key={p.key} className={`border rounded-xl p-3 ${p.cls}`}>
+                    <span className="text-[10px] font-bold uppercase block">{p.key}</span>
+                    <span className="text-lg font-bold tabular-nums mt-0.5 block">
+                      {(stats.priorityCounts[p.key] || 0).toLocaleString()}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5 border-b border-slate-100 pb-1.5">
+                <Crown className="h-3.5 w-3.5 text-amber-500" />
+                Customer Tier
+              </span>
+              <div className="space-y-2.5">
+                {(["VIP", "National Account", "Standard"] as const).map((tier) => {
+                  const count = stats.tierCounts[tier] || 0;
+                  const pct = stats.total > 0 ? Math.round((count / stats.total) * 100) : 0;
+                  return (
+                    <div key={tier} className="space-y-1">
+                      <div className="flex justify-between text-xs font-semibold text-slate-700">
+                        <span>{tier}</span>
+                        <span className="tabular-nums font-bold">{count} ({pct}%)</span>
+                      </div>
+                      <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+                        <div
+                          className="bg-[#1A3D33] h-full rounded-full transition-all duration-300"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Staff Workload */}
+        <Card className="border border-slate-200/80 shadow-sm rounded-2xl bg-white overflow-hidden">
+          <CardHeader className="border-b border-slate-100 bg-slate-50/50 py-4 px-6">
+            <CardTitle className="text-sm font-bold text-slate-800 flex items-center gap-2">
+              <Users className="h-4 w-4 text-[#095c7b]" />
+              Staff Assignment Load
+            </CardTitle>
+            <CardDescription className="text-xs text-slate-500">
+              Top assignees across filtered tickets.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="p-6 space-y-3.5">
+            {topAssignees.length === 0 ? (
+              <div className="text-center text-xs text-slate-400 italic py-8">No assignment data available.</div>
+            ) : (
+              topAssignees.map(([name, count]) => {
+                const pct = stats.total > 0 ? Math.round((count / stats.total) * 100) : 0;
+                return (
+                  <div key={name} className="space-y-1.5">
+                    <div className="flex justify-between text-xs font-semibold text-slate-700 gap-2">
+                      <span className="truncate">{name}</span>
+                      <span className="tabular-nums font-bold shrink-0">{count} ({pct}%)</span>
+                    </div>
+                    <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+                      <div
+                        className="bg-[#095c7b] h-full rounded-full transition-all duration-300"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Top Customer Accounts */}
+        <Card className="border border-slate-200/80 shadow-sm rounded-2xl bg-white overflow-hidden">
+          <CardHeader className="border-b border-slate-100 bg-slate-50/50 py-4 px-6">
+            <CardTitle className="text-sm font-bold text-slate-800 flex items-center gap-2">
+              <Building2 className="h-4 w-4 text-[#095c7b]" />
+              Top Customer Accounts
+            </CardTitle>
+            <CardDescription className="text-xs text-slate-500">
+              Accounts generating the highest ticket volume.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="p-6 space-y-3.5">
+            {topCompanies.length === 0 ? (
+              <div className="text-center text-xs text-slate-400 italic py-8">No customer company data available.</div>
+            ) : (
+              topCompanies.map(([company, count]) => {
+                const pct = stats.total > 0 ? Math.round((count / stats.total) * 100) : 0;
+                return (
+                  <div key={company} className="space-y-1.5">
+                    <div className="flex justify-between text-xs font-semibold text-slate-700 gap-2">
+                      <span className="truncate" title={company}>{company}</span>
+                      <span className="tabular-nums font-bold shrink-0">{count} ({pct}%)</span>
+                    </div>
+                    <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+                      <div
+                        className="bg-teal-600 h-full rounded-full transition-all duration-300"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* DELIVERY SPEED, FRANCHISEES & OPERATIONAL HEALTH */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Delivery Speed / Service Type */}
+        <Card className="border border-slate-200/80 shadow-sm rounded-2xl bg-white overflow-hidden">
+          <CardHeader className="border-b border-slate-100 bg-slate-50/50 py-4 px-6 flex flex-row items-center justify-between">
+            <div>
+              <CardTitle className="text-sm font-bold text-slate-800 flex items-center gap-2">
+                <Gauge className="h-4 w-4 text-[#095c7b]" />
+                Delivery Speed / Service Type
+              </CardTitle>
+              <CardDescription className="text-xs text-slate-500">
+                Click a service tier to filter tickets.
+              </CardDescription>
+            </div>
+            {appliedFilters.selectedServiceType !== "all" && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => applyFilters((prev) => ({ ...prev, selectedServiceType: "all" }))}
+                className="h-7 text-xs text-slate-600 hover:text-slate-900"
+              >
+                Clear
+              </Button>
+            )}
+          </CardHeader>
+          <CardContent className="p-6 space-y-3 max-h-[300px] overflow-y-auto">
+            {serviceTypeEntries.length === 0 ? (
+              <div className="text-center text-xs text-slate-400 italic py-8">No service type data available.</div>
+            ) : (
+              serviceTypeEntries.map(([serviceName, count]) => {
+                const pct = stats.total > 0 ? Math.round((count / stats.total) * 100) : 0;
+                const isSelected = appliedFilters.selectedServiceType === serviceName;
+                return (
+                  <button
+                    key={serviceName}
+                    type="button"
+                    onClick={() =>
+                      applyFilters((prev) => ({
+                        ...prev,
+                        selectedServiceType: prev.selectedServiceType === serviceName ? "all" : serviceName,
+                      }))
+                    }
+                    className={`w-full text-left space-y-1.5 p-2 -mx-2 rounded-lg transition-colors cursor-pointer ${
+                      isSelected ? "bg-[#095c7b]/10" : "hover:bg-slate-50"
+                    }`}
+                  >
+                    <div className="flex justify-between text-xs font-semibold text-slate-700 gap-2">
+                      <span className="truncate">{serviceName}</span>
+                      <span className="tabular-nums font-bold shrink-0">{count} ({pct}%)</span>
+                    </div>
+                    <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+                      <div
+                        className="bg-[#095c7b] h-full rounded-full transition-all duration-300"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Top Franchisees / Hubs */}
+        <Card className="border border-slate-200/80 shadow-sm rounded-2xl bg-white overflow-hidden">
+          <CardHeader className="border-b border-slate-100 bg-slate-50/50 py-4 px-6">
+            <CardTitle className="text-sm font-bold text-slate-800 flex items-center gap-2">
+              <MapPin className="h-4 w-4 text-[#095c7b]" />
+              Top Franchisees / Hubs
+            </CardTitle>
+            <CardDescription className="text-xs text-slate-500">
+              Territories with the highest ticket volume.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="p-6 space-y-3.5">
+            {topFranchisees.length === 0 ? (
+              <div className="text-center text-xs text-slate-400 italic py-8">No franchisee data recorded on filtered tickets.</div>
+            ) : (
+              topFranchisees.map(([fran, count]) => {
+                const pct = stats.total > 0 ? Math.round((count / stats.total) * 100) : 0;
+                return (
+                  <div key={fran} className="space-y-1.5">
+                    <div className="flex justify-between text-xs font-semibold text-slate-700 gap-2">
+                      <span className="truncate" title={fran}>{fran}</span>
+                      <span className="tabular-nums font-bold shrink-0">{count} ({pct}%)</span>
+                    </div>
+                    <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+                      <div
+                        className="bg-[#1A3D33] h-full rounded-full transition-all duration-300"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Operational Health & Destination States */}
+        <Card className="border border-slate-200/80 shadow-sm rounded-2xl bg-white overflow-hidden">
+          <CardHeader className="border-b border-slate-100 bg-slate-50/50 py-4 px-6">
+            <CardTitle className="text-sm font-bold text-slate-800 flex items-center gap-2">
+              <Layers className="h-4 w-4 text-[#095c7b]" />
+              Operational Signals &amp; States
+            </CardTitle>
+            <CardDescription className="text-xs text-slate-500">
+              Follow-up compliance, master cases, and destination state mix.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="p-6 space-y-5">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="border border-rose-200/80 bg-rose-50/60 rounded-xl p-3">
+                <div className="flex items-center gap-1.5 text-[10px] font-bold text-rose-700 uppercase">
+                  <CalendarClock className="h-3.5 w-3.5" />
+                  Overdue Follow-ups
+                </div>
+                <span className="text-xl font-bold text-rose-700 tabular-nums mt-1 block">
+                  {stats.overdueFollowUps.toLocaleString()}
+                </span>
+              </div>
+              <div className="border border-slate-200/80 bg-slate-50/70 rounded-xl p-3">
+                <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-600 uppercase">
+                  <Layers className="h-3.5 w-3.5 text-[#095c7b]" />
+                  Master Cases
+                </div>
+                <span className="text-xl font-bold text-slate-900 tabular-nums mt-1 block">
+                  {stats.masterCaseCount.toLocaleString()}
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block border-b border-slate-100 pb-1.5">
+                Destination State Mix
+              </span>
+              {stateEntries.length === 0 ? (
+                <div className="text-xs text-slate-400 italic py-2">No Australian state codes detected in addresses.</div>
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  {stateEntries.slice(0, 6).map(([st, count]) => {
+                    const pct = stats.total > 0 ? Math.round((count / stats.total) * 100) : 0;
+                    return (
+                      <div key={st} className="flex items-center justify-between text-xs bg-slate-50/80 border border-slate-200/70 rounded-lg px-2.5 py-1.5">
+                        <span className="font-bold text-slate-700">{st}</span>
+                        <span className="tabular-nums font-semibold text-slate-600">{count} ({pct}%)</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
       {/* ENQUIRY TYPE DISTRIBUTION GRAPH */}
       <Card className="border border-slate-200/80 shadow-sm rounded-2xl bg-white overflow-hidden">
         <CardHeader className="border-b border-slate-100 bg-slate-50/50 py-4 px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -891,10 +1506,10 @@ export default function TicketReportingPage() {
               Enquiry Type Breakdown
             </CardTitle>
             <CardDescription className="text-xs text-slate-500">
-              Volume of tickets by enquiry category across the current filtered view.
+              Top enquiry categories visualized by share with full ranked distribution.
             </CardDescription>
           </div>
-          <Badge variant="secondary" className="text-[11px] bg-slate-100 text-slate-700 font-semibold w-fit">
+          <Badge variant="secondary" className="text-[11px] bg-slate-100 text-slate-700 font-semibold w-fit tabular-nums">
             {enquiryChartData.length} {enquiryChartData.length === 1 ? "Category" : "Categories"}
           </Badge>
         </CardHeader>
@@ -904,61 +1519,89 @@ export default function TicketReportingPage() {
               No enquiry types recorded matching active filters.
             </div>
           ) : (
-            <div style={{ height: Math.max(220, enquiryChartData.length * 40 + 40) }} className="w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={enquiryChartData}
-                  layout="vertical"
-                  margin={{ top: 8, right: 56, left: 16, bottom: 8 }}
-                >
-                  <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e2e8f0" />
-                  <XAxis
-                    type="number"
-                    allowDecimals={false}
-                    tick={{ fontSize: 11, fill: "#64748b" }}
-                    axisLine={{ stroke: "#cbd5e1" }}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    type="category"
-                    dataKey="name"
-                    width={210}
-                    tick={{ fontSize: 11, fill: "#334155", fontWeight: 600 }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <Tooltip
-                    cursor={{ fill: "#f8fafc" }}
-                    content={({ active, payload }) => {
-                      if (!active || !payload?.length) return null;
-                      const item = payload[0].payload as { name: string; count: number; percentage: number };
-                      return (
-                        <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-md text-xs">
-                          <p className="font-bold text-slate-800">{item.name}</p>
-                          <p className="text-slate-600 mt-0.5 tabular-nums">
-                            <span className="font-bold text-[#095c7b]">{item.count.toLocaleString()}</span> tickets ({item.percentage}%)
-                          </p>
-                        </div>
-                      );
-                    }}
-                  />
-                  <Bar dataKey="count" radius={[0, 6, 6, 0]} barSize={22}>
-                    {enquiryChartData.map((_, idx) => (
-                      <Cell key={idx} fill={ENQUIRY_BAR_COLORS[idx % ENQUIRY_BAR_COLORS.length]} />
-                    ))}
-                    <LabelList
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+              {/* Donut Chart (Top 7 + Other) */}
+              <div className="lg:col-span-5 relative h-[260px] w-full flex items-center justify-center">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={enquiryDonutData}
                       dataKey="count"
-                      position="right"
-                      formatter={(val: unknown) => {
-                        const num = Number(val) || 0;
-                        const pct = stats.total > 0 ? Math.round((num / stats.total) * 100) : 0;
-                        return `${num} (${pct}%)`;
+                      nameKey="name"
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={66}
+                      outerRadius={104}
+                      paddingAngle={2}
+                      stroke="#ffffff"
+                      strokeWidth={2}
+                    >
+                      {enquiryDonutData.map((entry, idx) => (
+                        <Cell key={idx} fill={entry.color} />
+                      ))}
+                    </Pie>
+                    <Tooltip
+                      content={({ active, payload }) => {
+                        if (!active || !payload?.length) return null;
+                        const item = payload[0].payload as { name: string; count: number; pctLabel: string };
+                        return (
+                          <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-md text-xs">
+                            <p className="font-bold text-slate-800">{item.name}</p>
+                            <p className="text-slate-600 mt-0.5 tabular-nums">
+                              <span className="font-bold text-[#095c7b]">{item.count.toLocaleString()}</span> tickets ({item.pctLabel})
+                            </p>
+                          </div>
+                        );
                       }}
-                      style={{ fontSize: 11, fontWeight: 700, fill: "#334155" }}
                     />
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
+                  </PieChart>
+                </ResponsiveContainer>
+                {/* Center Metric Callout */}
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-6">
+                  <span className="text-2xl font-bold text-slate-900 tabular-nums leading-none">
+                    {enquiryChartData[0]?.pctLabel}
+                  </span>
+                  <span className="text-[11px] font-semibold text-slate-500 mt-1 max-w-[110px] truncate">
+                    {enquiryChartData[0]?.name}
+                  </span>
+                  <span className="text-[10px] text-slate-400 mt-0.5">top category</span>
+                </div>
+              </div>
+
+              {/* Ranked Scrollable Category List */}
+              <div className="lg:col-span-7 max-h-[268px] overflow-y-auto pr-2 space-y-2.5">
+                {enquiryChartData.map((item, idx) => {
+                  const color =
+                    idx < 7 ? ENQUIRY_CHART_COLORS[idx % ENQUIRY_CHART_COLORS.length] : ENQUIRY_OTHER_COLOR;
+                  const maxCount = enquiryChartData[0]?.count || 1;
+                  const barWidth = Math.max(2, Math.round((item.count / maxCount) * 100));
+                  return (
+                    <div key={item.name} className="space-y-1">
+                      <div className="flex items-center justify-between gap-3 text-xs">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="h-2.5 w-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: color }}
+                          />
+                          <span className="font-semibold text-slate-700 truncate" title={item.name}>
+                            {item.name}
+                          </span>
+                        </div>
+                        <span className="tabular-nums font-bold text-slate-800 shrink-0">
+                          {item.count.toLocaleString()}{" "}
+                          <span className="text-slate-400 font-semibold">({item.pctLabel})</span>
+                        </span>
+                      </div>
+                      <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
+                        <div
+                          className="h-full rounded-full transition-all duration-300"
+                          style={{ width: `${barWidth}%`, backgroundColor: color }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
         </CardContent>
@@ -985,6 +1628,7 @@ export default function TicketReportingPage() {
                   <th className="px-6 py-3.5">Original Recipient</th>
                   <th className="px-6 py-3.5">Corrected Recipient</th>
                   <th className="px-6 py-3.5">Corrected Address</th>
+                  <th className="px-6 py-3.5">Status</th>
                   <th className="px-6 py-3.5">SLA</th>
                   <th className="px-6 py-3.5 text-right">Actions</th>
                 </tr>
@@ -992,7 +1636,7 @@ export default function TicketReportingPage() {
               <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
                 {filteredTickets.filter(t => t.hasNewReceiverDetails === true).length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-6 py-10 text-center text-slate-400 italic">
+                    <td colSpan={8} className="px-6 py-10 text-center text-slate-400 italic">
                       No packages are currently flagged with incorrect receiver details.
                     </td>
                   </tr>
@@ -1000,7 +1644,14 @@ export default function TicketReportingPage() {
                   filteredTickets
                     .filter(t => t.hasNewReceiverDetails === true)
                     .map((t) => {
+                      const status = t.status || "Open";
                       const sla = getSlaState(t);
+                      const slaLabel =
+                        sla === "Resolved / Paused"
+                          ? status === "Awaiting Operations" || status === "Awaiting IT"
+                            ? "Paused"
+                            : "Resolved"
+                          : sla;
                       return (
                         <tr key={t.id} className="hover:bg-slate-50/80 transition-colors">
                           <td className="px-6 py-4 font-bold text-[#095c7b]">
@@ -1025,8 +1676,13 @@ export default function TicketReportingPage() {
                             </span>
                           </td>
                           <td className="px-6 py-4">
+                            <Badge className={`border text-[10px] font-bold ${getStatusBadgeColor(status)}`}>
+                              {status}
+                            </Badge>
+                          </td>
+                          <td className="px-6 py-4">
                             <Badge className={`border text-[10px] font-bold ${getSlaBadgeColor(sla)}`}>
-                              {sla}
+                              {slaLabel}
                             </Badge>
                           </td>
                           <td className="px-6 py-4 text-right">
