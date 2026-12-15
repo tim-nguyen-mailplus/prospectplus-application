@@ -380,6 +380,8 @@ export function TicketForm() {
         notes: data.description,
         companyId: companyId,
         id: generatedTicketId,
+        createdBy: userProfile?.uid || null,
+        createdByName: userProfile?.displayName || userProfile?.email || null,
       };
 
       const res = await fetch("/api/tickets", {

@@ -341,7 +341,7 @@ export default function AccountLookupPage() {
               <Building className="h-3.5 w-3.5 text-[#095c7b]" /> Multi-Sites
             </span>
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-[#1A3D33]/10 shadow-xs text-[#1A3D33] font-medium">
-              <Phone className="h-3.5 w-3.5 text-[#095c7b]" /> AirCall Records
+              <Phone className="h-3.5 w-3.5 text-[#095c7b]" /> Call Records
             </span>
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-[#1A3D33]/10 shadow-xs text-[#1A3D33] font-medium">
               <Package className="h-3.5 w-3.5 text-[#095c7b]" /> Parcels
@@ -362,7 +362,7 @@ export default function AccountLookupPage() {
                 ref={searchInputRef}
                 type="text"
                 className="flex-1 text-base sm:text-lg font-medium text-slate-900 placeholder-slate-400 bg-transparent border-none outline-none focus:ring-0 focus:outline-none"
-                placeholder="Search by name, ID, AirCall ID, address, phone, email (@domain.com.au), ticket..."
+                placeholder="Search by name, ID, Call ID, address, phone, email (@domain.com.au), ticket..."
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 autoFocus
@@ -914,7 +914,7 @@ export default function AccountLookupPage() {
                           {site.matchedCallId && (
                             <div className="text-[10px] font-semibold text-[#095c7b] bg-[#e0f2fe] px-2 py-0.5 rounded mt-1 inline-flex items-center gap-1">
                               <Phone className="h-2.5 w-2.5" />
-                              <span>AirCall Call #{site.matchedCallId}</span>
+                              <span>Call #{site.matchedCallId}</span>
                               {site.matchedCallDetails?.duration && (
                                 <span className="text-slate-500 font-normal">({site.matchedCallDetails.duration})</span>
                               )}
@@ -1089,7 +1089,7 @@ export default function AccountLookupPage() {
                           {site.matchedCallId && (
                             <div className="text-[10px] font-semibold text-[#095c7b] bg-[#e0f2fe] px-2 py-0.5 rounded mt-1 inline-flex items-center gap-1">
                               <Phone className="h-2.5 w-2.5" />
-                              <span>AirCall Call #{site.matchedCallId}</span>
+                              <span>Call #{site.matchedCallId}</span>
                               {site.matchedCallDetails?.duration && (
                                 <span className="text-slate-500 font-normal">({site.matchedCallDetails.duration})</span>
                               )}
@@ -1158,7 +1158,7 @@ export default function AccountLookupPage() {
                           {site.matchedCallId && (
                             <div className="text-[10px] font-semibold text-[#095c7b] bg-[#e0f2fe] px-2 py-0.5 rounded mt-1 inline-flex items-center gap-1">
                               <Phone className="h-2.5 w-2.5" />
-                              <span>AirCall Call #{site.matchedCallId}</span>
+                              <span>Call #{site.matchedCallId}</span>
                               {site.matchedCallDetails?.duration && (
                                 <span className="text-slate-500 font-normal">({site.matchedCallDetails.duration})</span>
                               )}
@@ -1268,7 +1268,7 @@ export default function AccountLookupPage() {
               <div className="p-1.5 rounded-md bg-violet-50 text-violet-600 group-hover:bg-violet-100">
                 <Phone className="h-3.5 w-3.5" />
               </div>
-              <span>AirCall Interaction Logs</span>
+              <span>Call Interaction Logs</span>
             </div>
             <ArrowUpRight className="h-3.5 w-3.5 text-slate-400 group-hover:text-[#095c7b]" />
           </Link>
@@ -1305,7 +1305,7 @@ export default function AccountLookupPage() {
             <span>Direct jump by NetSuite Entity ID or Prospect+ ID</span>
           </li>
           <li className="flex items-start gap-2">
-            <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white border border-slate-200 font-semibold text-[#095c7b]">AirCall#</span>
+            <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white border border-slate-200 font-semibold text-[#095c7b]">Call#</span>
             <span>Look up matched telephony records and durations</span>
           </li>
           <li className="flex items-start gap-2">

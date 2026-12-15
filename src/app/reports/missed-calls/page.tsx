@@ -37,7 +37,7 @@ export default function MissedCallsReportPage() {
       defaultStatus="missed"
       defaultTab="calls"
       pageTitle="Call Intelligence & Missed Calls"
-      pageDescription="Unified AirCall and DialPad inbound, outbound, and missed call reporting across users and phone lines."
+      pageDescription="Unified Telcode and DialPad inbound, outbound, and missed call reporting across users and phone lines."
     />
   );
 }

@@ -113,6 +113,8 @@ export const TicketFormSchema = z.object({
   })).default([]),
 
   // Missing properties from form usage
+  createdBy: z.string().optional().nullable(),
+  createdByName: z.string().optional().nullable(),
   serviceType: z.string().optional().nullable(),
   trackingData: z.any().optional().nullable(),
   realTimeStatus: z.any().optional().nullable(),

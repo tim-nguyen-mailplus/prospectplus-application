@@ -263,7 +263,7 @@ export default function AdminSettingsPage() {
     }] : []),
     {
       title: 'Telephony Switch',
-      description: 'Global Dialpad & AirCall routing and provider rules',
+      description: 'Global Telcode & Dialpad routing and provider rules',
       href: '/admin/settings/telephony',
       icon: Phone,
       accent: 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/25 dark:bg-[#38bdf8]/15 dark:text-[#38bdf8]',

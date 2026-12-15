@@ -19,10 +19,8 @@ export default function MyInboundCallsPage() {
   const isFranchisee = userProfile?.activeRole === 'Franchisee' || userProfile?.role === 'Franchisee';
   const hasLinkedTelephony = Boolean(
     (userProfile?.telcodePhoneNumber && userProfile.telcodePhoneNumber.trim().length > 0) ||
-    (userProfile?.aircallPhoneNumber && userProfile.aircallPhoneNumber.trim().length > 0) ||
     (userProfile?.dialpadPhoneNumber && userProfile.dialpadPhoneNumber.trim().length > 0) ||
     userProfile?.telcodeUserId ||
-    userProfile?.aircallUserId ||
     userProfile?.dialpadUserId
   );
 

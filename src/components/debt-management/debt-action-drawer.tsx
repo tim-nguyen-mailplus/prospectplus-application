@@ -426,7 +426,7 @@ export function DebtActionDrawer({
     }
 
     const provider = resolveUserTelephonyProvider(userProfile);
-    const providerLabel = provider === 'dialpad' ? 'Dialpad' : 'AirCall';
+    const providerLabel = provider === 'dialpad' ? 'Dialpad' : 'Telcode';
 
     initiateOutboundCall(
       cleanPhone,
@@ -1018,7 +1018,7 @@ export function DebtActionDrawer({
                       type="button"
                       onClick={() => handleInitiateCall(resolvedPhone || account.phone || account.customerPhone)}
                       className="inline-flex items-center gap-1.5 py-1.5 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold transition-all shadow-sm active:scale-95 cursor-pointer"
-                      title="Click to dial via AirCall / Dialpad and record call activity"
+                      title="Click to dial via Telcode / Dialpad and record call activity"
                     >
                       <Phone className="w-3.5 h-3.5" />
                       Call: {resolvedPhone || account.phone || account.customerPhone}
@@ -1202,7 +1202,7 @@ export function DebtActionDrawer({
                 <div className="flex items-center gap-2">
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping" />
                   <span>
-                    Call placed to <strong>{activeDialingNumber}</strong>. When call ends in AirCall / Dialpad, recording and transcript will sync below.
+                    Call placed to <strong>{activeDialingNumber}</strong>. When call ends in Telcode / Dialpad, recording and transcript will sync below.
                   </span>
                 </div>
                 <button
@@ -2089,7 +2089,7 @@ ${refText}` : refText));
                           Telephony Calls &amp; Audio Recordings
                         </h4>
                         <p className="text-[11px] text-slate-500 mt-0.5">
-                          Logged AirCall and Dialpad calls with audio recordings, speech-to-text transcripts, and AI analysis.
+                          Logged Telcode and Dialpad calls with audio recordings, speech-to-text transcripts, and AI analysis.
                         </p>
                       </div>
                       <Button
@@ -2116,7 +2116,7 @@ ${refText}` : refText));
                         <div>
                           <p className="font-semibold text-slate-700">No telephony calls recorded yet</p>
                           <p className="text-slate-400 mt-1">
-                            Click &quot;Call Main&quot; or dial any contact in the left pane to place a call via AirCall or Dialpad.
+                            Click &quot;Call Main&quot; or dial any contact in the left pane to place a call via Telcode or Dialpad.
                           </p>
                         </div>
                         {(resolvedPhone || account.phone) && (
@@ -2157,7 +2157,7 @@ ${refText}` : refText));
                                   </Badge>
                                   {call.telephonyProvider && (
                                     <Badge variant="outline" className="text-[10px] bg-slate-100 text-slate-700 border-slate-200 font-medium">
-                                      {call.telephonyProvider === 'dialpad' ? 'Dialpad' : 'AirCall'}
+                                      {call.telephonyProvider === 'dialpad' ? 'Dialpad' : call.telephonyProvider === 'telcode' ? 'Telcode' : 'Call'}
                                     </Badge>
                                   )}
                                   <span className="text-[11px] text-slate-500 font-medium">
@@ -2265,7 +2265,7 @@ ${refText}` : refText));
                                       {isFetchingThis ? (
                                         <>
                                           <Loader2 className="w-3 h-3 animate-spin text-[#095c7b]" />
-                                          <span>Checking AirCall/Dialpad...</span>
+                                          <span>Checking Telcode/Dialpad...</span>
                                         </>
                                       ) : (
                                         <>

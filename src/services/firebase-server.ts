@@ -248,7 +248,11 @@ export async function logActivityServer(leadId: string, collectionType: 'leads' 
 /**
  * Logs a transcript activity.
  */
-export async function logTranscriptActivityServer(leadId: string, collectionType: 'leads' | 'companies', transcript: Partial<Transcript>) {
+export async function logTranscriptActivityServer(
+    leadId: string,
+    collectionType: 'leads' | 'companies' | 'franchisees' | 'operators',
+    transcript: Partial<Transcript>
+) {
     const ref = db.collection(collectionType).doc(leadId).collection('transcripts');
     const snap = await ref.where('callId', '==', transcript.callId).limit(1).get();
     

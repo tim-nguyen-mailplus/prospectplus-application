@@ -2582,6 +2582,9 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                   phoneNumber={value}
                   recipientName={company.companyName}
                   userProfile={userProfile}
+                  entityCollection="companies"
+                  entityId={company.id}
+                  contactType="company"
                   onInitiateMobileCall={() => logMobileCallInitiated(value)}
                 />
               </>
@@ -3794,6 +3797,9 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                                 phoneNumber={contact.phone}
                                 recipientName={contact.name || company.companyName}
                                 userProfile={userProfile}
+                                entityCollection="companies"
+                                entityId={company.id}
+                                contactType="contact"
                                 onInitiateMobileCall={() => logMobileCallInitiated(contact.phone)}
                               />
                             </>
@@ -3837,6 +3843,9 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                               phoneNumber={(contact as any).mobile}
                               recipientName={contact.name || company.companyName}
                               userProfile={userProfile}
+                              entityCollection="companies"
+                              entityId={company.id}
+                              contactType="contact"
                               onInitiateMobileCall={() => logMobileCallInitiated((contact as any).mobile)}
                             />
                           </div>
@@ -5097,7 +5106,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                             <p className="font-medium text-foreground">{call.notes}</p>
                             <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground mt-0.5">
                               {call.author && <span>By: {call.author}</span>}
-                              {call.callId && <span>• {(call.telephonyProvider === 'dialpad' || call.notes?.toLowerCase().includes('dialpad')) ? 'Dialpad' : 'AirCall'} ID: <code className="bg-muted px-1 rounded font-mono text-[10px]">{call.callId}</code></span>}
+                              {call.callId && <span>• {(call.telephonyProvider === 'dialpad' || call.notes?.toLowerCase().includes('dialpad')) ? 'Dialpad' : call.telephonyProvider === 'telcode' ? 'Telcode' : 'Call'} ID: <code className="bg-muted px-1 rounded font-mono text-[10px]">{call.callId}</code></span>}
                               {call.duration && <span>• Duration: {call.duration}</span>}
                             </div>
                           </div>

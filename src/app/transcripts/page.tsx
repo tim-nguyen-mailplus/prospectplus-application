@@ -214,17 +214,16 @@ export default function TranscriptsPage() {
 
   const handleSyncTranscripts = async () => {
     const hasTelcode = Boolean(userProfile?.telcodeUserId);
-    const hasAircall = Boolean(userProfile?.aircallUserId);
-    if (!user?.displayName || (!hasTelcode && !hasAircall)) {
-        toast({ variant: 'destructive', title: 'Error', description: 'Could not identify user or Telephony User ID (Telcode / AirCall).' });
+    if (!user?.displayName || !hasTelcode) {
+        toast({ variant: 'destructive', title: 'Error', description: 'Could not identify user or Telephony User ID (Telcode).' });
         return;
     }
     try {
         setIsSyncing(true);
         const result = await invokeAiFlow('getUserCallTranscripts', { 
             userDisplayName: user.displayName,
-            ...(hasTelcode ? { telcodeUserId: userProfile?.telcodeUserId, provider: 'telcode' as const } : {}),
-            ...(hasAircall ? { aircallUserId: userProfile?.aircallUserId } : {}),
+            telcodeUserId: userProfile?.telcodeUserId,
+            provider: 'telcode' as const,
         });
         
         if (result.error) {
@@ -555,18 +554,13 @@ export default function TranscriptsPage() {
                         </Button>
                       </TableCell>
                        <TableCell>
-                          {((transcript as any).recordingUrl ||
-                            (transcript as any).recordingAssetUrl ||
-                            (transcript.callId &&
-                              transcript.telephonyProvider !== 'telcode' &&
-                              transcript.telephonyProvider !== 'dialpad' &&
-                              !transcript.id.startsWith('telcode_'))) ? (
+                          {((transcript as any).recordingUrl || (transcript as any).recordingAssetUrl) ? (
                             <Button 
                               variant="outline" 
                               size="sm" 
                               onClick={() => {
                                 const directUrl = (transcript as any).recordingUrl || (transcript as any).recordingAssetUrl;
-                                window.open(directUrl || `https://assets.aircall.io/calls/${transcript.callId}/recording/info`, '_blank');
+                                if (directUrl) window.open(directUrl, '_blank');
                               }}>
                               <Voicemail className="mr-2 h-4 w-4" />
                               <span className="hidden sm:inline">Recording</span>

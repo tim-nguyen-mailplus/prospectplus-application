@@ -2285,7 +2285,7 @@ function LeadGrid({
                                                     e.stopPropagation();
                                                     onCall(lead.id!, uniquePhones[0].phone);
                                                 }}
-                                                title={`Call ${uniquePhones[0].phone} with AirCall`}
+                                                title={`Call ${uniquePhones[0].phone}`}
                                             >
                                                 <Phone className="h-4 w-4" />
                                             </Button>
@@ -2565,7 +2565,7 @@ function LeadCard({
                                     e.stopPropagation();
                                     onCall(lead.id!, uniquePhones[0].phone);
                                 }}
-                                title={`Call ${uniquePhones[0].phone} with AirCall`}
+                                title={`Call ${uniquePhones[0].phone}`}
                             >
                                 <Phone className="h-4 w-4" />
                             </Button>

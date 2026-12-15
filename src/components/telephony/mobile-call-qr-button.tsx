@@ -11,7 +11,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { getMobileDialerUri, getTelephonyProviderLabel, resolveUserTelephonyProvider } from '@/lib/telephony';
+import {
+  getMobileAppLabel,
+  getMobileCallBridgeUrl,
+  getMobileDialerUri,
+  initiateOutboundCall,
+  resolveUserTelephonyProvider,
+} from '@/lib/telephony';
 import type { UserProfile } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
@@ -20,6 +26,9 @@ interface MobileCallQrButtonProps {
   recipientName?: string;
   userProfile?: Partial<UserProfile> | null;
   onInitiateMobileCall?: () => void;
+  entityCollection?: 'companies' | 'leads' | 'franchisees' | 'operators';
+  entityId?: string;
+  contactType?: 'contact' | 'operator' | 'franchisee' | 'company';
   className?: string;
   iconClassName?: string;
   buttonLabel?: string;
@@ -31,6 +40,9 @@ export function MobileCallQrButton({
   recipientName,
   userProfile,
   onInitiateMobileCall,
+  entityCollection,
+  entityId,
+  contactType,
   className,
   iconClassName,
   buttonLabel,
@@ -39,15 +51,34 @@ export function MobileCallQrButton({
   const [open, setOpen] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [copied, setCopied] = useState(false);
+  const [pulseTriggered, setPulseTriggered] = useState(false);
 
   const mobileUri = getMobileDialerUri(phoneNumber, userProfile);
   const provider = resolveUserTelephonyProvider(userProfile);
-  const providerLabel = getTelephonyProviderLabel(provider);
+  const appLabel =
+    typeof getMobileAppLabel === 'function'
+      ? getMobileAppLabel(provider)
+      : provider === 'dialpad'
+        ? 'Dialpad'
+        : 'Pulse';
+  const hasTelcodeExtension = provider === 'telcode' && Boolean(String(userProfile?.telcodeUserId || '').trim());
+
+  const qrTarget =
+    provider === 'telcode' && typeof window !== 'undefined' && typeof getMobileCallBridgeUrl === 'function'
+      ? getMobileCallBridgeUrl({
+          phoneNumber,
+          origin: window.location.origin,
+          recipientName,
+          entityCollection,
+          entityId,
+          contactType,
+        }) || mobileUri
+      : mobileUri;
 
   useEffect(() => {
-    if (!open || !mobileUri) return;
+    if (!open || !qrTarget) return;
     let cancelled = false;
-    QRCode.toDataURL(mobileUri, {
+    QRCode.toDataURL(qrTarget, {
       margin: 2,
       width: 220,
       color: {
@@ -64,23 +95,38 @@ export function MobileCallQrButton({
     return () => {
       cancelled = true;
     };
-  }, [open, mobileUri]);
+  }, [open, qrTarget]);
 
   if (!phoneNumber || !mobileUri) return null;
 
   const handleOpen = (e: React.MouseEvent) => {
     e.stopPropagation();
+    setPulseTriggered(false);
     setOpen(true);
     onInitiateMobileCall?.();
   };
 
   const handleCopyUri = async () => {
     try {
-      await navigator.clipboard.writeText(mobileUri);
+      await navigator.clipboard.writeText(qrTarget || mobileUri);
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {
       // ignore clipboard errors
+    }
+  };
+
+  const handleOpenAppClick = (e: React.MouseEvent) => {
+    if (hasTelcodeExtension) {
+      e.preventDefault();
+      initiateOutboundCall(phoneNumber, userProfile, undefined, {
+        contactName: recipientName,
+        contactType,
+        entityCollection,
+        entityId,
+      });
+      setPulseTriggered(true);
+      setTimeout(() => setPulseTriggered(false), 4000);
     }
   };
 
@@ -129,7 +175,7 @@ export function MobileCallQrButton({
               {qrDataUrl ? (
                 <img
                   src={qrDataUrl}
-                  alt={`QR code to call ${phoneNumber} in ${providerLabel}`}
+                  alt={`QR code to call ${phoneNumber} in ${appLabel}`}
                   className="h-[200px] w-[200px]"
                 />
               ) : (
@@ -141,14 +187,20 @@ export function MobileCallQrButton({
 
             <p className="text-center text-xs text-slate-600">
               Point your phone camera at this QR code to open the number in the{' '}
-              <strong className="text-slate-800">{providerLabel}</strong> mobile app.
+              <strong className="text-slate-800">{appLabel}</strong> mobile app.
             </p>
 
             <div className="w-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-900">
               <strong>Prerequisite:</strong> You must have the{' '}
-              <strong>{providerLabel}</strong> mobile app installed and signed in on your
+              <strong>{appLabel}</strong> mobile app installed and signed in on your
               phone for click-to-dial and automatic Activity/Calls tracking to work smoothly.
             </div>
+
+            {pulseTriggered && (
+              <div className="w-full rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-medium text-emerald-900 text-center">
+                Ringing your {appLabel} app now... Answer on your phone or desktop to connect.
+              </div>
+            )}
 
             <div className="flex w-full items-center gap-2 pt-1">
               <Button
@@ -158,9 +210,9 @@ export function MobileCallQrButton({
                 className="flex-1 bg-[#095c7b] hover:bg-[#074760] text-white text-xs"
                 asChild
               >
-                <a href={mobileUri}>
+                <a href={mobileUri} onClick={handleOpenAppClick}>
                   <ExternalLink className="mr-1.5 h-3.5 w-3.5" />
-                  Open {providerLabel} App
+                  {pulseTriggered ? `Ringing ${appLabel} App...` : `Open ${appLabel} App`}
                 </a>
               </Button>
               <Button
@@ -169,7 +221,7 @@ export function MobileCallQrButton({
                 size="sm"
                 className="text-xs"
                 onClick={handleCopyUri}
-                title="Copy deep-link URI"
+                title="Copy call link"
               >
                 {copied ? (
                   <Check className="h-3.5 w-3.5 text-emerald-600" />

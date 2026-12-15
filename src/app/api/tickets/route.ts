@@ -298,7 +298,9 @@ export async function POST(request: Request) {
       createdAt: FieldValue.serverTimestamp(),
       status: 'Open',
       source: isWebsiteSubmission ? 'Website' : (validatedData.source || 'CRM'),
-      createdViaWebsiteApi: isWebsiteSubmission
+      createdViaWebsiteApi: isWebsiteSubmission,
+      createdBy: isWebsiteSubmission ? 'website' : (validatedData.createdBy || null),
+      createdByName: isWebsiteSubmission ? 'Website' : (validatedData.createdByName || 'CRM Staff'),
     });
 
     // Send welcome/confirmation email if created via website API

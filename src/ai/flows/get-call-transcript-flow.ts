@@ -162,6 +162,22 @@ const getCallTranscriptByCallIdFlow = ai.defineFlow(
       return { transcriptFound: false, error: 'No transcript content found in Dialpad for this call.' };
     }
 
+    // AirCall licenses have been suspended; try Dialpad fallback if provider wasn't explicitly specified, otherwise return suspended error.
+    const dialpadTranscript = await fetchDialpadTranscript(callId);
+    if (dialpadTranscript?.utterances?.length) {
+      const content = JSON.stringify(dialpadTranscript.utterances);
+      if (leadId) {
+        await logTranscriptActivityServer(leadId, targetCollection, {
+          content,
+          author: leadAuthor,
+          callId: callId,
+        });
+      }
+      return { transcriptFound: true, content };
+    }
+    return { transcriptFound: false, error: 'AirCall integration has been suspended.' };
+
+    /* Legacy AirCall transcript fetch disabled — AirCall licenses suspended:
     const apiId = process.env.AIRCALL_API_ID || process.env.NEXT_PUBLIC_AIRCALL_API_ID;
     const apiToken = process.env.AIRCALL_API_TOKEN || process.env.NEXT_PUBLIC_AIRCALL_API_TOKEN;
 
@@ -275,6 +291,7 @@ const getCallTranscriptByCallIdFlow = ai.defineFlow(
     }
     
     return { transcriptFound: false, error: 'Transcript not available in AirCall.' };
+    */
   }
 );
 

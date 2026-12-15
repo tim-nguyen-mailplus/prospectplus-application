@@ -23,13 +23,18 @@ export async function getTelephonySettingsServer(forceFresh = false): Promise<Te
     const snap = await db.doc(SETTINGS_DOC_PATH).get();
     if (snap.exists) {
       const data = snap.data() as TelephonySettings;
+      const resolvedActive: TelephonyProviderType =
+        data.activeProvider && data.activeProvider !== 'aircall'
+          ? data.activeProvider
+          : 'telcode';
       cachedSettings = {
-        activeProvider: data.activeProvider || 'aircall',
+        activeProvider: resolvedActive,
+        // AirCall licenses suspended: force disabled
         aircall: {
-          enabled: data.aircall?.enabled !== false,
-          apiId: data.aircall?.apiId || process.env.AIRCALL_API_ID || '',
-          apiToken: data.aircall?.apiToken || process.env.AIRCALL_API_TOKEN || '',
-          webhookSecret: data.aircall?.webhookSecret || process.env.WEBHOOK_SECRET || '',
+          enabled: false,
+          apiId: '',
+          apiToken: '',
+          webhookSecret: '',
         },
         dialpad: {
           enabled: data.dialpad?.enabled !== false,
@@ -39,7 +44,7 @@ export async function getTelephonySettingsServer(forceFresh = false): Promise<Te
           officeId: data.dialpad?.officeId || '',
         },
         telcode: {
-          enabled: data.telcode?.enabled === true,
+          enabled: data.telcode?.enabled !== false,
           apiKey: data.telcode?.apiKey || process.env.TELCODE_API_KEY || '',
           apiSecret: data.telcode?.apiSecret || process.env.TELCODE_API_SECRET || '',
           baseUrl: data.telcode?.baseUrl || process.env.TELCODE_API_BASE_URL || '',
@@ -57,12 +62,13 @@ export async function getTelephonySettingsServer(forceFresh = false): Promise<Te
     } else {
       // Default initial state
       cachedSettings = {
-        activeProvider: 'aircall',
+        activeProvider: 'telcode',
+        // AirCall licenses suspended:
         aircall: {
-          enabled: true,
-          apiId: process.env.AIRCALL_API_ID || '',
-          apiToken: process.env.AIRCALL_API_TOKEN || '',
-          webhookSecret: process.env.WEBHOOK_SECRET || '',
+          enabled: false,
+          apiId: '',
+          apiToken: '',
+          webhookSecret: '',
         },
         dialpad: {
           enabled: true,
@@ -87,12 +93,13 @@ export async function getTelephonySettingsServer(forceFresh = false): Promise<Te
   } catch (err) {
     console.warn('[Telephony Server] Failed to fetch settings from Firestore, fallback to env:', err);
     cachedSettings = {
-      activeProvider: 'aircall',
+      activeProvider: 'telcode',
+      // AirCall licenses suspended:
       aircall: {
-        enabled: true,
-        apiId: process.env.AIRCALL_API_ID || '',
-        apiToken: process.env.AIRCALL_API_TOKEN || '',
-        webhookSecret: process.env.WEBHOOK_SECRET || '',
+        enabled: false,
+        apiId: '',
+        apiToken: '',
+        webhookSecret: '',
       },
       dialpad: {
         enabled: true,
@@ -189,7 +196,9 @@ export async function testProviderConnectionServer(
       };
     }
   } else {
-    // AirCall check
+    // AirCall licenses suspended:
+    return { success: false, message: 'AirCall integration has been suspended.' };
+    /*
     const settings = await getTelephonySettingsServer();
     if (settings.aircall?.enabled === false) {
       return { success: false, message: 'AirCall is disabled in telephony settings.' };
@@ -211,5 +220,6 @@ export async function testProviderConnectionServer(
     } catch (err: any) {
       return { success: false, message: err.message || 'Error connecting to AirCall' };
     }
+    */
   }
 }

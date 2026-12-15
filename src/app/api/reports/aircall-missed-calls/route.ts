@@ -4,6 +4,18 @@ import { generateMissedCallsReport, getAircallNumbers } from '@/services/aircall
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
+  // AirCall licenses have been suspended; endpoint disabled.
+  return NextResponse.json(
+    {
+      success: false,
+      error: 'AirCall integration has been suspended.',
+    },
+    { status: 410 }
+  );
+}
+
+/* Legacy AirCall missed calls handler disabled due to suspended licenses:
+export async function GET_DISABLED(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     
@@ -64,3 +76,4 @@ export async function GET(req: NextRequest) {
     );
   }
 }
+*/

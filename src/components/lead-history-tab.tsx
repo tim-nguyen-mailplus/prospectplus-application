@@ -9,7 +9,7 @@ import { TelcodeAudioPlayer } from '@/components/telephony/telcode-audio-player'
 function resolveActivityCallProvider(item: { telephonyProvider?: string; notes?: string }): 'telcode' | 'dialpad' | 'aircall' {
   if (item.telephonyProvider === 'telcode' || item.notes?.toLowerCase().includes('telcode')) return 'telcode';
   if (item.telephonyProvider === 'dialpad' || item.notes?.toLowerCase().includes('dialpad')) return 'dialpad';
-  return 'aircall';
+  return 'telcode';
 }
 import { startOfDay, endOfDay } from 'date-fns';
 import {
@@ -983,9 +983,7 @@ export function LeadHistoryTab({
                     call.recordingAssetUrl ||
                     call.recordingUrl ||
                     (call as any).recording ||
-                    (provider === 'aircall' && call.callId
-                      ? `https://assets.aircall.io/calls/${call.callId}/recording/info`
-                      : undefined);
+                    undefined;
                   const callStatus = call.telephonyStatus || call.aircallStatus || (call as any).status;
                   return (
                     <div

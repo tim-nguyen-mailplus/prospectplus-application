@@ -19,6 +19,12 @@ export async function GET(req: NextRequest) {
     const directionParam = searchParams.get('direction');
     const direction: 'all' | 'inbound' | 'outbound' =
       directionParam === 'inbound' || directionParam === 'outbound' ? directionParam : 'all';
+    const officeHoursParam = searchParams.get('officeHours');
+    const officeHours: 'all' | 'after_hours' | 'office_hours' =
+      officeHoursParam === 'after_hours' || officeHoursParam === 'office_hours' ? officeHoursParam : 'all';
+    const sourceModeParam = searchParams.get('sourceMode');
+    const sourceMode: 'all' | 'virtual_assistant' =
+      sourceModeParam === 'virtual_assistant' ? 'virtual_assistant' : 'all';
     const search = searchParams.get('search') || '';
 
     const report = await generateTelcodeCallsReport({
@@ -28,6 +34,8 @@ export async function GET(req: NextRequest) {
       messageTeam,
       matchStatus,
       direction,
+      officeHours,
+      sourceMode,
       search,
     });
 

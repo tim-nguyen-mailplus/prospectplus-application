@@ -3453,7 +3453,7 @@ export function EnquiryDetailPanel({
                       should raise the {offeredRate}% offer at the next service.
                     </p>
 
-                    {/* Linked Franchisee Details & AirCall Click-to-Dial */}
+                    {/* Linked Franchisee Details & Telephony Click-to-Dial */}
                     <div className="rounded-lg border border-amber-200/80 bg-white p-3 space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="text-[11px] font-semibold uppercase text-slate-500">
@@ -3467,7 +3467,7 @@ export function EnquiryDetailPanel({
                             onClick={async () => {
                               const mobile = franchiseeInfo.franchiseeMobile!;
                               const provider = resolveUserTelephonyProvider(userProfile);
-                              const providerLabel = provider === 'dialpad' ? 'Dialpad' : provider === 'telcode' ? 'Telcode' : 'AirCall';
+                              const providerLabel = provider === 'dialpad' ? 'Dialpad' : 'Telcode';
                               const franName = franchiseeInfo.franchiseeContact || franchiseeInfo.franchiseeName || enquiry.franchisee || 'Franchisee';
                               initiateOutboundCall(mobile, userProfile, undefined, {
                                 contactName: franName,
@@ -3494,7 +3494,7 @@ export function EnquiryDetailPanel({
                             className="h-7 px-2.5 text-xs bg-[#095c7b] hover:bg-[#074760] text-white gap-1.5"
                           >
                             <PhoneCall className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Call via AirCall ({franchiseeInfo.franchiseeMobile})</span>
+                            <span>Call ({franchiseeInfo.franchiseeMobile})</span>
                           </Button>
                         )}
                       </div>

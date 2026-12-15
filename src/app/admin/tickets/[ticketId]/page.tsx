@@ -3081,6 +3081,24 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                                   phoneNumber={operatorInfo.contactPhone}
                                   recipientName={`${operatorInfo.givenNames || ""} ${operatorInfo.surname || ""}`.trim() || "Operator"}
                                   userProfile={userProfile}
+                                  entityCollection="operators"
+                                  entityId={String(operatorInfo.id || operatorInfo.internalId || "") || undefined}
+                                  contactType="operator"
+                                  onInitiateMobileCall={() => {
+                                    const opId = String(operatorInfo.id || operatorInfo.internalId || "").trim();
+                                    if (opId) {
+                                      logActivity(
+                                        opId,
+                                        buildInitiatedCallActivity(operatorInfo.contactPhone, userProfile, {
+                                          author: userProfile?.displayName || userProfile?.email || "Staff",
+                                          email: userProfile?.email || undefined,
+                                          callTargetType: "operator",
+                                          sourceLabel: ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} (Mobile QR)` : "Ticket (Mobile QR)",
+                                        }),
+                                        "operators" as any
+                                      ).catch(console.error);
+                                    }
+                                  }}
                                 />
                               </div>
                               {(() => {

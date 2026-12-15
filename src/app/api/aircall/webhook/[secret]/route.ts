@@ -21,6 +21,19 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ secret: string }> }
 ) {
+  // AirCall licenses have been suspended; webhook processing is disabled.
+  await params;
+  return NextResponse.json(
+    { disabled: true, message: 'AirCall integration has been suspended.' },
+    { status: 410 }
+  );
+}
+
+/* Legacy AirCall webhook handler disabled due to suspended licenses:
+export async function POST_DISABLED(
+  req: NextRequest,
+  { params }: { params: Promise<{ secret: string }> }
+) {
   const resolvedParams = await params;
   const secret = resolvedParams.secret;
 
@@ -369,3 +382,4 @@ export async function POST(
     return NextResponse.json({ error: error.message || 'Internal Server Error' }, { status: 500 });
   }
 }
+*/

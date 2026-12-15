@@ -21,8 +21,11 @@ let missingCredentialsLogged = false;
 
 /**
  * Fetches transcript directly from Aircall API with fallback to call details.
+ * Disabled — AirCall licenses have been suspended.
  */
-async function fetchTranscriptFromAircall(callId: string): Promise<Utterance[] | null> {
+async function fetchTranscriptFromAircall(_callId: string): Promise<Utterance[] | null> {
+  return null;
+  /* Legacy AirCall transcript fetch disabled — AirCall licenses suspended:
   const apiId = process.env.AIRCALL_API_ID || process.env.NEXT_PUBLIC_AIRCALL_API_ID;
   const apiToken = process.env.AIRCALL_API_TOKEN || process.env.NEXT_PUBLIC_AIRCALL_API_TOKEN;
 
@@ -67,6 +70,7 @@ async function fetchTranscriptFromAircall(callId: string): Promise<Utterance[] |
   }
 
   return null;
+  */
 }
 
 /**

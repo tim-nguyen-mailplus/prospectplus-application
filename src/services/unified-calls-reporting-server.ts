@@ -112,6 +112,10 @@ export interface UnifiedCallRecord {
   isOutOfHours: boolean;
   status: string;
   recordingUrl?: string;
+  summary?: string;
+  transcript?: string;
+  aiAgentName?: string;
+  isVirtualAssistant?: boolean;
   matchedLead: MatchedLeadInfo | null;
   matchedPartner?: MatchedPartnerInfo | null;
   followup: ActivityFollowupInfo;
@@ -145,6 +149,7 @@ export interface UnifiedCallsReportResponse {
     missedRate: number;
     inHoursMissed: number;
     outOfHoursMissed: number;
+    outOfHoursTotal: number;
     unreturnedCount: number;
     resolvedCount: number;
     followupRate: number;
@@ -184,12 +189,20 @@ export interface UnifiedCallsReportResponse {
 function isOutOfBusinessHours(epochSeconds: number): boolean {
   try {
     const d = new Date(epochSeconds * 1000);
-    const sydneyStr = d.toLocaleString('en-US', { timeZone: 'Australia/Sydney', hour12: false });
-    const sydneyDate = new Date(sydneyStr);
-    const day = sydneyDate.getDay();
-    if (day === 0 || day === 6) return true;
-    const decimalHour = sydneyDate.getHours() + sydneyDate.getMinutes() / 60;
-    return decimalHour < 8.5 || decimalHour >= 17.5;
+    if (isNaN(d.getTime())) return false;
+    const parts = new Intl.DateTimeFormat('en-AU', {
+      timeZone: 'Australia/Sydney',
+      hour12: false,
+      hour: 'numeric',
+      weekday: 'short',
+    }).formatToParts(d);
+    const hourPart = parts.find((p) => p.type === 'hour')?.value;
+    const weekdayPart = parts.find((p) => p.type === 'weekday')?.value;
+    if (!hourPart || !weekdayPart) return false;
+    const hour = parseInt(hourPart, 10) % 24;
+    const isWeekend = weekdayPart === 'Sat' || weekdayPart === 'Sun';
+    const isOutsideTime = hour < 9 || hour >= 17;
+    return isWeekend || isOutsideTime;
   } catch {
     return false;
   }
@@ -204,10 +217,8 @@ async function fetchTelephonyUsersFromFirestore(): Promise<TelephonyUserOption[]
       const d = doc.data() || {};
       if (d.disabled) return;
 
-      const hasAircall = Boolean(
-        (d.aircallUserId && String(d.aircallUserId).trim()) ||
-          (d.aircallPhoneNumber && String(d.aircallPhoneNumber).trim())
-      );
+      // AirCall licenses suspended: only include active Dialpad/Telcode users
+      const hasAircall = false;
       const hasDialpad = Boolean(
         (d.dialpadUserId && String(d.dialpadUserId).trim()) ||
           (d.dialpadPhoneNumber && String(d.dialpadPhoneNumber).trim())
@@ -572,13 +583,9 @@ export async function generateUnifiedCallsReport(
   } = params;
 
   const settings = await getTelephonySettingsServer();
-  const aircallEnabled = settings.aircall?.enabled !== false;
-  const aircallConfigured =
-    aircallEnabled &&
-    Boolean(
-      (settings.aircall?.apiId && settings.aircall?.apiToken) ||
-        (process.env.AIRCALL_API_ID && process.env.AIRCALL_API_TOKEN)
-    );
+  // AirCall licenses suspended: force disabled
+  const aircallEnabled = false;
+  const aircallConfigured = false;
   const dialpadApiKey = (settings.dialpad?.apiKey || process.env.DIALPAD_API_KEY || '').trim();
   const dialpadConfigured = Boolean(dialpadApiKey);
   const telcodeApiKey = (settings.telcode?.apiKey || getTelcodeApiKey() || '').trim();
@@ -744,7 +751,13 @@ export async function generateUnifiedCallsReport(
                       ended_at: rawPayload.ended_at || d.date,
                       duration_seconds: Number(d.durationSeconds ?? rawPayload.duration_seconds ?? rawPayload.duration ?? 0) || 0,
                       recording_url: d.recordingUrl || rawPayload.recording_url || undefined,
-                    };
+                      summary: d.transcriptSummary || rawPayload.summary || undefined,
+                      transcript: typeof d.transcript === 'string' ? d.transcript : undefined,
+                      ...(d.aiAgentName || d.rawTelcodePayload?.agent
+                        ? { aiAgentName: String(d.aiAgentName || d.rawTelcodePayload?.agent).trim() }
+                        : {}),
+                      ...(d.rawTelcodePayload?.details ? { aiDetails: d.rawTelcodePayload.details } : {}),
+                    } as TelcodeCallRecord & { aiAgentName?: string; aiDetails?: Record<string, any> };
                   };
 
                   for (const docSnap of actSnap.docs) {
@@ -906,6 +919,10 @@ export async function generateUnifiedCallsReport(
     isOutOfHours: boolean;
     status: string;
     recordingUrl?: string;
+    summary?: string;
+    transcript?: string;
+    aiAgentName?: string;
+    isVirtualAssistant?: boolean;
   }
 
   const allNormalized: IntermediateCall[] = [];
@@ -1215,6 +1232,23 @@ export async function generateUnifiedCallsReport(
       }
     }
 
+    const anyCall = call as TelcodeCallRecord & { aiAgentName?: string; aiDetails?: Record<string, any> };
+    const aiAgentName = anyCall.aiAgentName || undefined;
+    const isVA = Boolean(
+      aiAgentName ||
+        anyCall.aiDetails?.call_reason ||
+        anyCall.aiDetails?.message_team ||
+        anyCall.aiDetails?.priority
+    );
+    const transcriptStr =
+      typeof call.transcript === 'string'
+        ? call.transcript
+        : Array.isArray(call.transcript)
+        ? call.transcript
+            .map((u: any) => `${u?.speaker || 'Speaker'}: ${u?.text || u?.content || ''}`)
+            .join('\n')
+        : undefined;
+
     allNormalized.push({
       id: `telcode:${rawId}`,
       rawId,
@@ -1244,6 +1278,10 @@ export async function generateUnifiedCallsReport(
       isOutOfHours: isOOH,
       status: call.status || (isMissed ? 'missed' : 'connected'),
       recordingUrl: call.recording_url || undefined,
+      summary: call.summary || undefined,
+      transcript: transcriptStr || undefined,
+      aiAgentName,
+      isVirtualAssistant: isVA,
     });
   }
 
@@ -1537,6 +1575,10 @@ export async function generateUnifiedCallsReport(
       isOutOfHours: call.isOutOfHours,
       status: call.status,
       recordingUrl: call.recordingUrl,
+      summary: call.summary,
+      transcript: call.transcript,
+      aiAgentName: call.aiAgentName,
+      isVirtualAssistant: call.isVirtualAssistant,
       matchedLead,
       matchedPartner,
       followup,
@@ -1587,6 +1629,7 @@ export async function generateUnifiedCallsReport(
   }));
 
   const totalCalls = enrichedCalls.length;
+  const outOfHoursTotal = enrichedCalls.filter((c) => c.isOutOfHours).length;
 
   return {
     summary: {
@@ -1601,6 +1644,7 @@ export async function generateUnifiedCallsReport(
       missedRate: totalInbound > 0 ? Math.round((inboundMissed / totalInbound) * 1000) / 10 : 0,
       inHoursMissed,
       outOfHoursMissed,
+      outOfHoursTotal,
       unreturnedCount,
       resolvedCount,
       followupRate: inboundMissed > 0 ? Math.round((resolvedCount / inboundMissed) * 1000) / 10 : 100,

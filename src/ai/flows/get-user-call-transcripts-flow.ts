@@ -86,6 +86,10 @@ const getUserCallTranscriptsFlow = ai.defineFlow(
       }
     }
 
+    // AirCall licenses have been suspended; return Telcode sync count directly.
+    return { newTranscriptsCount: totalSyncedCount };
+
+    /* Legacy AirCall user transcripts sync disabled — AirCall licenses suspended:
     if (!aircallUserId) {
       if (telcodeUserId) return { newTranscriptsCount: totalSyncedCount };
       return { newTranscriptsCount: 0, error: 'AirCall User ID missing.' };
@@ -132,5 +136,6 @@ const getUserCallTranscriptsFlow = ai.defineFlow(
     } catch (error: any) {
       return { newTranscriptsCount: 0, error: error.message };
     }
+    */
   }
 );

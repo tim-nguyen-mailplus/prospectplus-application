@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getFirestore } from 'firebase-admin/firestore';
+import { adminApp } from '@/lib/firebase-admin';
 import { requireUser } from '@/lib/api-auth';
+import { buildInitiatedCallActivity } from '@/lib/telephony';
 import {
   ensureTelcodeAddressBookEntry,
   initiateTelcodeOutboundCall,
@@ -12,6 +15,8 @@ const ADDRESS_BOOK_CONTACT_TYPES = new Set<TelcodeAddressBookContactType>([
   'operator',
   'franchisee',
 ]);
+
+const LOGGABLE_COLLECTIONS = new Set(['companies', 'leads', 'franchisees', 'operators']);
 
 export async function POST(req: NextRequest) {
   const { user, errorResponse } = await requireUser(req);
@@ -68,6 +73,39 @@ export async function POST(req: NextRequest) {
       extension,
       idempotencyKey: typeof body.idempotencyKey === 'string' ? body.idempotencyKey : undefined,
     });
+
+    if (
+      result.success &&
+      body.logInitiated === true &&
+      entityCollection &&
+      entityId &&
+      LOGGABLE_COLLECTIONS.has(entityCollection)
+    ) {
+      try {
+        const db = getFirestore(adminApp);
+        const activityPayload = buildInitiatedCallActivity(
+          toNumber,
+          {
+            displayName: (user as any).name || user.email || 'Staff',
+            email: user.email || undefined,
+            preferredTelephonyProvider: 'telcode',
+          },
+          {
+            author: (user as any).name || user.email || 'Staff',
+            email: user.email || undefined,
+            sourceLabel: 'Mobile QR (Pulse)',
+            contextLabel: contactName || undefined,
+            callTargetType: contactType || undefined,
+          }
+        );
+        await db.collection(entityCollection).doc(entityId).collection('activity').add({
+          ...activityPayload,
+          ...(result.callId ? { callId: result.callId } : {}),
+        });
+      } catch (logErr) {
+        console.warn('[Telcode Outbound Call API] Failed to log initiated activity:', logErr);
+      }
+    }
 
     return NextResponse.json(
       {

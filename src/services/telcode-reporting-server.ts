@@ -35,6 +35,7 @@ export interface TelcodeCallReportRow {
   summary: string;
   transcript: string;
   recordingUrl?: string;
+  isAfterHours: boolean;
   matchedEntityType: TelcodeEntityType | 'unassigned';
   matchedEntityId?: string;
   matchedEntityName?: string;
@@ -205,6 +206,7 @@ export interface TelcodeCallsReportResponse {
     unassignedCalls: number;
     inboundCalls: number;
     outboundCalls: number;
+    afterHoursCalls: number;
     byTeam: Record<string, number>;
     byPriority: Record<string, number>;
   };
@@ -219,7 +221,45 @@ export interface TelcodeCallsReportParams {
   messageTeam?: string;
   matchStatus?: 'all' | 'matched' | 'unassigned';
   direction?: 'all' | 'inbound' | 'outbound';
+  officeHours?: 'all' | 'after_hours' | 'office_hours';
+  sourceMode?: 'all' | 'virtual_assistant';
   search?: string;
+}
+
+export function isVirtualAssistantCallRow(row: Pick<TelcodeCallReportRow, 'aiAgentName' | 'callReason' | 'messageTeam' | 'priority'>): boolean {
+  return Boolean(
+    row.aiAgentName?.trim() ||
+      row.callReason?.trim() ||
+      row.messageTeam?.trim() ||
+      row.priority?.trim()
+  );
+}
+
+/**
+ * Checks if an ISO timestamp falls outside standard office hours
+ * (9:00 AM – 5:00 PM Mon–Fri, Australia/Sydney time).
+ */
+function isOutsideOfficeHoursSydney(isoDate: string): boolean {
+  if (!isoDate) return false;
+  const date = new Date(isoDate);
+  if (isNaN(date.getTime())) return false;
+
+  const parts = new Intl.DateTimeFormat('en-AU', {
+    timeZone: 'Australia/Sydney',
+    hour12: false,
+    hour: 'numeric',
+    weekday: 'short',
+  }).formatToParts(date);
+
+  const hourPart = parts.find((p) => p.type === 'hour')?.value;
+  const weekdayPart = parts.find((p) => p.type === 'weekday')?.value;
+  if (!hourPart || !weekdayPart) return false;
+
+  const hour = parseInt(hourPart, 10) % 24;
+  const isWeekend = weekdayPart === 'Sat' || weekdayPart === 'Sun';
+  const isOutsideTime = hour < 9 || hour >= 17;
+
+  return isWeekend || isOutsideTime;
 }
 
 export async function generateTelcodeCallsReport(
@@ -332,6 +372,7 @@ export async function generateTelcodeCallsReport(
       summary: String(d.transcriptSummary || rawCall.summary || ''),
       transcript: String(d.transcript || rawCall.transcript || ''),
       recordingUrl: d.recordingUrl || rawCall.recording_url || undefined,
+      isAfterHours: isOutsideOfficeHoursSydney(dateStr),
       matchedEntityType,
       matchedEntityId,
       matchedEntityName: d.matchedEntityName ? String(d.matchedEntityName) : undefined,
@@ -760,6 +801,9 @@ export async function generateTelcodeCallsReport(
 
   const searchLower = (params.search || '').trim().toLowerCase();
   const filtered = rows.filter((r) => {
+    if (params.sourceMode === 'virtual_assistant' && !isVirtualAssistantCallRow(r)) {
+      return false;
+    }
     if (params.priority && params.priority !== 'all' && r.priority.toLowerCase() !== params.priority.toLowerCase()) {
       return false;
     }
@@ -773,6 +817,12 @@ export async function generateTelcodeCallsReport(
       return false;
     }
     if (params.direction && params.direction !== 'all' && r.direction !== params.direction) {
+      return false;
+    }
+    if (params.officeHours === 'after_hours' && !r.isAfterHours) {
+      return false;
+    }
+    if (params.officeHours === 'office_hours' && r.isAfterHours) {
       return false;
     }
     if (searchLower) {
@@ -804,6 +854,7 @@ export async function generateTelcodeCallsReport(
   let unassignedCalls = 0;
   let inboundCalls = 0;
   let outboundCalls = 0;
+  let afterHoursCalls = 0;
 
   for (const r of filtered) {
     if (r.priority.toUpperCase() === 'URGENT') urgentCalls += 1;
@@ -811,6 +862,7 @@ export async function generateTelcodeCallsReport(
     else matchedCalls += 1;
     if (r.direction === 'outbound') outboundCalls += 1;
     else inboundCalls += 1;
+    if (r.isAfterHours) afterHoursCalls += 1;
 
     const teamKey = r.messageTeam || 'Unspecified';
     byTeam[teamKey] = (byTeam[teamKey] || 0) + 1;
@@ -828,6 +880,7 @@ export async function generateTelcodeCallsReport(
       unassignedCalls,
       inboundCalls,
       outboundCalls,
+      afterHoursCalls,
       byTeam,
       byPriority,
     },

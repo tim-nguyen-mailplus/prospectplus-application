@@ -443,23 +443,51 @@ export async function syncTelcodeWebhookPayload(
         data.telephonyStatus === 'initiated' &&
         phonesMatch(data.phoneNumber, externalNumber)
       ) {
-        await docSnap.ref.set(activityData, { merge: true });
         const matchedId = docSnap.ref.parent.parent?.id;
         const matchedCol = docSnap.ref.parent.parent?.parent.id;
-        if (matchedId && (matchedCol === 'leads' || matchedCol === 'companies') && (utterances.length > 0 || mappedAnalysis)) {
-          const fallbackUtterances = utterances.length > 0
-            ? utterances
-            : [{ speaker: 'Summary', text: summary, participant_type: 'external' as const }];
-          await logTranscriptActivityServer(matchedId, matchedCol, {
-            content: JSON.stringify(fallbackUtterances),
-            author: authorName,
-            callId,
-            phoneNumber: externalNumber,
-            date: activityData.date,
-            ...(recordingUrl ? { recordingUrl } : {}),
-            telephonyProvider: 'telcode',
-            ...(mappedAnalysis ? { analysis: mappedAnalysis } : {}),
-          });
+        await docSnap.ref.set(
+          {
+            ...activityData,
+            ...(matchedId ? { matchedEntityId: matchedId } : {}),
+            ...(matchedCol ? { matchedEntityType: matchedCol } : {}),
+          },
+          { merge: true }
+        );
+        if (
+          matchedId &&
+          (matchedCol === 'leads' ||
+            matchedCol === 'companies' ||
+            matchedCol === 'franchisees' ||
+            matchedCol === 'operators')
+        ) {
+          await db.collection(matchedCol).doc(matchedId).set(
+            {
+              lastCallId: callId,
+              recentCallIds: FieldValue.arrayUnion(callId),
+              searchKeywords: FieldValue.arrayUnion(`telcode-${callId}`),
+            },
+            { merge: true }
+          );
+          if (matchedCol === 'companies') {
+            await touchDebtLastContactedIfOverdue(db, matchedId, {
+              contactedAt: activityData.date,
+            });
+          }
+          if (utterances.length > 0 || mappedAnalysis) {
+            const fallbackUtterances = utterances.length > 0
+              ? utterances
+              : [{ speaker: 'Summary', text: summary, participant_type: 'external' as const }];
+            await logTranscriptActivityServer(matchedId, matchedCol, {
+              content: JSON.stringify(fallbackUtterances),
+              author: authorName,
+              callId,
+              phoneNumber: externalNumber,
+              date: activityData.date,
+              ...(recordingUrl ? { recordingUrl } : {}),
+              telephonyProvider: 'telcode',
+              ...(mappedAnalysis ? { analysis: mappedAnalysis } : {}),
+            });
+          }
         }
         return {
           success: true,
@@ -583,6 +611,29 @@ export async function syncTelcodeWebhookPayload(
         ...(fran.name ? { matchedEntityName: fran.name } : {}),
         matchedEntities: allMatchedEntities,
       });
+      await db.collection('franchisees').doc(fran.id).set(
+        {
+          lastCallId: callId,
+          recentCallIds: FieldValue.arrayUnion(callId),
+          searchKeywords: FieldValue.arrayUnion(`telcode-${callId}`),
+        },
+        { merge: true }
+      );
+      if (utterances.length > 0 || mappedAnalysis) {
+        const fallbackUtterances = utterances.length > 0
+          ? utterances
+          : [{ speaker: 'Summary', text: summary, participant_type: 'external' as const }];
+        await logTranscriptActivityServer(fran.id, 'franchisees', {
+          content: JSON.stringify(fallbackUtterances),
+          author: authorName,
+          callId,
+          phoneNumber: candidatePhone,
+          date: activityData.date,
+          ...(recordingUrl ? { recordingUrl } : {}),
+          telephonyProvider: 'telcode',
+          ...(mappedAnalysis ? { analysis: mappedAnalysis } : {}),
+        });
+      }
       return {
         success: true,
         reference: `telcode_${callId}`,
@@ -595,21 +646,43 @@ export async function syncTelcodeWebhookPayload(
 
     if (operatorMatches.length > 0) {
       const op = operatorMatches[0];
-      await db.collection('unassigned_calls').doc(`telcode_${callId}`).set({
+      await db.collection('operators').doc(op.id).collection('activity').doc(`telcode_${callId}`).set({
         ...activityData,
         matchedEntityId: op.id,
         matchedEntityType: 'operators',
         matchedEntityName: op.name,
         matchedEntities: allMatchedEntities,
-        createdAt: new Date().toISOString(),
       });
+      await db.collection('operators').doc(op.id).set(
+        {
+          lastCallId: callId,
+          recentCallIds: FieldValue.arrayUnion(callId),
+          searchKeywords: FieldValue.arrayUnion(`telcode-${callId}`),
+        },
+        { merge: true }
+      );
+      if (utterances.length > 0 || mappedAnalysis) {
+        const fallbackUtterances = utterances.length > 0
+          ? utterances
+          : [{ speaker: 'Summary', text: summary, participant_type: 'external' as const }];
+        await logTranscriptActivityServer(op.id, 'operators', {
+          content: JSON.stringify(fallbackUtterances),
+          author: authorName,
+          callId,
+          phoneNumber: candidatePhone,
+          date: activityData.date,
+          ...(recordingUrl ? { recordingUrl } : {}),
+          telephonyProvider: 'telcode',
+          ...(mappedAnalysis ? { analysis: mappedAnalysis } : {}),
+        });
+      }
       return {
         success: true,
         reference: `telcode_${callId}`,
         callId,
         matchedLeadId: op.id,
         collectionType: 'operators',
-        message: `Logged Telcode call ${callId} matched to operator ${op.name}.`,
+        message: `Logged Telcode call ${callId} to operators/${op.id}.`,
       };
     }
   }

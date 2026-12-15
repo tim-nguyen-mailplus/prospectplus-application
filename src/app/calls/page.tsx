@@ -45,7 +45,7 @@ export default function AllCallsPage() {
       defaultStatus="all"
       defaultTab="users"
       pageTitle="Call Intelligence & Reporting"
-      pageDescription="Unified Telcode, AirCall, and DialPad inbound, outbound, and missed call activity across users and phone lines."
+      pageDescription="Unified Telcode and DialPad inbound, outbound, and missed call activity across users and phone lines."
     />
   );
 }

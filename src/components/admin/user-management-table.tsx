@@ -1924,10 +1924,12 @@ export function UserManagementTable({
                     <span className="w-2 h-2 rounded-full bg-purple-600 mr-2" aria-hidden="true"></span>
                     Route to Dialpad
                   </DropdownMenuItem>
+                  {/* AirCall licenses suspended
                   <DropdownMenuItem onClick={() => handleBulkSetTelephonyProvider('aircall')} className="cursor-pointer text-xs">
                     <span className="w-2 h-2 rounded-full bg-teal-600 mr-2" aria-hidden="true"></span>
                     Route to AirCall
                   </DropdownMenuItem>
+                  */}
                   <DropdownMenuItem onClick={() => handleBulkSetTelephonyProvider('default')} className="cursor-pointer text-xs">
                     <span className="w-2 h-2 rounded-full bg-slate-400 mr-2" aria-hidden="true"></span>
                     Reset to System Default
@@ -2663,10 +2665,6 @@ export function UserManagementTable({
                         ) : user.preferredTelephonyProvider === 'dialpad' ? (
                           <Badge className="bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950 dark:text-purple-300 whitespace-nowrap text-[11px] font-medium">
                             <span className="w-1.5 h-1.5 rounded-full bg-purple-600 mr-1.5 inline-block" aria-hidden="true"></span> Dialpad
-                          </Badge>
-                        ) : user.preferredTelephonyProvider === 'aircall' ? (
-                          <Badge className="bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950 dark:text-teal-300 whitespace-nowrap text-[11px] font-medium">
-                            <span className="w-1.5 h-1.5 rounded-full bg-teal-600 mr-1.5 inline-block" aria-hidden="true"></span> AirCall
                           </Badge>
                         ) : (
                           <span className="text-muted-foreground text-xs font-normal">Default</span>
@@ -3930,23 +3928,27 @@ export function UserManagementTable({
                           <span>Dialpad (User Override)</span>
                         </span>
                       </SelectItem>
+                      {/* AirCall licenses suspended
                       <SelectItem value="aircall">
                         <span className="inline-flex items-center gap-2">
                           <span className="h-2 w-2 rounded-full bg-teal-600" aria-hidden="true" />
                           <span>AirCall (User Override)</span>
                         </span>
                       </SelectItem>
+                      */}
                     </SelectContent>
                   </Select>
                   <p className="text-[11px] text-muted-foreground">
-                    Controls whether this user inherits the global switch or is directly routed to Dialpad or AirCall.
+                    Controls whether this user inherits the global switch or is directly routed to Telcode or Dialpad.
                   </p>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {/* AirCall number hidden — licenses suspended
                   <div className="space-y-1.5">
                     <Label htmlFor="aircall-number" className="text-xs">AirCall Number</Label>
                     <Input id="aircall-number" className="bg-white dark:bg-slate-950" value={newAircallPhoneNumber} onChange={(e) => setNewAircallPhoneNumber(e.target.value)} placeholder="e.g. +61298765432" />
                   </div>
+                  */}
                   <div className="space-y-1.5">
                     <Label htmlFor="dialpad-number" className="text-xs">Dialpad Number</Label>
                     <Input id="dialpad-number" className="bg-white dark:bg-slate-950" value={newDialpadPhoneNumber} onChange={(e) => setNewDialpadPhoneNumber(e.target.value)} placeholder="e.g. +61298765432" />

@@ -316,7 +316,7 @@ export default function PrivacyPolicyPage() {
                     representatives and franchisees.
                   </li>
                   <li>
-                    <strong>Telephony &amp; Email Integrations:</strong> Calls placed or received via AirCall and
+                    <strong>Telephony &amp; Email Integrations:</strong> Calls placed or received via Telcode or Dialpad and
                     business emails synchronised via Google Workspace or Microsoft 365 integrations.
                   </li>
                 </ul>
@@ -372,10 +372,10 @@ export default function PrivacyPolicyPage() {
                 </div>
                 <div className="p-4 rounded-xl border border-sky-200 bg-sky-50/60 space-y-2 text-xs sm:text-sm">
                   <div className="font-bold text-[#095c7b] flex items-center gap-1.5">
-                    <PhoneCall className="h-4 w-4" /> Telephony &amp; Call Transcripts (AirCall)
+                    <PhoneCall className="h-4 w-4" /> Telephony &amp; Call Transcripts (Telcode / Dialpad)
                   </div>
                   <p className="text-slate-700">
-                    Outbound and inbound calls conducted through MailPlus&apos;s integrated AirCall telephony system may
+                    Outbound and inbound calls conducted through MailPlus&apos;s integrated telephony system may
                     be recorded and transcribed for quality assurance, coaching, dispute resolution, and accurate CRM
                     record-keeping in compliance with applicable Australian telecommunications and state listening
                     devices legislation.
@@ -428,7 +428,7 @@ export default function PrivacyPolicyPage() {
                         <strong>Oracle NetSuite:</strong> Core ERP, billing, and customer account synchronisation.
                       </li>
                       <li>
-                        <strong>AirCall:</strong> Business telephony, call logging, and call recording/transcription.
+                        <strong>Telcode &amp; Dialpad:</strong> Business telephony, call logging, and call recording/transcription.
                       </li>
                       <li>
                         <strong>Microsoft Azure / Graph &amp; SMS Gateways:</strong> Transactional email dispatch,
@@ -444,7 +444,7 @@ export default function PrivacyPolicyPage() {
                 <p className="text-xs text-slate-500">
                   MailPlus does not sell personal information or customer lead lists to third parties. Where cloud
                   infrastructure providers process data across Australian and international regions (such as Google
-                  Cloud or AirCall), we ensure appropriate contractual and security safeguards are maintained in
+                  Cloud or our telephony providers), we ensure appropriate contractual and security safeguards are maintained in
                   accordance with APP 8.
                 </p>
               </section>

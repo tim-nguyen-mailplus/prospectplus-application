@@ -1226,7 +1226,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         ? 'telcode'
         : call.telephonyProvider === 'dialpad' || notesLower.includes('dialpad')
           ? 'dialpad'
-          : 'aircall';
+          : 'telcode';
     setFetchingTranscriptId(call.callId);
     try {
       const result = await invokeAiFlow('getCallTranscriptByCallId', {
@@ -6718,6 +6718,9 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                       phoneNumber={value}
                       recipientName={lead.companyName || 'Lead'}
                       userProfile={userProfile}
+                      entityCollection="leads"
+                      entityId={leadId}
+                      contactType="contact"
                       onInitiateMobileCall={() => logMobileCallInitiated(leadId, value)}
                     />
                   </>
@@ -10457,6 +10460,9 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                           phoneNumber={contact.phone}
                                           recipientName={contact.name || lead.companyName}
                                           userProfile={userProfile}
+                                          entityCollection="leads"
+                                          entityId={lead.id}
+                                          contactType="contact"
                                           onInitiateMobileCall={() => logMobileCallInitiated(lead.id, contact.phone)}
                                           iconClassName="h-3.5 w-3.5"
                                         />
@@ -10514,6 +10520,9 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                           phoneNumber={(contact as any).mobile}
                                           recipientName={contact.name || lead.companyName}
                                           userProfile={userProfile}
+                                          entityCollection="leads"
+                                          entityId={lead.id}
+                                          contactType="contact"
                                           onInitiateMobileCall={() => logMobileCallInitiated(lead.id, (contact as any).mobile)}
                                           iconClassName="h-3.5 w-3.5"
                                         />

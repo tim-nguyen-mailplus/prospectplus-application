@@ -697,27 +697,31 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
                               <span>Dialpad (User Override)</span>
                             </span>
                           </SelectItem>
+                          {/* AirCall licenses suspended
                           <SelectItem value="aircall">
                             <span className="inline-flex items-center gap-2">
                               <span className="h-2 w-2 rounded-full bg-teal-600" aria-hidden="true" />
                               <span>AirCall (User Override)</span>
                             </span>
                           </SelectItem>
+                          */}
                         </SelectContent>
                       </Select>
                       <FormDescription className="text-xs">
-                        Choose whether this user inherits the global telephony switch or is directly routed to Dialpad or AirCall.
+                        Choose whether this user inherits the global telephony switch or is directly routed to Telcode or Dialpad.
                       </FormDescription>
                       <FormMessage />
                     </FormItem>
                   )} />
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {/* AirCall fields hidden — licenses suspended
                     <FormField control={form.control} name="aircallPhoneNumber" render={({ field }) => (
                       <FormItem><FormLabel className="text-xs">AirCall Number</FormLabel><FormControl><Input className="bg-white dark:bg-slate-950" {...field} placeholder="e.g. +61298765432" /></FormControl><FormMessage /></FormItem>
                     )} />
                     <FormField control={form.control} name="aircallUserId" render={({ field }) => (
                       <FormItem><FormLabel className="text-xs">AirCall User ID</FormLabel><FormControl><Input className="bg-white dark:bg-slate-950" {...field} placeholder="Optional ID" /></FormControl><FormMessage /></FormItem>
                     )} />
+                    */}
                     <FormField control={form.control} name="dialpadPhoneNumber" render={({ field }) => (
                       <FormItem><FormLabel className="text-xs">Dialpad Number</FormLabel><FormControl><Input className="bg-white dark:bg-slate-950" {...field} placeholder="e.g. +61298765432" /></FormControl><FormMessage /></FormItem>
                     )} />

@@ -123,7 +123,7 @@ export const onboardingScripts: Record<OnboardingRouteKey, any[]> = {
     {
       id: 'lead-profile-7',
       attachTo: { element: '#step-post-call-outcome', on: 'left' },
-      text: 'This button manually triggers the post-call outcome screen, which otherwise locks your screen when an AirCall finishes. You are strictly required to pick an audited outcome before you can proceed.',
+      text: 'This button manually triggers the post-call outcome screen, which otherwise locks your screen when a call finishes. You are strictly required to pick an audited outcome before you can proceed.',
     },
     {
       id: 'lead-profile-8',

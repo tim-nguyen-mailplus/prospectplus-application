@@ -3260,10 +3260,10 @@ export default function AMReportsDashboard() {
                             <div>
                                 <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
                                     <Phone className="h-4 w-4 text-sky-600" />
-                                    <span>AM Aircall Call Performance</span>
+                                    <span>AM Call Performance</span>
                                 </CardTitle>
                                 <CardDescription className="text-xs text-slate-500 mt-0.5">
-                                    Analysis of completed calls (synced via Aircall with a valid Call ID) and their average duration.
+                                    Analysis of completed calls (synced with a valid Call ID) and their average duration.
                                 </CardDescription>
                             </div>
                             <Button

@@ -193,7 +193,7 @@ export default function CallsClientPage() {
       setAllTranscripts(fetchedTranscripts);
       setAllFranchisees(fetchedFranchisees);
       const aircallUsers = fetchedUsers
-        .filter(u => !u.disabled && Boolean(u.aircallPhoneNumber && String(u.aircallPhoneNumber).trim()))
+        .filter(u => !u.disabled && Boolean((u.telcodePhoneNumber && String(u.telcodePhoneNumber).trim()) || (u.dialpadPhoneNumber && String(u.dialpadPhoneNumber).trim())))
         .map(u => ({
           ...u,
           displayName: u.displayName || `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.email,
@@ -797,7 +797,7 @@ export default function CallsClientPage() {
           if (result?.transcriptFound) {
             found++;
           } else if (result?.statusCode === 401 || result?.statusCode === 403) {
-            fatalError = result.error || 'AirCall authentication or plan permission error.';
+            fatalError = result.error || 'Telephony authentication or plan permission error.';
           } else if (result?.statusCode === 429) {
             // Brief backoff on rate limit and re-queue once
             await new Promise((r) => setTimeout(r, 2000));
@@ -852,7 +852,7 @@ export default function CallsClientPage() {
     } else {
       toast({
         title: 'No New Transcripts Found',
-        description: `Checked ${completed} call(s); no transcripts were available in AirCall.`,
+        description: `Checked ${completed} call(s); no transcripts were available.`,
       });
     }
   };
@@ -1041,8 +1041,8 @@ export default function CallsClientPage() {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-48">
-              {call.callId && (
-                <DropdownMenuItem onClick={() => window.open(`https://assets.aircall.io/calls/${call.callId}/recording/info`, '_blank')} className="cursor-pointer flex items-center gap-2">
+              {((call as any).recordingUrl || (call as any).recordingAssetUrl) && (
+                <DropdownMenuItem onClick={() => window.open((call as any).recordingUrl || (call as any).recordingAssetUrl, '_blank')} className="cursor-pointer flex items-center gap-2">
                   <Voicemail className="h-4 w-4 text-[#095c7b]" />
                   <span>Recording</span>
                 </DropdownMenuItem>
@@ -1232,7 +1232,7 @@ export default function CallsClientPage() {
       <div className="max-w-7xl mx-auto w-full py-6 px-4 sm:px-6 lg:px-8 space-y-6 font-sans">
         <PageHeader
           title="All Calls"
-          description="Review call activities, AirCall recordings, transcripts, and QA coaching across your team."
+          description="Review call activities, recordings, transcripts, and QA coaching across your team."
           actions={
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#1A3D33]/10 shadow-xs text-xs text-[#1A3D33] font-medium">

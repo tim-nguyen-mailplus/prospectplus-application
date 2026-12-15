@@ -32,6 +32,7 @@ import {
   Sparkles,
   FileText,
   Loader2,
+  Moon,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -137,9 +138,9 @@ const DIRECTION_OPTIONS = [
 ];
 
 const PROVIDER_OPTIONS = [
-  { value: 'all', label: 'All Providers (Telcode, AirCall & DialPad)' },
+  { value: 'all', label: 'All Providers (Telcode & DialPad)' },
   { value: 'telcode', label: 'Telcode Only' },
-  { value: 'aircall', label: 'AirCall Only' },
+  // { value: 'aircall', label: 'AirCall Only' }, // AirCall suspended
   { value: 'dialpad', label: 'DialPad Only' },
 ];
 
@@ -148,6 +149,12 @@ const STATUS_OPTIONS = [
   { value: 'answered', label: 'Answered / Connected' },
   { value: 'missed', label: 'Missed / Unanswered' },
   { value: 'unaddressed', label: 'Unaddressed Missed Only' },
+];
+
+const OFFICE_HOURS_OPTIONS = [
+  { value: 'all', label: 'All Hours' },
+  { value: 'after_hours', label: 'After Office Hours' },
+  { value: 'office_hours', label: 'Office Hours (9am–5pm)' },
 ];
 
 function getDateRangeForPreset(preset: string): DateRange {
@@ -194,6 +201,7 @@ export interface UnifiedCallsFilterState {
   lineKeys: string[];
   userIds: string[];
   callStatus: 'all' | 'answered' | 'missed' | 'unaddressed';
+  officeHours: 'all' | 'after_hours' | 'office_hours';
   searchQuery: string;
 }
 
@@ -210,7 +218,7 @@ export default function UnifiedCallsClient({
   defaultStatus = 'all',
   defaultTab = 'users',
   pageTitle = 'Call Intelligence & Reporting',
-  pageDescription = 'Unified Telcode, AirCall, and DialPad inbound, outbound, and missed call activity across users and phone lines.',
+  pageDescription = 'Unified Telcode and DialPad inbound, outbound, and missed call activity across users and phone lines.',
 }: UnifiedCallsClientProps) {
   const { toast } = useToast();
   const { user, userProfile } = useAuth();
@@ -225,6 +233,7 @@ export default function UnifiedCallsClient({
       lineKeys: [],
       userIds: [],
       callStatus: defaultStatus,
+      officeHours: 'all',
       searchQuery: '',
     }),
     [defaultDirection, defaultStatus]
@@ -307,7 +316,7 @@ export default function UnifiedCallsClient({
         toast({
           variant: 'destructive',
           title: 'Failed to Load Call Report',
-          description: err.message || 'Could not retrieve call data from Telcode, AirCall, or DialPad.',
+          description: err.message || 'Could not retrieve call data from Telcode or DialPad.',
         });
       } finally {
         setLoading(false);
@@ -386,6 +395,8 @@ export default function UnifiedCallsClient({
       ) {
         return false;
       }
+      if (appliedFilters.officeHours === 'after_hours' && !c.isOutOfHours) return false;
+      if (appliedFilters.officeHours === 'office_hours' && c.isOutOfHours) return false;
 
       if (q) {
         const hay = [
@@ -414,7 +425,7 @@ export default function UnifiedCallsClient({
       else cmp = a.userName.localeCompare(b.userName);
       return sortDir === 'asc' ? cmp : -cmp;
     });
-  }, [reportData?.calls, appliedFilters.callStatus, appliedFilters.searchQuery, sortBy, sortDir]);
+  }, [reportData?.calls, appliedFilters.callStatus, appliedFilters.officeHours, appliedFilters.searchQuery, sortBy, sortDir]);
 
   const totalPages = Math.max(1, Math.ceil(filteredCalls.length / PAGE_SIZE));
   const paginatedCalls = useMemo(() => {
@@ -911,29 +922,7 @@ export default function UnifiedCallsClient({
                       Telcode {reportData.providerStatus.telcode.ok ? `(${reportData.providerStatus.telcode.callCount})` : reportData.providerStatus.telcode.configured ? 'Error' : 'Off'}
                     </Badge>
                   )}
-                  <Badge
-                    variant="outline"
-                    className={cn(
-                      'bg-white/90 text-xs font-medium',
-                      reportData.providerStatus.aircall.ok
-                        ? 'border-emerald-300 text-emerald-800'
-                        : reportData.providerStatus.aircall.configured
-                        ? 'border-rose-300 text-rose-700'
-                        : 'border-slate-300 text-slate-600'
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        'w-1.5 h-1.5 rounded-full mr-1.5',
-                        reportData.providerStatus.aircall.ok
-                          ? 'bg-emerald-500'
-                          : reportData.providerStatus.aircall.configured
-                          ? 'bg-rose-500'
-                          : 'bg-slate-400'
-                      )}
-                    />
-                    AirCall {reportData.providerStatus.aircall.ok ? `(${reportData.providerStatus.aircall.callCount})` : reportData.providerStatus.aircall.configured ? 'Error' : 'Off'}
-                  </Badge>
+                  {/* AirCall status badge hidden — licenses suspended */}
                   <Badge
                     variant="outline"
                     className={cn(
@@ -1132,6 +1121,23 @@ export default function UnifiedCallsClient({
               />
             </div>
 
+            {/* Office Hours */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <Moon className="h-3.5 w-3.5 text-[#095c7b]" />
+                Office Hours
+              </label>
+              <SearchableSelect
+                value={draftFilters.officeHours}
+                onValueChange={(val) =>
+                  updateDraftFilter('officeHours', (val as 'all' | 'after_hours' | 'office_hours') || 'all')
+                }
+                options={OFFICE_HOURS_OPTIONS}
+                sortAlphabetically={false}
+                placeholder="All Hours"
+              />
+            </div>
+
             {/* Search & Apply */}
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
@@ -1299,6 +1305,67 @@ export default function UnifiedCallsClient({
                 Analytics
               </TabsTrigger>
             </TabsList>
+
+            {/* Quick View Presets (All Calls / Missed Calls / After Office Hours) */}
+            <div className="flex flex-wrap items-center gap-1.5 bg-white border border-[#1A3D33]/10 p-1 rounded-xl shadow-sm">
+              <Button
+                type="button"
+                size="sm"
+                variant={appliedFilters.callStatus === 'all' && appliedFilters.officeHours === 'all' ? 'default' : 'ghost'}
+                onClick={() => {
+                  updateDraftFilter('callStatus', 'all');
+                  updateDraftFilter('officeHours', 'all');
+                  applyFilters((prev) => ({ ...prev, callStatus: 'all', officeHours: 'all' }));
+                }}
+                className={cn(
+                  'h-7 px-2.5 text-xs font-semibold rounded-lg',
+                  appliedFilters.callStatus === 'all' && appliedFilters.officeHours === 'all'
+                    ? 'bg-[#095c7b] text-white hover:bg-[#07475f]'
+                    : 'text-slate-600'
+                )}
+              >
+                All Calls
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={appliedFilters.callStatus === 'missed' ? 'default' : 'ghost'}
+                onClick={() => {
+                  updateDraftFilter('callStatus', 'missed');
+                  applyFilters((prev) => ({ ...prev, callStatus: 'missed' }));
+                  setActiveTab('calls');
+                }}
+                className={cn(
+                  'h-7 px-2.5 text-xs font-semibold rounded-lg',
+                  appliedFilters.callStatus === 'missed'
+                    ? 'bg-rose-600 text-white hover:bg-rose-700'
+                    : 'text-slate-600'
+                )}
+              >
+                <PhoneMissed className="h-3.5 w-3.5 mr-1" />
+                Missed Calls
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={appliedFilters.officeHours === 'after_hours' ? 'default' : 'ghost'}
+                onClick={() => {
+                  const next = appliedFilters.officeHours === 'after_hours' ? 'all' : 'after_hours';
+                  updateDraftFilter('officeHours', next);
+                  applyFilters((prev) => ({ ...prev, officeHours: next }));
+                  setActiveTab('calls');
+                }}
+                className={cn(
+                  'h-7 px-2.5 text-xs font-semibold rounded-lg',
+                  appliedFilters.officeHours === 'after_hours'
+                    ? 'bg-indigo-600 text-white hover:bg-indigo-700'
+                    : 'text-slate-600'
+                )}
+              >
+                <Moon className="h-3.5 w-3.5 mr-1" />
+                After Office Hours
+              </Button>
+            </div>
           </div>
 
           {/* TAB 1: PER USER (AIRCALL & DIALPAD) */}
@@ -1309,7 +1376,7 @@ export default function UnifiedCallsClient({
                   <div>
                     <h2 className="text-base font-bold text-slate-900">Inbound vs Outbound Calls by User</h2>
                     <p className="text-xs text-slate-600">
-                      Top active users across Telcode, AirCall, and DialPad in the selected date range
+                      Top active users across Telcode and DialPad in the selected date range
                     </p>
                   </div>
                 </div>
@@ -1334,10 +1401,10 @@ export default function UnifiedCallsClient({
               <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-base font-bold text-slate-900">
-                    Calls per User (Telcode, AirCall &amp; DialPad)
+                    Calls per User (Telcode &amp; DialPad)
                   </h2>
                   <p className="text-xs text-slate-600">
-                    Every active user with a Telcode, AirCall, or DialPad account configured in ProspectPlus. Click a row to view their calls.
+                    Every active user with a Telcode or DialPad account configured in ProspectPlus. Click a row to view their calls.
                   </p>
                 </div>
                 <div className="relative w-full sm:w-64">
@@ -1492,7 +1559,7 @@ export default function UnifiedCallsClient({
                     )}
                   </div>
                   <p className="text-xs text-slate-600">
-                    Inbound &amp; outbound calls across Telcode, AirCall, and DialPad, with CRM lead matching and missed-call resolution.
+                    Inbound &amp; outbound calls across Telcode and DialPad, with CRM lead matching and missed-call resolution.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 tabular-nums">
@@ -1899,7 +1966,7 @@ export default function UnifiedCallsClient({
           <TabsContent value="lines" className="space-y-4 mt-0">
             <div className={cn(CARD_CLASS, 'overflow-hidden')}>
               <div className="p-4 border-b border-slate-100">
-                <h2 className="text-base font-bold text-slate-900">Phone Line Performance (Telcode, AirCall &amp; DialPad)</h2>
+                <h2 className="text-base font-bold text-slate-900">Phone Line Performance (Telcode &amp; DialPad)</h2>
                 <p className="text-xs text-slate-600">
                   Inbound, outbound, missed rate, and follow-up rate per phone line. Click any line to filter the call log.
                 </p>

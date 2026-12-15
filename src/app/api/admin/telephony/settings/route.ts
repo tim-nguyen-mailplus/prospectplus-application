@@ -42,8 +42,8 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const { activeProvider, aircall, dialpad, telcode } = body;
 
-    if (activeProvider && !['aircall', 'dialpad', 'telcode'].includes(activeProvider)) {
-      return NextResponse.json({ success: false, error: 'Invalid provider. Must be "aircall", "dialpad", or "telcode"' }, { status: 400 });
+    if (activeProvider && !['dialpad', 'telcode'].includes(activeProvider)) {
+      return NextResponse.json({ success: false, error: 'Invalid provider. Must be "dialpad" or "telcode"' }, { status: 400 });
     }
 
     const updated = await updateTelephonySettingsServer(

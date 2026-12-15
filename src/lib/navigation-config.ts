@@ -951,7 +951,7 @@ export const APP_BUTTONS: ButtonFeatureDefinition[] = [
   // Communications
   {
     id: 'btnCallAircall',
-    label: 'Initiate Call (Aircall / Dialpad)',
+    label: 'Initiate Call (Telcode / Dialpad)',
     category: 'Communications',
     page: 'Lead & Company Profile',
     description: 'Click-to-call button next to phone numbers',

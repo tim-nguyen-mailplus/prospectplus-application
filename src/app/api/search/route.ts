@@ -599,8 +599,8 @@ export async function GET(req: NextRequest) {
                 const key = `${colType}-${m.id}`;
                 if (resultsMap.has(key)) {
                   const existing = resultsMap.get(key);
-                  if (!existing.description.includes(`AirCall #${callId}`)) {
-                    existing.description += ` • AirCall #${callId}`;
+                  if (!existing.description.includes(`Call #${callId}`)) {
+                    existing.description += ` • Call #${callId}`;
                   }
                   continue;
                 }
@@ -618,8 +618,8 @@ export async function GET(req: NextRequest) {
                 const key = `${colType}-${pm.id}`;
                 if (resultsMap.has(key)) {
                   const existing = resultsMap.get(key);
-                  if (!existing.description.includes(`AirCall #${callId}`)) {
-                    existing.description += ` • AirCall #${callId}`;
+                  if (!existing.description.includes(`Call #${callId}`)) {
+                    existing.description += ` • Call #${callId}`;
                   }
                   continue;
                 }
@@ -644,8 +644,8 @@ export async function GET(req: NextRequest) {
             const key = `${type}-${parentId}`;
             if (resultsMap.has(key)) {
               const existing = resultsMap.get(key);
-              if (!existing.description.includes(`AirCall #${callId}`)) {
-                existing.description += ` • AirCall #${callId}`;
+              if (!existing.description.includes(`Call #${callId}`)) {
+                existing.description += ` • Call #${callId}`;
               }
               continue;
             }
@@ -656,7 +656,7 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // Live Telephony API fallback if nothing found locally
+    /* Live AirCall API fallback disabled — AirCall licenses have been suspended
     if (callMatches.length === 0 && possibleAircallIds.length > 0) {
       const { getTelephonySettingsServer } = await import('@/services/telephony-server');
       const teleSettings = await getTelephonySettingsServer();
@@ -699,6 +699,7 @@ export async function GET(req: NextRequest) {
         }
       }
     }
+    */
 
     if (callParentFetchPromises.length > 0) {
       const callParentSnaps = await Promise.all(callParentFetchPromises);
@@ -715,7 +716,7 @@ export async function GET(req: NextRequest) {
             type: match.type,
             id: match.parentId,
             title: data.companyName || (match.type === 'lead' ? 'Unknown Lead' : 'Unknown Company'),
-            description: `${match.type === 'lead' ? 'Lead' : 'Company'} • ${actualStatus}${entityId ? ` (${entityId})` : ''}${prospectPlusId} • AirCall Call #${match.callId}`,
+            description: `${match.type === 'lead' ? 'Lead' : 'Company'} • ${actualStatus}${entityId ? ` (${entityId})` : ''}${prospectPlusId} • Call #${match.callId}`,
             entityId,
           });
         }

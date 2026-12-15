@@ -101,7 +101,7 @@ function resolveActivityCallProvider(item: {
   if (item.telephonyProvider === 'dialpad' || item.notes?.toLowerCase().includes('dialpad')) {
     return 'dialpad';
   }
-  return 'aircall';
+  return 'telcode';
 }
 
 function formatCompactTimestamp(raw: unknown): string {
@@ -488,9 +488,7 @@ export function ActivityLogSection({
               a.recordingAssetUrl ||
               a.recordingUrl ||
               (a as any).recording ||
-              (actProvider === 'aircall' && a.callId
-                ? `https://assets.aircall.io/calls/${a.callId}/recording/info`
-                : undefined);
+              undefined;
             const isInitiated =
               a.type === 'Call' &&
               !a.callId &&

@@ -78,7 +78,9 @@ const analyzeTranscriptFlow = ai.defineFlow(
         }
 
         // Save the analysis to the transcript document in Firebase using Server Service
-        await updateTranscriptAnalysisServer(leadId, transcriptId, output as TranscriptAnalysis);
+        if (leadId && transcriptId) {
+            await updateTranscriptAnalysisServer(leadId, transcriptId, output as TranscriptAnalysis);
+        }
 
         return { analysis: output };
     } catch (error: any) {

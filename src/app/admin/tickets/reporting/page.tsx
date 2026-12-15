@@ -40,7 +40,10 @@ import {
   Users,
   Gauge,
   CalendarClock,
-  Layers
+  Layers,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown
 } from "lucide-react";
 import {
   AreaChart,
@@ -71,6 +74,19 @@ export default function TicketReportingPage() {
   const { canView } = usePermissions();
   const [tickets, setTickets] = useState<any[]>([]);
   const [loadingTickets, setLoadingTickets] = useState(true);
+  type FlagTableSortKey =
+    | "ticketNumber"
+    | "trackingIdentifier"
+    | "createdBy"
+    | "receiverName"
+    | "newReceiverName"
+    | "newReceiverAddress"
+    | "status"
+    | "sla";
+  const [flagTableSort, setFlagTableSort] = useState<{
+    key: FlagTableSortKey;
+    dir: "asc" | "desc";
+  }>({ key: "ticketNumber", dir: "asc" });
   const defaultCreatedDateRange = useMemo<DateRange>(() => {
     const now = new Date();
     return {
@@ -175,6 +191,31 @@ export default function TicketReportingPage() {
     const raw = String(ticket.trackingData?.serviceType || ticket.serviceType || "").trim();
     if (!raw || raw.toUpperCase() === "N/A") return "Unspecified";
     return raw;
+  };
+
+  const getTicketCreatorLabel = (ticket: any): string => {
+    if (
+      ticket.createdViaWebsiteApi === true ||
+      ticket.source === "Website" ||
+      ticket.source === "Portal (StarTrack)"
+    ) {
+      return "Website";
+    }
+    const explicit = String(ticket.createdByName || ticket.createdBy || "").trim();
+    if (explicit) return explicit;
+    if (ticket.source && ticket.source !== "CRM") {
+      return `CRM (${ticket.source})`;
+    }
+    return "CRM Staff";
+  };
+
+  const getTicketSlaLabel = (ticket: any): string => {
+    const status = ticket.status || "Open";
+    const sla = getSlaState(ticket);
+    if (sla === "Resolved / Paused") {
+      return status === "Awaiting Operations" || status === "Awaiting IT" ? "Paused" : "Resolved";
+    }
+    return sla;
   };
 
   const serviceTypeOptions = useMemo(() => {
@@ -516,6 +557,44 @@ export default function TicketReportingPage() {
     return Object.entries(stats.stateCounts).sort((a, b) => b[1] - a[1]);
   }, [stats.stateCounts]);
 
+  const sortedFlaggedTickets = useMemo(() => {
+    const flagged = filteredTickets.filter((t) => t.hasNewReceiverDetails === true);
+    const getSortValue = (t: any, key: FlagTableSortKey): string => {
+      switch (key) {
+        case "ticketNumber":
+          return String(t.ticketNumber || t.id || "");
+        case "trackingIdentifier":
+          return String(t.trackingIdentifier || "");
+        case "createdBy":
+          return getTicketCreatorLabel(t);
+        case "receiverName":
+          return String(t.receiverName || "");
+        case "newReceiverName":
+          return String(t.newReceiverName || "");
+        case "newReceiverAddress":
+          return String(t.newReceiverAddress || "");
+        case "status":
+          return String(t.status || "Open");
+        case "sla":
+          return getTicketSlaLabel(t);
+      }
+    };
+    return [...flagged].sort((a, b) => {
+      const valA = getSortValue(a, flagTableSort.key);
+      const valB = getSortValue(b, flagTableSort.key);
+      const cmp = valA.localeCompare(valB, undefined, { numeric: true, sensitivity: "base" });
+      return flagTableSort.dir === "asc" ? cmp : -cmp;
+    });
+  }, [filteredTickets, flagTableSort]);
+
+  const handleFlagTableSort = (key: FlagTableSortKey) => {
+    setFlagTableSort((prev) =>
+      prev.key === key
+        ? { key, dir: prev.dir === "asc" ? "desc" : "asc" }
+        : { key, dir: "asc" }
+    );
+  };
+
   const handleExportCsv = () => {
     if (filteredTickets.length === 0) return;
     const grant = exportAccess.getApprovedGrant("Ticket Reporting CSV");
@@ -523,7 +602,7 @@ export default function TicketReportingPage() {
       exportAccess.openExportRequest("Ticket Reporting CSV", `${filteredTickets.length} tickets`);
       return;
     }
-    const headers = ["Ticket No", "Barcode / ID", "Created Date", "Service Type", "Franchisee", "Raised By", "Priority", "Customer Tier", "Assigned To", "Status", "SLA State", "Source", "Original Recipient", "Corrected Recipient", "Corrected Address"];
+    const headers = ["Ticket No", "Barcode / ID", "Created Date", "Created By", "Service Type", "Franchisee", "Raised By", "Priority", "Customer Tier", "Assigned To", "Status", "SLA State", "Source", "Original Recipient", "Corrected Recipient", "Corrected Address"];
     const escapeCsv = (val: any) => `"${String(val ?? "").replace(/"/g, '""')}"`;
     const rows = filteredTickets.map((t) => {
       const createdAt = getTicketCreatedAt(t);
@@ -531,6 +610,7 @@ export default function TicketReportingPage() {
         escapeCsv(t.ticketNumber || t.id),
         escapeCsv(t.trackingIdentifier || "N/A"),
         escapeCsv(createdAt ? createdAt.toISOString() : "N/A"),
+        escapeCsv(getTicketCreatorLabel(t)),
         escapeCsv(getTicketServiceType(t)),
         escapeCsv(t.franchisee || "N/A"),
         escapeCsv(t.raisedBy || "Receiver"),
@@ -1623,45 +1703,78 @@ export default function TicketReportingPage() {
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-slate-50/90 border-b border-slate-200/80 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
-                  <th className="px-6 py-3.5">Ticket No</th>
-                  <th className="px-6 py-3.5">Barcode / ID</th>
-                  <th className="px-6 py-3.5">Original Recipient</th>
-                  <th className="px-6 py-3.5">Corrected Recipient</th>
-                  <th className="px-6 py-3.5">Corrected Address</th>
-                  <th className="px-6 py-3.5">Status</th>
-                  <th className="px-6 py-3.5">SLA</th>
+                  {(
+                    [
+                      { key: "ticketNumber", label: "Ticket No" },
+                      { key: "trackingIdentifier", label: "Barcode / ID" },
+                      { key: "createdBy", label: "Created By" },
+                      { key: "receiverName", label: "Original Recipient" },
+                      { key: "newReceiverName", label: "Corrected Recipient" },
+                      { key: "newReceiverAddress", label: "Corrected Address" },
+                      { key: "status", label: "Status" },
+                      { key: "sla", label: "SLA" },
+                    ] as Array<{ key: FlagTableSortKey; label: string }>
+                  ).map((col) => {
+                    const isActive = flagTableSort.key === col.key;
+                    return (
+                      <th key={col.key} className="px-6 py-3.5">
+                        <button
+                          type="button"
+                          onClick={() => handleFlagTableSort(col.key)}
+                          className="inline-flex items-center gap-1.5 uppercase tracking-wider hover:text-slate-800 transition-colors cursor-pointer select-none"
+                        >
+                          <span>{col.label}</span>
+                          {isActive ? (
+                            flagTableSort.dir === "asc" ? (
+                              <ArrowUp className="h-3.5 w-3.5 text-[#095c7b]" />
+                            ) : (
+                              <ArrowDown className="h-3.5 w-3.5 text-[#095c7b]" />
+                            )
+                          ) : (
+                            <ArrowUpDown className="h-3 w-3 text-slate-400" />
+                          )}
+                        </button>
+                      </th>
+                    );
+                  })}
                   <th className="px-6 py-3.5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
-                {filteredTickets.filter(t => t.hasNewReceiverDetails === true).length === 0 ? (
+                {sortedFlaggedTickets.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="px-6 py-10 text-center text-slate-400 italic">
+                    <td colSpan={9} className="px-6 py-10 text-center text-slate-400 italic">
                       No packages are currently flagged with incorrect receiver details.
                     </td>
                   </tr>
                 ) : (
-                  filteredTickets
-                    .filter(t => t.hasNewReceiverDetails === true)
-                    .map((t) => {
+                  sortedFlaggedTickets.map((t) => {
                       const status = t.status || "Open";
                       const sla = getSlaState(t);
-                      const slaLabel =
-                        sla === "Resolved / Paused"
-                          ? status === "Awaiting Operations" || status === "Awaiting IT"
-                            ? "Paused"
-                            : "Resolved"
-                          : sla;
+                      const slaLabel = getTicketSlaLabel(t);
+                      const creatorLabel = getTicketCreatorLabel(t);
                       return (
                         <tr key={t.id} className="hover:bg-slate-50/80 transition-colors">
-                          <td className="px-6 py-4 font-bold text-[#095c7b]">
+                          <td className="px-6 py-4 font-bold text-[#095c7b] whitespace-nowrap">
                             {t.ticketNumber}
                           </td>
-                          <td className="px-6 py-4">
+                          <td className="px-6 py-4 whitespace-nowrap">
                             <span className="flex items-center gap-1.5 font-mono text-[11px]">
                               <Barcode className="h-3.5 w-3.5 text-slate-400" />
                               {t.trackingIdentifier}
                             </span>
+                          </td>
+                          <td className="px-6 py-4 whitespace-nowrap">
+                            <Badge
+                              variant="outline"
+                              className={`text-[10px] font-semibold ${
+                                creatorLabel === "Website"
+                                  ? "bg-sky-50 text-sky-700 border-sky-200"
+                                  : "bg-slate-50 text-slate-700 border-slate-200"
+                              }`}
+                            >
+                              {creatorLabel}
+                            </Badge>
                           </td>
                           <td className="px-6 py-4 text-slate-500">
                             {t.receiverName || "N/A"}
@@ -1675,17 +1788,17 @@ export default function TicketReportingPage() {
                               {t.newReceiverAddress || "N/A"}
                             </span>
                           </td>
-                          <td className="px-6 py-4">
+                          <td className="px-6 py-4 whitespace-nowrap">
                             <Badge className={`border text-[10px] font-bold ${getStatusBadgeColor(status)}`}>
                               {status}
                             </Badge>
                           </td>
-                          <td className="px-6 py-4">
+                          <td className="px-6 py-4 whitespace-nowrap">
                             <Badge className={`border text-[10px] font-bold ${getSlaBadgeColor(sla)}`}>
                               {slaLabel}
                             </Badge>
                           </td>
-                          <td className="px-6 py-4 text-right">
+                          <td className="px-6 py-4 text-right whitespace-nowrap">
                             <Link
                               href={`/admin/tickets/${t.id}`}
                               className="inline-flex items-center gap-1 font-bold text-[#095c7b] hover:text-[#053647] hover:underline"

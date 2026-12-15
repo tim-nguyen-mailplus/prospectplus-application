@@ -291,7 +291,7 @@ export function CommandPalette() {
             const isCompany = item.type === 'company';
             const displayStatus = normalizeDisplayStatus(item.customerStatus || item.status, isCompany);
             const groupTag = item.groupName ? ` · Group: ${item.groupName}` : '';
-            const callTag = item.matchedCallId ? ` · 📞 AirCall #${item.matchedCallId}` : '';
+            const callTag = item.matchedCallId ? ` · 📞 Call #${item.matchedCallId}` : '';
             const invoiceTag = item.matchedInvoiceNumber ? ` · Invoice #${item.matchedInvoiceNumber}` : '';
             items.push({
               id: `${item.type}-${item.id}`,
@@ -400,7 +400,7 @@ export function CommandPalette() {
             ref={inputRef}
             type="text"
             className="flex-1 text-base text-slate-800 placeholder-slate-400 bg-transparent outline-none border-none focus:outline-none focus:ring-0"
-            placeholder="Search company, ID, invoice #, AirCall ID, email (@domain.com), address, ticket..."
+            placeholder="Search company, ID, invoice #, Call ID, email (@domain.com), address, ticket..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />

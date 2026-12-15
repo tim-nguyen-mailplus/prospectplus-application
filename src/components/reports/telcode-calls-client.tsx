@@ -18,8 +18,13 @@ import {
   ExternalLink,
   FileText,
   Layers,
+  Loader2,
+  Moon,
+  MoreHorizontal,
   PhoneCall,
+  RefreshCw,
   Search,
+  Sparkles,
   UserCheck,
   Users,
   Volume2,
@@ -39,7 +44,17 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { formatAustralianMobileDisplay, normalizeAustralianPhone } from '@/lib/phone-utils';
+import { auth } from '@/lib/firebase';
+import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 import type {
   MatchedTelcodeEntity,
@@ -115,6 +130,7 @@ interface TelcodeFilterState {
   fromDate: string;
   toDate: string;
   direction: 'all' | 'inbound' | 'outbound';
+  officeHours: 'all' | 'after_hours' | 'office_hours';
   priority: string;
   messageTeam: string;
   matchStatus: 'all' | 'matched' | 'unassigned';
@@ -135,13 +151,20 @@ function formatPhoneReadable(raw: string): string {
   return raw;
 }
 
-export default function TelcodeCallsClient() {
+export interface TelcodeCallsClientProps {
+  sourceMode?: 'all' | 'virtual_assistant';
+}
+
+export default function TelcodeCallsClient({
+  sourceMode = 'all',
+}: TelcodeCallsClientProps) {
   const initialFilters = React.useMemo<TelcodeFilterState>(() => {
     const today = new Date();
     return {
       fromDate: format(subDays(today, 14), 'yyyy-MM-dd'),
       toDate: format(today, 'yyyy-MM-dd'),
       direction: 'all',
+      officeHours: 'all',
       priority: 'all',
       messageTeam: 'all',
       matchStatus: 'all',
@@ -165,6 +188,95 @@ export default function TelcodeCallsClient() {
   const [selectedCall, setSelectedCall] = React.useState<TelcodeCallReportRow | null>(null);
   const [copiedId, setCopiedId] = React.useState<string | null>(null);
   const [currentPage, setCurrentPage] = React.useState(1);
+  const [enrichingKey, setEnrichingKey] = React.useState<string | null>(null);
+  const { toast } = useToast();
+
+  const handleEnrichCall = async (
+    row: TelcodeCallReportRow,
+    action: 'fetch_media' | 'generate_summary',
+    e?: React.MouseEvent
+  ) => {
+    e?.stopPropagation();
+    const key = `${row.callId}:${action}`;
+    setEnrichingKey(key);
+    try {
+      const currentUser = auth.currentUser;
+      if (!currentUser) {
+        throw new Error('Authentication required: please sign in again.');
+      }
+      const idToken = await currentUser.getIdToken();
+      const res = await fetch('/api/reports/telcode-calls/enrich', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          action,
+          id: row.id,
+          callId: row.callId,
+          matchedEntityType: row.matchedEntityType,
+          matchedEntityId: row.matchedEntityId,
+          phoneNumber: row.callerNumber || row.callbackNumber,
+          date: row.date,
+          author: getDisplayUser(row),
+          transcript: row.transcript,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || 'Request failed');
+      }
+
+      const patch: Partial<TelcodeCallReportRow> = {
+        ...(json.recordingUrl ? { recordingUrl: json.recordingUrl } : {}),
+        ...(json.transcript ? { transcript: json.transcript } : {}),
+        ...(json.summary ? { summary: json.summary } : {}),
+      };
+
+      setReport((prev) =>
+        prev
+          ? {
+              ...prev,
+              calls: prev.calls.map((c) => (c.callId === row.callId ? { ...c, ...patch } : c)),
+            }
+          : prev
+      );
+      setSelectedCall((prev) => (prev && prev.callId === row.callId ? { ...prev, ...patch } : prev));
+
+      if (action === 'fetch_media') {
+        if (json.foundRecording || json.foundTranscript || json.foundSummary) {
+          const foundParts = [
+            json.foundRecording ? 'recording' : '',
+            json.foundTranscript ? 'transcript' : '',
+            json.foundSummary ? 'AI summary' : '',
+          ].filter(Boolean);
+          toast({
+            title: 'Telcode media synced',
+            description: `Fetched ${foundParts.join(', ')} for this call.`,
+          });
+        } else {
+          toast({
+            title: 'No media available in Telcode',
+            description: 'Telcode has no recording or transcript stored for this call.',
+          });
+        }
+      } else {
+        toast({
+          title: 'AI Summary ready',
+          description: 'Generated and saved AI call summary.',
+        });
+      }
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: action === 'fetch_media' ? 'Failed to fetch from Telcode' : 'Failed to generate AI summary',
+        description: err?.message || 'An unexpected error occurred.',
+      });
+    } finally {
+      setEnrichingKey((prev) => (prev === key ? null : prev));
+    }
+  };
 
   const fetchReport = React.useCallback(async (filters: TelcodeFilterState) => {
     setLoading(true);
@@ -176,6 +288,8 @@ export default function TelcodeCallsClient() {
         from: fromIso,
         to: toIso,
         direction: filters.direction,
+        officeHours: filters.officeHours,
+        sourceMode,
         priority: filters.priority,
         messageTeam: filters.messageTeam,
         matchStatus: filters.matchStatus,
@@ -193,7 +307,7 @@ export default function TelcodeCallsClient() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [sourceMode]);
 
   React.useEffect(() => {
     fetchReport(appliedFilters);
@@ -209,9 +323,10 @@ export default function TelcodeCallsClient() {
 
   const handleQuickFilter = (patch: Partial<TelcodeFilterState>) => {
     applyFilters((prev) => ({ ...prev, ...patch }));
-    updateDraftFilter('matchStatus', patch.matchStatus ?? draftFilters.matchStatus);
+    if (patch.matchStatus !== undefined) updateDraftFilter('matchStatus', patch.matchStatus);
     if (patch.priority !== undefined) updateDraftFilter('priority', patch.priority);
     if (patch.direction !== undefined) updateDraftFilter('direction', patch.direction);
+    if (patch.officeHours !== undefined) updateDraftFilter('officeHours', patch.officeHours);
   };
 
   const handleCopyPhone = (e: React.MouseEvent, callId: string, phone: string) => {
@@ -226,6 +341,7 @@ export default function TelcodeCallsClient() {
     if (!report?.calls?.length) return;
     const headers = [
       'Date',
+      'Office Hours',
       'Direction',
       'User / Agent',
       'Call ID',
@@ -253,6 +369,7 @@ export default function TelcodeCallsClient() {
           : c.matchedEntityType;
         return [
           c.date,
+          c.isAfterHours ? 'After Office Hours' : 'Office Hours',
           c.direction,
           getDisplayUser(c),
           c.callId,
@@ -303,6 +420,12 @@ export default function TelcodeCallsClient() {
     { value: 'outbound', label: 'Outbound' },
   ];
 
+  const officeHoursOptions = [
+    { value: 'all', label: 'All Hours' },
+    { value: 'after_hours', label: 'After Office Hours' },
+    { value: 'office_hours', label: 'Office Hours (9am–5pm)' },
+  ];
+
   const matchStatusOptions = [
     { value: 'all', label: 'All Call Records' },
     { value: 'matched', label: 'Matched to CRM Profile' },
@@ -337,6 +460,8 @@ export default function TelcodeCallsClient() {
   const urgentCalls = report?.summary.urgentCalls ?? 0;
   const inboundCalls = report?.summary.inboundCalls ?? 0;
   const outboundCalls = report?.summary.outboundCalls ?? 0;
+  const afterHoursCalls = report?.summary.afterHoursCalls ?? 0;
+  const afterHoursRate = totalCalls > 0 ? Math.round((afterHoursCalls / totalCalls) * 100) : 0;
   const matchRate = totalCalls > 0 ? Math.round((matchedCalls / totalCalls) * 100) : 0;
 
   const allCalls = report?.calls || [];
@@ -350,8 +475,12 @@ export default function TelcodeCallsClient() {
     <div className="min-h-screen bg-[#d0dfcd] pb-12">
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-5">
         <PageHeader
-          title="Telcode & Virtual Assistant Calls"
-          description="Inbound and outbound Telcode & Virtual Assistant calls matched by normalized Australian phone number (+61 / 04) against ProspectPlus leads and companies."
+          title={sourceMode === 'virtual_assistant' ? 'Virtual Assistant Calls (Telcode AI)' : 'Telcode & Virtual Assistant Calls'}
+          description={
+            sourceMode === 'virtual_assistant'
+              ? 'Dedicated reporting for AI Virtual Assistant calls via Telcode, including priority, team routing, after-hours tracking, transcripts, and AI summaries.'
+              : 'Inbound and outbound Telcode & Virtual Assistant calls matched by normalized Australian phone number (+61 / 04) against ProspectPlus leads and companies.'
+          }
           actions={
             <div className="flex flex-wrap items-center gap-2">
               <Button variant="outline" size="sm" asChild className="bg-white/95 border-[#1A3D33]/15 hover:bg-white">
@@ -379,10 +508,17 @@ export default function TelcodeCallsClient() {
           aria-label="Call summary metrics"
           className="bg-white rounded-xl border border-[#1A3D33]/10 shadow-sm overflow-hidden"
         >
-          <div className="grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
+          <div className="grid grid-cols-2 lg:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
             <button
               type="button"
-              onClick={() => handleQuickFilter({ matchStatus: 'all', direction: 'all', priority: 'all' })}
+              onClick={() =>
+                handleQuickFilter({
+                  matchStatus: 'all',
+                  direction: 'all',
+                  priority: 'all',
+                  officeHours: 'all',
+                })
+              }
               className="text-left px-5 py-4 hover:bg-slate-50/80 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] focus-visible:ring-inset"
             >
               <div className="text-xs font-medium text-[#2A4E43] uppercase tracking-wider">
@@ -465,6 +601,37 @@ export default function TelcodeCallsClient() {
                 </span>
               </div>
             </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                handleQuickFilter({
+                  officeHours: appliedFilters.officeHours === 'after_hours' ? 'all' : 'after_hours',
+                })
+              }
+              className={cn(
+                'col-span-2 lg:col-span-1 text-left px-5 py-4 hover:bg-indigo-50/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] focus-visible:ring-inset',
+                appliedFilters.officeHours === 'after_hours' && 'bg-indigo-50/60'
+              )}
+            >
+              <div className="text-xs font-medium text-[#2A4E43] uppercase tracking-wider flex items-center gap-1.5">
+                <Moon className={cn('h-3.5 w-3.5', afterHoursCalls > 0 ? 'text-indigo-600' : 'text-slate-400')} />
+                After Office Hours
+              </div>
+              <div className="mt-1.5 flex items-baseline gap-2.5">
+                <span
+                  className={cn(
+                    'text-3xl font-bold tracking-tight tabular-nums',
+                    afterHoursCalls > 0 ? 'text-indigo-700' : 'text-slate-400'
+                  )}
+                >
+                  {afterHoursCalls}
+                </span>
+                <span className="text-xs text-slate-500 tabular-nums">
+                  {afterHoursCalls > 0 ? `${afterHoursRate}% of calls` : 'Outside 9–5 M–F'}
+                </span>
+              </div>
+            </button>
           </div>
         </section>
 
@@ -473,7 +640,7 @@ export default function TelcodeCallsClient() {
           aria-label="Filter calls"
           className="bg-white rounded-xl border border-[#1A3D33]/10 shadow-sm px-5 py-4"
         >
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3.5 items-end">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-end">
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                 <Calendar className="h-3.5 w-3.5 text-slate-500" />
@@ -514,6 +681,21 @@ export default function TelcodeCallsClient() {
                 }
                 options={directionOptions}
                 placeholder="All Directions"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <Moon className="h-3.5 w-3.5 text-slate-500" />
+                Office Hours
+              </label>
+              <SearchableSelect
+                value={draftFilters.officeHours}
+                onValueChange={(v) =>
+                  updateDraftFilter('officeHours', (v as TelcodeFilterState['officeHours']) || 'all')
+                }
+                options={officeHoursOptions}
+                placeholder="All Hours"
               />
             </div>
 
@@ -621,13 +803,13 @@ export default function TelcodeCallsClient() {
                 <table className="w-full text-sm border-collapse">
                   <thead className="bg-[#f4f7f5] border-b border-[#1A3D33]/12 text-[11px] uppercase tracking-[0.06em] text-[#2A4E43]">
                     <tr>
-                      <th scope="col" className="text-left px-4 py-3 font-semibold whitespace-nowrap">Date / Time</th>
+                      <th scope="col" className="text-left px-4 py-3 font-semibold whitespace-nowrap w-[128px]">Date / Time</th>
                       <th scope="col" className="text-left px-4 py-3 font-semibold whitespace-nowrap">Direction &amp; User</th>
                       <th scope="col" className="text-left px-4 py-3 font-semibold whitespace-nowrap">External Number</th>
                       <th scope="col" className="text-left px-4 py-3 font-semibold whitespace-nowrap">CRM Profile / Business</th>
-                      <th scope="col" className="text-left px-4 py-3 font-semibold">AI Context &amp; Notes</th>
-                      <th scope="col" className="text-right px-4 py-3 font-semibold whitespace-nowrap">Duration</th>
-                      <th scope="col" className="text-right px-4 py-3 font-semibold whitespace-nowrap">Actions</th>
+                      <th scope="col" className="text-left px-4 py-3 font-semibold min-w-[260px]">AI Context &amp; Notes</th>
+                      <th scope="col" className="text-right px-4 py-3 font-semibold whitespace-nowrap w-[88px]">Duration</th>
+                      <th scope="col" className="text-right px-4 py-3 font-semibold whitespace-nowrap w-[132px]">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -667,6 +849,12 @@ export default function TelcodeCallsClient() {
                               <div className="text-[11px] text-slate-500 mt-0.5">
                                 {timePart}
                               </div>
+                            )}
+                            {row.isAfterHours && (
+                              <span className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-indigo-50 text-indigo-700 border border-indigo-200/80">
+                                <Moon className="h-2.5 w-2.5 shrink-0" />
+                                After Hours
+                              </span>
                             )}
                           </td>
 
@@ -897,19 +1085,72 @@ export default function TelcodeCallsClient() {
                             {row.durationLabel || `${row.durationSeconds}s`}
                           </td>
 
-                          <td className="px-4 py-3.5 text-right whitespace-nowrap">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setSelectedCall(row);
-                              }}
-                              className="h-8 px-2.5 text-xs font-medium border-slate-200 text-slate-700 hover:bg-[#095c7b] hover:text-white hover:border-[#095c7b] transition-colors"
+                          <td className="px-4 py-3.5 text-right whitespace-nowrap w-[132px]">
+                            <div
+                              className="inline-flex items-center justify-end gap-1"
+                              onClick={(e) => e.stopPropagation()}
                             >
-                              <FileText className="h-3.5 w-3.5 mr-1.5" />
-                              Inspect
-                            </Button>
+                              {hasDuration && (!row.recordingUrl || !row.transcript || !row.summary) && (
+                                <DropdownMenu>
+                                  <DropdownMenuTrigger asChild>
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      aria-label="More call actions"
+                                      title="Fetch recording, transcript, or AI summary"
+                                      disabled={
+                                        enrichingKey === `${row.callId}:fetch_media` ||
+                                        enrichingKey === `${row.callId}:generate_summary`
+                                      }
+                                      className="h-8 w-8 p-0 border-slate-200 text-slate-600 hover:text-[#095c7b] hover:border-[#095c7b]/40 hover:bg-[#095c7b]/5 transition-colors"
+                                    >
+                                      {enrichingKey === `${row.callId}:fetch_media` ||
+                                      enrichingKey === `${row.callId}:generate_summary` ? (
+                                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#095c7b]" />
+                                      ) : (
+                                        <MoreHorizontal className="h-4 w-4" />
+                                      )}
+                                    </Button>
+                                  </DropdownMenuTrigger>
+                                  <DropdownMenuContent align="end" className="w-56 bg-white border-slate-200 shadow-lg">
+                                    <DropdownMenuLabel className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold">
+                                      Telcode Actions
+                                    </DropdownMenuLabel>
+                                    <DropdownMenuSeparator />
+                                    {(!row.recordingUrl || !row.transcript) && (
+                                      <DropdownMenuItem
+                                        onClick={() => handleEnrichCall(row, 'fetch_media')}
+                                        className="cursor-pointer text-xs font-medium text-slate-700 focus:text-[#095c7b] focus:bg-[#095c7b]/5"
+                                      >
+                                        <RefreshCw className="h-3.5 w-3.5 mr-2 text-[#095c7b]" />
+                                        {row.recordingUrl ? 'Get Transcript' : 'Fetch Recording & Transcript'}
+                                      </DropdownMenuItem>
+                                    )}
+                                    {!row.summary && (
+                                      <DropdownMenuItem
+                                        onClick={() => handleEnrichCall(row, 'generate_summary')}
+                                        className="cursor-pointer text-xs font-medium text-slate-700 focus:text-indigo-700 focus:bg-indigo-50"
+                                      >
+                                        <Sparkles className="h-3.5 w-3.5 mr-2 text-indigo-600" />
+                                        Get AI Summary
+                                      </DropdownMenuItem>
+                                    )}
+                                  </DropdownMenuContent>
+                                </DropdownMenu>
+                              )}
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSelectedCall(row);
+                                }}
+                                className="h-8 px-2.5 text-xs font-medium border-slate-200 text-slate-700 hover:bg-[#095c7b] hover:text-white hover:border-[#095c7b] transition-colors"
+                              >
+                                <FileText className="h-3.5 w-3.5 mr-1.5" />
+                                Inspect
+                              </Button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -974,6 +1215,15 @@ export default function TelcodeCallsClient() {
                   >
                     {selectedCall.direction === 'outbound' ? 'Outbound' : 'Inbound'}
                   </Badge>
+                  {selectedCall.isAfterHours && (
+                    <Badge
+                      variant="outline"
+                      className="bg-indigo-50 text-indigo-700 border-indigo-200 inline-flex items-center gap-1"
+                    >
+                      <Moon className="h-3 w-3" />
+                      After Office Hours
+                    </Badge>
+                  )}
                   {selectedCall.priority && (
                     <Badge
                       variant={
@@ -1113,35 +1363,86 @@ export default function TelcodeCallsClient() {
               </div>
 
               {/* Recording */}
-              {selectedCall.recordingUrl && (
-                <div className="space-y-1.5">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
                   <div className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                     <Volume2 className="h-3.5 w-3.5 text-[#095c7b]" />
                     Call Recording
                   </div>
-                  <audio controls src={selectedCall.recordingUrl} className="w-full" />
+                  {(!selectedCall.recordingUrl || !selectedCall.transcript) && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={enrichingKey === `${selectedCall.callId}:fetch_media`}
+                      onClick={() => handleEnrichCall(selectedCall, 'fetch_media')}
+                      className="h-7 px-2.5 text-xs border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b] hover:text-white"
+                    >
+                      {enrichingKey === `${selectedCall.callId}:fetch_media` ? (
+                        <Loader2 className="h-3 w-3 mr-1.5 animate-spin" />
+                      ) : (
+                        <RefreshCw className="h-3 w-3 mr-1.5" />
+                      )}
+                      {selectedCall.recordingUrl ? 'Fetch Transcript' : 'Fetch Recording & Transcript'}
+                    </Button>
+                  )}
                 </div>
-              )}
+                {selectedCall.recordingUrl ? (
+                  <audio controls src={selectedCall.recordingUrl} className="w-full" />
+                ) : (
+                  <p className="text-xs text-slate-500 bg-slate-50 p-3 rounded-lg border border-slate-200/80">
+                    No recording saved yet. Click <strong>Fetch Recording &amp; Transcript</strong> to check Telcode.
+                  </p>
+                )}
+              </div>
 
               {/* AI Summary */}
-              {selectedCall.summary && (
-                <div className="space-y-1.5">
-                  <div className="text-xs font-semibold text-slate-700">AI Call Summary</div>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                    <Sparkles className="h-3.5 w-3.5 text-[#095c7b]" />
+                    AI Call Summary
+                  </div>
+                  {!selectedCall.summary && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={enrichingKey === `${selectedCall.callId}:generate_summary`}
+                      onClick={() => handleEnrichCall(selectedCall, 'generate_summary')}
+                      className="h-7 px-2.5 text-xs border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b] hover:text-white"
+                    >
+                      {enrichingKey === `${selectedCall.callId}:generate_summary` ? (
+                        <Loader2 className="h-3 w-3 mr-1.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="h-3 w-3 mr-1.5" />
+                      )}
+                      Get AI Summary
+                    </Button>
+                  )}
+                </div>
+                {selectedCall.summary ? (
                   <p className="text-sm text-slate-700 bg-slate-50 p-3.5 rounded-lg border border-slate-200/80 leading-relaxed">
                     {selectedCall.summary}
                   </p>
-                </div>
-              )}
+                ) : (
+                  <p className="text-xs text-slate-500 bg-slate-50 p-3 rounded-lg border border-slate-200/80">
+                    No AI summary yet. Click <strong>Get AI Summary</strong> to fetch Telcode&apos;s analysis or summarize the transcript with AI.
+                  </p>
+                )}
+              </div>
 
               {/* Transcript */}
-              {selectedCall.transcript && (
-                <div className="space-y-1.5">
-                  <div className="text-xs font-semibold text-slate-700">Transcript</div>
+              <div className="space-y-1.5">
+                <div className="text-xs font-semibold text-slate-700">Transcript</div>
+                {selectedCall.transcript ? (
                   <pre className="whitespace-pre-wrap text-xs text-slate-700 bg-slate-50 p-3.5 rounded-lg border border-slate-200/80 font-sans leading-relaxed">
                     {selectedCall.transcript}
                   </pre>
-                </div>
-              )}
+                ) : (
+                  <p className="text-xs text-slate-500 bg-slate-50 p-3 rounded-lg border border-slate-200/80">
+                    No transcript saved yet.
+                  </p>
+                )}
+              </div>
 
               <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-400 font-mono">
                 Call ID: {selectedCall.callId}

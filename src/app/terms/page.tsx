@@ -298,7 +298,7 @@ export default function TermsAndConditionsPage() {
                     or be placed on a suppression list.
                   </li>
                   <li>
-                    Not use the platform&apos;s email, SMS, or AirCall integrations to transmit unlawful, defamatory,
+                    Not use the platform&apos;s email, SMS, or telephony integrations to transmit unlawful, defamatory,
                     misleading, or unsolicited bulk communications.
                   </li>
                   <li>
@@ -344,7 +344,7 @@ export default function TermsAndConditionsPage() {
                   </h2>
                 </div>
                 <p>
-                  ProspectPlus integrates with third-party platforms (including NetSuite, AirCall, Google Maps, and
+                  ProspectPlus integrates with third-party platforms (including NetSuite, Telcode, Dialpad, Google Maps, and
                   Google Gemini / Genkit AI) to provide lead scoring, call transcript summaries, suggested talking
                   points, route planning, and data insights.
                 </p>
