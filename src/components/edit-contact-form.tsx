@@ -20,6 +20,8 @@ import { sendContactToNetSuite } from "@/services/netsuite"
 import { logActivity, upsertLeadContactInFirestore } from "@/services/firebase"
 import { provisionLocalMileAccess, provisionShipMateAccess } from "@/lib/contact-portal-access"
 import type { Contact } from "@/lib/types"
+import { CONTACT_ROLE_OPTIONS, getContactRoleLabel, resolveContactRole } from "@/lib/contact-roles"
+import { cn } from "@/lib/utils"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -63,8 +65,10 @@ const formSchema = z.object({
     .refine(isValidRealEmail, { message: "Placeholder emails (like N/A) are not allowed." }),
   phone: z.string().min(1, "Phone number is required"),
   title: z.string().min(1, "Title is required"),
-  isPrimary: z.boolean().default(false),
-  isAccountsPayable: z.boolean().default(false),
+  contactRole: z.enum(
+    ["primary", "accounts_payable", "decision_maker", "product_contact", "shopify_contact"],
+    { required_error: "Please select a contact role" }
+  ),
   accessToLocalMile: z.boolean().default(false),
   accessToShipMate: z.boolean().default(false),
 })
@@ -100,8 +104,7 @@ export function EditContactForm({ leadId, contact, onContactUpdated, onClose, co
       email: contact.email,
       phone: contact.phone,
       title: contact.title,
-      isPrimary: !!contact.isPrimary,
-      isAccountsPayable: !!contact.isAccountsPayable,
+      contactRole: resolveContactRole(contact),
       accessToLocalMile: contact.accessToLocalMile === 'yes',
       accessToShipMate: contact.accessToShipMate === 'yes' || contact.shipmateStatus === 'Activated' || contact.shipmateStatus === 'Password Sent',
     },
@@ -154,6 +157,10 @@ export function EditContactForm({ leadId, contact, onContactUpdated, onClose, co
           }
         : {};
 
+      const isPrimary = values.contactRole === 'primary';
+      const isAccountsPayable = values.contactRole === 'accounts_payable';
+      const roleLabel = getContactRoleLabel({ contactRole: values.contactRole });
+
       const updatedContactData: Contact = { 
         ...contact, 
         firstName,
@@ -162,8 +169,9 @@ export function EditContactForm({ leadId, contact, onContactUpdated, onClose, co
         title: values.title,
         email: values.email,
         phone: values.phone,
-        isPrimary: values.isPrimary,
-        isAccountsPayable: values.isAccountsPayable,
+        contactRole: values.contactRole,
+        isPrimary,
+        isAccountsPayable,
         accessToLocalMile: newAccessToLocalMile,
         accessToShipMate: newAccessToShipMate,
         ...revokedShipMateFields,
@@ -185,8 +193,9 @@ export function EditContactForm({ leadId, contact, onContactUpdated, onClose, co
             title: values.title,
             email: values.email,
             phone: values.phone,
-            isPrimary: values.isPrimary,
-            isAccountsPayable: values.isAccountsPayable,
+            contactRole: values.contactRole,
+            isPrimary,
+            isAccountsPayable,
             accessToLocalMile: newAccessToLocalMile,
             accessToShipMate: newAccessToShipMate,
             ...revokedShipMateFields,
@@ -228,7 +237,7 @@ export function EditContactForm({ leadId, contact, onContactUpdated, onClose, co
             contactId: contact.id,
             syncedWithNetSuite: false,
             lastNetSuiteError: response.message,
-            activityNotes: `Contact details updated locally (pending NetSuite sync) for ${fullName}. Primary: ${values.isPrimary}, Accounts Payable: ${values.isAccountsPayable}, LocalMile: ${newAccessToLocalMile}, ShipMate: ${newAccessToShipMate}${localMileNote}${shipMateNote}`,
+            activityNotes: `Contact details updated locally (pending NetSuite sync) for ${fullName}. Role: ${roleLabel}, LocalMile: ${newAccessToLocalMile}, ShipMate: ${newAccessToShipMate}${localMileNote}${shipMateNote}`,
             author: user?.displayName || 'Unknown',
           });
           syncedWithNetSuite = false;
@@ -241,7 +250,7 @@ export function EditContactForm({ leadId, contact, onContactUpdated, onClose, co
         }
         await logActivity(leadId, {
             type: 'Update',
-            notes: `Contact details updated for ${fullName}. Primary: ${values.isPrimary}, Accounts Payable: ${values.isAccountsPayable}, LocalMile: ${newAccessToLocalMile}, ShipMate: ${newAccessToShipMate}${localMileNote}${shipMateNote}`,
+            notes: `Contact details updated for ${fullName}. Role: ${roleLabel}, LocalMile: ${newAccessToLocalMile}, ShipMate: ${newAccessToShipMate}${localMileNote}${shipMateNote}`,
             author: user?.displayName || 'Unknown'
         }, collectionName);
       }
@@ -414,43 +423,58 @@ export function EditContactForm({ leadId, contact, onContactUpdated, onClose, co
             </FormItem>
           )}
         />
-        <div className="grid grid-cols-2 gap-3 py-1">
-          <FormField
-            control={form.control}
-            name="isPrimary"
-            render={({ field }) => (
-              <FormItem className="flex flex-row items-start space-x-3 space-y-0 rounded-md border p-3 bg-muted/20">
-                <FormControl>
-                  <Checkbox
-                    checked={field.value}
-                    onCheckedChange={field.onChange}
-                  />
-                </FormControl>
-                <div className="space-y-1 leading-none">
-                  <FormLabel className="cursor-pointer font-semibold text-xs sm:text-sm">Primary Contact</FormLabel>
+        <FormField
+          control={form.control}
+          name="contactRole"
+          render={({ field }) => (
+            <FormItem className="space-y-2 py-1">
+              <FormLabel className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Contact Role
+              </FormLabel>
+              <FormControl>
+                <div className="grid grid-cols-2 gap-2.5" role="radiogroup" aria-label="Contact Role">
+                  {CONTACT_ROLE_OPTIONS.map((option) => {
+                    const isSelected = field.value === option.value;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={isSelected}
+                        onClick={() => field.onChange(option.value)}
+                        className={cn(
+                          "flex items-center gap-2.5 rounded-md border p-3 text-left transition-colors",
+                          isSelected
+                            ? "border-primary bg-primary/5 ring-1 ring-primary"
+                            : "border-border bg-muted/20 hover:bg-muted/40"
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            "h-4 w-4 shrink-0 rounded-full border flex items-center justify-center",
+                            isSelected ? "border-primary" : "border-muted-foreground/50"
+                          )}
+                        >
+                          {isSelected && <span className="h-2 w-2 rounded-full bg-primary" />}
+                        </span>
+                        <span className="font-semibold text-xs sm:text-sm leading-none">
+                          {option.label}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="isAccountsPayable"
-            render={({ field }) => (
-              <FormItem className="flex flex-row items-start space-x-3 space-y-0 rounded-md border p-3 bg-muted/20">
-                <FormControl>
-                  <Checkbox
-                    checked={field.value}
-                    onCheckedChange={field.onChange}
-                  />
-                </FormControl>
-                <div className="space-y-1 leading-none">
-                  <FormLabel className="cursor-pointer font-semibold text-xs sm:text-sm">Accounts Payable</FormLabel>
-                </div>
-              </FormItem>
-            )}
-          />
-          {!isFranchisee && (
-            <>
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        {!isFranchisee && (
+          <div className="space-y-2 py-1">
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Portal Access
+            </p>
+            <div className="grid grid-cols-2 gap-3">
               <FormField
                 control={form.control}
                 name="accessToLocalMile"
@@ -487,9 +511,9 @@ export function EditContactForm({ leadId, contact, onContactUpdated, onClose, co
                   </FormItem>
                 )}
               />
-            </>
-          )}
-        </div>
+            </div>
+          </div>
+        )}
         <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
             <Button type="submit" disabled={form.formState.isSubmitting}>

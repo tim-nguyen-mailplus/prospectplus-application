@@ -397,9 +397,14 @@ export default function RoleSettingsPage() {
     });
   }, [menuSearch, selectedMenuGroup, navConfig.customItems]);
 
+  const isFeatureLockedForRole = useCallback((featureId: string, role: string): boolean => {
+    return featureId === 'invoiceRateChanges' && normalizeRoleName(role) === 'franchisee';
+  }, []);
+
   // Role-level feature check (inherits from parentFeatureId when not explicitly set)
   const isRoleAllowedForFeature = useCallback(
     (featureId: string, role: string): boolean => {
+      if (isFeatureLockedForRole(featureId, role)) return false;
       const norm = normalizeRoleName(role);
       if (norm === 'admin' || norm === 'superadmin') return true;
       if (Object.prototype.hasOwnProperty.call(matrix, featureId)) {
@@ -411,7 +416,7 @@ export default function RoleSettingsPage() {
       }
       return false;
     },
-    [matrix]
+    [isFeatureLockedForRole, matrix]
   );
 
   // User-level effective feature resolution
@@ -441,6 +446,9 @@ export default function RoleSettingsPage() {
       }
 
       const effectiveRole = getEffectiveUserRole(targetUser);
+      if (isFeatureLockedForRole(featureId, effectiveRole)) {
+        return { allowed: false, origin: 'locked' as const, roleAllows: false, locked: true };
+      }
       const roleNorm = normalizeRoleName(effectiveRole);
       const isRoleAdmin = roleNorm === 'admin' || roleNorm === 'superadmin';
       const roleAllows = isRoleAdmin || isRoleAllowedForFeature(featureId, effectiveRole);
@@ -460,10 +468,11 @@ export default function RoleSettingsPage() {
       }
       return { allowed: roleAllows, origin: 'role' as const, roleAllows, locked: false };
     },
-    [EXCLUDED_ADMIN_FEATURES, isRoleAllowedForFeature, userOverrides]
+    [EXCLUDED_ADMIN_FEATURES, isFeatureLockedForRole, isRoleAllowedForFeature, userOverrides]
   );
 
   const handleToggleRoleAccess = (featureId: string, role: string, forceValue?: boolean) => {
+    if (isFeatureLockedForRole(featureId, role)) return;
     setMatrix((prev) => {
       const parentId = getParentFeatureId(featureId);
       const currentRoles = Object.prototype.hasOwnProperty.call(prev, featureId)
@@ -1269,14 +1278,22 @@ export default function RoleSettingsPage() {
                       <div className="divide-y divide-slate-100">
                         {visibleFeatures.map((feature) => {
                           const allowed = isRoleAllowedForFeature(feature.id, selectedRole);
+                          const locked = isFeatureLockedForRole(feature.id, selectedRole);
                           return (
                             <div
                               key={feature.id}
                               className="px-4 py-2.5 flex items-center justify-between gap-4 hover:bg-slate-50/60 transition-colors"
                             >
                               <div className="min-w-0 flex-1">
-                                <div className="text-sm font-semibold text-slate-900">
-                                  {feature.label}
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="text-sm font-semibold text-slate-900">
+                                    {feature.label}
+                                  </span>
+                                  {locked && (
+                                    <Badge className="bg-slate-100 text-slate-700 border border-slate-300 hover:bg-slate-100 text-[10px]">
+                                      Security Locked
+                                    </Badge>
+                                  )}
                                 </div>
                                 <div className="text-xs font-mono text-slate-500 truncate mt-0.5">
                                   {feature.route}
@@ -1294,6 +1311,7 @@ export default function RoleSettingsPage() {
                                 </span>
                                 <ToggleSwitch
                                   checked={allowed}
+                                  disabled={locked}
                                   onCheckedChange={(next) => handleToggleRoleAccess(feature.id, selectedRole, next)}
                                   label={`Toggle ${feature.label} for ${selectedRole}`}
                                 />
@@ -1350,21 +1368,33 @@ export default function RoleSettingsPage() {
                       </td>
                       {AVAILABLE_ROLES.map((role) => {
                         const isAllowed = isRoleAllowedForFeature(feature.id, role);
+                        const isLocked = isFeatureLockedForRole(feature.id, role);
                         return (
                           <td
                             key={`${feature.id}-${role}`}
-                            className="px-2 py-2.5 text-center border-r border-slate-100 hover:bg-slate-100/70 transition-colors cursor-pointer"
-                            onClick={() => handleToggleRoleAccess(feature.id, role)}
+                            className={cn(
+                              'px-2 py-2.5 text-center border-r border-slate-100 transition-colors',
+                              isLocked
+                                ? 'bg-slate-50/80 cursor-not-allowed'
+                                : 'hover:bg-slate-100/70 cursor-pointer'
+                            )}
+                            title={isLocked ? `${feature.label} is locked for ${role}` : undefined}
+                            onClick={() => {
+                              if (!isLocked) handleToggleRoleAccess(feature.id, role);
+                            }}
                           >
                             <button
                               type="button"
+                              disabled={isLocked}
                               aria-label={`${feature.label} for ${role}`}
                               aria-pressed={isAllowed}
                               className={cn(
                                 'inline-flex h-5 w-5 items-center justify-center rounded border transition-colors',
-                                isAllowed
-                                  ? 'bg-[#095c7b] border-[#095c7b] text-white'
-                                  : 'bg-white border-slate-300 text-transparent hover:border-slate-400'
+                                isLocked
+                                  ? 'bg-slate-100 border-slate-200 text-transparent cursor-not-allowed opacity-50'
+                                  : isAllowed
+                                    ? 'bg-[#095c7b] border-[#095c7b] text-white'
+                                    : 'bg-white border-slate-300 text-transparent hover:border-slate-400'
                               )}
                             >
                               <Check className="h-3.5 w-3.5" />

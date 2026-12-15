@@ -1,3 +1,6 @@
+import type { ContactRole } from './contact-roles';
+export type { ContactRole };
+
 export type LeadBucket = 'outbound' | 'field_sales' | 'inbound' | 'account_manager' | 'customer_success' | 'nurture' | 'marketing' | 'lpo_plus' | 'lpo_network' | 'in_review' | 'multisite' | 'secure_cash' | 'neopost' | 'iron_mountain' | 'dashback' | '' | 'blank' | 'unassigned' | (string & {});
 
 export type SpecialCustomerType = 'Secure Cash' | 'NeoPost' | (string & {});
@@ -263,6 +266,7 @@ export interface Contact {
   securityCode?: string;
   isPrimary?: boolean;
   isAccountsPayable?: boolean;
+  contactRole?: ContactRole;
   verificationStatus?: EmailVerificationStatus;
   verificationScore?: number;
   verifiedAt?: string;

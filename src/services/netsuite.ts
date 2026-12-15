@@ -5,6 +5,7 @@ import { prospectWebsiteTool as aiProspectWebsiteTool } from '@/ai/flows/prospec
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import { mergeAdditionalAddresses } from '@/lib/address-utils';
+import { getNetSuiteContactRoleId, resolveContactRole } from '@/lib/contact-roles';
 
 
 const LEAD_SOURCE_ID_MAP: Record<string, string> = {
@@ -327,11 +328,8 @@ export async function sendContactToNetSuite(
         }
     }
 
-    const contactRole = contact.isPrimary
-        ? '-10'
-        : contact.isAccountsPayable
-            ? '1'
-            : '';
+    const resolvedRole = resolveContactRole(contact);
+    const contactRole = getNetSuiteContactRoleId(contact);
 
     const requestData = isCreate
         ? {
@@ -443,6 +441,7 @@ export async function sendContactToNetSuite(
                 const firestoreContactData = Object.fromEntries(
                     Object.entries({
                         ...contactWithoutId,
+                        ...(resolvedRole ? { contactRole: resolvedRole } : {}),
                         firstName,
                         lastName,
                         name: name || `${firstName} ${lastName}`.trim(),

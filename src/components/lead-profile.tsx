@@ -193,6 +193,7 @@ import { EditNoteDialog } from './edit-note-dialog'
 import { Badge } from '@/components/ui/badge'
 import { AddContactForm } from './add-contact-form'
 import { EditContactForm } from './edit-contact-form'
+import { getContactRoleOption } from '@/lib/contact-roles'
 import { EmailVerificationBadge } from '@/components/ui/email-verification-badge'
 import { verifyEmailsClient } from '@/lib/verify-email-client'
 import { Label } from '@/components/ui/label'
@@ -10296,12 +10297,21 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                     <div className="min-w-0">
                                       <div className="flex items-center gap-1.5 flex-wrap">
                                         <p className="font-bold text-slate-900 dark:text-slate-100 truncate">{contact.name}</p>
-                                        {contact.isPrimary && (
-                                          <Badge variant="outline" className="text-[10px] bg-amber-50 text-amber-800 border-amber-200 px-1.5 py-0 h-4 font-bold">Primary</Badge>
-                                        )}
-                                        {contact.isAccountsPayable && (
-                                          <Badge variant="outline" className="text-[10px] bg-purple-50 text-purple-700 border-purple-200 px-1.5 py-0 h-4 font-bold">Accounts Payable</Badge>
-                                        )}
+                                        {(() => {
+                                          const roleOpt = getContactRoleOption(contact);
+                                          return (
+                                            <>
+                                              {roleOpt && (
+                                                <Badge variant="outline" className={cn("text-[10px] px-1.5 py-0 h-4 font-bold", roleOpt.badgeClassName)}>
+                                                  {roleOpt.badgeLabel}
+                                                </Badge>
+                                              )}
+                                              {contact.isAccountsPayable && roleOpt?.value !== 'accounts_payable' && (
+                                                <Badge variant="outline" className="text-[10px] bg-purple-50 text-purple-700 border-purple-200 px-1.5 py-0 h-4 font-bold">Accounts Payable</Badge>
+                                              )}
+                                            </>
+                                          );
+                                        })()}
                                       </div>
                                       <p className="text-xs text-slate-500 truncate mt-0.5">{contact.title || 'Contact'}</p>
                                     </div>

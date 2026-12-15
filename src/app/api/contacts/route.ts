@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+import { resolveContactRole } from '@/lib/contact-roles';
 
 const db = getFirestore(adminApp);
 const API_KEY = process.env.PROSPECTPLUS_API_KEY;
@@ -61,7 +62,15 @@ export async function POST(req: NextRequest) {
     const lastName = (body.lastName || body.lastname || body.last_name || '').trim();
     const fullName = (body.name || `${firstName} ${lastName}`).trim();
 
-    const { id, contactId, parentId, parentType = 'leads', email, phone, title, isPrimary, isAccountsPayable, accessToLocalMile, accessToShipMate } = body;
+    const { id, contactId, parentId, parentType = 'leads', email, phone, title, isPrimary, isAccountsPayable, contactRole, contactrole, accessToLocalMile, accessToShipMate } = body;
+
+    const resolvedRole = resolveContactRole({
+      contactRole: contactRole ?? contactrole,
+      isPrimary: !!isPrimary,
+      isAccountsPayable: !!isAccountsPayable,
+    });
+    const effectiveIsPrimary = resolvedRole === 'primary' || !!isPrimary;
+    const effectiveIsAccountsPayable = resolvedRole === 'accounts_payable' || !!isAccountsPayable;
 
     if (!parentId) {
       return NextResponse.json({ error: 'parentId is required' }, { status: 400 });
@@ -76,7 +85,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Enforce single primary contact constraints
-    if (isPrimary) {
+    if (effectiveIsPrimary) {
       const contactsRef = db.collection(parentCollection).doc(parentId).collection('contacts');
       const snap = await contactsRef.where('isPrimary', '==', true).get();
       const batch = db.batch();
@@ -94,8 +103,9 @@ export async function POST(req: NextRequest) {
       email: email || '',
       phone: phone || '',
       title: title || '',
-      isPrimary: !!isPrimary,
-      isAccountsPayable: !!isAccountsPayable,
+      isPrimary: effectiveIsPrimary,
+      isAccountsPayable: effectiveIsAccountsPayable,
+      ...(resolvedRole ? { contactRole: resolvedRole } : {}),
       accessToLocalMile: accessToLocalMile || 'no',
       accessToShipMate: accessToShipMate || 'no',
       syncedWithNetSuite: true, // Since NetSuite created it
@@ -124,7 +134,7 @@ export async function POST(req: NextRequest) {
     await activityRef.add({
       type: 'Update',
       date: new Date().toISOString(),
-      notes: `New contact '${fullName}' added via NetSuite API.${isPrimary ? ' (Primary Contact)' : ''}`,
+      notes: `New contact '${fullName}' added via NetSuite API.${effectiveIsPrimary ? ' (Primary Contact)' : ''}`,
       author: 'NetSuite API'
     });
 
@@ -184,7 +194,17 @@ export async function PATCH(req: NextRequest) {
     }
 
     // Enforce single primary contact constraints
-    if (updateFields.isPrimary === true || updateFields.isPrimary === 'true') {
+    const normalizedPatchRole = resolveContactRole({
+      contactRole: updateFields.contactRole ?? updateFields.contactrole,
+      isPrimary: updateFields.isPrimary === true || updateFields.isPrimary === 'true',
+      isAccountsPayable: updateFields.isAccountsPayable === true || updateFields.isAccountsPayable === 'true',
+    });
+    const patchIsPrimary =
+      normalizedPatchRole === 'primary' ||
+      updateFields.isPrimary === true ||
+      updateFields.isPrimary === 'true';
+
+    if (patchIsPrimary) {
       const contactsRef = db.collection(parentCollection).doc(parentId).collection('contacts');
       const snap = await contactsRef.where('isPrimary', '==', true).get();
       const batch = db.batch();
@@ -200,7 +220,13 @@ export async function PATCH(req: NextRequest) {
     const cleanedUpdates: any = { ...updateFields };
     delete cleanedUpdates.id;
     delete cleanedUpdates.contactId;
+    delete cleanedUpdates.contactrole;
     delete cleanedUpdates.createdAt;
+    if (normalizedPatchRole) {
+      cleanedUpdates.contactRole = normalizedPatchRole;
+      cleanedUpdates.isPrimary = normalizedPatchRole === 'primary';
+      cleanedUpdates.isAccountsPayable = normalizedPatchRole === 'accounts_payable';
+    }
     cleanedUpdates.updatedAt = FieldValue.serverTimestamp();
     cleanedUpdates.syncedWithNetSuite = true;
 

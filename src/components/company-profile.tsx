@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { cn } from '@/lib/utils'
+import { getContactRoleOption } from '@/lib/contact-roles'
 import { CopyButton } from '@/components/ui/copy-button'
 import { DialerInsightsDialog, DialerInsightsData } from '@/components/dialer-insights-dialog'
 import { SpecialCustomerBanner } from '@/components/special-customer-banner'
@@ -3701,9 +3702,21 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                       </div>
 
                       <div className="flex items-center gap-2 flex-wrap">
-                        {contact.isPrimary && (
-                          <Badge variant="outline" className="text-[10px] bg-amber-50 text-amber-700 border-amber-200 py-0 h-4 font-bold">Primary</Badge>
-                        )}
+                        {(() => {
+                          const roleOpt = getContactRoleOption(contact);
+                          return (
+                            <>
+                              {roleOpt && (
+                                <Badge variant="outline" className={cn("text-[10px] py-0 h-4 font-bold", roleOpt.badgeClassName)}>
+                                  {roleOpt.badgeLabel}
+                                </Badge>
+                              )}
+                              {contact.isAccountsPayable && roleOpt?.value !== 'accounts_payable' && (
+                                <Badge variant="outline" className="text-[10px] bg-purple-50 text-purple-700 border-purple-200 py-0 h-4 font-bold">Accounts Payable</Badge>
+                              )}
+                            </>
+                          );
+                        })()}
                         {contact.shipmateStatus === 'Activated' ? (
                           <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-300 py-0 h-4 font-semibold">ShipMate Activated</Badge>
                         ) : contact.shipmateStatus === 'Password Sent' ? (
