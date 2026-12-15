@@ -616,7 +616,8 @@ export function CancelCustomerDialog({
           deactivateMailPlusCustomerForLead(
             lead.id,
             resolvedNsId || undefined,
-            staffName
+            staffName,
+            { deactivateStaff: true }
           ).catch(err => {
             console.error("Failed to deactivate customer in MailPlus during direct cancellation:", err);
           });

@@ -2553,7 +2553,8 @@ export default function CSRequestsDashboard() {
           await deactivateMailPlusCustomerForLead(
             selectedRequest.leadId,
             resolvedNsId || undefined,
-            userDisplayName
+            userDisplayName,
+            { deactivateStaff: true }
           );
 
           // Deactivate LocalMile access if applicable

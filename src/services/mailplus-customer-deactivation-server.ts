@@ -49,6 +49,7 @@ export interface MailPlusCustomerStatusOptions {
   leadId?: string;
   nsId?: string;
   triggeredBy?: string;
+  deactivateStaff?: boolean;
 }
 
 export interface MailPlusCustomerStatusResult {
@@ -56,6 +57,12 @@ export interface MailPlusCustomerStatusResult {
   nsId?: string;
   status?: number;
   message: string;
+  staffDeactivation?: {
+    checkedCount: number;
+    deactivatedEmails: string[];
+    skippedEmails: string[];
+    failedEmails: string[];
+  };
 }
 
 export type DeactivateMailPlusCustomerOptions = MailPlusCustomerStatusOptions;
@@ -69,6 +76,12 @@ const MAILPLUS_ACTIVATE_CUSTOMER_URL =
 
 const MAILPLUS_CHANGE_COMPANY_NAME_URL =
   'https://app.mailplus.com.au/api/v1/general/customers/change_company_name';
+
+const MAILPLUS_STAFF_EXISTS_URL =
+  'https://app.mailplus.com.au/api/v1/general/staffs/exists';
+
+const MAILPLUS_STAFF_INACTIVE_URL =
+  'https://app.mailplus.com.au/api/v1/general/staffs/inactive';
 
 export interface ChangeMailPlusCustomerCompanyNameOptions {
   leadId?: string;
@@ -145,12 +158,180 @@ function cleanRecentStatusUpdates() {
   }
 }
 
+async function collectCompanyContactEmails(leadId: string): Promise<string[]> {
+  const cleanLeadId = String(leadId || '').trim();
+  if (!cleanLeadId) return [];
+
+  const emails = new Set<string>();
+  const addEmail = (val: unknown) => {
+    if (typeof val !== 'string') return;
+    const cleaned = val.trim().toLowerCase();
+    if (cleaned && cleaned.includes('@')) {
+      emails.add(cleaned);
+    }
+  };
+
+  const [compSnap, leadSnap, compContactsSnap, leadContactsSnap] = await Promise.all([
+    adminDb.collection('companies').doc(cleanLeadId).get().catch(() => null),
+    adminDb.collection('leads').doc(cleanLeadId).get().catch(() => null),
+    adminDb.collection('companies').doc(cleanLeadId).collection('contacts').get().catch(() => null),
+    adminDb.collection('leads').doc(cleanLeadId).collection('contacts').get().catch(() => null),
+  ]);
+
+  if (compContactsSnap && !compContactsSnap.empty) {
+    compContactsSnap.docs.forEach((d) => addEmail(d.data()?.email));
+  }
+  if (leadContactsSnap && !leadContactsSnap.empty) {
+    leadContactsSnap.docs.forEach((d) => addEmail(d.data()?.email));
+  }
+
+  for (const docSnap of [compSnap, leadSnap]) {
+    if (!docSnap || !docSnap.exists) continue;
+    const data = docSnap.data() || {};
+    if (Array.isArray(data.contacts)) {
+      data.contacts.forEach((c: any) => addEmail(c?.email));
+    }
+  }
+
+  return Array.from(emails);
+}
+
+function parseStaffExistsResponse(status: number, bodyText: string): boolean {
+  if (status === 404) return false;
+  const trimmed = bodyText.trim();
+  if (!trimmed) return true;
+  try {
+    const parsed = JSON.parse(trimmed);
+    if (typeof parsed === 'boolean') return parsed;
+    if (parsed && typeof parsed === 'object') {
+      if (typeof parsed.exists === 'boolean') return parsed.exists;
+      if (typeof parsed.exist === 'boolean') return parsed.exist;
+      if (typeof parsed.found === 'boolean') return parsed.found;
+      if (typeof parsed.data === 'boolean') return parsed.data;
+      if (parsed.data && typeof parsed.data.exists === 'boolean') return parsed.data.exists;
+      if (parsed.data && typeof parsed.data.exist === 'boolean') return parsed.data.exist;
+      return true;
+    }
+  } catch {
+    // Non-JSON response
+  }
+  return trimmed.toLowerCase() === 'true';
+}
+
+/**
+ * For each contact email at the company level, checks if a MailPlus staff record exists:
+ *   GET https://app.mailplus.com.au/api/v1/general/staffs/exists?email=<contact_email>
+ * If it exists, marks the staff record inactive:
+ *   PUT https://app.mailplus.com.au/api/v1/general/staffs/inactive?email=<contact_email>
+ */
+export async function deactivateMailPlusStaffForCompanyOnServer(
+  leadId: string
+): Promise<{
+  checkedCount: number;
+  deactivatedEmails: string[];
+  skippedEmails: string[];
+  failedEmails: string[];
+}> {
+  const deactivatedEmails: string[] = [];
+  const skippedEmails: string[] = [];
+  const failedEmails: string[] = [];
+
+  const apiKey = getGeneralApiKey();
+  if (!apiKey) {
+    console.error('[MailPlus Staff Deactivation] Missing GENERAL_API_KEY environment variable.');
+    return { checkedCount: 0, deactivatedEmails, skippedEmails, failedEmails };
+  }
+
+  const emails = await collectCompanyContactEmails(leadId);
+  if (emails.length === 0) {
+    return { checkedCount: 0, deactivatedEmails, skippedEmails, failedEmails };
+  }
+
+  cleanRecentStatusUpdates();
+
+  for (const email of emails) {
+    const dedupeKey = `staff_inactive:${email}`;
+    const lastSent = recentStatusUpdates.get(dedupeKey);
+    if (lastSent && Date.now() - lastSent < 15000) {
+      skippedEmails.push(email);
+      continue;
+    }
+
+    try {
+      const existsUrl = `${MAILPLUS_STAFF_EXISTS_URL}?email=${encodeURIComponent(email)}`;
+      const existsRes = await fetch(existsUrl, {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+          'GENERAL-API-KEY': apiKey,
+        },
+      });
+
+      const existsBody = await existsRes.text().catch(() => '');
+      if (!existsRes.ok && existsRes.status !== 404) {
+        console.warn(
+          `[MailPlus Staff Exists] Failed for ${email} (HTTP ${existsRes.status}): ${existsBody}`
+        );
+        failedEmails.push(email);
+        continue;
+      }
+
+      const exists = parseStaffExistsResponse(existsRes.status, existsBody);
+      if (!exists) {
+        skippedEmails.push(email);
+        continue;
+      }
+
+      recentStatusUpdates.set(dedupeKey, Date.now());
+      const inactiveUrl = `${MAILPLUS_STAFF_INACTIVE_URL}?email=${encodeURIComponent(email)}`;
+      const inactiveRes = await fetch(inactiveUrl, {
+        method: 'PUT',
+        headers: {
+          Accept: 'application/json',
+          'GENERAL-API-KEY': apiKey,
+        },
+        body: '',
+      });
+
+      if (!inactiveRes.ok) {
+        const inactiveBody = await inactiveRes.text().catch(() => '');
+        console.warn(
+          `[MailPlus Staff Inactive] Failed for ${email} (HTTP ${inactiveRes.status}): ${inactiveBody}`
+        );
+        failedEmails.push(email);
+        continue;
+      }
+
+      console.log(`[MailPlus Staff Inactive] Marked staff inactive for ${email} (leadId: ${leadId}).`);
+      deactivatedEmails.push(email);
+    } catch (err: any) {
+      console.warn(`[MailPlus Staff Deactivation] Error processing ${email}:`, err?.message || err);
+      failedEmails.push(email);
+    }
+  }
+
+  return {
+    checkedCount: emails.length,
+    deactivatedEmails,
+    skippedEmails,
+    failedEmails,
+  };
+}
+
 async function updateMailPlusCustomerStatusOnServer(
   mode: 'deactivate' | 'activate',
   options: MailPlusCustomerStatusOptions
 ): Promise<MailPlusCustomerStatusResult> {
-  const { leadId, nsId: explicitNsId, triggeredBy } = options;
+  const { leadId, nsId: explicitNsId, triggeredBy, deactivateStaff } = options;
   const actionLabel = mode === 'deactivate' ? 'Deactivation' : 'Activation';
+
+  let staffDeactivation: MailPlusCustomerStatusResult['staffDeactivation'];
+  if (mode === 'deactivate' && deactivateStaff && leadId) {
+    staffDeactivation = await deactivateMailPlusStaffForCompanyOnServer(leadId).catch((err) => {
+      console.warn(`[MailPlus Staff Deactivation] Non-fatal error for leadId="${leadId}":`, err);
+      return undefined;
+    });
+  }
 
   try {
     const { compExists, leadExists, resolvedNsId } = await resolveMailPlusCustomerNsId(
@@ -165,6 +346,7 @@ async function updateMailPlusCustomerStatusOnServer(
       return {
         success: false,
         message: 'No NetSuite ID (ns_id) found for customer.',
+        ...(staffDeactivation ? { staffDeactivation } : {}),
       };
     }
 
@@ -271,6 +453,7 @@ async function updateMailPlusCustomerStatusOnServer(
         mode === 'deactivate'
           ? 'Customer deactivated in RTA (ShipMate) successfully.'
           : 'Customer reactivated in RTA (ShipMate) successfully.',
+      ...(staffDeactivation ? { staffDeactivation } : {}),
     };
   } catch (error: any) {
     console.error(`[MailPlus Customer ${actionLabel}] Fatal error:`, error);

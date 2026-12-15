@@ -2522,7 +2522,9 @@ async function updateLeadStatus(
                 leadData?.customerEntityId ||
                 (/^\d+$/.test(String(leadId).trim()) ? String(leadId).trim() : '')
             ).trim();
-            deactivateMailPlusCustomerForLead(leadId, resolvedNsId || undefined, options?.author).catch(err => {
+            deactivateMailPlusCustomerForLead(leadId, resolvedNsId || undefined, options?.author, {
+                deactivateStaff: true,
+            }).catch(err => {
                 console.error("Failed to deactivate MailPlus customer/lead on status Lost:", err);
             });
             try {

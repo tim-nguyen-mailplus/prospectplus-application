@@ -159,6 +159,7 @@ export async function processLpoCancellationCascade(options: LpoCancellationCasc
               leadId: childId,
               nsId: String(childNsId),
               triggeredBy: cancelledBy,
+              deactivateStaff: true,
             }).catch((err) => console.warn(`[processLpoCancellationCascade] Child ${childId} MailPlus deactivation warning:`, err));
           }
 
@@ -227,6 +228,7 @@ export async function processLpoCancellationCascade(options: LpoCancellationCasc
         leadId,
         nsId: targetNsId,
         triggeredBy: cancelledBy,
+        deactivateStaff: true,
       });
     } catch (mpErr) {
       console.warn('[processLpoCancellationCascade] MailPlus customer deactivation warning:', mpErr);

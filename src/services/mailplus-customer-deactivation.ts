@@ -6,13 +6,19 @@ async function callMailPlusCustomerEndpoint(
   mode: 'deactivate' | 'activate',
   leadId?: string,
   nsId?: string,
-  triggeredBy?: string
+  triggeredBy?: string,
+  options?: { deactivateStaff?: boolean }
 ): Promise<{ success: boolean; nsId?: string; message?: string }> {
   try {
     if (typeof window === 'undefined') {
       const serverModule = await import('@/services/mailplus-customer-deactivation-server');
       return mode === 'deactivate'
-        ? await serverModule.deactivateMailPlusCustomerOnServer({ leadId, nsId, triggeredBy })
+        ? await serverModule.deactivateMailPlusCustomerOnServer({
+            leadId,
+            nsId,
+            triggeredBy,
+            deactivateStaff: options?.deactivateStaff,
+          })
         : await serverModule.activateMailPlusCustomerOnServer({ leadId, nsId, triggeredBy });
     }
 
@@ -24,7 +30,12 @@ async function callMailPlusCustomerEndpoint(
     const response = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ leadId, nsId, triggeredBy }),
+      body: JSON.stringify({
+        leadId,
+        nsId,
+        triggeredBy,
+        ...(mode === 'deactivate' && options?.deactivateStaff ? { deactivateStaff: true } : {}),
+      }),
     });
 
     const data = await response.json().catch(() => ({}));
@@ -45,9 +56,10 @@ async function callMailPlusCustomerEndpoint(
 export async function deactivateMailPlusCustomerForLead(
   leadId?: string,
   nsId?: string,
-  triggeredBy?: string
+  triggeredBy?: string,
+  options?: { deactivateStaff?: boolean }
 ): Promise<{ success: boolean; nsId?: string; message?: string }> {
-  return callMailPlusCustomerEndpoint('deactivate', leadId, nsId, triggeredBy);
+  return callMailPlusCustomerEndpoint('deactivate', leadId, nsId, triggeredBy, options);
 }
 
 export async function activateMailPlusCustomerForLead(

@@ -1057,7 +1057,7 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
         const isFutureCancel = trueCancellationDate > todayYmd;
         if (!isFutureCancel && reqDoc.leadId) {
           await Promise.allSettled([
-            deactivateMailPlusCustomerForLead(reqDoc.leadId, userDisplayName),
+            deactivateMailPlusCustomerForLead(reqDoc.leadId, undefined, userDisplayName, { deactivateStaff: true }),
             deactivateLocalMileAccessForLead(reqDoc.leadId, []),
           ]);
         }

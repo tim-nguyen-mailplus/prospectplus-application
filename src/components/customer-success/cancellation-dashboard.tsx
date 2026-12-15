@@ -1005,7 +1005,8 @@ export default function CancellationDashboard() {
         deactivateMailPlusCustomerForLead(
           selectedRequest.leadId,
           resolvedNsId || undefined,
-          userDisplayName
+          userDisplayName,
+          { deactivateStaff: true }
         ).catch(err => {
           console.error("MailPlus customer deactivation api fail", err);
         });

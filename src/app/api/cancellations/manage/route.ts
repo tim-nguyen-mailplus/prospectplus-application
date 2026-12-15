@@ -230,6 +230,7 @@ export async function POST(req: NextRequest) {
         leadId,
         nsId: resolvedNsId || undefined,
         triggeredBy: actor,
+        deactivateStaff: true,
       });
       if (!mailplusRes.success) {
         warnings.push(`MailPlus deactivation: ${mailplusRes.message}`);

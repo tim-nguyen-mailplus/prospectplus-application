@@ -99,6 +99,7 @@ export async function POST(request: NextRequest) {
         leadId,
         nsId: netSuiteId || undefined,
         triggeredBy: authorName,
+        deactivateStaff: true,
       }).catch(err => console.warn('[LPO Mark Lost] MailPlus deactivation warning:', err));
     }
 

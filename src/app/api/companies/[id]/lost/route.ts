@@ -259,6 +259,7 @@ export async function PATCH(
           leadId: companyId,
           nsId: resolvedNsId || undefined,
           triggeredBy: cancelledBy,
+          deactivateStaff: true,
         });
       } catch (mpErr) {
         console.error('[Companies Lost Route] Error deactivating customer in MailPlus:', mpErr);

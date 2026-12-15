@@ -242,6 +242,7 @@ export async function PATCH(
         leadId,
         nsId: resolvedNsId || undefined,
         triggeredBy: 'NetSuite API',
+        deactivateStaff: true,
       }).catch((err) => console.warn('[PATCH /api/leads/[id]] MailPlus deactivation warning:', err));
     }
 

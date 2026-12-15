@@ -7,7 +7,7 @@ import {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
-    const { leadId, nsId, triggeredBy, callerUid: bodyUid, callerRole: bodyRole } = body || {};
+    const { leadId, nsId, triggeredBy, deactivateStaff, callerUid: bodyUid, callerRole: bodyRole } = body || {};
 
     const callerUid = req.headers.get('x-user-uid') || bodyUid;
     const callerRole = req.headers.get('x-user-role') || bodyRole;
@@ -30,6 +30,7 @@ export async function POST(req: NextRequest) {
       leadId: leadId ? String(leadId) : undefined,
       nsId: nsId ? String(nsId) : undefined,
       triggeredBy: triggeredBy ? String(triggeredBy) : 'Client Request',
+      deactivateStaff: Boolean(deactivateStaff),
     });
 
     return NextResponse.json(result, { status: result.success ? 200 : 502 });

@@ -189,6 +189,7 @@ export async function processScheduledCancellations(): Promise<{
               leadId: docSnap.id,
               nsId: resolvedNsId || undefined,
               triggeredBy: 'System (Scheduled Cancellation)',
+              deactivateStaff: true,
             });
 
             await processLpoCancellationCascade({
