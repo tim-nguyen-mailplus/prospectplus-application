@@ -74,19 +74,21 @@ export default function TicketReportingPage() {
   const { canView } = usePermissions();
   const [tickets, setTickets] = useState<any[]>([]);
   const [loadingTickets, setLoadingTickets] = useState(true);
-  type FlagTableSortKey =
+  type TicketTableSortKey =
+    | "createdAt"
     | "ticketNumber"
     | "trackingIdentifier"
     | "createdBy"
+    | "source"
     | "receiverName"
     | "newReceiverName"
     | "newReceiverAddress"
     | "status"
     | "sla";
-  const [flagTableSort, setFlagTableSort] = useState<{
-    key: FlagTableSortKey;
+  const [tableSort, setTableSort] = useState<{
+    key: TicketTableSortKey;
     dir: "asc" | "desc";
-  }>({ key: "ticketNumber", dir: "asc" });
+  }>({ key: "createdAt", dir: "desc" });
   const defaultCreatedDateRange = useMemo<DateRange>(() => {
     const now = new Date();
     return {
@@ -109,6 +111,20 @@ export default function TicketReportingPage() {
     selectedSlaFilter: string;
     selectedRaisedBy: string;
     selectedServiceType: string;
+    selectedCreatedBy: string;
+    selectedStatus: string;
+    selectedPriority: string;
+    selectedCustomerTier: string;
+    selectedAssignee: string;
+    selectedCompany: string;
+    selectedFranchisee: string;
+    selectedState: string;
+    selectedEnquiryType: string;
+    incorrectAddressOnly: boolean;
+    overdueFollowUpOnly: boolean;
+    masterCaseOnly: boolean;
+    damagedOnly: boolean;
+    lostInTransitOnly: boolean;
     createdDateRange: DateRange | undefined;
   }>({
     searchQuery: "",
@@ -116,6 +132,20 @@ export default function TicketReportingPage() {
     selectedSlaFilter: "all",
     selectedRaisedBy: "all",
     selectedServiceType: "all",
+    selectedCreatedBy: "all",
+    selectedStatus: "all",
+    selectedPriority: "all",
+    selectedCustomerTier: "all",
+    selectedAssignee: "all",
+    selectedCompany: "all",
+    selectedFranchisee: "all",
+    selectedState: "all",
+    selectedEnquiryType: "all",
+    incorrectAddressOnly: false,
+    overdueFollowUpOnly: false,
+    masterCaseOnly: false,
+    damagedOnly: false,
+    lostInTransitOnly: false,
     createdDateRange: defaultCreatedDateRange,
   });
 
@@ -194,19 +224,22 @@ export default function TicketReportingPage() {
   };
 
   const getTicketCreatorLabel = (ticket: any): string => {
+    const explicitName = String(ticket.createdByName || "").trim();
+    if (explicitName && explicitName !== "Website" && explicitName !== "CRM Staff") {
+      return explicitName;
+    }
+    if (ticket.createdBy === "website") {
+      return "Website";
+    }
     if (
-      ticket.createdViaWebsiteApi === true ||
-      ticket.source === "Website" ||
-      ticket.source === "Portal (StarTrack)"
+      ticket.createdViaWebsiteApi === true &&
+      (!ticket.assignedUser || ticket.assignedUser === "unassigned")
     ) {
       return "Website";
     }
-    const explicit = String(ticket.createdByName || ticket.createdBy || "").trim();
-    if (explicit) return explicit;
-    if (ticket.source && ticket.source !== "CRM") {
-      return `CRM (${ticket.source})`;
-    }
-    return "CRM Staff";
+    if (explicitName) return explicitName;
+    const src = String(ticket.source || "CRM").trim();
+    return src === "CRM" ? "CRM Staff" : `CRM (${src})`;
   };
 
   const getTicketSlaLabel = (ticket: any): string => {
@@ -254,12 +287,89 @@ export default function TicketReportingPage() {
       if (appliedFilters.selectedServiceType !== "all") {
         if (getTicketServiceType(t) !== appliedFilters.selectedServiceType) return false;
       }
+      if (appliedFilters.selectedCreatedBy !== "all") {
+        if (getTicketCreatorLabel(t) !== appliedFilters.selectedCreatedBy) return false;
+      }
+      if (appliedFilters.selectedStatus !== "all") {
+        if ((t.status || "Open") !== appliedFilters.selectedStatus) return false;
+      }
+      if (appliedFilters.selectedPriority !== "all") {
+        const pRaw = String(t.priority || "Standard").toLowerCase();
+        const pKey = pRaw === "urgent" ? "Urgent" : pRaw === "high" ? "High" : "Standard";
+        if (pKey !== appliedFilters.selectedPriority) return false;
+      }
+      if (appliedFilters.selectedCustomerTier !== "all") {
+        const tierRaw = t.customerTier || "Standard";
+        const tierKey = tierRaw === "VIP" || tierRaw === "National Account" ? tierRaw : "Standard";
+        if (tierKey !== appliedFilters.selectedCustomerTier) return false;
+      }
+      if (appliedFilters.selectedAssignee !== "all") {
+        const assignee = (t.assignedUserName || t.assignedUser || "").trim() || "Unassigned";
+        if (assignee !== appliedFilters.selectedAssignee) return false;
+      }
+      if (appliedFilters.selectedCompany !== "all") {
+        const company = (t.customerCompany || t.companyName || t.customerName || "").trim();
+        if (company !== appliedFilters.selectedCompany) return false;
+      }
+      if (appliedFilters.selectedFranchisee !== "all") {
+        const fran = (t.franchisee || "").trim();
+        if (fran !== appliedFilters.selectedFranchisee) return false;
+      }
+      if (appliedFilters.selectedState !== "all") {
+        const addr = String(t.receiverAddress || "");
+        const stateMatch = addr.match(/\b(NSW|VIC|QLD|WA|SA|TAS|ACT|NT)\b/i);
+        const st = stateMatch ? stateMatch[1].toUpperCase() : "";
+        if (st !== appliedFilters.selectedState) return false;
+      }
+      if (appliedFilters.selectedEnquiryType !== "all") {
+        const types = Array.isArray(t.enquiryType)
+          ? t.enquiryType.map((eq: string) => eq || "Other")
+          : [t.enquiryType || "Other"];
+        if (!types.includes(appliedFilters.selectedEnquiryType)) return false;
+      }
+      if (appliedFilters.incorrectAddressOnly && t.hasNewReceiverDetails !== true) {
+        return false;
+      }
+      if (appliedFilters.masterCaseOnly && t.isMasterCase !== true) {
+        return false;
+      }
+      if (appliedFilters.overdueFollowUpOnly) {
+        const status = t.status || "Open";
+        const isClosedVal =
+          status === "Closed" ||
+          status === "Resolved" ||
+          status === "Lost in Transit" ||
+          status === "Damaged";
+        if (isClosedVal || !t.followUpDate) return false;
+        const followUp = new Date(t.followUpDate);
+        if (Number.isNaN(followUp.getTime()) || followUp.getTime() >= startOfDay(new Date()).getTime()) {
+          return false;
+        }
+      }
+      if (appliedFilters.damagedOnly) {
+        const status = t.status || "Open";
+        const isEnquiryDamaged = Array.isArray(t.enquiryType)
+          ? t.enquiryType.includes("Damaged Item")
+          : t.enquiryType === "Damaged Item";
+        if (!(status === "Damaged" || isEnquiryDamaged || t.issueCategory?.includes("Damaged Item"))) {
+          return false;
+        }
+      }
+      if (appliedFilters.lostInTransitOnly) {
+        const status = t.status || "Open";
+        const isEnquiryLost = Array.isArray(t.enquiryType)
+          ? t.enquiryType.includes("Lost Item")
+          : t.enquiryType === "Lost Item";
+        if (!(status === "Lost in Transit" || isEnquiryLost || t.issueCategory?.includes("Lost Item"))) {
+          return false;
+        }
+      }
       if (appliedFilters.searchQuery.trim()) {
         const q = appliedFilters.searchQuery.toLowerCase();
         const matchesTicketNo = String(t.ticketNumber || "").toLowerCase().includes(q);
         const matchesBarcode = String(t.trackingIdentifier || "").toLowerCase().includes(q);
         const matchesReceiver = String(t.receiverName || "").toLowerCase().includes(q) || String(t.newReceiverName || "").toLowerCase().includes(q);
-        const matchesCompany = String(t.companyName || t.customerName || "").toLowerCase().includes(q);
+        const matchesCompany = String(t.customerCompany || t.companyName || t.customerName || "").toLowerCase().includes(q);
         if (!matchesTicketNo && !matchesBarcode && !matchesReceiver && !matchesCompany) return false;
       }
       return true;
@@ -282,6 +392,7 @@ export default function TicketReportingPage() {
 
     const statusCounts: Record<string, number> = {};
     const sourceCounts: Record<string, number> = {};
+    const createdByCounts: Record<string, number> = {};
     const enquiryCounts: Record<string, number> = {};
     const raisedByCounts: Record<string, number> = {
       Receiver: 0,
@@ -370,6 +481,10 @@ export default function TicketReportingPage() {
       // Source counts
       const source = t.source || "CRM";
       sourceCounts[source] = (sourceCounts[source] || 0) + 1;
+
+      // Created By counts
+      const creatorLabel = getTicketCreatorLabel(t);
+      createdByCounts[creatorLabel] = (createdByCounts[creatorLabel] || 0) + 1;
 
       // Raised By (Sender vs Receiver) counts
       const raisedBy = t.raisedBy || "Receiver";
@@ -460,6 +575,7 @@ export default function TicketReportingPage() {
       pausedSla,
       statusCounts,
       sourceCounts,
+      createdByCounts,
       enquiryCounts,
       raisedByCounts,
       priorityCounts,
@@ -557,16 +673,25 @@ export default function TicketReportingPage() {
     return Object.entries(stats.stateCounts).sort((a, b) => b[1] - a[1]);
   }, [stats.stateCounts]);
 
-  const sortedFlaggedTickets = useMemo(() => {
-    const flagged = filteredTickets.filter((t) => t.hasNewReceiverDetails === true);
-    const getSortValue = (t: any, key: FlagTableSortKey): string => {
+  const createdByEntries = useMemo(() => {
+    return Object.entries(stats.createdByCounts).sort((a, b) => b[1] - a[1]);
+  }, [stats.createdByCounts]);
+
+  const sortedFilteredTickets = useMemo(() => {
+    const getSortValue = (t: any, key: TicketTableSortKey): string | number => {
       switch (key) {
+        case "createdAt": {
+          const dt = getTicketCreatedAt(t);
+          return dt ? dt.getTime() : 0;
+        }
         case "ticketNumber":
           return String(t.ticketNumber || t.id || "");
         case "trackingIdentifier":
           return String(t.trackingIdentifier || "");
         case "createdBy":
           return getTicketCreatorLabel(t);
+        case "source":
+          return String(t.source || "CRM");
         case "receiverName":
           return String(t.receiverName || "");
         case "newReceiverName":
@@ -579,21 +704,73 @@ export default function TicketReportingPage() {
           return getTicketSlaLabel(t);
       }
     };
-    return [...flagged].sort((a, b) => {
-      const valA = getSortValue(a, flagTableSort.key);
-      const valB = getSortValue(b, flagTableSort.key);
-      const cmp = valA.localeCompare(valB, undefined, { numeric: true, sensitivity: "base" });
-      return flagTableSort.dir === "asc" ? cmp : -cmp;
+    return [...filteredTickets].sort((a, b) => {
+      const valA = getSortValue(a, tableSort.key);
+      const valB = getSortValue(b, tableSort.key);
+      let cmp = 0;
+      if (typeof valA === "number" && typeof valB === "number") {
+        cmp = valA - valB;
+      } else {
+        cmp = String(valA).localeCompare(String(valB), undefined, { numeric: true, sensitivity: "base" });
+      }
+      return tableSort.dir === "asc" ? cmp : -cmp;
     });
-  }, [filteredTickets, flagTableSort]);
+  }, [filteredTickets, tableSort]);
 
-  const handleFlagTableSort = (key: FlagTableSortKey) => {
-    setFlagTableSort((prev) =>
+  const handleTableSort = (key: TicketTableSortKey) => {
+    setTableSort((prev) =>
       prev.key === key
         ? { key, dir: prev.dir === "asc" ? "desc" : "asc" }
-        : { key, dir: "asc" }
+        : { key, dir: key === "createdAt" ? "desc" : "asc" }
     );
   };
+
+  const activeDrillDownChips = useMemo(() => {
+    const chips: Array<{ label: string; clear: () => void }> = [];
+    if (appliedFilters.selectedCreatedBy !== "all") {
+      chips.push({ label: `Created By: ${appliedFilters.selectedCreatedBy}`, clear: () => applyFilters((p) => ({ ...p, selectedCreatedBy: "all" })) });
+    }
+    if (appliedFilters.selectedStatus !== "all") {
+      chips.push({ label: `Status: ${appliedFilters.selectedStatus}`, clear: () => applyFilters((p) => ({ ...p, selectedStatus: "all" })) });
+    }
+    if (appliedFilters.selectedPriority !== "all") {
+      chips.push({ label: `Priority: ${appliedFilters.selectedPriority}`, clear: () => applyFilters((p) => ({ ...p, selectedPriority: "all" })) });
+    }
+    if (appliedFilters.selectedCustomerTier !== "all") {
+      chips.push({ label: `Tier: ${appliedFilters.selectedCustomerTier}`, clear: () => applyFilters((p) => ({ ...p, selectedCustomerTier: "all" })) });
+    }
+    if (appliedFilters.selectedAssignee !== "all") {
+      chips.push({ label: `Assignee: ${appliedFilters.selectedAssignee}`, clear: () => applyFilters((p) => ({ ...p, selectedAssignee: "all" })) });
+    }
+    if (appliedFilters.selectedCompany !== "all") {
+      chips.push({ label: `Account: ${appliedFilters.selectedCompany}`, clear: () => applyFilters((p) => ({ ...p, selectedCompany: "all" })) });
+    }
+    if (appliedFilters.selectedFranchisee !== "all") {
+      chips.push({ label: `Franchisee: ${appliedFilters.selectedFranchisee}`, clear: () => applyFilters((p) => ({ ...p, selectedFranchisee: "all" })) });
+    }
+    if (appliedFilters.selectedState !== "all") {
+      chips.push({ label: `State: ${appliedFilters.selectedState}`, clear: () => applyFilters((p) => ({ ...p, selectedState: "all" })) });
+    }
+    if (appliedFilters.selectedEnquiryType !== "all") {
+      chips.push({ label: `Enquiry: ${appliedFilters.selectedEnquiryType}`, clear: () => applyFilters((p) => ({ ...p, selectedEnquiryType: "all" })) });
+    }
+    if (appliedFilters.incorrectAddressOnly) {
+      chips.push({ label: "Incorrect Address Only", clear: () => applyFilters((p) => ({ ...p, incorrectAddressOnly: false })) });
+    }
+    if (appliedFilters.overdueFollowUpOnly) {
+      chips.push({ label: "Overdue Follow-ups", clear: () => applyFilters((p) => ({ ...p, overdueFollowUpOnly: false })) });
+    }
+    if (appliedFilters.masterCaseOnly) {
+      chips.push({ label: "Master Cases Only", clear: () => applyFilters((p) => ({ ...p, masterCaseOnly: false })) });
+    }
+    if (appliedFilters.damagedOnly) {
+      chips.push({ label: "Damaged Packages", clear: () => applyFilters((p) => ({ ...p, damagedOnly: false })) });
+    }
+    if (appliedFilters.lostInTransitOnly) {
+      chips.push({ label: "Lost In Transit", clear: () => applyFilters((p) => ({ ...p, lostInTransitOnly: false })) });
+    }
+    return chips;
+  }, [appliedFilters, applyFilters]);
 
   const handleExportCsv = () => {
     if (filteredTickets.length === 0) return;
@@ -927,7 +1104,12 @@ export default function TicketReportingPage() {
           </CardContent>
         </Card>
 
-        <Card className="border border-slate-200/80 shadow-sm rounded-2xl bg-white col-span-2 lg:col-span-1">
+        <Card
+          onClick={() => applyFilters((prev) => ({ ...prev, incorrectAddressOnly: !prev.incorrectAddressOnly }))}
+          className={`border shadow-sm rounded-2xl bg-white hover:shadow-md hover:border-amber-400/60 transition-all duration-150 cursor-pointer col-span-2 lg:col-span-1 ${
+            appliedFilters.incorrectAddressOnly ? "border-amber-500 ring-2 ring-amber-500/20" : "border-slate-200/80"
+          }`}
+        >
           <CardContent className="p-5 flex flex-col justify-between h-full min-h-[112px]">
             <div className="flex justify-between items-start">
               <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Incorrect Address</span>
@@ -943,7 +1125,8 @@ export default function TicketReportingPage() {
         </Card>
       </div>
 
-      {/* TICKET CREATOR BREAKDOWN (SENDER VS RECEIVER) */}
+      {/* TICKET CREATOR & CREATED BY BREAKDOWN */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       <Card className="border border-slate-200/80 shadow-sm rounded-2xl bg-white overflow-hidden">
         <CardHeader className="border-b border-slate-100 bg-slate-50/50 py-3.5 px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
@@ -1040,6 +1223,70 @@ export default function TicketReportingPage() {
         </CardContent>
       </Card>
 
+      {/* CREATED BY (STAFF / SYSTEM) BREAKDOWN */}
+      <Card className="border border-slate-200/80 shadow-sm rounded-2xl bg-white overflow-hidden">
+        <CardHeader className="border-b border-slate-100 bg-slate-50/50 py-3.5 px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <CardTitle className="text-sm font-bold text-slate-800 flex items-center gap-2">
+              <Users className="h-4 w-4 text-[#095c7b]" />
+              Created By (Staff &amp; Website)
+            </CardTitle>
+            <CardDescription className="text-xs text-slate-500">
+              Click any creator to filter tickets by who logged them.
+            </CardDescription>
+          </div>
+          {appliedFilters.selectedCreatedBy !== "all" && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => applyFilters((prev) => ({ ...prev, selectedCreatedBy: "all" }))}
+              className="h-7 text-xs text-slate-600 hover:text-slate-900"
+            >
+              Show All
+            </Button>
+          )}
+        </CardHeader>
+        <CardContent className="p-4 sm:p-5 space-y-2.5 max-h-[220px] overflow-y-auto">
+          {createdByEntries.length === 0 ? (
+            <div className="text-center text-xs text-slate-400 italic py-6">No creator data available.</div>
+          ) : (
+            createdByEntries.map(([creator, count]) => {
+              const pct = stats.total > 0 ? Math.round((count / stats.total) * 100) : 0;
+              const isSelected = appliedFilters.selectedCreatedBy === creator;
+              return (
+                <button
+                  key={creator}
+                  type="button"
+                  onClick={() =>
+                    applyFilters((prev) => ({
+                      ...prev,
+                      selectedCreatedBy: prev.selectedCreatedBy === creator ? "all" : creator,
+                    }))
+                  }
+                  className={`w-full text-left space-y-1 p-1.5 -mx-1.5 rounded-lg transition-colors cursor-pointer ${
+                    isSelected ? "bg-[#095c7b]/10" : "hover:bg-slate-50"
+                  }`}
+                >
+                  <div className="flex justify-between text-xs font-semibold text-slate-700 gap-2">
+                    <span className="truncate">{creator}</span>
+                    <span className="tabular-nums font-bold shrink-0">{count.toLocaleString()} ({pct}%)</span>
+                  </div>
+                  <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        creator === "Website" ? "bg-sky-600" : "bg-[#095c7b]"
+                      }`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </button>
+              );
+            })
+          )}
+        </CardContent>
+      </Card>
+      </div>
+
       {/* DETAILED ANALYSIS BREAKDOWN GRIDS */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
@@ -1116,8 +1363,21 @@ export default function TicketReportingPage() {
                 .sort((a, b) => b[1] - a[1])
                 .map(([statusName, count]) => {
                   const percentage = stats.total > 0 ? Math.round((count / stats.total) * 100) : 0;
+                  const isSelected = appliedFilters.selectedStatus === statusName;
                   return (
-                    <div key={statusName} className="space-y-1.5">
+                    <button
+                      key={statusName}
+                      type="button"
+                      onClick={() =>
+                        applyFilters((prev) => ({
+                          ...prev,
+                          selectedStatus: prev.selectedStatus === statusName ? "all" : statusName,
+                        }))
+                      }
+                      className={`w-full text-left space-y-1.5 p-2 -mx-2 rounded-lg transition-colors cursor-pointer ${
+                        isSelected ? "bg-[#095c7b]/10" : "hover:bg-slate-50"
+                      }`}
+                    >
                       <div className="flex justify-between text-xs font-semibold text-slate-700">
                         <span>{statusName}</span>
                         <span className="tabular-nums font-bold">{count} ({percentage}%)</span>
@@ -1128,7 +1388,7 @@ export default function TicketReportingPage() {
                           style={{ width: `${percentage}%` }}
                         />
                       </div>
-                    </div>
+                    </button>
                   );
                 })
             )}
@@ -1147,45 +1407,91 @@ export default function TicketReportingPage() {
               <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block border-b border-slate-100 pb-1.5">Origin Channel</span>
 
               <div className="grid grid-cols-2 gap-3.5">
-                <div className="bg-slate-50/80 hover:bg-slate-100/80 transition-colors border border-slate-200/70 rounded-xl p-3 flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => applyFilters((prev) => ({ ...prev, selectedSource: prev.selectedSource === "Website" ? "all" : "Website" }))}
+                  className={`text-left transition-colors border rounded-xl p-3 flex items-center gap-2.5 cursor-pointer ${
+                    appliedFilters.selectedSource === "Website"
+                      ? "bg-blue-50/70 border-blue-400 ring-1 ring-blue-400/30"
+                      : "bg-slate-50/80 hover:bg-slate-100/80 border-slate-200/70"
+                  }`}
+                >
                   <div className="p-2 bg-blue-500/10 text-blue-600 rounded-lg shrink-0">
                     <Laptop className="h-4 w-4" />
                   </div>
                   <div>
                     <span className="text-[10px] font-semibold text-slate-500 block uppercase">Website API</span>
-                    <span className="text-base font-black text-slate-800 tabular-nums">{stats.sourceCounts["Website"] || stats.sourceCounts["Portal (StarTrack)"] || 0}</span>
+                    <span className="text-base font-bold text-slate-800 tabular-nums">
+                      {(stats.sourceCounts["Website"] || 0) + (stats.sourceCounts["Portal (StarTrack)"] || 0)}
+                    </span>
+                    <span className="text-[10px] font-semibold text-slate-400 ml-1.5 tabular-nums">
+                      ({stats.total > 0 ? Math.round((((stats.sourceCounts["Website"] || 0) + (stats.sourceCounts["Portal (StarTrack)"] || 0)) / stats.total) * 100) : 0}%)
+                    </span>
                   </div>
-                </div>
+                </button>
 
-                <div className="bg-slate-50/80 hover:bg-slate-100/80 transition-colors border border-slate-200/70 rounded-xl p-3 flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => applyFilters((prev) => ({ ...prev, selectedSource: prev.selectedSource === "CRM" ? "all" : "CRM" }))}
+                  className={`text-left transition-colors border rounded-xl p-3 flex items-center gap-2.5 cursor-pointer ${
+                    appliedFilters.selectedSource === "CRM"
+                      ? "bg-[#095c7b]/10 border-[#095c7b] ring-1 ring-[#095c7b]/30"
+                      : "bg-slate-50/80 hover:bg-slate-100/80 border-slate-200/70"
+                  }`}
+                >
                   <div className="p-2 bg-[#095c7b]/10 text-[#095c7b] rounded-lg shrink-0">
                     <Building2 className="h-4 w-4" />
                   </div>
                   <div>
                     <span className="text-[10px] font-semibold text-slate-500 block uppercase">CRM Direct</span>
-                    <span className="text-base font-black text-slate-800 tabular-nums">{stats.sourceCounts["CRM"] || 0}</span>
+                    <span className="text-base font-bold text-slate-800 tabular-nums">{stats.sourceCounts["CRM"] || 0}</span>
+                    <span className="text-[10px] font-semibold text-slate-400 ml-1.5 tabular-nums">
+                      ({stats.total > 0 ? Math.round(((stats.sourceCounts["CRM"] || 0) / stats.total) * 100) : 0}%)
+                    </span>
                   </div>
-                </div>
+                </button>
 
-                <div className="bg-slate-50/80 hover:bg-slate-100/80 transition-colors border border-slate-200/70 rounded-xl p-3 flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => applyFilters((prev) => ({ ...prev, selectedSource: prev.selectedSource === "Email" ? "all" : "Email" }))}
+                  className={`text-left transition-colors border rounded-xl p-3 flex items-center gap-2.5 cursor-pointer ${
+                    appliedFilters.selectedSource === "Email"
+                      ? "bg-emerald-50/70 border-emerald-400 ring-1 ring-emerald-400/30"
+                      : "bg-slate-50/80 hover:bg-slate-100/80 border-slate-200/70"
+                  }`}
+                >
                   <div className="p-2 bg-emerald-500/10 text-emerald-600 rounded-lg shrink-0">
                     <Mail className="h-4 w-4" />
                   </div>
                   <div>
                     <span className="text-[10px] font-semibold text-slate-500 block uppercase">Email</span>
-                    <span className="text-base font-black text-slate-800 tabular-nums">{stats.sourceCounts["Email"] || 0}</span>
+                    <span className="text-base font-bold text-slate-800 tabular-nums">{stats.sourceCounts["Email"] || 0}</span>
+                    <span className="text-[10px] font-semibold text-slate-400 ml-1.5 tabular-nums">
+                      ({stats.total > 0 ? Math.round(((stats.sourceCounts["Email"] || 0) / stats.total) * 100) : 0}%)
+                    </span>
                   </div>
-                </div>
+                </button>
 
-                <div className="bg-slate-50/80 hover:bg-slate-100/80 transition-colors border border-slate-200/70 rounded-xl p-3 flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => applyFilters((prev) => ({ ...prev, selectedSource: prev.selectedSource === "Phone" ? "all" : "Phone" }))}
+                  className={`text-left transition-colors border rounded-xl p-3 flex items-center gap-2.5 cursor-pointer ${
+                    appliedFilters.selectedSource === "Phone"
+                      ? "bg-amber-50/70 border-amber-400 ring-1 ring-amber-400/30"
+                      : "bg-slate-50/80 hover:bg-slate-100/80 border-slate-200/70"
+                  }`}
+                >
                   <div className="p-2 bg-amber-500/10 text-amber-600 rounded-lg shrink-0">
                     <Phone className="h-4 w-4" />
                   </div>
                   <div>
                     <span className="text-[10px] font-semibold text-slate-500 block uppercase">Phone Call</span>
-                    <span className="text-base font-black text-slate-800 tabular-nums">{stats.sourceCounts["Phone"] || 0}</span>
+                    <span className="text-base font-bold text-slate-800 tabular-nums">{stats.sourceCounts["Phone"] || 0}</span>
+                    <span className="text-[10px] font-semibold text-slate-400 ml-1.5 tabular-nums">
+                      ({stats.total > 0 ? Math.round(((stats.sourceCounts["Phone"] || 0) / stats.total) * 100) : 0}%)
+                    </span>
                   </div>
-                </div>
+                </button>
               </div>
             </div>
 
@@ -1193,18 +1499,34 @@ export default function TicketReportingPage() {
             <div className="space-y-3.5">
               <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block border-b border-slate-100 pb-1.5">Major Package Issues</span>
               <div className="space-y-2">
-                <div className="flex justify-between items-center text-xs p-3 bg-rose-50/70 hover:bg-rose-50 border border-rose-200/70 rounded-xl transition-colors">
+                <button
+                  type="button"
+                  onClick={() => applyFilters((prev) => ({ ...prev, damagedOnly: !prev.damagedOnly, lostInTransitOnly: false }))}
+                  className={`w-full flex justify-between items-center text-xs p-3 border rounded-xl transition-colors cursor-pointer ${
+                    appliedFilters.damagedOnly
+                      ? "bg-rose-100/80 border-rose-400 ring-1 ring-rose-400/30"
+                      : "bg-rose-50/70 hover:bg-rose-50 border-rose-200/70"
+                  }`}
+                >
                   <span className="font-semibold text-rose-800 flex items-center gap-2">
                     <AlertCircle className="h-4 w-4 text-rose-600" /> Damaged Packages
                   </span>
                   <Badge className="bg-rose-600 text-white font-bold tabular-nums">{stats.damaged}</Badge>
-                </div>
-                <div className="flex justify-between items-center text-xs p-3 bg-orange-50/70 hover:bg-orange-50 border border-orange-200/70 rounded-xl transition-colors">
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyFilters((prev) => ({ ...prev, lostInTransitOnly: !prev.lostInTransitOnly, damagedOnly: false }))}
+                  className={`w-full flex justify-between items-center text-xs p-3 border rounded-xl transition-colors cursor-pointer ${
+                    appliedFilters.lostInTransitOnly
+                      ? "bg-orange-100/80 border-orange-400 ring-1 ring-orange-400/30"
+                      : "bg-orange-50/70 hover:bg-orange-50 border-orange-200/70"
+                  }`}
+                >
                   <span className="font-semibold text-orange-800 flex items-center gap-2">
                     <Truck className="h-4 w-4 text-orange-600" /> Lost In Transit
                   </span>
                   <Badge className="bg-orange-500 text-white font-bold tabular-nums">{stats.lostInTransit}</Badge>
-                </div>
+                </button>
               </div>
             </div>
           </CardContent>
@@ -1305,17 +1627,25 @@ export default function TicketReportingPage() {
               </span>
               <div className="grid grid-cols-3 gap-2.5">
                 {[
-                  { key: "Urgent", cls: "bg-rose-50/80 border-rose-200/80 text-rose-700" },
-                  { key: "High", cls: "bg-amber-50/80 border-amber-200/80 text-amber-700" },
-                  { key: "Standard", cls: "bg-slate-50/80 border-slate-200/80 text-slate-700" },
-                ].map((p) => (
-                  <div key={p.key} className={`border rounded-xl p-3 ${p.cls}`}>
-                    <span className="text-[10px] font-bold uppercase block">{p.key}</span>
-                    <span className="text-lg font-bold tabular-nums mt-0.5 block">
-                      {(stats.priorityCounts[p.key] || 0).toLocaleString()}
-                    </span>
-                  </div>
-                ))}
+                  { key: "Urgent", cls: "bg-rose-50/80 border-rose-200/80 text-rose-700", activeCls: "ring-2 ring-rose-500/30 border-rose-500" },
+                  { key: "High", cls: "bg-amber-50/80 border-amber-200/80 text-amber-700", activeCls: "ring-2 ring-amber-500/30 border-amber-500" },
+                  { key: "Standard", cls: "bg-slate-50/80 border-slate-200/80 text-slate-700", activeCls: "ring-2 ring-[#095c7b]/30 border-[#095c7b]" },
+                ].map((p) => {
+                  const isSelected = appliedFilters.selectedPriority === p.key;
+                  return (
+                    <button
+                      key={p.key}
+                      type="button"
+                      onClick={() => applyFilters((prev) => ({ ...prev, selectedPriority: prev.selectedPriority === p.key ? "all" : p.key }))}
+                      className={`text-left border rounded-xl p-3 transition-all cursor-pointer ${p.cls} ${isSelected ? p.activeCls : ""}`}
+                    >
+                      <span className="text-[10px] font-bold uppercase block">{p.key}</span>
+                      <span className="text-lg font-bold tabular-nums mt-0.5 block">
+                        {(stats.priorityCounts[p.key] || 0).toLocaleString()}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -1324,12 +1654,18 @@ export default function TicketReportingPage() {
                 <Crown className="h-3.5 w-3.5 text-amber-500" />
                 Customer Tier
               </span>
-              <div className="space-y-2.5">
+              <div className="space-y-2">
                 {(["VIP", "National Account", "Standard"] as const).map((tier) => {
                   const count = stats.tierCounts[tier] || 0;
                   const pct = stats.total > 0 ? Math.round((count / stats.total) * 100) : 0;
+                  const isSelected = appliedFilters.selectedCustomerTier === tier;
                   return (
-                    <div key={tier} className="space-y-1">
+                    <button
+                      key={tier}
+                      type="button"
+                      onClick={() => applyFilters((prev) => ({ ...prev, selectedCustomerTier: prev.selectedCustomerTier === tier ? "all" : tier }))}
+                      className={`w-full text-left space-y-1 p-1.5 -mx-1.5 rounded-lg transition-colors cursor-pointer ${isSelected ? "bg-[#095c7b]/10" : "hover:bg-slate-50"}`}
+                    >
                       <div className="flex justify-between text-xs font-semibold text-slate-700">
                         <span>{tier}</span>
                         <span className="tabular-nums font-bold">{count} ({pct}%)</span>
@@ -1340,7 +1676,7 @@ export default function TicketReportingPage() {
                           style={{ width: `${pct}%` }}
                         />
                       </div>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -1365,8 +1701,14 @@ export default function TicketReportingPage() {
             ) : (
               topAssignees.map(([name, count]) => {
                 const pct = stats.total > 0 ? Math.round((count / stats.total) * 100) : 0;
+                const isSelected = appliedFilters.selectedAssignee === name;
                 return (
-                  <div key={name} className="space-y-1.5">
+                  <button
+                    key={name}
+                    type="button"
+                    onClick={() => applyFilters((prev) => ({ ...prev, selectedAssignee: prev.selectedAssignee === name ? "all" : name }))}
+                    className={`w-full text-left space-y-1.5 p-1.5 -mx-1.5 rounded-lg transition-colors cursor-pointer ${isSelected ? "bg-[#095c7b]/10" : "hover:bg-slate-50"}`}
+                  >
                     <div className="flex justify-between text-xs font-semibold text-slate-700 gap-2">
                       <span className="truncate">{name}</span>
                       <span className="tabular-nums font-bold shrink-0">{count} ({pct}%)</span>
@@ -1377,7 +1719,7 @@ export default function TicketReportingPage() {
                         style={{ width: `${pct}%` }}
                       />
                     </div>
-                  </div>
+                  </button>
                 );
               })
             )}
@@ -1401,8 +1743,14 @@ export default function TicketReportingPage() {
             ) : (
               topCompanies.map(([company, count]) => {
                 const pct = stats.total > 0 ? Math.round((count / stats.total) * 100) : 0;
+                const isSelected = appliedFilters.selectedCompany === company;
                 return (
-                  <div key={company} className="space-y-1.5">
+                  <button
+                    key={company}
+                    type="button"
+                    onClick={() => applyFilters((prev) => ({ ...prev, selectedCompany: prev.selectedCompany === company ? "all" : company }))}
+                    className={`w-full text-left space-y-1.5 p-1.5 -mx-1.5 rounded-lg transition-colors cursor-pointer ${isSelected ? "bg-[#095c7b]/10" : "hover:bg-slate-50"}`}
+                  >
                     <div className="flex justify-between text-xs font-semibold text-slate-700 gap-2">
                       <span className="truncate" title={company}>{company}</span>
                       <span className="tabular-nums font-bold shrink-0">{count} ({pct}%)</span>
@@ -1413,7 +1761,7 @@ export default function TicketReportingPage() {
                         style={{ width: `${pct}%` }}
                       />
                     </div>
-                  </div>
+                  </button>
                 );
               })
             )}
@@ -1501,8 +1849,14 @@ export default function TicketReportingPage() {
             ) : (
               topFranchisees.map(([fran, count]) => {
                 const pct = stats.total > 0 ? Math.round((count / stats.total) * 100) : 0;
+                const isSelected = appliedFilters.selectedFranchisee === fran;
                 return (
-                  <div key={fran} className="space-y-1.5">
+                  <button
+                    key={fran}
+                    type="button"
+                    onClick={() => applyFilters((prev) => ({ ...prev, selectedFranchisee: prev.selectedFranchisee === fran ? "all" : fran }))}
+                    className={`w-full text-left space-y-1.5 p-1.5 -mx-1.5 rounded-lg transition-colors cursor-pointer ${isSelected ? "bg-[#095c7b]/10" : "hover:bg-slate-50"}`}
+                  >
                     <div className="flex justify-between text-xs font-semibold text-slate-700 gap-2">
                       <span className="truncate" title={fran}>{fran}</span>
                       <span className="tabular-nums font-bold shrink-0">{count} ({pct}%)</span>
@@ -1513,7 +1867,7 @@ export default function TicketReportingPage() {
                         style={{ width: `${pct}%` }}
                       />
                     </div>
-                  </div>
+                  </button>
                 );
               })
             )}
@@ -1533,7 +1887,15 @@ export default function TicketReportingPage() {
           </CardHeader>
           <CardContent className="p-6 space-y-5">
             <div className="grid grid-cols-2 gap-3">
-              <div className="border border-rose-200/80 bg-rose-50/60 rounded-xl p-3">
+              <button
+                type="button"
+                onClick={() => applyFilters((prev) => ({ ...prev, overdueFollowUpOnly: !prev.overdueFollowUpOnly }))}
+                className={`text-left border rounded-xl p-3 transition-all cursor-pointer ${
+                  appliedFilters.overdueFollowUpOnly
+                    ? "border-rose-500 bg-rose-100/70 ring-2 ring-rose-500/20"
+                    : "border-rose-200/80 bg-rose-50/60 hover:bg-rose-50"
+                }`}
+              >
                 <div className="flex items-center gap-1.5 text-[10px] font-bold text-rose-700 uppercase">
                   <CalendarClock className="h-3.5 w-3.5" />
                   Overdue Follow-ups
@@ -1541,8 +1903,16 @@ export default function TicketReportingPage() {
                 <span className="text-xl font-bold text-rose-700 tabular-nums mt-1 block">
                   {stats.overdueFollowUps.toLocaleString()}
                 </span>
-              </div>
-              <div className="border border-slate-200/80 bg-slate-50/70 rounded-xl p-3">
+              </button>
+              <button
+                type="button"
+                onClick={() => applyFilters((prev) => ({ ...prev, masterCaseOnly: !prev.masterCaseOnly }))}
+                className={`text-left border rounded-xl p-3 transition-all cursor-pointer ${
+                  appliedFilters.masterCaseOnly
+                    ? "border-[#095c7b] bg-[#095c7b]/10 ring-2 ring-[#095c7b]/20"
+                    : "border-slate-200/80 bg-slate-50/70 hover:bg-slate-100/70"
+                }`}
+              >
                 <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-600 uppercase">
                   <Layers className="h-3.5 w-3.5 text-[#095c7b]" />
                   Master Cases
@@ -1550,7 +1920,7 @@ export default function TicketReportingPage() {
                 <span className="text-xl font-bold text-slate-900 tabular-nums mt-1 block">
                   {stats.masterCaseCount.toLocaleString()}
                 </span>
-              </div>
+              </button>
             </div>
 
             <div className="space-y-2.5">
@@ -1563,11 +1933,21 @@ export default function TicketReportingPage() {
                 <div className="grid grid-cols-2 gap-2">
                   {stateEntries.slice(0, 6).map(([st, count]) => {
                     const pct = stats.total > 0 ? Math.round((count / stats.total) * 100) : 0;
+                    const isSelected = appliedFilters.selectedState === st;
                     return (
-                      <div key={st} className="flex items-center justify-between text-xs bg-slate-50/80 border border-slate-200/70 rounded-lg px-2.5 py-1.5">
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => applyFilters((prev) => ({ ...prev, selectedState: prev.selectedState === st ? "all" : st }))}
+                        className={`flex items-center justify-between text-xs border rounded-lg px-2.5 py-1.5 transition-colors cursor-pointer ${
+                          isSelected
+                            ? "bg-[#095c7b]/10 border-[#095c7b] text-[#095c7b]"
+                            : "bg-slate-50/80 hover:bg-slate-100 border-slate-200/70"
+                        }`}
+                      >
                         <span className="font-bold text-slate-700">{st}</span>
                         <span className="tabular-nums font-semibold text-slate-600">{count} ({pct}%)</span>
-                      </div>
+                      </button>
                     );
                   })}
                 </div>
@@ -1649,14 +2029,27 @@ export default function TicketReportingPage() {
               </div>
 
               {/* Ranked Scrollable Category List */}
-              <div className="lg:col-span-7 max-h-[268px] overflow-y-auto pr-2 space-y-2.5">
+              <div className="lg:col-span-7 max-h-[268px] overflow-y-auto pr-2 space-y-2">
                 {enquiryChartData.map((item, idx) => {
                   const color =
                     idx < 7 ? ENQUIRY_CHART_COLORS[idx % ENQUIRY_CHART_COLORS.length] : ENQUIRY_OTHER_COLOR;
                   const maxCount = enquiryChartData[0]?.count || 1;
                   const barWidth = Math.max(2, Math.round((item.count / maxCount) * 100));
+                  const isSelected = appliedFilters.selectedEnquiryType === item.name;
                   return (
-                    <div key={item.name} className="space-y-1">
+                    <button
+                      key={item.name}
+                      type="button"
+                      onClick={() =>
+                        applyFilters((prev) => ({
+                          ...prev,
+                          selectedEnquiryType: prev.selectedEnquiryType === item.name ? "all" : item.name,
+                        }))
+                      }
+                      className={`w-full text-left space-y-1 p-1.5 -mx-1.5 rounded-lg transition-colors cursor-pointer ${
+                        isSelected ? "bg-[#095c7b]/10" : "hover:bg-slate-50"
+                      }`}
+                    >
                       <div className="flex items-center justify-between gap-3 text-xs">
                         <div className="flex items-center gap-2 min-w-0">
                           <span
@@ -1678,7 +2071,7 @@ export default function TicketReportingPage() {
                           style={{ width: `${barWidth}%`, backgroundColor: color }}
                         />
                       </div>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -1687,16 +2080,36 @@ export default function TicketReportingPage() {
         </CardContent>
       </Card>
 
-      {/* QUICK TABLE: FLAGGED INCORRECT RECEIVER PACKAGES */}
+      {/* ALL FILTERED TICKETS TABLE */}
       <Card className="border border-slate-200/80 shadow-sm rounded-2xl bg-white overflow-hidden">
-        <CardHeader className="border-b border-slate-100 bg-slate-50/50 py-4 px-6 flex flex-row items-center justify-between">
-          <div>
-            <CardTitle className="text-sm font-bold text-slate-800">Incorrect Barcode &amp; Receiver Flag History</CardTitle>
-            <CardDescription className="text-xs text-slate-500">List of barcode tickets flagged with incorrect details and updated receiver profiles.</CardDescription>
+        <CardHeader className="border-b border-slate-100 bg-slate-50/50 py-4 px-6 flex flex-col gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <CardTitle className="text-sm font-bold text-slate-800">Filtered Tickets</CardTitle>
+              <CardDescription className="text-xs text-slate-500">
+                Showing all tickets matching active top filters and any clicked report sections.
+              </CardDescription>
+            </div>
+            <Badge className="bg-[#095c7b]/10 hover:bg-[#095c7b]/10 text-[#095c7b] font-bold border border-[#095c7b]/20 py-1 px-2.5 text-xs w-fit tabular-nums">
+              {sortedFilteredTickets.length.toLocaleString()} {sortedFilteredTickets.length === 1 ? "Ticket" : "Tickets"}
+            </Badge>
           </div>
-          <Badge className="bg-amber-100 hover:bg-amber-100 text-amber-800 font-bold border border-amber-300 py-1 px-2.5 text-xs">
-            {stats.incorrectReceiver} Flagged Packages
-          </Badge>
+          {activeDrillDownChips.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+              <span className="text-[11px] font-semibold text-slate-500 mr-1">Section filters:</span>
+              {activeDrillDownChips.map((chip) => (
+                <button
+                  key={chip.label}
+                  type="button"
+                  onClick={chip.clear}
+                  className="inline-flex items-center gap-1 rounded-full bg-[#095c7b] text-white px-2.5 py-0.5 text-[11px] font-semibold hover:bg-[#07465e] transition-colors cursor-pointer"
+                >
+                  <span>{chip.label}</span>
+                  <X className="h-3 w-3" />
+                </button>
+              ))}
+            </div>
+          )}
         </CardHeader>
         <CardContent className="p-0">
           <div className="overflow-x-auto">
@@ -1705,27 +2118,29 @@ export default function TicketReportingPage() {
                 <tr className="bg-slate-50/90 border-b border-slate-200/80 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
                   {(
                     [
+                      { key: "createdAt", label: "Created" },
                       { key: "ticketNumber", label: "Ticket No" },
                       { key: "trackingIdentifier", label: "Barcode / ID" },
                       { key: "createdBy", label: "Created By" },
+                      { key: "source", label: "Source" },
                       { key: "receiverName", label: "Original Recipient" },
                       { key: "newReceiverName", label: "Corrected Recipient" },
                       { key: "newReceiverAddress", label: "Corrected Address" },
                       { key: "status", label: "Status" },
                       { key: "sla", label: "SLA" },
-                    ] as Array<{ key: FlagTableSortKey; label: string }>
+                    ] as Array<{ key: TicketTableSortKey; label: string }>
                   ).map((col) => {
-                    const isActive = flagTableSort.key === col.key;
+                    const isActive = tableSort.key === col.key;
                     return (
-                      <th key={col.key} className="px-6 py-3.5">
+                      <th key={col.key} className="px-4 py-3.5 whitespace-nowrap">
                         <button
                           type="button"
-                          onClick={() => handleFlagTableSort(col.key)}
+                          onClick={() => handleTableSort(col.key)}
                           className="inline-flex items-center gap-1.5 uppercase tracking-wider hover:text-slate-800 transition-colors cursor-pointer select-none"
                         >
                           <span>{col.label}</span>
                           {isActive ? (
-                            flagTableSort.dir === "asc" ? (
+                            tableSort.dir === "asc" ? (
                               <ArrowUp className="h-3.5 w-3.5 text-[#095c7b]" />
                             ) : (
                               <ArrowDown className="h-3.5 w-3.5 text-[#095c7b]" />
@@ -1737,78 +2152,89 @@ export default function TicketReportingPage() {
                       </th>
                     );
                   })}
-                  <th className="px-6 py-3.5 text-right">Actions</th>
+                  <th className="px-4 py-3.5 text-right whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
-                {sortedFlaggedTickets.length === 0 ? (
+                {sortedFilteredTickets.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="px-6 py-10 text-center text-slate-400 italic">
-                      No packages are currently flagged with incorrect receiver details.
+                    <td colSpan={11} className="px-6 py-10 text-center text-slate-400 italic">
+                      No tickets match the active filters.
                     </td>
                   </tr>
                 ) : (
-                  sortedFlaggedTickets.map((t) => {
-                      const status = t.status || "Open";
-                      const sla = getSlaState(t);
-                      const slaLabel = getTicketSlaLabel(t);
-                      const creatorLabel = getTicketCreatorLabel(t);
-                      return (
-                        <tr key={t.id} className="hover:bg-slate-50/80 transition-colors">
-                          <td className="px-6 py-4 font-bold text-[#095c7b] whitespace-nowrap">
-                            {t.ticketNumber}
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap">
-                            <span className="flex items-center gap-1.5 font-mono text-[11px]">
-                              <Barcode className="h-3.5 w-3.5 text-slate-400" />
-                              {t.trackingIdentifier}
-                            </span>
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap">
-                            <Badge
-                              variant="outline"
-                              className={`text-[10px] font-semibold ${
-                                creatorLabel === "Website"
-                                  ? "bg-sky-50 text-sky-700 border-sky-200"
-                                  : "bg-slate-50 text-slate-700 border-slate-200"
-                              }`}
-                            >
-                              {creatorLabel}
-                            </Badge>
-                          </td>
-                          <td className="px-6 py-4 text-slate-500">
-                            {t.receiverName || "N/A"}
-                          </td>
-                          <td className="px-6 py-4 font-bold text-slate-800">
-                            {t.newReceiverName || "N/A"}
-                          </td>
-                          <td className="px-6 py-4 max-w-[240px] truncate" title={t.newReceiverAddress}>
+                  sortedFilteredTickets.map((t) => {
+                    const status = t.status || "Open";
+                    const sla = getSlaState(t);
+                    const slaLabel = getTicketSlaLabel(t);
+                    const creatorLabel = getTicketCreatorLabel(t);
+                    const createdAt = getTicketCreatedAt(t);
+                    return (
+                      <tr key={t.id} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="px-4 py-3.5 whitespace-nowrap text-slate-500 tabular-nums">
+                          {createdAt ? format(createdAt, "dd MMM yyyy") : "—"}
+                        </td>
+                        <td className="px-4 py-3.5 font-bold text-[#095c7b] whitespace-nowrap">
+                          {t.ticketNumber || t.id}
+                        </td>
+                        <td className="px-4 py-3.5 whitespace-nowrap">
+                          <span className="flex items-center gap-1.5 font-mono text-[11px]">
+                            <Barcode className="h-3.5 w-3.5 text-slate-400" />
+                            {t.trackingIdentifier || "—"}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3.5 whitespace-nowrap">
+                          <Badge
+                            variant="outline"
+                            className={`text-[10px] font-semibold ${
+                              creatorLabel === "Website"
+                                ? "bg-sky-50 text-sky-700 border-sky-200"
+                                : "bg-slate-50 text-slate-700 border-slate-200"
+                            }`}
+                          >
+                            {creatorLabel}
+                          </Badge>
+                        </td>
+                        <td className="px-4 py-3.5 whitespace-nowrap text-slate-600">
+                          {t.source || "CRM"}
+                        </td>
+                        <td className="px-4 py-3.5 text-slate-500">
+                          {t.receiverName || "—"}
+                        </td>
+                        <td className="px-4 py-3.5 font-semibold text-slate-800">
+                          {t.hasNewReceiverDetails ? (t.newReceiverName || "—") : "—"}
+                        </td>
+                        <td className="px-4 py-3.5 max-w-[220px] truncate" title={t.hasNewReceiverDetails ? t.newReceiverAddress : undefined}>
+                          {t.hasNewReceiverDetails && t.newReceiverAddress ? (
                             <span className="flex items-center gap-1">
                               <MapPin className="h-3.5 w-3.5 text-amber-500 shrink-0" />
-                              {t.newReceiverAddress || "N/A"}
+                              {t.newReceiverAddress}
                             </span>
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap">
-                            <Badge className={`border text-[10px] font-bold ${getStatusBadgeColor(status)}`}>
-                              {status}
-                            </Badge>
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap">
-                            <Badge className={`border text-[10px] font-bold ${getSlaBadgeColor(sla)}`}>
-                              {slaLabel}
-                            </Badge>
-                          </td>
-                          <td className="px-6 py-4 text-right whitespace-nowrap">
-                            <Link
-                              href={`/admin/tickets/${t.id}`}
-                              className="inline-flex items-center gap-1 font-bold text-[#095c7b] hover:text-[#053647] hover:underline"
-                            >
-                              Details <ArrowRight className="h-3 w-3" />
-                            </Link>
-                          </td>
-                        </tr>
-                      );
-                    })
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5 whitespace-nowrap">
+                          <Badge className={`border text-[10px] font-bold ${getStatusBadgeColor(status)}`}>
+                            {status}
+                          </Badge>
+                        </td>
+                        <td className="px-4 py-3.5 whitespace-nowrap">
+                          <Badge className={`border text-[10px] font-bold ${getSlaBadgeColor(sla)}`}>
+                            {slaLabel}
+                          </Badge>
+                        </td>
+                        <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                          <Link
+                            href={`/admin/tickets/${t.id}`}
+                            className="inline-flex items-center gap-1 font-bold text-[#095c7b] hover:text-[#053647] hover:underline"
+                          >
+                            Details <ArrowRight className="h-3 w-3" />
+                          </Link>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>

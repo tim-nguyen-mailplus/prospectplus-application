@@ -33,6 +33,7 @@ import {
   FileText,
   Loader2,
   Moon,
+  ChevronDown,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -407,6 +408,7 @@ export default function UnifiedCallsClient({
           c.matchedLead?.companyName,
           c.matchedLead?.contactName,
           c.matchedPartner?.name,
+          ...(c.matchedEntities?.map((e) => `${e.name} ${e.subtitle || ''} ${e.type}`) || []),
           c.missedReason,
         ]
           .filter(Boolean)
@@ -1822,7 +1824,58 @@ export default function UnifiedCallsClient({
                                   </button>
                                 )}
                               </div>
-                              {call.matchedLead ? (
+                              {call.matchedEntities && call.matchedEntities.length > 1 ? (
+                                <div className="mt-1 flex flex-col items-start gap-1">
+                                  <Popover>
+                                    <PopoverTrigger asChild>
+                                      <button
+                                        type="button"
+                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#095c7b]/8 text-[#095c7b] border border-[#095c7b]/25 hover:bg-[#095c7b]/15 transition-colors"
+                                      >
+                                        <Layers className="h-3 w-3 shrink-0" />
+                                        <span>Multiple Matches ({call.matchedEntities.length})</span>
+                                        <ChevronDown className="h-3 w-3 opacity-75 shrink-0" />
+                                      </button>
+                                    </PopoverTrigger>
+                                    <PopoverContent align="start" className="w-72 p-0 bg-white shadow-lg border-slate-200">
+                                      <div className="px-3 py-2 border-b border-slate-100 bg-slate-50/80 text-xs font-semibold text-slate-800">
+                                        {call.matchedEntities.length} Linked CRM Profiles
+                                      </div>
+                                      <div className="max-h-56 overflow-y-auto divide-y divide-slate-100">
+                                        {call.matchedEntities.map((entity) => (
+                                          <Link
+                                            key={`${entity.type}-${entity.id}`}
+                                            href={entity.href}
+                                            className="flex items-center justify-between gap-2 px-3 py-2 hover:bg-slate-50 transition-colors"
+                                          >
+                                            <div className="min-w-0">
+                                              <div className="text-xs font-medium text-[#095c7b] truncate">
+                                                {entity.name}
+                                              </div>
+                                              {entity.subtitle && (
+                                                <div className="text-[11px] text-slate-500 truncate">
+                                                  {entity.subtitle}
+                                                </div>
+                                              )}
+                                            </div>
+                                            <Badge variant="outline" className="text-[10px] px-1.5 py-0 capitalize shrink-0">
+                                              {entity.type === 'companies'
+                                                ? 'Company'
+                                                : entity.type === 'leads'
+                                                ? 'Lead'
+                                                : entity.type === 'franchisees'
+                                                ? 'Franchisee'
+                                                : entity.type === 'operators'
+                                                ? 'Operator'
+                                                : 'User'}
+                                            </Badge>
+                                          </Link>
+                                        ))}
+                                      </div>
+                                    </PopoverContent>
+                                  </Popover>
+                                </div>
+                              ) : call.matchedLead ? (
                                 <div className="mt-1 flex flex-wrap items-center gap-1.5">
                                   <Link
                                     href={call.matchedLead.leadUrl}
@@ -1841,6 +1894,15 @@ export default function UnifiedCallsClient({
                                 >
                                   <User className="h-3 w-3" />
                                   {call.matchedPartner.name} ({call.matchedPartner.kind})
+                                </Link>
+                              ) : call.matchedEntities?.[0] ? (
+                                <Link
+                                  href={call.matchedEntities[0].href}
+                                  className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-[#095c7b] hover:underline"
+                                >
+                                  <User className="h-3 w-3" />
+                                  {call.matchedEntities[0].name}
+                                  {call.matchedEntities[0].subtitle ? ` (${call.matchedEntities[0].subtitle})` : ''}
                                 </Link>
                               ) : (
                                 <span className="text-[11px] text-slate-400">Unmatched number</span>

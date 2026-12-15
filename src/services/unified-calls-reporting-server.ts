@@ -118,6 +118,13 @@ export interface UnifiedCallRecord {
   isVirtualAssistant?: boolean;
   matchedLead: MatchedLeadInfo | null;
   matchedPartner?: MatchedPartnerInfo | null;
+  matchedEntities?: Array<{
+    id: string;
+    type: 'companies' | 'leads' | 'franchisees' | 'operators' | 'users';
+    name: string;
+    subtitle?: string;
+    href: string;
+  }>;
   followup: ActivityFollowupInfo;
   hasCallback: boolean;
   callbackDetails?: {
@@ -428,8 +435,8 @@ async function batchResolveLeadProfiles(phoneNumbers: string[]): Promise<Map<str
   return resultMap;
 }
 
-async function batchResolvePartnerProfiles(): Promise<Map<string, MatchedPartnerInfo>> {
-  const map = new Map<string, MatchedPartnerInfo>();
+async function batchResolvePartnerProfiles(): Promise<Map<string, MatchedPartnerInfo[]>> {
+  const map = new Map<string, MatchedPartnerInfo[]>();
   try {
     const [franSnap, opSnap] = await Promise.all([
       db.collection('franchisees').get(),
@@ -438,7 +445,12 @@ async function batchResolvePartnerProfiles(): Promise<Map<string, MatchedPartner
 
     const register = (phone: string | undefined | null, info: MatchedPartnerInfo) => {
       const norm = normalizePhoneDigits(phone);
-      if (norm && !map.has(norm)) map.set(norm, info);
+      if (!norm) return;
+      const list = map.get(norm) || [];
+      if (!list.some((item) => item.kind === info.kind && item.id === info.id)) {
+        list.push(info);
+        map.set(norm, list);
+      }
     };
 
     franSnap.forEach((doc) => {
@@ -452,11 +464,12 @@ async function batchResolvePartnerProfiles(): Promise<Map<string, MatchedPartner
         email: d.email,
         phone: d.phone || d.mobile,
         status: d.status,
-        url: `/admin/franchisees`,
+        url: `/admin/franchisees/directory`,
       };
       register(d.phone, info);
       register(d.mobile, info);
       register(d.phoneNumber, info);
+      if (typeof d.mainContact === 'string') register(d.mainContact, info);
     });
 
     opSnap.forEach((doc) => {
@@ -470,8 +483,9 @@ async function batchResolvePartnerProfiles(): Promise<Map<string, MatchedPartner
         email: d.email,
         phone: d.phone || d.mobile,
         status: d.status,
-        url: `/admin/operators`,
+        url: `/admin/franchisees/operators`,
       };
+      register(d.contactPhone, info);
       register(d.phone, info);
       register(d.mobile, info);
       register(d.phoneNumber, info);
@@ -1371,11 +1385,69 @@ export async function generateUnifiedCallsReport(
   // Track line follow-ups
   const lineFollowedUp = new Map<string, number>();
 
+  const userByTelcodeExt = new Map<string, TelephonyUserOption>();
+  const userByTelcodePhoneDigits = new Map<string, TelephonyUserOption>();
+  for (const u of telephonyUsers) {
+    if (u.telcodeUserId) {
+      userByTelcodeExt.set(u.telcodeUserId.trim(), u);
+    }
+    const normTc = normalizePhoneDigits(u.telcodePhoneNumber);
+    if (normTc) {
+      userByTelcodePhoneDigits.set(normTc, u);
+    }
+  }
+
   const enrichedCalls: UnifiedCallRecord[] = filteredNormalized.map((call) => {
-    const normExt = normalizePhoneDigits(call.callerOrRecipientNumber);
+    const rawExternal = (call.callerOrRecipientNumber || '').trim();
+    const normExt = normalizePhoneDigits(rawExternal);
     const matchedLead = leadMatchMap.get(call.callerOrRecipientNumber) || null;
-    const matchedPartner = !matchedLead && normExt ? partnerByPhone.get(normExt) || null : null;
-    if (matchedLead || matchedPartner) matchedLeadsCount++;
+    const partnerMatches = normExt ? partnerByPhone.get(normExt) || [] : [];
+    const matchedPartner = partnerMatches[0] || null;
+
+    const matchedEntities: NonNullable<UnifiedCallRecord['matchedEntities']> = [];
+    const seenEntities = new Set<string>();
+    const addEntity = (entity: NonNullable<UnifiedCallRecord['matchedEntities']>[number]) => {
+      const key = `${entity.type}:${entity.id}`;
+      if (!seenEntities.has(key)) {
+        seenEntities.add(key);
+        matchedEntities.push(entity);
+      }
+    };
+
+    if (matchedLead) {
+      addEntity({
+        id: matchedLead.id,
+        type: matchedLead.type === 'companies' ? 'companies' : 'leads',
+        name: matchedLead.companyName,
+        subtitle: matchedLead.status,
+        href: matchedLead.leadUrl,
+      });
+    }
+    for (const p of partnerMatches) {
+      addEntity({
+        id: p.id,
+        type: p.kind === 'franchisee' ? 'franchisees' : 'operators',
+        name: p.name,
+        subtitle: p.franchiseeName || (p.kind === 'franchisee' ? 'Franchisee' : 'Operator'),
+        href: p.url,
+      });
+    }
+
+    const digitsOnly = rawExternal.replace(/\D/g, '');
+    const extUser =
+      (digitsOnly && digitsOnly.length <= 6 ? userByTelcodeExt.get(digitsOnly) : undefined) ||
+      (normExt ? userByTelcodePhoneDigits.get(normExt) : undefined);
+    if (extUser) {
+      addEntity({
+        id: extUser.uid,
+        type: 'users',
+        name: extUser.displayName,
+        subtitle: extUser.telcodeUserId ? `Ext ${extUser.telcodeUserId}` : 'Telcode User',
+        href: '/admin/settings/telephony',
+      });
+    }
+
+    if (matchedLead || matchedPartner || extUser) matchedLeadsCount++;
 
     totalDurationSeconds += call.duration;
 
@@ -1581,6 +1653,7 @@ export async function generateUnifiedCallsReport(
       isVirtualAssistant: call.isVirtualAssistant,
       matchedLead,
       matchedPartner,
+      ...(matchedEntities.length > 0 ? { matchedEntities } : {}),
       followup,
       hasCallback,
       callbackDetails,
