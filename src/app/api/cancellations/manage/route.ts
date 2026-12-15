@@ -43,6 +43,17 @@ const ManageCancellationSchema = z.object({
   processCommission: z.boolean().optional(),
   newFuelSurchargeRate: z.number().min(0).max(100).optional().nullable(),
   services: z.array(z.any()).optional(),
+  attachments: z
+    .array(
+      z.object({
+        name: z.string(),
+        url: z.string(),
+        size: z.number().optional(),
+        type: z.string().optional(),
+        uploadedAt: z.string().optional(),
+      })
+    )
+    .optional(),
   userDisplayName: z.string().optional(),
   userEmail: z.string().optional(),
   callerUid: z.string().optional().nullable(),
@@ -185,31 +196,28 @@ export async function POST(req: NextRequest) {
 
     const { csRequestDocs, cancellationDocs } = await resolveLinkedRequestDocs(leadId, data.requestId);
 
-    const applyToCompanyAndLead = async (updates: Record<string, any>, activityNote: string) => {
+    const applyToCompanyAndLead = async (
+      updates: Record<string, any>,
+      activityNote: string,
+      activityAttachments?: Array<{ name: string; url: string; size?: number; type?: string; uploadedAt?: string }>
+    ) => {
+      const hasAtts = Array.isArray(activityAttachments) && activityAttachments.length > 0;
+      const activityPayload: Record<string, any> = {
+        type: 'Update',
+        date: nowIso,
+        notes: activityNote,
+        author: actor,
+        syncedWithNetSuite: false,
+        ...(hasAtts ? { attachments: activityAttachments } : {}),
+      };
       const tasks: Promise<any>[] = [];
       if (compSnap.exists) {
         tasks.push(compRef.update(updates));
-        tasks.push(
-          compRef.collection('activity').add({
-            type: 'Update',
-            date: nowIso,
-            notes: activityNote,
-            author: actor,
-            syncedWithNetSuite: false,
-          })
-        );
+        tasks.push(compRef.collection('activity').add(activityPayload));
       }
       if (leadSnap.exists) {
         tasks.push(leadRef.update(updates));
-        tasks.push(
-          leadRef.collection('activity').add({
-            type: 'Update',
-            date: nowIso,
-            notes: activityNote,
-            author: actor,
-            syncedWithNetSuite: false,
-          })
-        );
+        tasks.push(leadRef.collection('activity').add(activityPayload));
       }
       await Promise.all(tasks);
     };
@@ -335,6 +343,8 @@ export async function POST(req: NextRequest) {
       const reasonId = data.cancellationReasonId ?? existingDocData.cancellationReasonId ?? '';
       const cancelType = data.cancellationType ?? existingDocData.cancellationType ?? 'Customer';
       const notesVal = data.notes ?? existingDocData.cancellationNotes ?? '';
+      const hasAttachmentsPayload = Array.isArray(data.attachments);
+      const attachmentsPayload = hasAttachmentsPayload ? data.attachments! : undefined;
 
       const reqUpdates: Record<string, any> = {
         status: 'Cancelled',
@@ -349,6 +359,7 @@ export async function POST(req: NextRequest) {
         cancelledByFranchisee: cancelType === 'Franchisee',
         isFranchiseeCancelled: cancelType === 'Franchisee',
         notes: notesVal,
+        ...(hasAttachmentsPayload ? { attachments: attachmentsPayload } : {}),
         lastEditedBy: actor,
         lastEditedAt: nowIso,
       };
@@ -372,6 +383,7 @@ export async function POST(req: NextRequest) {
         isFranchiseeCancelled: cancelType === 'Franchisee',
         statusReason: reasonName,
         cancellationRequested: false,
+        ...(hasAttachmentsPayload ? { attachments: attachmentsPayload } : {}),
         updatedAt: nowIso,
         ...(isFuture
           ? {
@@ -394,6 +406,7 @@ export async function POST(req: NextRequest) {
                 cancellationReason: reasonName,
                 cancellationReasonId: reasonId,
                 notes: notesVal,
+                ...(hasAttachmentsPayload ? { attachments: attachmentsPayload } : {}),
                 processedBy: existingDocData.cancellationProcessedBy || actor,
                 processedAt: existingDocData.cancellationProcessedAt || nowIso,
                 lastEditedBy: actor,
@@ -422,9 +435,12 @@ export async function POST(req: NextRequest) {
         `Cancellation details updated by ${actor}.\n` +
         `Date: ${previousDate || 'N/A'} → ${targetDate} (${isFuture ? 'Scheduled for future' : 'Effective immediately'}).\n` +
         `Reason: ${themeName ? `${themeName} > ` : ''}${whyName ? `${whyName} > ` : ''}${reasonName}` +
-        (notesVal ? `\nNotes: ${notesVal}` : '');
+        (notesVal ? `\nNotes: ${notesVal}` : '') +
+        (attachmentsPayload && attachmentsPayload.length > 0
+          ? `\nAttachments (${attachmentsPayload.length}): ${attachmentsPayload.map((a) => a.name).join(', ')}`
+          : '');
 
-      await applyToCompanyAndLead(docUpdates, actNote);
+      await applyToCompanyAndLead(docUpdates, actNote, attachmentsPayload);
 
       if (isFuture && wasLost) {
         await runReactivationIfNeeded();
@@ -462,6 +478,8 @@ export async function POST(req: NextRequest) {
       const notesVal = data.notes || '';
 
       const hasServicesPayload = Array.isArray(data.services);
+      const hasAttachmentsPayload = Array.isArray(data.attachments);
+      const attachmentsPayload = hasAttachmentsPayload ? data.attachments! : undefined;
       const reqUpdates: Record<string, any> = {
         status: 'Saved',
         saveStrategy: strategy,
@@ -470,6 +488,7 @@ export async function POST(req: NextRequest) {
         isEligibleForCommission: commissionFlag,
         ...(parsedFuelRate !== undefined ? { newFuelSurchargeRate: parsedFuelRate } : {}),
         ...(hasServicesPayload ? { updatedServices: data.services } : {}),
+        ...(hasAttachmentsPayload ? { attachments: attachmentsPayload } : {}),
         notes: notesVal,
         processedBy: actor,
         processedAt: nowIso,
@@ -485,6 +504,7 @@ export async function POST(req: NextRequest) {
       const saveUpdates: Record<string, any> = {
         ...CLEAR_CANCELLATION_FIELDS,
         ...(hasServicesPayload ? { services: data.services } : {}),
+        ...(hasAttachmentsPayload && attachmentsPayload!.length > 0 ? { attachments: attachmentsPayload } : {}),
         serviceChangeRequested: false,
         status: 'Won',
         customerStatus: 'Won',
@@ -498,10 +518,13 @@ export async function POST(req: NextRequest) {
         `Save Strategy: ${strategy} | Saved Date: ${savedDateStr}` +
         (commissionFlag ? ' | Commission: Eligible' : '') +
         (parsedFuelRate !== undefined ? ` | New Fuel Surcharge Rate: ${parsedFuelRate}%` : '') +
-        (notesVal ? `\nNotes: ${notesVal}` : '');
+        (notesVal ? `\nNotes: ${notesVal}` : '') +
+        (attachmentsPayload && attachmentsPayload.length > 0
+          ? `\nAttachments (${attachmentsPayload.length}): ${attachmentsPayload.map((a) => a.name).join(', ')}`
+          : '');
 
       await runReactivationIfNeeded();
-      await applyToCompanyAndLead(saveUpdates, actNote);
+      await applyToCompanyAndLead(saveUpdates, actNote, attachmentsPayload);
 
       if (parsedFuelRate !== undefined) {
         try {
@@ -564,6 +587,8 @@ export async function POST(req: NextRequest) {
     const reasonId = data.cancellationReasonId || '';
     const cancelType = data.cancellationType || 'Customer';
     const notesVal = data.notes || '';
+    const hasAttachmentsPayload = Array.isArray(data.attachments);
+    const attachmentsPayload = hasAttachmentsPayload ? data.attachments! : undefined;
 
     const reqUpdates: Record<string, any> = {
       status: 'Cancelled',
@@ -578,6 +603,7 @@ export async function POST(req: NextRequest) {
       cancellationReason: reasonName,
       cancellationReasonId: reasonId,
       notes: notesVal,
+      ...(hasAttachmentsPayload ? { attachments: attachmentsPayload } : {}),
       processedBy: actor,
       processedAt: nowIso,
       lastEditedBy: actor,
@@ -610,6 +636,7 @@ export async function POST(req: NextRequest) {
               cancellationReason: reasonName,
               cancellationReasonId: reasonId,
               notes: notesVal,
+              ...(hasAttachmentsPayload ? { attachments: attachmentsPayload } : {}),
               processedBy: actor,
               processedAt: nowIso,
             },
@@ -622,6 +649,7 @@ export async function POST(req: NextRequest) {
           }),
       cancellationRequested: false,
       serviceChangeRequested: false,
+      ...(hasAttachmentsPayload ? { attachments: attachmentsPayload } : {}),
       cancellationdate: targetDate,
       cancellationDate: targetDate,
       cancellationProcessedAt: nowIso,
@@ -645,9 +673,12 @@ export async function POST(req: NextRequest) {
       `Outcome Changed (Saved → Cancelled) by ${actor}.\n` +
       `Stop Date: ${targetDate} (${isFuture ? 'Scheduled' : 'Effective immediately'}).\n` +
       `Reason: ${themeName ? `${themeName} > ` : ''}${whyName ? `${whyName} > ` : ''}${reasonName}` +
-      (notesVal ? `\nNotes: ${notesVal}` : '');
+      (notesVal ? `\nNotes: ${notesVal}` : '') +
+      (attachmentsPayload && attachmentsPayload.length > 0
+        ? `\nAttachments (${attachmentsPayload.length}): ${attachmentsPayload.map((a) => a.name).join(', ')}`
+        : '');
 
-    await applyToCompanyAndLead(cancelUpdates, actNote);
+    await applyToCompanyAndLead(cancelUpdates, actNote, attachmentsPayload);
 
     if (!isFuture) {
       await runImmediateDeactivation(targetDate, {

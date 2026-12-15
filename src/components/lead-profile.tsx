@@ -16288,6 +16288,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
           initialReasonId={resolvedCancellation.raw.reasonId || undefined}
           initialCancellationType={(lead as any).cancellationType || undefined}
           initialNotes={resolvedCancellation.statusReason || undefined}
+          initialAttachments={resolvedCancellation.attachments}
           cancellationThemes={cancellationThemes}
           onSuccess={async () => {
             try {

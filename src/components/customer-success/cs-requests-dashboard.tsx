@@ -5342,6 +5342,7 @@ export default function CSRequestsDashboard() {
           initialProcessCommission={Boolean(
             manageCancelTarget.processCommission ?? manageCancelTarget.isEligibleForCommission
           )}
+          initialAttachments={(manageCancelTarget as any).attachments || undefined}
           cancellationThemes={cancellationThemes}
           onSuccess={() => {
             setManageCancelTarget(null);

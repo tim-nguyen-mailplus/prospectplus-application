@@ -26,8 +26,9 @@ import {
 import { LossReasonPicker } from '@/components/loss-reason-picker';
 import { useAuth } from '@/hooks/use-auth';
 import { useToast } from '@/hooks/use-toast';
-import { firestore } from '@/lib/firebase';
+import { firestore, storage } from '@/lib/firebase';
 import { collection, doc, getDoc, getDocs } from 'firebase/firestore';
+import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { getMergedCancellationHierarchy } from '@/lib/cancellation-reasons-mapper';
 import { isFranchiseeRole } from '@/lib/lead-permissions';
 import { RETENTION_STRATEGIES, ServiceSelection } from '@/lib/types';
@@ -42,11 +43,23 @@ import {
   CheckCircle2,
   Clock,
   Edit3,
+  ExternalLink,
   Loader2,
   Mail,
+  Paperclip,
+  Plus,
   RotateCcw,
+  Trash2,
   UserMinus,
 } from 'lucide-react';
+
+export interface CancellationAttachment {
+  name: string;
+  url: string;
+  size?: number;
+  type?: string;
+  uploadedAt?: string;
+}
 
 export type ManageCancellationMode = 'edit_date' | 'mark_saved' | 'mark_cancelled';
 
@@ -66,6 +79,7 @@ export interface ManageCancellationDialogProps {
   initialNotes?: string | null;
   initialSaveStrategy?: string | null;
   initialProcessCommission?: boolean;
+  initialAttachments?: CancellationAttachment[];
   cancellationThemes?: any[];
   onSuccess?: (result: {
     action: 'update_date_and_details' | 'mark_saved' | 'mark_cancelled';
@@ -95,6 +109,7 @@ export function ManageCancellationDialog({
   initialNotes,
   initialSaveStrategy,
   initialProcessCommission,
+  initialAttachments,
   cancellationThemes: propThemes,
   onSuccess,
 }: ManageCancellationDialogProps) {
@@ -121,6 +136,10 @@ export function ManageCancellationDialog({
   const [newFuelSurchargeRate, setNewFuelSurchargeRate] = useState('');
   const [editServices, setEditServices] = useState<ServiceSelection[]>([]);
 
+  // Attachments
+  const [attachments, setAttachments] = useState<CancellationAttachment[]>([]);
+  const [uploadingFile, setUploadingFile] = useState(false);
+
   // Optional notification email (unchecked by default to prevent accidental duplicate emails)
   const [sendNotificationEmail, setSendNotificationEmail] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -142,6 +161,7 @@ export function ManageCancellationDialog({
     setProcessCommission(Boolean(initialProcessCommission));
     setNewFuelSurchargeRate('');
     setEditServices([]);
+    setAttachments(Array.isArray(initialAttachments) ? initialAttachments : []);
     setSendNotificationEmail(false);
 
     if (leadId) {
@@ -152,6 +172,22 @@ export function ManageCancellationDialog({
             const data = snap.data();
             if (Array.isArray(data.services)) {
               setEditServices(normalizeServiceSelections(data.services));
+            }
+            const schedAtts = Array.isArray(data.scheduledCancellation?.attachments)
+              ? data.scheduledCancellation.attachments
+              : [];
+            if (schedAtts.length > 0) {
+              setAttachments((prev) => {
+                const seen = new Set(prev.map((a) => a.url));
+                const merged = [...prev];
+                for (const att of schedAtts) {
+                  if (att?.url && !seen.has(att.url)) {
+                    seen.add(att.url);
+                    merged.push(att);
+                  }
+                }
+                return merged;
+              });
             }
           }
         })
@@ -179,6 +215,7 @@ export function ManageCancellationDialog({
     initialNotes,
     initialSaveStrategy,
     initialProcessCommission,
+    initialAttachments,
     propThemes,
   ]);
 
@@ -244,6 +281,64 @@ export function ManageCancellationDialog({
         'Updates the recorded cancellation date and reason across the company profile, CS Requests, and Cancellation Reporting.',
     };
   }, [mode, currentStatus, isFutureDate, cancellationDate, todayStr]);
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+
+    setUploadingFile(true);
+    try {
+      const uploadedList = [...attachments];
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        let fileUrl = '';
+
+        try {
+          const storageRef = ref(
+            storage,
+            `cancellations/proofs/${leadId || 'general'}/${Date.now()}_${file.name}`
+          );
+          await uploadBytes(storageRef, file);
+          fileUrl = await getDownloadURL(storageRef);
+        } catch (storageErr) {
+          console.warn('[ManageCancellationDialog] Storage fallback to Base64:', storageErr);
+          fileUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result as string);
+            reader.onerror = reject;
+            reader.readAsDataURL(file);
+          });
+        }
+
+        uploadedList.push({
+          name: file.name,
+          url: fileUrl,
+          size: file.size,
+          type: file.type,
+          uploadedAt: new Date().toISOString(),
+        });
+      }
+      setAttachments(uploadedList);
+      toast({
+        title: 'Document Attached',
+        description: `${files.length} file(s) attached.`,
+      });
+    } catch (err: any) {
+      console.error('[ManageCancellationDialog] Upload error:', err);
+      toast({
+        variant: 'destructive',
+        title: 'Upload Failed',
+        description: err?.message || 'Failed to attach document.',
+      });
+    } finally {
+      setUploadingFile(false);
+      if (e.target) e.target.value = '';
+    }
+  };
+
+  const handleRemoveAttachment = (index: number) => {
+    setAttachments((prev) => prev.filter((_, i) => i !== index));
+  };
 
   const handleSubmit = async () => {
     if (!leadId) return;
@@ -324,6 +419,7 @@ export function ManageCancellationDialog({
           processCommission: mode === 'mark_saved' ? processCommission : undefined,
           newFuelSurchargeRate: mode === 'mark_saved' ? parsedFuelSurchargeRate : undefined,
           services: mode === 'mark_saved' ? editServices : undefined,
+          attachments,
           userDisplayName,
           userEmail,
           callerUid: user?.uid || null,
@@ -674,6 +770,74 @@ export function ManageCancellationDialog({
             />
           </div>
 
+          {/* Supporting Attachments */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <Label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <Paperclip className="w-3.5 h-3.5 text-[#095c7b]" aria-hidden="true" />
+                <span>Supporting Attachments</span>
+                <span className="text-slate-400 font-normal">(Optional)</span>
+              </Label>
+              <label
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#095c7b] text-white hover:bg-[#07475f] text-xs font-semibold transition-colors ${
+                  uploadingFile || submitting ? 'opacity-60 pointer-events-none' : 'cursor-pointer'
+                }`}
+              >
+                {uploadingFile ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                <span>{uploadingFile ? 'Uploading...' : 'Attach File'}</span>
+                <input
+                  type="file"
+                  multiple
+                  className="hidden"
+                  onChange={handleFileUpload}
+                  disabled={uploadingFile || submitting}
+                />
+              </label>
+            </div>
+
+            {attachments.length > 0 ? (
+              <div className="space-y-1.5">
+                {attachments.map((att, idx) => (
+                  <div
+                    key={`${att.url}-${idx}`}
+                    className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-white border border-slate-200 text-xs"
+                  >
+                    <a
+                      href={att.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 text-[#095c7b] font-medium hover:underline truncate min-w-0"
+                      title={att.name}
+                    >
+                      <Paperclip className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{att.name}</span>
+                      <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
+                    </a>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => handleRemoveAttachment(idx)}
+                      disabled={submitting || uploadingFile}
+                      aria-label={`Remove ${att.name}`}
+                      className="h-6 w-6 p-0 text-rose-600 hover:bg-rose-50 shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-[11px] text-slate-500">
+                No files attached. Upload emails, screenshots, or supporting proof documents.
+              </p>
+            )}
+          </div>
+
           {/* Opt-in Notification Email */}
           <label className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 cursor-pointer text-xs text-slate-700 select-none">
             <input
@@ -702,7 +866,7 @@ export function ManageCancellationDialog({
           <Button
             type="button"
             onClick={handleSubmit}
-            disabled={submitting}
+            disabled={submitting || uploadingFile}
             className={
               mode === 'mark_saved'
                 ? 'bg-emerald-600 hover:bg-emerald-700 text-white font-semibold'

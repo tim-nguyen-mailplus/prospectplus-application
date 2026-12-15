@@ -4515,6 +4515,7 @@ export default function CancellationReportingClient() {
           initialProcessCommission={Boolean(
             (manageTarget.req as any).processCommission ?? (manageTarget.req as any).isEligibleForCommission
           )}
+          initialAttachments={(manageTarget.req as any).attachments || undefined}
           onSuccess={() => {
             setManageTarget(null);
             fetchRequests();
