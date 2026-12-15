@@ -283,6 +283,7 @@ export function getAustralianPhoneVariations(phoneNumber: string): string[] {
       variations.add(withoutZero);
       variations.add(`61${withoutZero}`);
       variations.add(`+61${withoutZero}`);
+      variations.add(`+61 ${withoutZero}`);
 
       if (local.startsWith('04')) {
         variations.add(`${local.substring(0, 4)} ${local.substring(4, 7)} ${local.substring(7)}`);
@@ -291,6 +292,7 @@ export function getAustralianPhoneVariations(phoneNumber: string): string[] {
         variations.add(`61 ${withoutZero.substring(0, 3)} ${withoutZero.substring(3, 6)} ${withoutZero.substring(6)}`);
       } else {
         variations.add(`${local.substring(0, 2)} ${local.substring(2, 6)} ${local.substring(6)}`);
+        variations.add(`${local.substring(0, 2)}-${local.substring(2, 6)}-${local.substring(6)}`);
         variations.add(`(${local.substring(0, 2)}) ${local.substring(2, 6)} ${local.substring(6)}`);
         variations.add(`(${local.substring(0, 2)})${local.substring(2)}`);
         variations.add(`+61 ${withoutZero.substring(0, 1)} ${withoutZero.substring(1, 5)} ${withoutZero.substring(5)}`);

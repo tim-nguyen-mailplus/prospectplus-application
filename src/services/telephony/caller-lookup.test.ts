@@ -187,4 +187,23 @@ describe('lookupCallerByPhoneServer', () => {
     expect(res.found).toBe(false);
     expect(res.timedOut).toBe(true);
   });
+
+  it('normalizes incoming +61 and non-+61 numbers against stored numbers with or without +61', async () => {
+    const { getAustralianPhoneVariations, phonesMatch } = await import('@/lib/phone-utils');
+
+    const cases = [
+      { incoming: '+61412345678', stored: '0412345678' },
+      { incoming: '0412345678', stored: '+61412345678' },
+      { incoming: '61412345678', stored: '0412 345 678' },
+      { incoming: '412345678', stored: '+61 412 345 678' },
+      { incoming: '+61298765432', stored: '(02) 9876 5432' },
+      { incoming: '0298765432', stored: '+61 2 9876 5432' },
+    ];
+
+    for (const { incoming, stored } of cases) {
+      const variations = getAustralianPhoneVariations(incoming);
+      expect(variations).toContain(stored);
+      expect(phonesMatch(incoming, stored)).toBe(true);
+    }
+  });
 });
