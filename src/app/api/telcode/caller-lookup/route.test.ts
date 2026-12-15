@@ -23,6 +23,10 @@ vi.mock('@/lib/external-api-auth', () => ({
   validateExternalApiKey: async () => mockState.externalApiKeyValid,
 }));
 
+vi.mock('@/lib/external-api-logger', () => ({
+  logExternalApiRequest: vi.fn(async () => {}),
+}));
+
 vi.mock('@/services/telephony-server', () => ({
   getTelephonySettingsServer: async () => ({
     telcode: {

@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { validateExternalApiKey } from '@/lib/external-api-auth';
+import { logExternalApiRequest } from '@/lib/external-api-logger';
 import { getTelephonySettingsServer } from '@/services/telephony-server';
 import { lookupCallerByPhoneServer } from '@/services/telephony/caller-lookup';
 
 export const dynamic = 'force-dynamic';
+
+const ROUTE_PATH = '/api/telcode/caller-lookup';
 
 const PHONE_PARAM_KEYS = [
   'phone',
@@ -86,9 +89,16 @@ function extractPhoneFromBody(body: Record<string, any> | null | undefined): str
   return '';
 }
 
-async function handleLookup(phone: string) {
+async function handleLookup(req: NextRequest, phone: string, requestBody: unknown = null) {
   const digits = phone.replace(/\D/g, '');
   if (!phone || digits.length < 6) {
+    void logExternalApiRequest({
+      req,
+      route: ROUTE_PATH,
+      body: requestBody,
+      statusCode: 400,
+      outcome: 'invalid_or_missing_phone',
+    });
     return NextResponse.json(
       {
         success: false,
@@ -100,12 +110,37 @@ async function handleLookup(phone: string) {
 
   try {
     const result = await lookupCallerByPhoneServer(phone);
+    const outcome = result.timedOut
+      ? `timed_out [${result.latencyMs}ms]`
+      : result.found
+        ? `matched: ${result.contactName || 'Unknown'} @ ${result.businessName || 'Unknown'} (${result.matchSource}) [${result.latencyMs}ms]`
+        : `not_found [${result.latencyMs}ms]`;
+
+    void logExternalApiRequest({
+      req,
+      route: ROUTE_PATH,
+      companyId: result.recordType === 'company' ? result.recordId : null,
+      body: {
+        request: requestBody ?? { phone },
+        response: result,
+      },
+      statusCode: 200,
+      outcome,
+    });
+
     return NextResponse.json({
       success: true,
       ...result,
     });
   } catch (error: any) {
     console.error('[Telcode Caller Lookup] Error:', error);
+    void logExternalApiRequest({
+      req,
+      route: ROUTE_PATH,
+      body: requestBody ?? { phone },
+      statusCode: 500,
+      outcome: `error: ${error?.message || 'Internal Server Error'}`,
+    });
     return NextResponse.json(
       {
         success: false,
@@ -119,16 +154,28 @@ async function handleLookup(phone: string) {
 export async function GET(req: NextRequest) {
   const auth = await authorizeRequest(req);
   if (!auth.authorized) {
+    void logExternalApiRequest({
+      req,
+      route: ROUTE_PATH,
+      statusCode: auth.status,
+      outcome: auth.status === 403 ? 'forbidden_ip' : 'unauthorized',
+    });
     return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
   }
 
   const phone = extractPhoneFromQuery(req);
-  return handleLookup(phone);
+  return handleLookup(req, phone, null);
 }
 
 export async function POST(req: NextRequest) {
   const auth = await authorizeRequest(req);
   if (!auth.authorized) {
+    void logExternalApiRequest({
+      req,
+      route: ROUTE_PATH,
+      statusCode: auth.status,
+      outcome: auth.status === 403 ? 'forbidden_ip' : 'unauthorized',
+    });
     return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
   }
 
@@ -137,6 +184,12 @@ export async function POST(req: NextRequest) {
     const raw = await req.text();
     body = raw ? JSON.parse(raw) : {};
   } catch {
+    void logExternalApiRequest({
+      req,
+      route: ROUTE_PATH,
+      statusCode: 400,
+      outcome: 'invalid_json',
+    });
     return NextResponse.json(
       { success: false, error: 'Invalid JSON payload' },
       { status: 400 }
@@ -144,5 +197,5 @@ export async function POST(req: NextRequest) {
   }
 
   const phone = extractPhoneFromBody(body) || extractPhoneFromQuery(req);
-  return handleLookup(phone);
+  return handleLookup(req, phone, body);
 }

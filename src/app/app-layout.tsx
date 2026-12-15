@@ -689,6 +689,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/admin/surcharges-fees': { label: 'Surcharges & Fees', category: 'Settings', icon: Percent, href: '/admin/surcharges-fees' },
     '/admin/non-customer-items': { label: 'Non-Customer Items', category: 'Settings', icon: ShieldAlert, href: '/admin/non-customer-items' },
     '/admin/settings/cancellation-reasons': { label: 'Cancellation Hierarchy', category: 'Settings', icon: ListTree, href: '/admin/settings/cancellation-reasons' },
+    '/admin/api-logs': { label: 'API & Webhook Logs', category: 'Settings', icon: Activity, href: '/admin/api-logs' },
   };
 
   const toggleExpand = (key: string) => {
@@ -733,7 +734,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       if (pathname.startsWith('/account-manager/reports') || pathname.startsWith('/revenue-analysis') || pathname.startsWith('/customer-success/reporting') || pathname.startsWith('/field-activity-report') || pathname.startsWith('/admin/deployments')) {
         setExpandedStates(prev => ({ ...prev, 'op-reports': true }));
       }
-      if (pathname.startsWith('/admin/settings') || pathname.startsWith('/admin/services') || pathname.startsWith('/admin/products') || pathname.startsWith('/admin/login-report') || pathname.startsWith('/admin/app-tickets') || pathname.startsWith('/admin/data') || pathname.startsWith('/admin/locations/import')) {
+      if (pathname.startsWith('/admin/settings') || pathname.startsWith('/admin/services') || pathname.startsWith('/admin/products') || pathname.startsWith('/admin/login-report') || pathname.startsWith('/admin/app-tickets') || pathname.startsWith('/admin/api-logs') || pathname.startsWith('/admin/data') || pathname.startsWith('/admin/locations/import')) {
         setExpandedStates(prev => ({ ...prev, 'admin-settings': true }));
       }
       setExpandedStates(prev => ({ ...prev, 'reporting': false }));
@@ -2301,14 +2302,24 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                           </>
                         )}
                         {isSuperAdmin && !isMarketingSpecialist && (
-                          <SidebarMenuSubItem>
-                            <SidebarMenuSubButton asChild isActive={isActive('/admin/app-tickets')}>
-                              <Link href="/admin/app-tickets" title="App Tickets & Feedback">
-                                <Ticket className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>App Tickets</span>
-                              </Link>
-                            </SidebarMenuSubButton>
-                          </SidebarMenuSubItem>
+                          <>
+                            <SidebarMenuSubItem>
+                              <SidebarMenuSubButton asChild isActive={isActive('/admin/app-tickets')}>
+                                <Link href="/admin/app-tickets" title="App Tickets & Feedback">
+                                  <Ticket className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span>App Tickets</span>
+                                </Link>
+                              </SidebarMenuSubButton>
+                            </SidebarMenuSubItem>
+                            <SidebarMenuSubItem>
+                              <SidebarMenuSubButton asChild isActive={isActive('/admin/api-logs')}>
+                                <Link href="/admin/api-logs" title="API & Webhook Logs">
+                                  <Activity className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span>API &amp; Webhook Logs</span>
+                                </Link>
+                              </SidebarMenuSubButton>
+                            </SidebarMenuSubItem>
+                          </>
                         )}
                       </div>
                     )}
@@ -3180,6 +3191,9 @@ const isBlockedForUserRole = (
   }
   if (path === '/admin/locations/import' || path.startsWith('/admin/locations/import/')) {
     return !canAccessLocationsImport(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
+  }
+  if (path === '/admin/api-logs' || path.startsWith('/admin/api-logs/')) {
+    return !Boolean(isSuperAdminFlag);
   }
 
   // Strictly lock Partners pages (Participating LPOs, Shared Opportunities, LPO Reporting, Import LPOs) for restricted admin UIDs
