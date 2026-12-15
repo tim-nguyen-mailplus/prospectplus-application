@@ -43,7 +43,9 @@ import {
   Layers,
   ArrowUpDown,
   ArrowUp,
-  ArrowDown
+  ArrowDown,
+  ChevronLeft,
+  ChevronRight
 } from "lucide-react";
 import {
   AreaChart,
@@ -89,6 +91,8 @@ export default function TicketReportingPage() {
     key: TicketTableSortKey;
     dir: "asc" | "desc";
   }>({ key: "createdAt", dir: "desc" });
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
   const defaultCreatedDateRange = useMemo<DateRange>(() => {
     const now = new Date();
     return {
@@ -723,7 +727,19 @@ export default function TicketReportingPage() {
         ? { key, dir: prev.dir === "asc" ? "desc" : "asc" }
         : { key, dir: key === "createdAt" ? "desc" : "asc" }
     );
+    setCurrentPage(1);
   };
+
+  const totalPages = Math.max(1, Math.ceil(sortedFilteredTickets.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedTickets = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return sortedFilteredTickets.slice(start, start + pageSize);
+  }, [sortedFilteredTickets, safePage, pageSize]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [filteredTickets.length]);
 
   const activeDrillDownChips = useMemo(() => {
     const chips: Array<{ label: string; clear: () => void }> = [];
@@ -2156,14 +2172,14 @@ export default function TicketReportingPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
-                {sortedFilteredTickets.length === 0 ? (
+                {paginatedTickets.length === 0 ? (
                   <tr>
                     <td colSpan={11} className="px-6 py-10 text-center text-slate-400 italic">
                       No tickets match the active filters.
                     </td>
                   </tr>
                 ) : (
-                  sortedFilteredTickets.map((t) => {
+                  paginatedTickets.map((t) => {
                     const status = t.status || "Open";
                     const sla = getSlaState(t);
                     const slaLabel = getTicketSlaLabel(t);
@@ -2239,6 +2255,63 @@ export default function TicketReportingPage() {
               </tbody>
             </table>
           </div>
+          {sortedFilteredTickets.length > 0 && (
+            <div className="border-t border-slate-100 bg-slate-50/60 px-6 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-600">
+              <div className="flex items-center gap-3">
+                <span className="tabular-nums">
+                  Showing{" "}
+                  <strong className="text-slate-800">
+                    {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, sortedFilteredTickets.length)}
+                  </strong>{" "}
+                  of <strong className="text-slate-800">{sortedFilteredTickets.length.toLocaleString()}</strong>
+                </span>
+                <label className="flex items-center gap-1.5 text-slate-500">
+                  <span>Rows:</span>
+                  <select
+                    value={pageSize}
+                    onChange={(e) => {
+                      setPageSize(Number(e.target.value));
+                      setCurrentPage(1);
+                    }}
+                    className="h-7 rounded-md border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700 focus:outline-none focus:ring-1 focus:ring-[#095c7b]"
+                  >
+                    {[10, 25, 50, 100].map((size) => (
+                      <option key={size} value={size}>
+                        {size}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  disabled={safePage <= 1}
+                  className="h-8 px-2.5 text-xs bg-white"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5 mr-1" />
+                  Previous
+                </Button>
+                <span className="tabular-nums font-semibold text-slate-700 px-2">
+                  Page {safePage} of {totalPages}
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={safePage >= totalPages}
+                  className="h-8 px-2.5 text-xs bg-white"
+                >
+                  Next
+                  <ChevronRight className="h-3.5 w-3.5 ml-1" />
+                </Button>
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
       <ExportRequestDialog {...exportAccess.dialogProps} />
