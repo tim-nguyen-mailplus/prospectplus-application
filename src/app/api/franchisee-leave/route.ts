@@ -4,7 +4,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 import { Lead, Operator, UserProfile } from '@/lib/types';
 import { fetchOperatorsForFranchiseesAdmin } from '@/lib/operator-server-utils';
-import { canFranchiseeAccessLead, isFranchiseeRole } from '@/lib/lead-permissions';
+import { canFranchiseeAccessLead, isFranchiseeRole, resolveEffectiveUserRole } from '@/lib/lead-permissions';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
 import {
   calculateLeaveDuration,
@@ -357,9 +357,7 @@ async function resolveAuthenticatedUser(
 }
 
 function isInternalStaffOrAdmin(userProfile: UserProfile, isSuperAdmin: boolean): boolean {
-  const roleLower = String(
-    userProfile.activeRole || userProfile.defaultRole || userProfile.role || ''
-  )
+  const roleLower = resolveEffectiveUserRole(userProfile)
     .toLowerCase()
     .trim();
 

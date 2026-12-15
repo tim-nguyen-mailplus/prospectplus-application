@@ -145,6 +145,19 @@ export function extractMonthKeyFromDate(dateStr?: string | null): string | null 
 }
 
 /**
+ * Returns true only when a customer is explicitly configured with a fixed fuel surcharge.
+ * Missing/undefined `fixedFuelSurcharge` defaults to following the monthly website rate.
+ */
+export function isCompanyFixedFuelSurcharge(
+  fixedFuelSurcharge?: boolean | null,
+  serviceFuelSurcharge?: string | null
+): boolean {
+  const statusStr = String(serviceFuelSurcharge ?? '').trim().toLowerCase();
+  if (statusStr === 'no') return false;
+  return fixedFuelSurcharge === true;
+}
+
+/**
  * Derives the customer's FuelSurchargeMode and customRate from company fields.
  */
 export function deriveFuelSurchargeMode(
@@ -157,8 +170,9 @@ export function deriveFuelSurchargeMode(
     return { mode: 'exempt', customRate: 0 };
   }
 
-  // If explicitly marked as not fixed, always follow the monthly MailPlus website rate
-  if (fixedFuelSurcharge === false) {
+  // Only treat as fixed/custom when fixedFuelSurcharge is explicitly true;
+  // missing or false follows the monthly MailPlus website rate.
+  if (fixedFuelSurcharge !== true) {
     return { mode: 'mailplus_standard', customRate: null };
   }
 

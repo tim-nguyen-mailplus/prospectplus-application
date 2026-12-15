@@ -364,10 +364,39 @@ export function getContactPortalAccess(contact?: Partial<Contact> | null): {
   };
 }
 
+/**
+ * Resolves a user's effective role, ignoring a stale `activeRole` that is no longer
+ * present in `assignedRoles` (mirrors client-side `resolveActiveRole`).
+ */
+export function resolveEffectiveUserRole(
+  userProfile: Partial<UserProfile> | null | undefined
+): string {
+  if (!userProfile) return '';
+  const assigned =
+    Array.isArray(userProfile.assignedRoles) && userProfile.assignedRoles.length > 0
+      ? userProfile.assignedRoles.map((r) => String(r).trim()).filter(Boolean)
+      : null;
+
+  const active = String(userProfile.activeRole || '').trim();
+  const def = String(userProfile.defaultRole || '').trim();
+  const legacyRole = String(userProfile.role || '').trim();
+
+  if (assigned && assigned.length > 0) {
+    if (active && assigned.some((r) => r.toLowerCase() === active.toLowerCase())) {
+      return active;
+    }
+    if (def && assigned.some((r) => r.toLowerCase() === def.toLowerCase())) {
+      return def;
+    }
+    return assigned[0];
+  }
+
+  return active || def || legacyRole || '';
+}
+
 export function isFranchiseeRole(userProfile: Partial<UserProfile> | null | undefined): boolean {
   if (!userProfile) return false;
-  const role = userProfile.activeRole || userProfile.defaultRole || userProfile.role || '';
-  const roleLower = role.toLowerCase().trim();
+  const roleLower = resolveEffectiveUserRole(userProfile).toLowerCase().trim();
   if (roleLower) {
     return roleLower === 'franchisee';
   }

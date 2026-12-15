@@ -5,6 +5,8 @@ import {
   canEditLockedHeadOfficeInvoice,
   canEditOrDeleteSignedCustomerContacts,
   getContactPortalAccess,
+  isFranchiseeRole,
+  resolveEffectiveUserRole,
 } from '@/lib/lead-permissions';
 import { buildSearchDiagnostic } from '@/lib/ask/query-spec';
 
@@ -138,6 +140,47 @@ function runTests() {
   assert.deepEqual(
     getContactPortalAccess({ accessToLocalMile: 'yes', accessToShipMate: 'yes' }),
     { hasLocalMile: true, hasShipMate: true, hasAnyAccess: true, platforms: ['LocalMile', 'ShipMate'], platformLabel: 'LocalMile & ShipMate' }
+  );
+  passed++;
+
+  // 10. resolveEffectiveUserRole and isFranchiseeRole ignore stale activeRole not in assignedRoles
+  assert.equal(
+    resolveEffectiveUserRole({
+      uid: 'u-stale-fran',
+      activeRole: 'Franchisee' as any,
+      defaultRole: 'admin' as any,
+      role: 'admin' as any,
+      assignedRoles: ['admin'] as any,
+    }),
+    'admin'
+  );
+  assert.equal(
+    isFranchiseeRole({
+      uid: 'u-stale-fran',
+      activeRole: 'Franchisee' as any,
+      defaultRole: 'admin' as any,
+      role: 'admin' as any,
+      assignedRoles: ['admin'] as any,
+    }),
+    false
+  );
+  assert.equal(
+    resolveEffectiveUserRole({
+      uid: 'u-multi',
+      activeRole: 'Marketing Specialist' as any,
+      defaultRole: 'admin' as any,
+      assignedRoles: ['admin', 'Marketing Specialist'] as any,
+    }),
+    'Marketing Specialist'
+  );
+  assert.equal(
+    isFranchiseeRole({
+      uid: 'u-real-fran',
+      activeRole: 'Franchisee' as any,
+      defaultRole: 'Franchisee' as any,
+      assignedRoles: ['Franchisee'] as any,
+    }),
+    true
   );
   passed++;
 

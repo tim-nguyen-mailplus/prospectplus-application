@@ -29,10 +29,30 @@ import {
   Download,
   Search,
   Filter,
-  X
+  X,
+  Calendar,
+  UserCheck,
+  Package,
+  Send,
+  BarChart3
 } from "lucide-react";
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  Cell,
+  LabelList,
+} from "recharts";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { SearchableSelect } from "@/components/ui/searchable-select";
+import { DateRangePicker } from "@/components/ui/date-range-picker";
+import type { DateRange } from "react-day-picker";
+import { startOfDay, endOfDay } from "date-fns";
 import { ApplyFiltersButton, onFilterKeyDown } from "@/components/ui/apply-filters-button";
 import { useStagedFilters } from "@/hooks/use-staged-filters";
 import Link from "next/link";
@@ -57,10 +77,14 @@ export default function TicketReportingPage() {
     searchQuery: string;
     selectedSource: string;
     selectedSlaFilter: string;
+    selectedRaisedBy: string;
+    createdDateRange: DateRange | undefined;
   }>({
     searchQuery: "",
     selectedSource: "all",
     selectedSlaFilter: "all",
+    selectedRaisedBy: "all",
+    createdDateRange: undefined,
   });
 
   // Load all tickets in real-time
@@ -119,8 +143,28 @@ export default function TicketReportingPage() {
     return "Within SLA";
   };
 
+  const getTicketCreatedAt = (ticket: any): Date | null => {
+    const raw = ticket.createdAt;
+    if (!raw) return null;
+    if (typeof raw.toDate === "function") return raw.toDate();
+    if (raw instanceof Date) return Number.isNaN(raw.getTime()) ? null : raw;
+    if (typeof raw === "object" && typeof raw.seconds === "number") {
+      return new Date(raw.seconds * 1000);
+    }
+    const parsed = new Date(raw);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  };
+
   const filteredTickets = useMemo(() => {
     return tickets.filter((t) => {
+      if (appliedFilters.createdDateRange?.from || appliedFilters.createdDateRange?.to) {
+        const createdAt = getTicketCreatedAt(t);
+        if (!createdAt) return false;
+        const from = appliedFilters.createdDateRange.from;
+        const to = appliedFilters.createdDateRange.to ?? from;
+        if (from && createdAt < startOfDay(from)) return false;
+        if (to && createdAt > endOfDay(to)) return false;
+      }
       if (appliedFilters.selectedSource !== "all") {
         const src = t.source || "CRM";
         if (appliedFilters.selectedSource === "Website" && src !== "Website" && src !== "Portal (StarTrack)") return false;
@@ -129,6 +173,10 @@ export default function TicketReportingPage() {
       if (appliedFilters.selectedSlaFilter !== "all") {
         const sla = getSlaState(t);
         if (sla !== appliedFilters.selectedSlaFilter) return false;
+      }
+      if (appliedFilters.selectedRaisedBy !== "all") {
+        const raisedBy = t.raisedBy || "Receiver";
+        if (raisedBy !== appliedFilters.selectedRaisedBy) return false;
       }
       if (appliedFilters.searchQuery.trim()) {
         const q = appliedFilters.searchQuery.toLowerCase();
@@ -159,6 +207,12 @@ export default function TicketReportingPage() {
     const statusCounts: Record<string, number> = {};
     const sourceCounts: Record<string, number> = {};
     const enquiryCounts: Record<string, number> = {};
+    const raisedByCounts: Record<string, number> = {
+      Receiver: 0,
+      Customer: 0,
+      "Delivery Carriers": 0,
+      Other: 0,
+    };
 
     filteredTickets.forEach((t) => {
       // Status categorization
@@ -208,6 +262,10 @@ export default function TicketReportingPage() {
       const source = t.source || "CRM";
       sourceCounts[source] = (sourceCounts[source] || 0) + 1;
 
+      // Raised By (Sender vs Receiver) counts
+      const raisedBy = t.raisedBy || "Receiver";
+      raisedByCounts[raisedBy] = (raisedByCounts[raisedBy] || 0) + 1;
+
       // Enquiry type
       if (Array.isArray(t.enquiryType)) {
         t.enquiryType.forEach((eq: string) => {
@@ -233,9 +291,31 @@ export default function TicketReportingPage() {
       pausedSla,
       statusCounts,
       sourceCounts,
-      enquiryCounts
+      enquiryCounts,
+      raisedByCounts
     };
   }, [filteredTickets]);
+
+  const enquiryChartData = useMemo(() => {
+    return Object.entries(stats.enquiryCounts)
+      .map(([name, count]) => ({
+        name,
+        count,
+        percentage: stats.total > 0 ? Math.round((count / stats.total) * 100) : 0,
+      }))
+      .sort((a, b) => b.count - a.count);
+  }, [stats.enquiryCounts, stats.total]);
+
+  const ENQUIRY_BAR_COLORS = [
+    "#095c7b",
+    "#0d9488",
+    "#0284c7",
+    "#d97706",
+    "#e11d48",
+    "#7c3aed",
+    "#1A3D33",
+    "#64748b",
+  ];
 
   const handleExportCsv = () => {
     if (filteredTickets.length === 0) return;
@@ -244,18 +324,23 @@ export default function TicketReportingPage() {
       exportAccess.openExportRequest("Ticket Reporting CSV", `${filteredTickets.length} tickets`);
       return;
     }
-    const headers = ["Ticket No", "Barcode / ID", "Status", "SLA State", "Source", "Original Recipient", "Corrected Recipient", "Corrected Address"];
+    const headers = ["Ticket No", "Barcode / ID", "Created Date", "Raised By", "Status", "SLA State", "Source", "Original Recipient", "Corrected Recipient", "Corrected Address"];
     const escapeCsv = (val: any) => `"${String(val ?? "").replace(/"/g, '""')}"`;
-    const rows = filteredTickets.map((t) => [
-      escapeCsv(t.ticketNumber || t.id),
-      escapeCsv(t.trackingIdentifier || "N/A"),
-      escapeCsv(t.status || "Open"),
-      escapeCsv(getSlaState(t)),
-      escapeCsv(t.source || "CRM"),
-      escapeCsv(t.receiverName || "N/A"),
-      escapeCsv(t.newReceiverName || "N/A"),
-      escapeCsv(t.newReceiverAddress || "N/A"),
-    ]);
+    const rows = filteredTickets.map((t) => {
+      const createdAt = getTicketCreatedAt(t);
+      return [
+        escapeCsv(t.ticketNumber || t.id),
+        escapeCsv(t.trackingIdentifier || "N/A"),
+        escapeCsv(createdAt ? createdAt.toISOString() : "N/A"),
+        escapeCsv(t.raisedBy || "Receiver"),
+        escapeCsv(t.status || "Open"),
+        escapeCsv(getSlaState(t)),
+        escapeCsv(t.source || "CRM"),
+        escapeCsv(t.receiverName || "N/A"),
+        escapeCsv(t.newReceiverName || "N/A"),
+        escapeCsv(t.newReceiverAddress || "N/A"),
+      ];
+    });
     const csvContent = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -342,7 +427,7 @@ export default function TicketReportingPage() {
           />
         </CardHeader>
         <CardContent className="p-4 sm:p-5">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-600">Search Ticket / Barcode / Recipient</label>
               <div className="relative">
@@ -394,6 +479,38 @@ export default function TicketReportingPage() {
                   <SelectItem value="Resolved / Paused">Resolved / Paused</SelectItem>
                 </SelectContent>
               </Select>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <UserCheck className="h-3.5 w-3.5 text-slate-500" />
+                Ticket Creator (Raised By)
+              </label>
+              <SearchableSelect
+                value={draftFilters.selectedRaisedBy}
+                onValueChange={(val) => updateDraftFilter("selectedRaisedBy", val)}
+                options={[
+                  { value: "all", label: "All Creators" },
+                  { value: "Receiver", label: "Receiver" },
+                  { value: "Customer", label: "Sender (Customer)" },
+                  { value: "Delivery Carriers", label: "Delivery Carriers" },
+                  { value: "Other", label: "Other" },
+                ]}
+                placeholder="All Creators"
+                searchPlaceholder="Search creator..."
+                triggerClassName="h-9 text-xs bg-white w-full"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <Calendar className="h-3.5 w-3.5 text-slate-500" />
+                Ticket Created Date
+              </label>
+              <DateRangePicker
+                value={draftFilters.createdDateRange}
+                onChange={(range) => updateDraftFilter("createdDateRange", range)}
+                placeholder="All creation dates..."
+                triggerClassName="h-9 text-xs bg-white w-full"
+              />
             </div>
           </div>
         </CardContent>
@@ -495,6 +612,103 @@ export default function TicketReportingPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* TICKET CREATOR BREAKDOWN (SENDER VS RECEIVER) */}
+      <Card className="border border-slate-200/80 shadow-sm rounded-2xl bg-white overflow-hidden">
+        <CardHeader className="border-b border-slate-100 bg-slate-50/50 py-3.5 px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <CardTitle className="text-sm font-bold text-slate-800 flex items-center gap-2">
+              <UserCheck className="h-4 w-4 text-[#095c7b]" />
+              Ticket Creator Breakdown (Sender vs Receiver)
+            </CardTitle>
+            <CardDescription className="text-xs text-slate-500">
+              Click any creator type to filter tickets by who raised the enquiry.
+            </CardDescription>
+          </div>
+          {appliedFilters.selectedRaisedBy !== "all" && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => applyFilters((prev) => ({ ...prev, selectedRaisedBy: "all" }))}
+              className="h-7 text-xs text-slate-600 hover:text-slate-900"
+            >
+              Show All Creators
+            </Button>
+          )}
+        </CardHeader>
+        <CardContent className="p-4 sm:p-5">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+            {[
+              {
+                key: "Receiver",
+                label: "Receiver",
+                sublabel: "recipient-initiated",
+                icon: Package,
+                accent: "bg-sky-500/10 text-sky-600",
+                activeBorder: "border-sky-500 ring-1 ring-sky-500/30 bg-sky-50/30",
+              },
+              {
+                key: "Customer",
+                label: "Sender (Customer)",
+                sublabel: "sender-initiated",
+                icon: Send,
+                accent: "bg-emerald-500/10 text-emerald-600",
+                activeBorder: "border-emerald-500 ring-1 ring-emerald-500/30 bg-emerald-50/30",
+              },
+              {
+                key: "Delivery Carriers",
+                label: "Delivery Carriers",
+                sublabel: "carrier-initiated",
+                icon: Truck,
+                accent: "bg-amber-500/10 text-amber-600",
+                activeBorder: "border-amber-500 ring-1 ring-amber-500/30 bg-amber-50/30",
+              },
+              {
+                key: "Other",
+                label: "Other",
+                sublabel: "other sources",
+                icon: HelpCircle,
+                accent: "bg-slate-500/10 text-slate-600",
+                activeBorder: "border-slate-500 ring-1 ring-slate-500/30 bg-slate-50/60",
+              },
+            ].map((item) => {
+              const count = stats.raisedByCounts[item.key] || 0;
+              const pct = stats.total > 0 ? Math.round((count / stats.total) * 100) : 0;
+              const Icon = item.icon;
+              const isSelected = appliedFilters.selectedRaisedBy === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() =>
+                    applyFilters((prev) => ({
+                      ...prev,
+                      selectedRaisedBy: prev.selectedRaisedBy === item.key ? "all" : item.key,
+                    }))
+                  }
+                  className={`text-left border rounded-xl p-3.5 transition-all hover:shadow-sm cursor-pointer ${
+                    isSelected
+                      ? item.activeBorder
+                      : "border-slate-200/80 bg-slate-50/50 hover:bg-slate-50"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-700">{item.label}</span>
+                    <div className={`p-1.5 rounded-lg shrink-0 ${item.accent}`}>
+                      <Icon className="h-3.5 w-3.5" />
+                    </div>
+                  </div>
+                  <div className="mt-2 flex items-baseline justify-between">
+                    <span className="text-xl font-black text-slate-900 tabular-nums">{count.toLocaleString()}</span>
+                    <span className="text-[11px] font-semibold text-slate-500 tabular-nums">{pct}%</span>
+                  </div>
+                  <span className="text-[10px] font-medium text-slate-400 block mt-0.5">{item.sublabel}</span>
+                </button>
+              );
+            })}
+          </div>
+        </CardContent>
+      </Card>
 
       {/* DETAILED ANALYSIS BREAKDOWN GRIDS */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -667,6 +881,88 @@ export default function TicketReportingPage() {
         </Card>
 
       </div>
+
+      {/* ENQUIRY TYPE DISTRIBUTION GRAPH */}
+      <Card className="border border-slate-200/80 shadow-sm rounded-2xl bg-white overflow-hidden">
+        <CardHeader className="border-b border-slate-100 bg-slate-50/50 py-4 px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <CardTitle className="text-sm font-bold text-slate-800 flex items-center gap-2">
+              <BarChart3 className="h-4 w-4 text-[#095c7b]" />
+              Enquiry Type Breakdown
+            </CardTitle>
+            <CardDescription className="text-xs text-slate-500">
+              Volume of tickets by enquiry category across the current filtered view.
+            </CardDescription>
+          </div>
+          <Badge variant="secondary" className="text-[11px] bg-slate-100 text-slate-700 font-semibold w-fit">
+            {enquiryChartData.length} {enquiryChartData.length === 1 ? "Category" : "Categories"}
+          </Badge>
+        </CardHeader>
+        <CardContent className="p-6">
+          {enquiryChartData.length === 0 ? (
+            <div className="text-center text-xs text-slate-400 italic py-10">
+              No enquiry types recorded matching active filters.
+            </div>
+          ) : (
+            <div style={{ height: Math.max(220, enquiryChartData.length * 40 + 40) }} className="w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={enquiryChartData}
+                  layout="vertical"
+                  margin={{ top: 8, right: 56, left: 16, bottom: 8 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e2e8f0" />
+                  <XAxis
+                    type="number"
+                    allowDecimals={false}
+                    tick={{ fontSize: 11, fill: "#64748b" }}
+                    axisLine={{ stroke: "#cbd5e1" }}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    type="category"
+                    dataKey="name"
+                    width={210}
+                    tick={{ fontSize: 11, fill: "#334155", fontWeight: 600 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    cursor={{ fill: "#f8fafc" }}
+                    content={({ active, payload }) => {
+                      if (!active || !payload?.length) return null;
+                      const item = payload[0].payload as { name: string; count: number; percentage: number };
+                      return (
+                        <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-md text-xs">
+                          <p className="font-bold text-slate-800">{item.name}</p>
+                          <p className="text-slate-600 mt-0.5 tabular-nums">
+                            <span className="font-bold text-[#095c7b]">{item.count.toLocaleString()}</span> tickets ({item.percentage}%)
+                          </p>
+                        </div>
+                      );
+                    }}
+                  />
+                  <Bar dataKey="count" radius={[0, 6, 6, 0]} barSize={22}>
+                    {enquiryChartData.map((_, idx) => (
+                      <Cell key={idx} fill={ENQUIRY_BAR_COLORS[idx % ENQUIRY_BAR_COLORS.length]} />
+                    ))}
+                    <LabelList
+                      dataKey="count"
+                      position="right"
+                      formatter={(val: unknown) => {
+                        const num = Number(val) || 0;
+                        const pct = stats.total > 0 ? Math.round((num / stats.total) * 100) : 0;
+                        return `${num} (${pct}%)`;
+                      }}
+                      style={{ fontSize: 11, fontWeight: 700, fill: "#334155" }}
+                    />
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* QUICK TABLE: FLAGGED INCORRECT RECEIVER PACKAGES */}
       <Card className="border border-slate-200/80 shadow-sm rounded-2xl bg-white overflow-hidden">

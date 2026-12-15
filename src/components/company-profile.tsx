@@ -252,16 +252,8 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
         ? String(company.serviceFuelSurchargeValue)
         : ''
     );
-    const hasCustomVal =
-      company.serviceFuelSurchargeValue !== undefined &&
-      company.serviceFuelSurchargeValue !== null &&
-      String(company.serviceFuelSurchargeValue).trim() !== '';
     const isFuelExempt = (company.serviceFuelSurcharge || '').toLowerCase() === 'no';
-    setFixedFuelSurchargeDraft(
-      typeof company.fixedFuelSurcharge === 'boolean'
-        ? company.fixedFuelSurcharge
-        : !isFuelExempt && hasCustomVal
-    );
+    setFixedFuelSurchargeDraft(!isFuelExempt && company.fixedFuelSurcharge === true);
     setMaapBankAcctNoDraft(company.maapBankAcctNo || (company as any)?.maap_bank_acct_no || (company as any)?.maapBankAccountNo || '');
     setCustomerPoDraft(
       company.customerPO ||
@@ -4171,7 +4163,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                       value={
                         company.serviceFuelSurcharge?.toLowerCase() === 'no'
                           ? '0% (Exempt)'
-                          : (company.fixedFuelSurcharge === true || (company.fixedFuelSurcharge !== false && company.serviceFuelSurchargeValue !== undefined && company.serviceFuelSurchargeValue !== null && String(company.serviceFuelSurchargeValue).trim() !== '')) &&
+                          : company.fixedFuelSurcharge === true &&
                             company.serviceFuelSurchargeValue !== undefined &&
                             company.serviceFuelSurchargeValue !== null &&
                             String(company.serviceFuelSurchargeValue).trim() !== ''
@@ -4187,7 +4179,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                       value={
                         company.serviceFuelSurcharge?.toLowerCase() === 'no'
                           ? 'No (Exempt)'
-                          : company.fixedFuelSurcharge === true || (company.fixedFuelSurcharge !== false && company.serviceFuelSurchargeValue !== undefined && company.serviceFuelSurchargeValue !== null && String(company.serviceFuelSurchargeValue).trim() !== '')
+                          : company.fixedFuelSurcharge === true
                             ? 'Yes (Fixed — Not updated from website)'
                             : 'No (Follows monthly website rate)'
                       }

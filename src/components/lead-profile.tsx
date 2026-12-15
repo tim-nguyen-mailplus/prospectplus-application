@@ -1892,16 +1892,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         ? String(lead.serviceFuelSurchargeValue)
         : ''
     );
-    const hasCustomVal =
-      lead.serviceFuelSurchargeValue !== undefined &&
-      lead.serviceFuelSurchargeValue !== null &&
-      String(lead.serviceFuelSurchargeValue).trim() !== '';
     const isFuelExempt = (lead.serviceFuelSurcharge || '').toLowerCase() === 'no';
-    setFixedFuelSurchargeDraft(
-      typeof lead.fixedFuelSurcharge === 'boolean'
-        ? lead.fixedFuelSurcharge
-        : !isFuelExempt && hasCustomVal
-    );
+    setFixedFuelSurchargeDraft(!isFuelExempt && lead.fixedFuelSurcharge === true);
     setMaapBankAcctNoDraft(lead.maapBankAcctNo || (lead as any)?.maap_bank_acct_no || (lead as any)?.maapBankAccountNo || '');
     setCustomerPoDraft(
       lead.customerPO ||
@@ -13110,7 +13102,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                           value={
                             lead.serviceFuelSurcharge?.toLowerCase() === 'no'
                               ? '0% (Exempt)'
-                              : (lead.fixedFuelSurcharge === true || (lead.fixedFuelSurcharge !== false && lead.serviceFuelSurchargeValue !== undefined && lead.serviceFuelSurchargeValue !== null && String(lead.serviceFuelSurchargeValue).trim() !== '')) &&
+                              : lead.fixedFuelSurcharge === true &&
                                 lead.serviceFuelSurchargeValue !== undefined &&
                                 lead.serviceFuelSurchargeValue !== null &&
                                 String(lead.serviceFuelSurchargeValue).trim() !== ''
@@ -13127,7 +13119,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                           value={
                             lead.serviceFuelSurcharge?.toLowerCase() === 'no'
                               ? 'No (Exempt)'
-                              : lead.fixedFuelSurcharge === true || (lead.fixedFuelSurcharge !== false && lead.serviceFuelSurchargeValue !== undefined && lead.serviceFuelSurchargeValue !== null && String(lead.serviceFuelSurchargeValue).trim() !== '')
+                              : lead.fixedFuelSurcharge === true
                                 ? 'Yes (Fixed — Not updated from website)'
                                 : 'No (Follows monthly website rate)'
                           }

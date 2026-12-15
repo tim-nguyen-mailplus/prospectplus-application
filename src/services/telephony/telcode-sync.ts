@@ -45,7 +45,7 @@ function formatDuration(seconds: number | undefined | null): string {
 /**
  * Resolves a Telcode user/agent to a ProspectPlus user profile.
  */
-async function resolveTelcodeRep(payload: Record<string, any>) {
+async function resolveTelcodeRep(payload: Record<string, any>, fallbackAgentNumber?: string) {
   const agentId =
     payload.user?.extension ||
     payload.answered_by ||
@@ -54,7 +54,7 @@ async function resolveTelcodeRep(payload: Record<string, any>) {
     payload.telcode_user_id ||
     '';
   const agentEmail = payload.user?.email || payload.agent_email || payload.user_email || payload.email || '';
-  const agentNumber = payload.agent_number || payload.line_number || '';
+  const agentNumber = payload.agent_number || payload.line_number || fallbackAgentNumber || '';
 
   try {
     if (agentEmail) {
@@ -301,7 +301,7 @@ export async function syncTelcodeWebhookPayload(
   const status = String(unwrapped.status || unwrapped.disposition || unwrapped.outcome || telcodeAnalysis?.outcome || 'completed').trim();
   const timestampIso = unwrapped.ended_at || unwrapped.started_at || unwrapped.timestamp || payload.created_at || new Date().toISOString();
 
-  const rep = await resolveTelcodeRep(unwrapped);
+  const rep = await resolveTelcodeRep(unwrapped, direction === 'inbound' ? toNumber : fromNumber);
   const authorName = rep?.displayName || String(unwrapped.user?.name || unwrapped.agent_name || aiAgentName || 'Telcode').trim();
   const authorEmail = rep?.email || undefined;
 

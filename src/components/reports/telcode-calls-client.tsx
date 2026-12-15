@@ -72,19 +72,41 @@ const ENTITY_TYPE_META: Record<
     plural: 'Operators',
     badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
   },
+  users: {
+    label: 'User',
+    plural: 'Users',
+    badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+  },
 };
+
+function getEntityTypeMeta(type: string | undefined | null) {
+  if (type && type in ENTITY_TYPE_META) {
+    return ENTITY_TYPE_META[type as TelcodeEntityType];
+  }
+  const normalized = String(type || '').toLowerCase().trim();
+  if (normalized === 'company') return ENTITY_TYPE_META.companies;
+  if (normalized === 'lead') return ENTITY_TYPE_META.leads;
+  if (normalized === 'franchisee') return ENTITY_TYPE_META.franchisees;
+  if (normalized === 'operator') return ENTITY_TYPE_META.operators;
+  if (normalized === 'user') return ENTITY_TYPE_META.users;
+  return {
+    label: normalized ? normalized.charAt(0).toUpperCase() + normalized.slice(1) : 'Profile',
+    plural: 'Profiles',
+    badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+  };
+}
 
 function summarizeEntityTypes(entities: MatchedTelcodeEntity[]): string {
   const counts = new Map<TelcodeEntityType, number>();
   for (const e of entities) {
     counts.set(e.type, (counts.get(e.type) || 0) + 1);
   }
-  const order: TelcodeEntityType[] = ['companies', 'leads', 'franchisees', 'operators'];
+  const order: TelcodeEntityType[] = ['companies', 'leads', 'franchisees', 'operators', 'users'];
   return order
     .filter((t) => (counts.get(t) || 0) > 0)
     .map((t) => {
       const n = counts.get(t)!;
-      return `${n} ${n === 1 ? ENTITY_TYPE_META[t].label : ENTITY_TYPE_META[t].plural}`;
+      return `${n} ${n === 1 ? getEntityTypeMeta(t).label : getEntityTypeMeta(t).plural}`;
     })
     .join(' · ');
 }
@@ -224,15 +246,15 @@ export default function TelcodeCallsClient() {
       headers.join(','),
       ...report.calls.map((c) => {
         const matchedNames = c.matchedEntities?.length
-          ? c.matchedEntities.map((e) => `${e.name} (${ENTITY_TYPE_META[e.type].label})`).join('; ')
+          ? c.matchedEntities.map((e) => `${e.name} (${getEntityTypeMeta(e.type).label})`).join('; ')
           : c.matchedEntityName || '';
         const matchedTypes = c.matchedEntities?.length
-          ? Array.from(new Set(c.matchedEntities.map((e) => ENTITY_TYPE_META[e.type].label))).join('; ')
+          ? Array.from(new Set(c.matchedEntities.map((e) => getEntityTypeMeta(e.type).label))).join('; ')
           : c.matchedEntityType;
         return [
           c.date,
           c.direction,
-          c.author,
+          getDisplayUser(c),
           c.callId,
           c.callerName,
           c.callerNumber,
@@ -287,6 +309,17 @@ export default function TelcodeCallsClient() {
     { value: 'unassigned', label: 'Unassigned' },
   ];
 
+  const getDisplayUser = (row: TelcodeCallReportRow) => {
+    if (
+      row.direction === 'inbound' &&
+      row.calledNumber &&
+      (!row.author || row.author === 'Telcode' || row.author === row.calledNumber)
+    ) {
+      return formatPhoneReadable(row.calledNumber);
+    }
+    return row.author || row.aiAgentName || 'Telcode';
+  };
+
   const getEntityHref = (row: TelcodeCallReportRow) => {
     if (row.matchedEntities?.length === 1) return row.matchedEntities[0].href;
     if (!row.matchedEntityId) return null;
@@ -294,6 +327,7 @@ export default function TelcodeCallsClient() {
     if (row.matchedEntityType === 'leads') return `/leads/${row.matchedEntityId}`;
     if (row.matchedEntityType === 'franchisees') return '/admin/franchisees/directory';
     if (row.matchedEntityType === 'operators') return '/admin/franchisees/operators';
+    if (row.matchedEntityType === 'users') return '/admin/settings/telephony';
     return null;
   };
 
@@ -584,16 +618,16 @@ export default function TelcodeCallsClient() {
           ) : (
             <>
               <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead className="bg-slate-50/90 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-600">
+                <table className="w-full text-sm border-collapse">
+                  <thead className="bg-[#f4f7f5] border-b border-[#1A3D33]/12 text-[11px] uppercase tracking-[0.06em] text-[#2A4E43]">
                     <tr>
-                      <th className="text-left px-4 py-3 font-semibold">Date / Time</th>
-                      <th className="text-left px-4 py-3 font-semibold">Direction &amp; User</th>
-                      <th className="text-left px-4 py-3 font-semibold">External Number</th>
-                      <th className="text-left px-4 py-3 font-semibold">CRM Profile / Business</th>
-                      <th className="text-left px-4 py-3 font-semibold">AI Context &amp; Notes</th>
-                      <th className="text-right px-4 py-3 font-semibold">Duration</th>
-                      <th className="text-right px-4 py-3 font-semibold">Inspect</th>
+                      <th scope="col" className="text-left px-4 py-3 font-semibold whitespace-nowrap">Date / Time</th>
+                      <th scope="col" className="text-left px-4 py-3 font-semibold whitespace-nowrap">Direction &amp; User</th>
+                      <th scope="col" className="text-left px-4 py-3 font-semibold whitespace-nowrap">External Number</th>
+                      <th scope="col" className="text-left px-4 py-3 font-semibold whitespace-nowrap">CRM Profile / Business</th>
+                      <th scope="col" className="text-left px-4 py-3 font-semibold">AI Context &amp; Notes</th>
+                      <th scope="col" className="text-right px-4 py-3 font-semibold whitespace-nowrap">Duration</th>
+                      <th scope="col" className="text-right px-4 py-3 font-semibold whitespace-nowrap">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -607,43 +641,61 @@ export default function TelcodeCallsClient() {
                       const showDistinctCallerName =
                         Boolean(row.callerName) &&
                         row.callerName.toLowerCase() !== profileLabel.toLowerCase();
+                      const parsedDate = row.date ? new Date(row.date) : null;
+                      const datePart = parsedDate && !isNaN(parsedDate.getTime()) ? format(parsedDate, 'dd MMM yyyy') : '—';
+                      const timePart = parsedDate && !isNaN(parsedDate.getTime()) ? format(parsedDate, 'HH:mm') : '';
+                      const hasDuration = row.durationSeconds > 0;
 
                       return (
                         <tr
                           key={row.callId}
+                          tabIndex={0}
                           onClick={() => setSelectedCall(row)}
-                          className="hover:bg-slate-50/80 transition-colors cursor-pointer group"
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setSelectedCall(row);
+                            }
+                          }}
+                          className="hover:bg-[#d0dfcd]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] focus-visible:ring-inset transition-colors cursor-pointer group align-middle"
                         >
-                          <td className="px-4 py-3 whitespace-nowrap text-slate-700 tabular-nums text-xs sm:text-sm">
-                            {row.date ? format(new Date(row.date), 'dd MMM yyyy, HH:mm') : '—'}
+                          <td className="px-4 py-3.5 whitespace-nowrap tabular-nums">
+                            <div className="text-xs sm:text-sm font-medium text-slate-900">
+                              {datePart}
+                            </div>
+                            {timePart && (
+                              <div className="text-[11px] text-slate-500 mt-0.5">
+                                {timePart}
+                              </div>
+                            )}
                           </td>
 
-                          <td className="px-4 py-3 whitespace-nowrap">
-                            <div className="flex items-center gap-2">
+                          <td className="px-4 py-3.5 whitespace-nowrap">
+                            <div className="flex flex-col items-start gap-1">
                               <span
                                 className={cn(
-                                  'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border',
+                                  'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border leading-tight',
                                   isOutbound
-                                    ? 'bg-sky-50 text-[#095c7b] border-sky-200'
-                                    : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    ? 'bg-sky-50 text-[#095c7b] border-sky-200/80'
+                                    : 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
                                 )}
                               >
                                 {isOutbound ? (
-                                  <ArrowUpRight className="h-3 w-3" />
+                                  <ArrowUpRight className="h-3 w-3 shrink-0" />
                                 ) : (
-                                  <ArrowDownLeft className="h-3 w-3" />
+                                  <ArrowDownLeft className="h-3 w-3 shrink-0" />
                                 )}
                                 {isOutbound ? 'Outbound' : 'Inbound'}
                               </span>
-                            </div>
-                            <div className="text-xs font-medium text-slate-800 mt-1">
-                              {row.author || row.aiAgentName || 'Telcode'}
+                              <span className="text-xs font-medium text-slate-800">
+                                {getDisplayUser(row)}
+                              </span>
                             </div>
                           </td>
 
-                          <td className="px-4 py-3 whitespace-nowrap">
+                          <td className="px-4 py-3.5 whitespace-nowrap">
                             <div className="flex items-center gap-1.5">
-                              <span className="font-mono text-xs sm:text-sm font-medium text-slate-900 tabular-nums">
+                              <span className="text-xs sm:text-sm font-semibold text-slate-900 tabular-nums tracking-tight">
                                 {displayPhone}
                               </span>
                               {rawPhone && (
@@ -651,22 +703,24 @@ export default function TelcodeCallsClient() {
                                   type="button"
                                   aria-label={`Copy ${rawPhone}`}
                                   onClick={(e) => handleCopyPhone(e, row.callId, rawPhone)}
-                                  className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded hover:bg-slate-200/70 text-slate-500 transition-opacity"
+                                  className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 rounded-md hover:bg-[#1A3D33]/10 text-slate-500 hover:text-[#095c7b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] transition-all"
                                 >
                                   {copiedId === row.callId ? (
-                                    <Check className="h-3 w-3 text-emerald-600" />
+                                    <Check className="h-3.5 w-3.5 text-emerald-600" />
                                   ) : (
-                                    <Copy className="h-3 w-3" />
+                                    <Copy className="h-3.5 w-3.5" />
                                   )}
                                 </button>
                               )}
                             </div>
                             {showDistinctCallerName && (
-                              <div className="text-xs text-slate-500 mt-0.5">{row.callerName}</div>
+                              <div className="text-[11px] text-slate-600 mt-0.5 truncate max-w-[160px]">
+                                {row.callerName}
+                              </div>
                             )}
                           </td>
 
-                          <td className="px-4 py-3">
+                          <td className="px-4 py-3.5 whitespace-nowrap">
                             {row.matchedEntities && row.matchedEntities.length > 1 ? (
                               <div className="flex flex-col items-start gap-1">
                                 <Popover>
@@ -674,11 +728,11 @@ export default function TelcodeCallsClient() {
                                     <button
                                       type="button"
                                       onClick={(e) => e.stopPropagation()}
-                                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-[#095c7b]/10 text-[#095c7b] border border-[#095c7b]/25 hover:bg-[#095c7b]/15 transition-colors"
+                                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#095c7b]/8 text-[#095c7b] border border-[#095c7b]/25 hover:bg-[#095c7b]/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] transition-colors whitespace-nowrap"
                                     >
                                       <Layers className="h-3.5 w-3.5 shrink-0" />
                                       <span>Multiple Matches ({row.matchedEntities.length})</span>
-                                      <ChevronDown className="h-3 w-3 opacity-70" />
+                                      <ChevronDown className="h-3 w-3 opacity-75 shrink-0" />
                                     </button>
                                   </PopoverTrigger>
                                   <PopoverContent
@@ -690,13 +744,13 @@ export default function TelcodeCallsClient() {
                                       <div className="text-xs font-semibold text-slate-800">
                                         {row.matchedEntities.length} Linked CRM Profiles
                                       </div>
-                                      <div className="text-[11px] text-slate-500 mt-0.5">
+                                      <div className="text-[11px] text-slate-600 mt-0.5">
                                         Phone {displayPhone} matches multiple records
                                       </div>
                                     </div>
                                     <div className="max-h-64 overflow-y-auto divide-y divide-slate-100">
                                       {row.matchedEntities.map((entity) => {
-                                        const meta = ENTITY_TYPE_META[entity.type];
+                                        const meta = getEntityTypeMeta(entity.type);
                                         return (
                                           <Link
                                             key={`${entity.type}-${entity.id}`}
@@ -709,7 +763,7 @@ export default function TelcodeCallsClient() {
                                                 {entity.name}
                                               </div>
                                               {entity.subtitle && (
-                                                <div className="text-[11px] text-slate-500 truncate">
+                                                <div className="text-[11px] text-slate-600 truncate">
                                                   {entity.subtitle}
                                                 </div>
                                               )}
@@ -721,7 +775,7 @@ export default function TelcodeCallsClient() {
                                               >
                                                 {meta.label}
                                               </Badge>
-                                              <ExternalLink className="h-3 w-3 text-slate-400" />
+                                              <ExternalLink className="h-3 w-3 text-slate-500" />
                                             </div>
                                           </Link>
                                         );
@@ -729,33 +783,33 @@ export default function TelcodeCallsClient() {
                                     </div>
                                   </PopoverContent>
                                 </Popover>
-                                <span className="text-[11px] text-slate-500">
+                                <span className="text-[11px] text-slate-600 pl-0.5">
                                   {summarizeEntityTypes(row.matchedEntities)}
                                 </span>
                               </div>
                             ) : row.matchedEntities && row.matchedEntities.length === 1 ? (
                               (() => {
                                 const entity = row.matchedEntities[0];
-                                const meta = ENTITY_TYPE_META[entity.type];
+                                const meta = getEntityTypeMeta(entity.type);
                                 return (
                                   <div className="flex flex-col items-start gap-1">
                                     <Link
                                       href={entity.href}
                                       onClick={(e) => e.stopPropagation()}
-                                      className="inline-flex items-center gap-1 font-medium text-[#095c7b] hover:underline"
+                                      className="inline-flex items-center gap-1 text-sm font-semibold text-[#095c7b] hover:underline underline-offset-2 max-w-[210px]"
                                     >
-                                      <span>{entity.name || 'CRM Profile'}</span>
-                                      <ExternalLink className="h-3 w-3 shrink-0" />
+                                      <span className="truncate">{entity.name || 'CRM Profile'}</span>
+                                      <ExternalLink className="h-3 w-3 shrink-0 opacity-75" />
                                     </Link>
                                     <div className="flex items-center gap-1.5">
                                       <Badge
                                         variant="outline"
-                                        className={cn('text-[10px] px-1.5 py-0 font-medium', meta.badgeClass)}
+                                        className={cn('text-[10px] px-2 py-0 font-medium rounded-full', meta.badgeClass)}
                                       >
                                         {meta.label}
                                       </Badge>
                                       {entity.subtitle && (
-                                        <span className="text-[11px] text-slate-500 truncate max-w-[140px]">
+                                        <span className="text-[11px] text-slate-600 truncate max-w-[140px]">
                                           {entity.subtitle}
                                         </span>
                                       )}
@@ -764,27 +818,29 @@ export default function TelcodeCallsClient() {
                                 );
                               })()
                             ) : href ? (
-                              <div className="flex flex-col items-start gap-0.5">
+                              <div className="flex flex-col items-start gap-1">
                                 <Link
                                   href={href}
                                   onClick={(e) => e.stopPropagation()}
-                                  className="inline-flex items-center gap-1 font-medium text-[#095c7b] hover:underline"
+                                  className="inline-flex items-center gap-1 text-sm font-semibold text-[#095c7b] hover:underline underline-offset-2 max-w-[210px]"
                                 >
-                                  <span>{profileLabel || 'CRM Profile'}</span>
-                                  <ExternalLink className="h-3 w-3 shrink-0" />
+                                  <span className="truncate">{profileLabel || 'CRM Profile'}</span>
+                                  <ExternalLink className="h-3 w-3 shrink-0 opacity-75" />
                                 </Link>
-                                <span className="text-[11px] text-slate-500 capitalize">
+                                <span className="text-[11px] text-slate-600 capitalize">
                                   {row.matchedEntityType === 'companies' ? 'Company' : 'Lead'}
                                 </span>
                               </div>
                             ) : (
                               <div className="flex flex-col items-start gap-1">
                                 {profileLabel && (
-                                  <span className="font-medium text-slate-800">{profileLabel}</span>
+                                  <span className="text-xs font-medium text-slate-700 max-w-[200px] truncate">
+                                    {profileLabel}
+                                  </span>
                                 )}
                                 <Badge
                                   variant="outline"
-                                  className="text-[11px] bg-amber-50 text-amber-800 border-amber-200 font-medium"
+                                  className="text-[11px] px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border-amber-200 font-medium"
                                 >
                                   Unassigned
                                 </Badge>
@@ -792,49 +848,56 @@ export default function TelcodeCallsClient() {
                             )}
                           </td>
 
-                          <td className="px-4 py-3 max-w-md">
+                          <td className="px-4 py-3.5 max-w-md">
                             <div className="flex flex-wrap items-center gap-1.5">
                               {isUrgent && (
-                                <Badge variant="destructive" className="text-[10px] px-1.5 py-0">
+                                <Badge variant="destructive" className="text-[10px] px-2 py-0 rounded-full">
                                   URGENT
                                 </Badge>
                               )}
                               {row.messageTeam && (
-                                <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
+                                <Badge variant="secondary" className="text-[10px] px-2 py-0 rounded-full font-medium">
                                   {row.messageTeam}
                                 </Badge>
                               )}
                               {row.recordingUrl && (
                                 <Badge
                                   variant="outline"
-                                  className="text-[10px] px-1.5 py-0 bg-slate-50 text-slate-700 border-slate-200"
+                                  className="text-[10px] px-2 py-0 rounded-full bg-slate-50 text-slate-700 border-slate-200 font-medium"
                                 >
                                   <Volume2 className="h-2.5 w-2.5 mr-1 text-[#095c7b]" />
                                   Audio
                                 </Badge>
                               )}
                               {row.callReason && (
-                                <span className="text-xs font-semibold text-slate-800">
+                                <span className="text-xs font-semibold text-slate-900">
                                   {row.callReason}
                                 </span>
                               )}
                             </div>
                             {row.summary ? (
-                              <p className="text-xs text-slate-600 line-clamp-2 mt-1">{row.summary}</p>
+                              <p className="text-xs text-slate-600 leading-relaxed line-clamp-2 mt-1">
+                                {row.summary}
+                              </p>
                             ) : (
                               !row.callReason &&
                               !row.recordingUrl &&
                               !row.messageTeam && (
-                                <span className="text-xs text-slate-400">Standard Telcode call</span>
+                                <span className="text-xs text-slate-500">Standard Telcode call</span>
                               )
                             )}
                           </td>
 
-                          <td className="px-4 py-3 whitespace-nowrap text-right text-slate-700 tabular-nums text-xs sm:text-sm">
+                          <td
+                            className={cn(
+                              'px-4 py-3.5 whitespace-nowrap text-right tabular-nums text-xs sm:text-sm',
+                              hasDuration ? 'font-semibold text-slate-900' : 'text-slate-500'
+                            )}
+                          >
                             {row.durationLabel || `${row.durationSeconds}s`}
                           </td>
 
-                          <td className="px-4 py-3 text-right whitespace-nowrap">
+                          <td className="px-4 py-3.5 text-right whitespace-nowrap">
                             <Button
                               variant="outline"
                               size="sm"
@@ -842,9 +905,9 @@ export default function TelcodeCallsClient() {
                                 e.stopPropagation();
                                 setSelectedCall(row);
                               }}
-                              className="h-8 text-xs border-slate-200 hover:border-[#095c7b] hover:text-[#095c7b]"
+                              className="h-8 px-2.5 text-xs font-medium border-slate-200 text-slate-700 hover:bg-[#095c7b] hover:text-white hover:border-[#095c7b] transition-colors"
                             >
-                              <FileText className="h-3.5 w-3.5 mr-1" />
+                              <FileText className="h-3.5 w-3.5 mr-1.5" />
                               Inspect
                             </Button>
                           </td>
@@ -937,7 +1000,7 @@ export default function TelcodeCallsClient() {
                     ? format(new Date(selectedCall.date), 'dd MMM yyyy, HH:mm')
                     : '—'}{' '}
                   · {selectedCall.durationLabel || `${selectedCall.durationSeconds}s`} ·{' '}
-                  {selectedCall.author || selectedCall.aiAgentName || 'Telcode'}
+                  {getDisplayUser(selectedCall)}
                 </SheetDescription>
               </SheetHeader>
 
@@ -948,7 +1011,7 @@ export default function TelcodeCallsClient() {
                     <div className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                       <Layers className="h-3.5 w-3.5 text-[#095c7b]" />
                       {selectedCall.matchedEntities.length === 1
-                        ? `Linked ${ENTITY_TYPE_META[selectedCall.matchedEntities[0].type].label}`
+                        ? `Linked ${getEntityTypeMeta(selectedCall.matchedEntities[0].type).label}`
                         : `Linked CRM Profiles (${selectedCall.matchedEntities.length})`}
                     </div>
                     {selectedCall.matchedEntities.length > 1 && (
@@ -959,7 +1022,7 @@ export default function TelcodeCallsClient() {
                   </div>
                   <div className="space-y-2 max-h-60 overflow-y-auto pr-0.5">
                     {selectedCall.matchedEntities.map((entity) => {
-                      const meta = ENTITY_TYPE_META[entity.type];
+                      const meta = getEntityTypeMeta(entity.type);
                       return (
                         <div
                           key={`${entity.type}-${entity.id}`}
@@ -1036,7 +1099,7 @@ export default function TelcodeCallsClient() {
                     User / Agent
                   </div>
                   <div className="font-medium text-slate-800 mt-0.5">
-                    {selectedCall.author || selectedCall.aiAgentName || 'Telcode'}
+                    {getDisplayUser(selectedCall)}
                   </div>
                 </div>
                 <div>

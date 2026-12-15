@@ -28,14 +28,16 @@ export interface ScrapeSurchargesResult {
 /**
  * Scrapes the official MailPlus surcharges table from https://mailplus.com.au/surcharges.
  */
-export async function scrapeMailPlusSurcharges(): Promise<ScrapeSurchargesResult> {
+export async function scrapeMailPlusSurcharges(options?: {
+  bypassCache?: boolean;
+}): Promise<ScrapeSurchargesResult> {
   let html = '';
   try {
     const response = await fetch(SURCHARGES_URL, {
       headers: {
         'User-Agent': 'Mozilla/5.0 (compatible; MailPlus-CRM/1.0)',
       },
-      next: { revalidate: 3600 },
+      ...(options?.bypassCache ? { cache: 'no-store' as const } : { next: { revalidate: 3600 } }),
       signal: AbortSignal.timeout(4000),
     });
     if (response.ok) {
@@ -53,31 +55,17 @@ export async function scrapeMailPlusSurcharges(): Promise<ScrapeSurchargesResult
   let scrapedFromLive = false;
 
   if (html) {
-    const rowRegex =
-      /<tr[^>]*>[\s\S]*?<td[^>]*>([A-Za-z]+\s+\d{4})<\/td>[\s\S]*?<td[^>]*class="[^"]*pct[^"]*"[^>]*>([\d.]+)%<\/td>[\s\S]*?<\/tr>/gi;
-    let match: RegExpExecArray | null;
-    while ((match = rowRegex.exec(html)) !== null) {
-      const monthName = match[1].trim();
-      const pctValue = parseFloat(match[2]);
-      if (monthName && !isNaN(pctValue)) {
-        ratesByLabel[monthName] = pctValue;
-        const key = parseMonthLabelToKey(monthName);
-        if (key) ratesByMonthKey[key] = pctValue;
-        if (!latestMonth) {
-          latestMonth = monthName;
-          latestRate = pctValue;
-        }
-        scrapedFromLive = true;
-      }
-    }
+    const parseRows = (regex: RegExp) => {
+      let match: RegExpExecArray | null;
+      while ((match = regex.exec(html)) !== null) {
+        const cleanLabelCell = match[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+        const cleanRateCell = match[2].replace(/<[^>]+>/g, ' ').trim();
+        const monthMatch = /([A-Za-z]+\s+\d{4})/.exec(cleanLabelCell);
+        const pctMatch = /([\d.]+)%/.exec(cleanRateCell);
+        if (!monthMatch || !pctMatch) continue;
 
-    if (Object.keys(ratesByLabel).length === 0) {
-      const genericRegex =
-        /<tr[^>]*>[\s\S]*?<td[^>]*>([A-Za-z]+\s+\d{4})<\/td>[\s\S]*?<td[^>]*>([\d.]+)%<\/td>[\s\S]*?<\/tr>/gi;
-      let genMatch: RegExpExecArray | null;
-      while ((genMatch = genericRegex.exec(html)) !== null) {
-        const monthName = genMatch[1].trim();
-        const pctValue = parseFloat(genMatch[2]);
+        const monthName = monthMatch[1].trim();
+        const pctValue = parseFloat(pctMatch[1]);
         if (monthName && !isNaN(pctValue)) {
           ratesByLabel[monthName] = pctValue;
           const key = parseMonthLabelToKey(monthName);
@@ -89,6 +77,16 @@ export async function scrapeMailPlusSurcharges(): Promise<ScrapeSurchargesResult
           scrapedFromLive = true;
         }
       }
+    };
+
+    parseRows(
+      /<tr[^>]*>[\s\S]*?<td[^>]*>([\s\S]*?)<\/td>[\s\S]*?<td[^>]*class="[^"]*pct[^"]*"[^>]*>([\s\S]*?)<\/td>[\s\S]*?<\/tr>/gi
+    );
+
+    if (Object.keys(ratesByLabel).length === 0) {
+      parseRows(
+        /<tr[^>]*>[\s\S]*?<td[^>]*>([\s\S]*?)<\/td>[\s\S]*?<td[^>]*>([\s\S]*?)<\/td>[\s\S]*?<\/tr>/gi
+      );
     }
   }
 
@@ -312,10 +310,27 @@ export async function getCustomerFuelSurchargeHistory(companyId: string): Promis
     typeof compData.fixedFuelSurcharge === 'boolean' ? compData.fixedFuelSurcharge : undefined
   );
 
-  const history: CustomerFuelSurchargeHistoryEntry[] = histSnap.docs.map(d => ({
-    ...(d.data() as CustomerFuelSurchargeHistoryEntry),
-    id: d.id,
-  }));
+  const history: CustomerFuelSurchargeHistoryEntry[] = histSnap.docs.map(d => {
+    const entry = {
+      ...(d.data() as CustomerFuelSurchargeHistoryEntry),
+      id: d.id,
+    };
+    // If company is not explicitly fixed, don't let legacy backfill baseline entries
+    // lock the timeline to a stale custom rate.
+    if (
+      compData.fixedFuelSurcharge !== true &&
+      derived.mode === 'mailplus_standard' &&
+      entry.source === 'company_initial' &&
+      entry.mode === 'custom'
+    ) {
+      return {
+        ...entry,
+        mode: 'mailplus_standard',
+        customRate: null,
+      };
+    }
+    return entry;
+  });
 
   history.sort((a, b) => {
     const mCmp = (b.monthKey || '').localeCompare(a.monthKey || '');

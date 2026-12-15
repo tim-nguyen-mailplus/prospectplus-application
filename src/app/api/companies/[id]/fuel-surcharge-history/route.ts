@@ -29,14 +29,20 @@ export async function GET(
       );
     }
 
-    // Ensure surcharge_rates has at least the latest scraped rates if empty
+    // Ensure surcharge_rates is populated and up-to-date for the current month
+    const now = new Date();
+    const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
     const existingRates = await getAllStoredSurchargeRates();
-    if (Object.keys(existingRates).length === 0) {
-      const scraped = await scrapeMailPlusSurcharges();
-      await persistSurchargeRatesToFirestore(
-        scraped.ratesByLabel,
-        scraped.scrapedFromLive ? 'website_scrape' : 'fallback'
-      );
+    const currentRateMissing =
+      !existingRates[currentMonthKey] || existingRates[currentMonthKey].source !== 'website_scrape';
+    if (Object.keys(existingRates).length === 0 || currentRateMissing) {
+      const scraped = await scrapeMailPlusSurcharges({ bypassCache: currentRateMissing });
+      if (scraped.scrapedFromLive || Object.keys(existingRates).length === 0) {
+        await persistSurchargeRatesToFirestore(
+          scraped.ratesByLabel,
+          scraped.scrapedFromLive ? 'website_scrape' : 'fallback'
+        );
+      }
     }
 
     const data = await getCustomerFuelSurchargeHistory(companyId);

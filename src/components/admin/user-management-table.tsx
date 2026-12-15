@@ -1006,6 +1006,11 @@ export function UserManagementTable({
       const computedLastName = newLastName.trim();
       const computedDisplayName = `${computedFirstName} ${computedLastName}`.trim() || userToEdit.email;
 
+      const resolvedActiveRole =
+        userToEdit.activeRole && effectiveAssignedRoles.includes(userToEdit.activeRole)
+          ? userToEdit.activeRole
+          : (effectiveDefaultRole as UserRole);
+
       const updateData: Partial<UserProfile> = {
         firstName: computedFirstName,
         lastName: computedLastName,
@@ -1014,6 +1019,7 @@ export function UserManagementTable({
         assignedRoles: effectiveAssignedRoles,
         defaultRole: effectiveDefaultRole as UserRole,
         role: effectiveDefaultRole as UserRole,
+        activeRole: resolvedActiveRole,
         phoneNumber: newMobileNumber,
         mobileNumber: newMobileNumber,
         requires2FA: newTwoFactorOption !== 'disabled',

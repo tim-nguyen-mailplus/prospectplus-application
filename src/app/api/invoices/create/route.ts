@@ -846,13 +846,7 @@ export async function POST(req: NextRequest) {
     ).trim();
 
     const rawFuelSvcSetting = String(companyData.serviceFuelSurcharge || '').trim().toLowerCase();
-    const rawFuelValSetting = companyData.serviceFuelSurchargeValue;
-    const isCompanyFixedFuel =
-      companyData.fixedFuelSurcharge === true ||
-      (companyData.fixedFuelSurcharge !== false &&
-        rawFuelValSetting !== undefined &&
-        rawFuelValSetting !== null &&
-        String(rawFuelValSetting).trim() !== '');
+    const isCompanyFixedFuel = companyData.fixedFuelSurcharge === true;
 
     let resolvedFuelSurchargeStatus: 'applied' | 'missing_website_rate' | 'fixed' | 'exempt' = 'applied';
     if (!includeFuelSurcharge || rawFuelSvcSetting === 'no') {

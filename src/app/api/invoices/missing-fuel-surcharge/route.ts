@@ -175,15 +175,6 @@ function isCompanyFixedOrExemptFuel(companyData: any): boolean {
   const rawSvc = String(companyData.serviceFuelSurcharge || '').trim().toLowerCase();
   if (rawSvc === 'no') return true;
   if (companyData.fixedFuelSurcharge === true) return true;
-  const rawVal = companyData.serviceFuelSurchargeValue;
-  if (
-    companyData.fixedFuelSurcharge !== false &&
-    rawVal !== undefined &&
-    rawVal !== null &&
-    String(rawVal).trim() !== ''
-  ) {
-    return true;
-  }
   return false;
 }
 
