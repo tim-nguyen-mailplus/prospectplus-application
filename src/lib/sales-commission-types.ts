@@ -2,6 +2,7 @@ export type CommissionEventType = 'new_signup' | 'resell';
 export type MrrMatchStatus = 'matched' | 'higher' | 'lower' | 'no_invoices';
 export type CommissionTiming = 'start_month' | 'next_month' | 'delayed_invoice' | 'not_invoiced';
 export type CommissionQualification = 'qualified_3m' | 'building_1_2m' | 'not_invoiced';
+export type FinanceCommissionStatus = 'pending' | 'approved' | 'on_hold' | 'ineligible';
 
 export interface ServiceLineSummary {
   name: string;
@@ -61,6 +62,14 @@ export interface SalesCommissionRecord {
   leadAccountManager: string;
   hasAmDiscrepancy: boolean;
   isAmLocked: boolean;
+  commissionAttribution?: 'am_signed' | 'head_office' | null;
+  smConfirmed: boolean;
+  amConfirmedBy?: string | null;
+  amConfirmedAt?: string | null;
+  financeCommissionStatus: FinanceCommissionStatus;
+  financeCommissionUpdatedBy?: string | null;
+  financeCommissionUpdatedAt?: string | null;
+  financeCommissionNotes?: string | null;
   services: ServiceLineSummary[];
   serviceCount: number;
   mrr: number;
@@ -75,6 +84,8 @@ export interface AmCommissionRollup {
   serviceCount: number;
   totalMrr: number;
   eligibleMrr: number;
+  financeApprovedCount: number;
+  financeApprovedMrr: number;
   discrepancyCount: number;
 }
 
@@ -93,6 +104,12 @@ export interface SalesCommissionSummary {
   qualified3mMrr: number;
   totalServices: number;
   discrepancyCount: number;
+  smConfirmedCount: number;
+  financeApprovedCount: number;
+  financeApprovedMrr: number;
+  financePendingCount: number;
+  financeOnHoldCount: number;
+  financeIneligibleCount: number;
   byAccountManager: AmCommissionRollup[];
 }
 

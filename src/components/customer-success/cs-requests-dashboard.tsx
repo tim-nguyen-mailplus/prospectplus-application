@@ -414,7 +414,7 @@ export default function CSRequestsDashboard() {
   const [cancelSavedDate, setCancelSavedDate] = useState<string>('');
   const [cancelReason, setCancelReason] = useState('Other');
   const [trueCancellationDate, setTrueCancellationDate] = useState('');
-  const [processMode, setProcessMode] = useState<'save' | 'cancel'>('save');
+  const [processMode, setProcessMode] = useState<'save' | 'cancel' | 'no_change'>('save');
   const [cancelNotes, setCancelNotes] = useState('');
   const [newFuelSurchargeRate, setNewFuelSurchargeRate] = useState<string>('');
   const [currentFuelSurchargeLabel, setCurrentFuelSurchargeLabel] = useState<string | null>(null);
@@ -2019,9 +2019,62 @@ export default function CSRequestsDashboard() {
     }
   };
 
-  // Process Cancellation (Save or True Cancel)
+  const handleCloseNoChange = async (notesText: string) => {
+    if (!selectedRequest) return;
+    const trimmed = notesText.trim();
+    if (!trimmed) {
+      toast({
+        variant: 'destructive',
+        title: 'Resolution Notes Required',
+        description: 'Enter notes explaining the enquiry answer / why no changes were needed.',
+      });
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const userDisplayName = userProfile?.displayName || userProfile?.email || 'Customer Success Rep';
+      const res = await authFetch('/api/cs-requests/close-no-change', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requestId: selectedRequest.id,
+          sourceCollection: (selectedRequest as any)._sourceCollection || 'cs_requests',
+          leadId: selectedRequest.leadId,
+          notes: trimmed,
+          actorName: userDisplayName,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.error || 'Failed to close request with no changes.');
+      }
+      toast({
+        title: 'Request Closed (No Change)',
+        description: `${selectedRequest.companyName} logged as Enquiry Answered (No Change).`,
+      });
+      setProcessModalOpen(false);
+      setSelectedRequest(null);
+      await fetchRequests();
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: err?.message || 'Failed to close request with no changes.',
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // Process Cancellation (Save, True Cancel, or Close No Change)
   const handleProcessCancellation = async () => {
     if (!selectedRequest) return;
+
+    if (processMode === 'no_change') {
+      await handleCloseNoChange(cancelNotes);
+      return;
+    }
 
     if (processMode === 'cancel') {
       if (!selectedThemeId || !selectedWhyId || !selectedReasonId) {
@@ -4452,6 +4505,16 @@ export default function CSRequestsDashboard() {
                       >
                         Finalize Cancellation
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setProcessMode('no_change')}
+                        className={`flex-1 py-2 text-xs font-bold rounded-md transition-all ${processMode === 'no_change'
+                            ? 'bg-slate-700 text-white shadow-sm'
+                            : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                      >
+                        No Change (Enquiry)
+                      </button>
                     </div>
                   )}
 
@@ -4850,6 +4913,25 @@ export default function CSRequestsDashboard() {
                         />
                       </div>
                     </div>
+                  ) : processMode === 'no_change' ? (
+                    <div className="space-y-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
+                      <div className="text-xs text-slate-700 leading-relaxed">
+                        <strong className="font-semibold text-slate-900">Enquiry Answered — No Changes:</strong>{' '}
+                        Use this when the request was an enquiry that has been answered with no service, rate, or cancellation changes. Logged in Account Enquiries &amp; Cancellation reporting as <strong>Closed (No Change)</strong>, not as Saved.
+                      </div>
+                      <div>
+                        <Label className="text-xs font-semibold text-slate-700 mb-1 block">
+                          Resolution Notes *
+                        </Label>
+                        <Textarea
+                          value={cancelNotes}
+                          onChange={(e) => setCancelNotes(e.target.value)}
+                          placeholder="Explain what enquiry was answered and why no changes were needed..."
+                          rows={3}
+                          className="text-xs bg-white"
+                        />
+                      </div>
+                    </div>
                   ) : (
                     <div className="space-y-4 p-4 rounded-xl bg-rose-50/50 border border-rose-200">
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -5137,6 +5219,16 @@ export default function CSRequestsDashboard() {
                     Cancel Customer
                   </Button>
                   <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleCloseNoChange(serviceChangeNotes)}
+                    disabled={submitting}
+                    className="text-slate-700 border-slate-300 hover:bg-slate-100"
+                  >
+                    Close (No Change)
+                  </Button>
+                  <Button
                     variant="outline"
                     size="sm"
                     onClick={() => handleProcessServiceChange('Cancelled')}
@@ -5186,7 +5278,11 @@ export default function CSRequestsDashboard() {
                       : handleProcessCancellation
                   }
                   disabled={submitting}
-                  className={`font-bold text-white ${processMode === 'save' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'
+                  className={`font-bold text-white ${processMode === 'save'
+                      ? 'bg-emerald-600 hover:bg-emerald-700'
+                      : processMode === 'no_change'
+                      ? 'bg-slate-700 hover:bg-slate-800'
+                      : 'bg-rose-600 hover:bg-rose-700'
                     }`}
                 >
                   {submitting ? (
@@ -5197,6 +5293,8 @@ export default function CSRequestsDashboard() {
                       : retentionAcceptanceMode === 'offline_upload'
                         ? 'Save Customer & Verify Acceptance'
                         : 'Save Customer'
+                  ) : processMode === 'no_change' ? (
+                    'Close (No Change)'
                   ) : (
                     'Confirm Cancellation'
                   )}

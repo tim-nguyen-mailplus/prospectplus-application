@@ -3252,7 +3252,7 @@ export async function syncCsOutcomeToAccountsEnquiry(input: {
   leadId?: string;
   csRequestDocId?: string;
   cancellationDocId?: string;
-  outcome: 'cancelled' | 'saved' | 'service_change';
+  outcome: 'cancelled' | 'saved' | 'service_change' | 'closed_no_change';
   actor: string;
   notes?: string;
   previousMrr?: number;
@@ -3317,6 +3317,8 @@ export async function syncCsOutcomeToAccountsEnquiry(input: {
 
       if (input.outcome === 'cancelled') {
         nextStatus = 'cancelled';
+      } else if (input.outcome === 'closed_no_change') {
+        nextStatus = 'closed_no_change';
       } else if (input.outcome === 'service_change') {
         const wasCancellationRisk =
           enquiry.straightToSarahReasons?.includes('request_cancellation') ||

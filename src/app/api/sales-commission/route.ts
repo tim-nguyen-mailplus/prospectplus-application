@@ -183,7 +183,15 @@ export async function GET(request: Request) {
         'scfSentAt',
         'dateQuoteSent',
         'signedUpAccountManager',
+        'signedUpAccountManagerUpdatedBy',
         'signedUpAccountManagerUpdatedAt',
+        'commissionAttribution',
+        'amConfirmedBy',
+        'amConfirmedAt',
+        'financeCommissionStatus',
+        'financeCommissionUpdatedBy',
+        'financeCommissionUpdatedAt',
+        'financeCommissionNotes',
         'convertedBy',
         'convertedByEmail',
         'convertedByUid',
@@ -666,43 +674,119 @@ export async function PATCH(request: Request) {
 
   try {
     const body = await request.json();
-    const companyId = String(body?.companyId || '').trim();
-    const signedUpAccountManager = String(body?.signedUpAccountManager || '').trim();
+    const companyIds: string[] = Array.isArray(body?.companyIds)
+      ? body.companyIds.map((id: any) => String(id || '').trim()).filter(Boolean)
+      : body?.companyId
+        ? [String(body.companyId).trim()].filter(Boolean)
+        : [];
+    const signedUpAccountManager =
+      typeof body?.signedUpAccountManager === 'string'
+        ? body.signedUpAccountManager.trim()
+        : '';
+    const financeCommissionStatus = body?.financeCommissionStatus;
+    const financeCommissionNotes =
+      typeof body?.financeCommissionNotes === 'string'
+        ? body.financeCommissionNotes.trim()
+        : undefined;
 
-    if (!companyId || !signedUpAccountManager) {
+    if (companyIds.length === 0) {
       return NextResponse.json(
-        { error: 'companyId and signedUpAccountManager are required.' },
+        { error: 'companyId or companyIds[] is required.' },
         { status: 400 }
       );
     }
 
+    if (
+      financeCommissionStatus !== undefined &&
+      !['pending', 'approved', 'on_hold', 'ineligible'].includes(financeCommissionStatus)
+    ) {
+      return NextResponse.json(
+        { error: 'Invalid financeCommissionStatus.' },
+        { status: 400 }
+      );
+    }
+
+    if (!signedUpAccountManager && financeCommissionStatus === undefined) {
+      return NextResponse.json(
+        { error: 'Provide signedUpAccountManager or financeCommissionStatus.' },
+        { status: 400 }
+      );
+    }
+
+    if (financeCommissionStatus !== undefined) {
+      const finAllowed = new Set(['admin', 'superadmin', 'super user', 'finance manager', 'finanace manager']);
+      const isSuper = Boolean((profile as any)?.isSuperAdmin) || Boolean((profile as any)?.superAdmin);
+      const roles = [
+        profile?.activeRole,
+        profile?.role,
+        ...(Array.isArray(profile?.assignedRoles) ? profile.assignedRoles : []),
+      ];
+      const canConfirmFinance =
+        isSuper || roles.some((r) => finAllowed.has(normalizeRole(r)));
+      if (!canConfirmFinance) {
+        return NextResponse.json(
+          { error: 'Only Finance Managers and Admins can confirm or hold commissions.' },
+          { status: 403 }
+        );
+      }
+    }
+
     const db = getFirestore(adminApp);
-    const compRef = db.collection('companies').doc(companyId);
-    const compSnap = await compRef.get();
-    if (!compSnap.exists) {
+    const updatedAt = new Date().toISOString();
+    const updatedBy =
+      profile?.displayName ||
+      [profile?.firstName, profile?.lastName].filter(Boolean).join(' ').trim() ||
+      profile?.email ||
+      profile?.uid ||
+      'Unknown';
+
+    const updatePayload: Record<string, any> = {};
+    if (signedUpAccountManager) {
+      updatePayload.signedUpAccountManager = signedUpAccountManager;
+      updatePayload.signedUpAccountManagerUpdatedBy = updatedBy;
+      updatePayload.signedUpAccountManagerUpdatedAt = updatedAt;
+    }
+    if (financeCommissionStatus !== undefined) {
+      updatePayload.financeCommissionStatus = financeCommissionStatus;
+      updatePayload.financeCommissionUpdatedBy = updatedBy;
+      updatePayload.financeCommissionUpdatedAt = updatedAt;
+      if (financeCommissionNotes !== undefined) {
+        updatePayload.financeCommissionNotes = financeCommissionNotes;
+      }
+    }
+
+    const writes: Promise<any>[] = [];
+    let updatedCount = 0;
+
+    for (const id of companyIds) {
+      const compRef = db.collection('companies').doc(id);
+      const leadRef = db.collection('leads').doc(id);
+      const [compSnap, leadSnap] = await Promise.all([compRef.get(), leadRef.get()]);
+      if (!compSnap.exists && !leadSnap.exists) continue;
+      updatedCount += 1;
+      if (compSnap.exists) writes.push(compRef.update(updatePayload));
+      if (leadSnap.exists) writes.push(leadRef.update(updatePayload));
+    }
+
+    if (updatedCount === 0) {
       return NextResponse.json({ error: 'Company record not found.' }, { status: 404 });
     }
 
-    const updatedAt = new Date().toISOString();
-    const updatedBy = profile?.displayName || profile?.email || profile?.uid || 'Unknown';
-
-    await compRef.update({
-      signedUpAccountManager,
-      signedUpAccountManagerUpdatedBy: updatedBy,
-      signedUpAccountManagerUpdatedAt: updatedAt,
-    });
+    await Promise.all(writes);
 
     return NextResponse.json({
       success: true,
-      companyId,
-      signedUpAccountManager,
+      count: updatedCount,
+      companyId: companyIds[0],
+      companyIds,
+      ...updatePayload,
       updatedBy,
       updatedAt,
     });
   } catch (error) {
     console.error('Error in PATCH /api/sales-commission:', error);
     return NextResponse.json(
-      { error: 'Failed to update signup account manager.' },
+      { error: 'Failed to update sales commission record.' },
       { status: 500 }
     );
   }

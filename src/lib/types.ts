@@ -935,6 +935,14 @@ export interface Lead {
   dialerAssigned?: string
   fieldRepAssigned?: string
   accountManagerAssigned?: string
+  signedUpAccountManager?: string
+  signedUpAccountManagerUpdatedBy?: string
+  signedUpAccountManagerUpdatedAt?: string
+  commissionAttribution?: 'am_signed' | 'head_office'
+  commissionAttributionUpdatedBy?: string
+  commissionAttributionUpdatedAt?: string
+  amConfirmedBy?: string
+  amConfirmedAt?: string
   debtManagementAssigned?: string
   campaign?: string
   weeklyParcels?: string;

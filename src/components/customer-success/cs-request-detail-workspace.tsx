@@ -114,7 +114,7 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
   // Processing state
   const [submitting, setSubmitting] = useState(false);
   const [isCancellingFromServiceChange, setIsCancellingFromServiceChange] = useState(false);
-  const [processMode, setProcessMode] = useState<'save' | 'cancel'>('save');
+  const [processMode, setProcessMode] = useState<'save' | 'cancel' | 'no_change'>('save');
 
   // Service Change state
   const [editServices, setEditServices] = useState<ServiceSelection[]>([]);
@@ -812,8 +812,59 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
     }
   };
 
+  const handleCloseNoChange = async (notesText: string) => {
+    if (!reqDoc) return;
+    const trimmed = notesText.trim();
+    if (!trimmed) {
+      toast({
+        variant: 'destructive',
+        title: 'Resolution Notes Required',
+        description: 'Enter notes explaining the enquiry answer / why no changes were needed.',
+      });
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const userDisplayName = userProfile?.displayName || userProfile?.email || 'Customer Success Rep';
+      const res = await authFetch('/api/cs-requests/close-no-change', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requestId: reqDoc.id,
+          sourceCollection: reqDoc._sourceCollection || 'cs_requests',
+          leadId: reqDoc.leadId,
+          notes: trimmed,
+          actorName: userDisplayName,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.error || 'Failed to close request with no changes.');
+      }
+      toast({
+        title: 'Request Closed (No Change)',
+        description: `${reqDoc.companyName} logged as Enquiry Answered (No Change) in Account Enquiries & Cancellation reporting.`,
+      });
+      router.push('/customer-success/requests');
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: err?.message || 'Failed to close request with no changes.',
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleProcessCancellation = async () => {
     if (!reqDoc) return;
+
+    if (processMode === 'no_change') {
+      await handleCloseNoChange(cancelNotes);
+      return;
+    }
 
     if (processMode === 'cancel' && (!selectedThemeId || !selectedWhyId || !selectedReasonId)) {
       toast({
@@ -1544,6 +1595,16 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
                       </Button>
                       <Button
                         type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={submitting}
+                        onClick={() => handleCloseNoChange(serviceChangeNotes)}
+                        className="text-slate-700 border-slate-300 hover:bg-slate-100 text-xs"
+                      >
+                        Close (No Change)
+                      </Button>
+                      <Button
+                        type="button"
                         variant="ghost"
                         size="sm"
                         disabled={submitting}
@@ -1575,7 +1636,7 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
                     )}
                   </div>
 
-                  <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-slate-100">
+                  <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-slate-100">
                     <button
                       type="button"
                       onClick={() => setProcessMode('save')}
@@ -1593,6 +1654,15 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
                       }`}
                     >
                       Confirm Cancellation
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setProcessMode('no_change')}
+                      className={`py-2 text-xs font-bold rounded-md transition-colors ${
+                        processMode === 'no_change' ? 'bg-slate-700 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      No Change (Enquiry)
                     </button>
                   </div>
 
@@ -1799,6 +1869,26 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
                         <Textarea id="ws-save-notes" rows={2} value={cancelNotes} onChange={(e) => setCancelNotes(e.target.value)} className="text-xs" />
                       </div>
                     </div>
+                  ) : processMode === 'no_change' ? (
+                    <div className="space-y-4">
+                      <div className="p-3 rounded-lg border border-slate-200 bg-slate-50 text-xs text-slate-700 leading-relaxed">
+                        <strong className="font-semibold text-slate-900">Enquiry Answered — No Changes:</strong>{' '}
+                        Use this when the request was an enquiry that has been answered with no service, rate, or cancellation changes. It will be logged in both Account Enquiries and Cancellation reporting as <strong>Closed (No Change)</strong> and will <strong>not</strong> be counted as Saved or Cancelled.
+                      </div>
+                      <div>
+                        <Label htmlFor="ws-nochange-notes" className="text-xs font-semibold text-slate-700 mb-1 block">
+                          Resolution Notes *
+                        </Label>
+                        <Textarea
+                          id="ws-nochange-notes"
+                          rows={3}
+                          value={cancelNotes}
+                          onChange={(e) => setCancelNotes(e.target.value)}
+                          placeholder="Explain what enquiry was answered and why no changes were needed..."
+                          className="text-xs"
+                        />
+                      </div>
+                    </div>
                   ) : (
                     <div className="space-y-4">
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1856,11 +1946,19 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
                       disabled={submitting}
                       onClick={handleProcessCancellation}
                       className={`text-white font-semibold text-xs ${
-                        processMode === 'save' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'
+                        processMode === 'save'
+                          ? 'bg-emerald-600 hover:bg-emerald-700'
+                          : processMode === 'no_change'
+                          ? 'bg-slate-700 hover:bg-slate-800'
+                          : 'bg-rose-600 hover:bg-rose-700'
                       }`}
                     >
                       {submitting && <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />}
-                      {processMode === 'save' ? 'Save Customer' : 'Confirm Cancellation'}
+                      {processMode === 'save'
+                        ? 'Save Customer'
+                        : processMode === 'no_change'
+                        ? 'Close (No Change)'
+                        : 'Confirm Cancellation'}
                     </Button>
                   </div>
                 </>

@@ -240,6 +240,22 @@ function runTests() {
   assert.equal(manualOverride.currentAccountManager, 'Lee Russell');
   assert.equal(manualOverride.isAmLocked, true);
 
+  // 9. Head Office commission attribution excludes customer from AM sales commission
+  assert.equal(
+    isSignedCommissionCompany({
+      customerStatus: 'Signed',
+      commissionAttribution: 'head_office',
+    }),
+    false
+  );
+  assert.equal(
+    isSignedCommissionCompany({
+      customerStatus: 'Signed',
+      commissionAttribution: 'am_signed',
+    }),
+    true
+  );
+
   console.log('All sales-commission-helper tests passed!');
 }
 

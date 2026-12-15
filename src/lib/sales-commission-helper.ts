@@ -7,6 +7,7 @@ import type {
   CommissionQualification,
   CommissionTiming,
   CompanyInvoiceSummary,
+  FinanceCommissionStatus,
   MrrMatchStatus,
   SalesCommissionRecord,
   SalesCommissionSummary,
@@ -72,6 +73,9 @@ export function isNonCommissionScf(scf: ScfAttributionMeta | undefined | null): 
 
 export function isExcludedCommissionCustomer(data: Record<string, any> | undefined): boolean {
   if (!data) return false;
+  if (data.commissionAttribution === 'head_office') {
+    return true;
+  }
   if (isParentSuffixLeadOrCompany(data)) {
     return true;
   }
@@ -708,6 +712,20 @@ export function buildSalesCommissionRecord(
         ''
     ).trim();
 
+  const rawFinStatus = String(companyData.financeCommissionStatus || '').trim().toLowerCase();
+  const financeCommissionStatus: FinanceCommissionStatus =
+    rawFinStatus === 'approved' || rawFinStatus === 'on_hold' || rawFinStatus === 'ineligible'
+      ? rawFinStatus
+      : 'pending';
+  const commissionAttribution =
+    companyData.commissionAttribution === 'am_signed' || companyData.commissionAttribution === 'head_office'
+      ? companyData.commissionAttribution
+      : null;
+  const smConfirmed = Boolean(
+    commissionAttribution === 'am_signed' &&
+      (companyData.amConfirmedAt || companyData.signedUpAccountManagerUpdatedAt)
+  );
+
   return {
     companyId,
     entityId: String(
@@ -735,6 +753,14 @@ export function buildSalesCommissionRecord(
     leadAccountManager: am.leadAccountManager,
     hasAmDiscrepancy: am.hasAmDiscrepancy,
     isAmLocked: am.isAmLocked,
+    commissionAttribution,
+    smConfirmed,
+    amConfirmedBy: companyData.amConfirmedBy || companyData.signedUpAccountManagerUpdatedBy || null,
+    amConfirmedAt: companyData.amConfirmedAt || companyData.signedUpAccountManagerUpdatedAt || null,
+    financeCommissionStatus,
+    financeCommissionUpdatedBy: companyData.financeCommissionUpdatedBy || null,
+    financeCommissionUpdatedAt: companyData.financeCommissionUpdatedAt || null,
+    financeCommissionNotes: companyData.financeCommissionNotes || null,
     services,
     serviceCount: services.length,
     mrr,
@@ -757,12 +783,29 @@ export function summarizeCommissionRecords(records: SalesCommissionRecord[]): Sa
   let totalServices = 0;
   let totalResells = 0;
   let discrepancyCount = 0;
+  let smConfirmedCount = 0;
+  let financeApprovedCount = 0;
+  let financeApprovedMrr = 0;
+  let financePendingCount = 0;
+  let financeOnHoldCount = 0;
+  let financeIneligibleCount = 0;
 
   for (const r of records) {
     totalMrr += r.mrr;
     totalServices += r.serviceCount;
     if (r.eventType === 'resell') totalResells += 1;
     if (r.hasAmDiscrepancy) discrepancyCount += 1;
+    if (r.smConfirmed) smConfirmedCount += 1;
+    if (r.financeCommissionStatus === 'approved') {
+      financeApprovedCount += 1;
+      financeApprovedMrr += r.mrr;
+    } else if (r.financeCommissionStatus === 'on_hold') {
+      financeOnHoldCount += 1;
+    } else if (r.financeCommissionStatus === 'ineligible') {
+      financeIneligibleCount += 1;
+    } else {
+      financePendingCount += 1;
+    }
 
     if (r.invoiceSummary.commissionQualification === 'qualified_3m') {
       qualified3mCount += 1;
@@ -795,12 +838,18 @@ export function summarizeCommissionRecords(records: SalesCommissionRecord[]): Sa
       serviceCount: 0,
       totalMrr: 0,
       eligibleMrr: 0,
+      financeApprovedCount: 0,
+      financeApprovedMrr: 0,
       discrepancyCount: 0,
     };
     existing.customerCount += 1;
     if (r.invoiceSummary.commissionEligible) {
       existing.eligibleCount += 1;
       existing.eligibleMrr = Number((existing.eligibleMrr + r.mrr).toFixed(2));
+    }
+    if (r.financeCommissionStatus === 'approved') {
+      existing.financeApprovedCount += 1;
+      existing.financeApprovedMrr = Number((existing.financeApprovedMrr + r.mrr).toFixed(2));
     }
     if (r.eventType === 'resell') existing.resellCount += 1;
     existing.serviceCount += r.serviceCount;
@@ -826,6 +875,12 @@ export function summarizeCommissionRecords(records: SalesCommissionRecord[]): Sa
     qualified3mMrr: Number(qualified3mMrr.toFixed(2)),
     totalServices,
     discrepancyCount,
+    smConfirmedCount,
+    financeApprovedCount,
+    financeApprovedMrr: Number(financeApprovedMrr.toFixed(2)),
+    financePendingCount,
+    financeOnHoldCount,
+    financeIneligibleCount,
     byAccountManager,
   };
 }
@@ -872,6 +927,11 @@ export function buildCommissionCsv(records: SalesCommissionRecord[]): string {
     'Invoiced Months Count',
     'Commission Qualified (3+ Mo)',
     'Commission Eligible (Same/Next Mo)',
+    'Sales Manager Status',
+    'SM Confirmed By',
+    'Finance Commission Status',
+    'Finance Confirmed By',
+    'Finance Notes',
     'MRR Match Status',
     'Lead Source',
   ];
@@ -917,6 +977,17 @@ export function buildCommissionCsv(records: SalesCommissionRecord[]): string {
     r.invoiceSummary.invoicedMonthsCount,
     r.invoiceSummary.commissionQualification === 'qualified_3m' ? 'Yes' : 'No',
     r.invoiceSummary.commissionEligible ? 'Yes' : 'No',
+    r.smConfirmed ? 'SM Confirmed' : r.commissionAttribution === 'am_signed' ? 'AM Signed (Unconfirmed)' : 'Pending SM Review',
+    r.amConfirmedBy || '',
+    r.financeCommissionStatus === 'approved'
+      ? 'Finance Approved'
+      : r.financeCommissionStatus === 'on_hold'
+        ? 'On Hold'
+        : r.financeCommissionStatus === 'ineligible'
+          ? 'Ineligible'
+          : 'Pending Finance',
+    r.financeCommissionUpdatedBy || '',
+    r.financeCommissionNotes || '',
     r.invoiceSummary.mrrMatchStatus,
     r.customerSource,
   ]);

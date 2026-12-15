@@ -16,8 +16,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
-import { DollarSign, TrendingUp, TrendingDown, ChevronDown, Filter, X, Download, ExternalLink, Search, Info, CheckCircle, Store, Layers, BarChart3, Users, Building, Activity as ActivityIcon, ArrowUpRight, Calendar as CalendarIcon, FileText, Send } from 'lucide-react';
+import { DollarSign, TrendingUp, TrendingDown, ChevronDown, Filter, X, Download, ExternalLink, Search, Info, CheckCircle, Store, Layers, BarChart3, Users, Building, Activity as ActivityIcon, ArrowUpRight, Calendar as CalendarIcon, FileText, Send, Check, Pencil, ShieldCheck, Building2 } from 'lucide-react';
 import { MultiSelectCombobox, type Option } from '@/components/ui/multi-select-combobox';
+import { SearchableSelect } from '@/components/ui/searchable-select';
+import { PageHeader } from '@/components/ui/page-header';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import { Calendar } from '@/components/ui/calendar';
 import { Label } from '@/components/ui/label';
@@ -39,8 +42,29 @@ import { AnimatedNumber, AnimatedMetric } from '@/components/ui/animated-number'
 import { format, startOfDay, endOfDay, startOfMonth, endOfMonth, subMonths, startOfWeek, endOfWeek, startOfYear, endOfYear, subWeeks, subDays } from 'date-fns';
 import { Bar, BarChart, ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid, Cell, LabelList } from 'recharts';
 
-export function resolveRevenueEffectiveAm(lead: Lead | any): string {
-  if (!lead) return 'Unassigned';
+export interface RevenueAmDetails {
+  effectiveAm: string;
+  source: 'sm_override' | 'scf_author' | 'signed_up_field' | 'profile_assigned' | 'unassigned';
+  scfAuthor: string | null;
+  profileAm: string | null;
+  hasProfileMismatch: boolean;
+}
+
+export function resolveRevenueAmDetails(lead: Lead | any): RevenueAmDetails {
+  if (!lead) {
+    return {
+      effectiveAm: 'Unassigned',
+      source: 'unassigned',
+      scfAuthor: null,
+      profileAm: null,
+      hasProfileMismatch: false,
+    };
+  }
+
+  const profileAm = String(lead.accountManagerAssigned || '').trim() || null;
+  const signedUpAm = String(lead.signedUpAccountManager || '').trim();
+  const hasManualOverride = Boolean(lead.signedUpAccountManagerUpdatedAt && signedUpAm);
+
   const scfs: any[] = Array.isArray(lead.scfs) ? lead.scfs : [];
   const validScfs = scfs.filter((s) => {
     if (!s) return false;
@@ -55,6 +79,7 @@ export function resolveRevenueEffectiveAm(lead: Lead | any): string {
     return Boolean(author);
   });
 
+  let scfAuthor: string | null = null;
   if (validScfs.length > 0) {
     const acceptedSet = new Set(['accepted', 'signed', 'quote accepted']);
     validScfs.sort((a, b) => {
@@ -67,10 +92,41 @@ export function resolveRevenueEffectiveAm(lead: Lead | any): string {
     });
     const best = validScfs[0];
     const authorName = String(best.createdByName || best.createdByEmail || '').trim();
-    if (authorName) return authorName;
+    if (authorName) scfAuthor = authorName;
   }
 
-  return String(lead.signedUpAccountManager || lead.accountManagerAssigned || 'Unassigned').trim() || 'Unassigned';
+  let effectiveAm = 'Unassigned';
+  let source: RevenueAmDetails['source'] = 'unassigned';
+
+  if (hasManualOverride) {
+    effectiveAm = signedUpAm;
+    source = 'sm_override';
+  } else if (scfAuthor) {
+    effectiveAm = scfAuthor;
+    source = 'scf_author';
+  } else if (signedUpAm) {
+    effectiveAm = signedUpAm;
+    source = 'signed_up_field';
+  } else if (profileAm) {
+    effectiveAm = profileAm;
+    source = 'profile_assigned';
+  }
+
+  const hasProfileMismatch = Boolean(
+    profileAm && effectiveAm !== 'Unassigned' && profileAm !== effectiveAm
+  );
+
+  return {
+    effectiveAm,
+    source,
+    scfAuthor,
+    profileAm,
+    hasProfileMismatch,
+  };
+}
+
+export function resolveRevenueEffectiveAm(lead: Lead | any): string {
+  return resolveRevenueAmDetails(lead).effectiveAm;
 }
 
 export function isLpoLeadOrCompany(lead: Lead | any): boolean {
@@ -486,13 +542,13 @@ const variantStyles: Record<StatCardVariant, {
     description: "text-rose-700 font-semibold"
   },
   metric: {
-    card: "border-indigo-200 bg-gradient-to-b from-white via-indigo-50/20 to-indigo-50/40 hover:border-indigo-300 hover:shadow-indigo-100/50",
-    topBar: "bg-gradient-to-r from-indigo-500 to-violet-500",
-    title: "text-indigo-950 font-semibold",
-    value: "text-indigo-700 dark:text-indigo-400",
-    iconBg: "bg-indigo-100 text-indigo-700",
-    iconHover: "group-hover:bg-indigo-600 group-hover:text-white",
-    description: "text-indigo-700 font-medium"
+    card: "border-slate-200 bg-white hover:border-[#095c7b]/40 hover:shadow-md",
+    topBar: "bg-[#095c7b]",
+    title: "text-slate-700 font-semibold",
+    value: "text-[#095c7b]",
+    iconBg: "bg-[#095c7b]/10 text-[#095c7b]",
+    iconHover: "group-hover:bg-[#095c7b] group-hover:text-white",
+    description: "text-slate-600 font-medium"
   },
   ratio: {
     card: "border-teal-200 bg-gradient-to-b from-white via-teal-50/20 to-teal-50/40 hover:border-teal-300 hover:shadow-teal-100/50",
@@ -567,13 +623,220 @@ const StatCard = ({
 
 export default function RevenueAnalysisClient() {
   const exportAccess = useExportAccess('finance_invoicing_debt', 'Revenue Analysis');
-  const { userProfile, loading } = useAuth();
+  const { user, userProfile, loading } = useAuth();
   const { setLoadTime } = usePerformance();
   const { toast } = useToast();
 
   const [leads, setLeads] = useState<Lead[]>([]);
   const [isLoadingData, setIsLoadingData] = useState(true);
   const [accountManagers, setAccountManagers] = useState<UserProfile[]>([]);
+
+  // Sales Manager Commission Attribution & AM Review State
+  const [signedAttributionFilter, setSignedAttributionFilter] = useState<
+    'all' | 'am_signed' | 'head_office' | 'unreviewed' | 'am_mismatch'
+  >('all');
+  const [savingAttributionIds, setSavingAttributionIds] = useState<Record<string, boolean>>({});
+  const [editingAmLeadId, setEditingAmLeadId] = useState<string | null>(null);
+  const [editingAmValue, setEditingAmValue] = useState<string>('');
+  const [editingUpdateProfileAm, setEditingUpdateProfileAm] = useState<boolean>(true);
+  const [selectedSignedIds, setSelectedSignedIds] = useState<string[]>([]);
+  const [bulkAmValue, setBulkAmValue] = useState<string>('');
+  const [bulkUpdateProfileAm, setBulkUpdateProfileAm] = useState<boolean>(true);
+  const [isBulkSaving, setIsBulkSaving] = useState<boolean>(false);
+
+  const canReviewRevenueAttribution = useMemo(() => {
+    if (!userProfile) return false;
+    if (Boolean((userProfile as any).isSuperAdmin) || Boolean((userProfile as any).superAdmin)) {
+      return true;
+    }
+    const allowed = new Set(['admin', 'superadmin', 'super user', 'sales manager']);
+    const candidates = [
+      userProfile.activeRole,
+      userProfile.role,
+      ...(Array.isArray(userProfile.assignedRoles) ? userProfile.assignedRoles : []),
+    ];
+    return candidates.some((r) =>
+      allowed.has(String(r || '').trim().toLowerCase().replace(/[_-]+/g, ' '))
+    );
+  }, [userProfile]);
+
+  const amSelectOptions = useMemo(() => {
+    const names = new Set<string>();
+    accountManagers.forEach((am) => {
+      const name = String(
+        am.displayName || [am.firstName, am.lastName].filter(Boolean).join(' ') || am.email || ''
+      ).trim();
+      if (name && !/\bsarah\b/i.test(name)) {
+        names.add(name);
+      }
+    });
+    return Array.from(names)
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }))
+      .map((name) => ({ value: name, label: name }));
+  }, [accountManagers]);
+
+  const handleSaveRevenueAttribution = async (
+    lead: Lead,
+    payload: {
+      commissionAttribution?: 'am_signed' | 'head_office';
+      confirmAm?: boolean;
+      signedUpAccountManager?: string;
+      isOverride?: boolean;
+      updateProfileAm?: boolean;
+    }
+  ) => {
+    if (!user) {
+      toast({
+        title: 'Authentication required',
+        description: 'Please sign in again to save changes.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    setSavingAttributionIds((prev) => ({ ...prev, [lead.id]: true }));
+    try {
+      const token = await user.getIdToken();
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      };
+      if (userProfile?.activeRole) {
+        headers['X-Active-Role'] = String(userProfile.activeRole);
+      }
+
+      const res = await fetch('/api/reports/revenue-analysis/attribution', {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({
+          recordId: lead.id,
+          isCompany: Boolean((lead as any).isCompany),
+          ...payload,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || 'Failed to update record.');
+      }
+
+      const updatedFields = data.updatedFields || {};
+      setLeads((prev) =>
+        prev.map((item) => (item.id === lead.id ? { ...item, ...updatedFields } : item))
+      );
+
+      if (payload.isOverride) {
+        setEditingAmLeadId(null);
+      }
+
+      toast({
+        title: 'Saved',
+        description: payload.commissionAttribution
+          ? `Marked ${lead.companyName || 'customer'} as ${
+              payload.commissionAttribution === 'am_signed'
+                ? 'AM Commission'
+                : 'Head Office (No Commission)'
+            }.`
+          : payload.isOverride
+            ? `Updated Account Manager to ${payload.signedUpAccountManager}.`
+            : `Confirmed Account Manager for ${lead.companyName || 'customer'}.`,
+      });
+    } catch (err: any) {
+      toast({
+        title: 'Update failed',
+        description: err?.message || 'Could not save changes.',
+        variant: 'destructive',
+      });
+    } finally {
+      setSavingAttributionIds((prev) => {
+        const next = { ...prev };
+        delete next[lead.id];
+        return next;
+      });
+    }
+  };
+
+  const handleBulkSaveRevenueAttribution = async (payload: {
+    commissionAttribution?: 'am_signed' | 'head_office';
+    confirmAm?: boolean;
+    signedUpAccountManager?: string;
+    isOverride?: boolean;
+    updateProfileAm?: boolean;
+  }) => {
+    if (!user || selectedSignedIds.length === 0) return;
+    const selectedSet = new Set(selectedSignedIds);
+    const selectedItems = signedLeadsData.filteredSignedList.filter((item) =>
+      selectedSet.has(item.id)
+    );
+    if (selectedItems.length === 0) return;
+
+    setIsBulkSaving(true);
+    try {
+      const token = await user.getIdToken();
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      };
+      if (userProfile?.activeRole) {
+        headers['X-Active-Role'] = String(userProfile.activeRole);
+      }
+
+      const itemsPayload = selectedItems.map((item) => ({
+        recordId: item.id,
+        isCompany: Boolean((item.lead as any).isCompany),
+        ...(payload.confirmAm && !payload.isOverride && item.accountManager !== 'Unassigned'
+          ? { signedUpAccountManager: item.accountManager }
+          : {}),
+      }));
+
+      const res = await fetch('/api/reports/revenue-analysis/attribution', {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({
+          items: itemsPayload,
+          ...payload,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || 'Bulk update failed.');
+      }
+
+      const updatedByRecordId: Record<string, Record<string, any>> = data.updatedByRecordId || {};
+      setLeads((prev) =>
+        prev.map((item) =>
+          updatedByRecordId[item.id] ? { ...item, ...updatedByRecordId[item.id] } : item
+        )
+      );
+      setSelectedSignedIds([]);
+      if (payload.isOverride) {
+        setBulkAmValue('');
+      }
+
+      const updatedCount = Object.keys(updatedByRecordId).length || selectedItems.length;
+      toast({
+        title: 'Bulk Update Complete',
+        description: payload.commissionAttribution
+          ? `Marked ${updatedCount} customer${updatedCount === 1 ? '' : 's'} as ${
+              payload.commissionAttribution === 'am_signed'
+                ? 'AM Signed (Commission)'
+                : 'Head Office (No Commission)'
+            }.`
+          : payload.isOverride
+            ? `Updated Account Manager to ${payload.signedUpAccountManager} for ${updatedCount} customer${updatedCount === 1 ? '' : 's'}.`
+            : `Confirmed Account Manager for ${updatedCount} customer${updatedCount === 1 ? '' : 's'}.`,
+      });
+    } catch (err: any) {
+      toast({
+        title: 'Bulk Update Failed',
+        description: err?.message || 'Could not save bulk changes.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsBulkSaving(false);
+    }
+  };
 
   // Filter States
   const [selectedAm, setSelectedAm] = useState<string[]>([]);
@@ -1446,6 +1709,10 @@ export default function RevenueAnalysisClient() {
       id: string;
       companyName: string;
       accountManager: string;
+      amDetails: RevenueAmDetails;
+      commissionAttribution: 'am_signed' | 'head_office' | null;
+      isAmConfirmed: boolean;
+      amConfirmedBy: string | null;
       bucket: string;
       originBucket: string;
       accountType: string;
@@ -1468,8 +1735,15 @@ export default function RevenueAnalysisClient() {
         const bucketRaw = l.bucket || 'Unassigned';
         const bucket = String(bucketRaw).replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
         const leadType = l.leadType || 'Unknown';
-        const am = resolveRevenueEffectiveAm(l);
+        const amDetails = resolveRevenueAmDetails(l);
+        const am = amDetails.effectiveAm;
         const status = 'Signed';
+        const commissionAttribution =
+          l.commissionAttribution === 'am_signed' || l.commissionAttribution === 'head_office'
+            ? l.commissionAttribution
+            : null;
+        const isAmConfirmed = Boolean(l.amConfirmedAt || l.signedUpAccountManagerUpdatedAt);
+        const amConfirmedBy = l.amConfirmedBy || l.signedUpAccountManagerUpdatedBy || null;
 
         let dateSignedStr = '-';
         if (signedDate) {
@@ -1499,6 +1773,10 @@ export default function RevenueAnalysisClient() {
           id: l.id,
           companyName: l.companyName || 'Unnamed Lead',
           accountManager: am,
+          amDetails,
+          commissionAttribution,
+          isAmConfirmed,
+          amConfirmedBy,
           bucket,
           originBucket: getLeadInitialBucket(l),
           accountType: getLeadAccountType(l),
@@ -1515,12 +1793,30 @@ export default function RevenueAnalysisClient() {
     });
 
     let totalSignedMrr = 0;
+    let amSignedCount = 0;
+    let amSignedMrr = 0;
+    let headOfficeCount = 0;
+    let headOfficeMrr = 0;
+    let unreviewedCount = 0;
+    let amMismatchCount = 0;
     const byBucketMap: Record<string, { bucket: string; count: number; signedMrr: number; leads: Lead[] }> = {};
     const byLeadTypeMap: Record<string, { type: string; count: number; signedMrr: number; leads: Lead[] }> = {};
     const byAmMap: Record<string, { am: string; count: number; signedMrr: number; leads: Lead[] }> = {};
 
     signedList.forEach(item => {
       totalSignedMrr += item.signedMrr;
+      if (item.commissionAttribution === 'am_signed') {
+        amSignedCount += 1;
+        amSignedMrr += item.signedMrr;
+      } else if (item.commissionAttribution === 'head_office') {
+        headOfficeCount += 1;
+        headOfficeMrr += item.signedMrr;
+      } else {
+        unreviewedCount += 1;
+      }
+      if (item.amDetails.hasProfileMismatch) {
+        amMismatchCount += 1;
+      }
 
       // Bucket
       if (!byBucketMap[item.bucket]) {
@@ -1551,15 +1847,31 @@ export default function RevenueAnalysisClient() {
     const byLeadType = Object.values(byLeadTypeMap).map((t, idx) => ({ ...t, fill: '#10b981' })).sort((a, b) => b.signedMrr - a.signedMrr);
     const byAm = Object.values(byAmMap).map((a, idx) => ({ ...a, fill: '#047857' })).sort((a, b) => b.signedMrr - a.signedMrr);
 
+    const sortedSignedList = signedList.sort((a, b) => b.signedMrr - a.signedMrr);
+    const filteredSignedList = sortedSignedList.filter(item => {
+      if (signedAttributionFilter === 'am_signed') return item.commissionAttribution === 'am_signed';
+      if (signedAttributionFilter === 'head_office') return item.commissionAttribution === 'head_office';
+      if (signedAttributionFilter === 'unreviewed') return !item.commissionAttribution;
+      if (signedAttributionFilter === 'am_mismatch') return item.amDetails.hasProfileMismatch;
+      return true;
+    });
+
     return {
-      signedList: signedList.sort((a, b) => b.signedMrr - a.signedMrr),
+      signedList: sortedSignedList,
+      filteredSignedList,
       totalSignedCount: signedList.length,
       totalSignedMrr,
+      amSignedCount,
+      amSignedMrr,
+      headOfficeCount,
+      headOfficeMrr,
+      unreviewedCount,
+      amMismatchCount,
       byBucket,
       byLeadType,
       byAm
     };
-  }, [displayedLeads, appliedSignedUpDateRange]);
+  }, [displayedLeads, appliedSignedUpDateRange, signedAttributionFilter]);
 
   // Lost Leads & Lost MRR Analysis
   const lostLeadsData = useMemo(() => {
@@ -1797,21 +2109,11 @@ export default function RevenueAnalysisClient() {
   }
 
   return (
-    <div className="p-4 md:p-6 space-y-6 max-w-[1600px] mx-auto min-h-screen">
-      {/* Executive Hero Header Banner */}
-      <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-1 pb-4 border-b border-[#1A3D33]/10">
-        <div>
-          <div className="mb-1.5 flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider bg-white text-[#095c7b] border border-[#095c7b]/20">
-              Pipeline &amp; Realized MRR Intelligence
-            </span>
-          </div>
-          <h1 className="text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]">Revenue Analysis</h1>
-          <p className="text-sm text-[#2A4E43] mt-1.5 max-w-2xl">
-            Explore pipeline deal values, signed customer revenue, and lost revenue trends.
-          </p>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap shrink-0">
+    <div className="p-4 md:p-6 space-y-6 max-w-[1600px] mx-auto min-h-screen bg-[#d0dfcd]">
+      <PageHeader
+        title="Revenue Analysis"
+        description="Explore pipeline deal values, signed customer revenue, and lost revenue trends."
+        actions={
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" className="bg-white hover:bg-slate-50 text-[#1A3D33] border-[#1A3D33]/15 text-xs h-9 font-semibold shadow-xs rounded-xl cursor-pointer">
@@ -1847,8 +2149,8 @@ export default function RevenueAnalysisClient() {
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-        </div>
-      </header>
+        }
+      />
 
       <StatusOutcomeBanner className="mb-4" />
 
@@ -2634,9 +2936,8 @@ export default function RevenueAnalysisClient() {
 
 
 
-      {/* Quote Sent Revenue & Opportunities Analysis Section (Blue / Sky) */}
-      <Card className="border border-slate-200/80 shadow-sm bg-white rounded-2xl overflow-hidden relative">
-        <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#095c7b] via-sky-500 to-cyan-500" />
+      {/* Quote Sent Revenue & Opportunities Analysis Section */}
+      <Card className="border border-slate-200/80 shadow-sm bg-white rounded-2xl overflow-hidden">
         <CardHeader className="border-b border-slate-100 bg-slate-50/50 py-4 px-5">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
@@ -2877,9 +3178,8 @@ export default function RevenueAnalysisClient() {
         </CardContent>
       </Card>
 
-      {/* Signed Revenue & Customers Analysis Section (Emerald) */}
-      <Card className="border border-slate-200/80 shadow-sm bg-white rounded-2xl overflow-hidden relative">
-        <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-emerald-500 to-teal-500" />
+      {/* Signed Revenue & Customers Analysis Section */}
+      <Card className="border border-slate-200/80 shadow-sm bg-white rounded-2xl overflow-hidden">
         <CardHeader className="border-b border-slate-100 bg-slate-50/50 py-4 px-5">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
@@ -2898,7 +3198,21 @@ export default function RevenueAnalysisClient() {
                 variant="outline"
                 size="sm"
                 className="text-xs font-semibold text-emerald-800 border-emerald-200 hover:bg-emerald-50 h-8 rounded-xl bg-white cursor-pointer"
-                onClick={() => exportCustomDataToCsv(signedLeadsData.signedList.map(s => ({ 'Company': s.companyName, 'Status': s.status, 'Account Type': s.accountType, 'Origin Bucket': s.originBucket, 'AM': s.accountManager, 'Lead Type': s.leadType, 'Date SCF Accepted': s.dateScfAccepted, 'Date Signed Up': s.dateSignedUp, 'Signed MRR ($)': s.signedMrr.toFixed(2) })), 'signed_revenue_analysis')}
+                onClick={() => exportCustomDataToCsv(signedLeadsData.filteredSignedList.map(s => ({
+                  'Company': s.companyName,
+                  'Status': s.status,
+                  'Account Type': s.accountType,
+                  'Origin Bucket': s.originBucket,
+                  'AM': s.accountManager,
+                  'AM Source': s.amDetails.source === 'sm_override' ? 'SM Updated' : s.amDetails.source === 'scf_author' ? 'SCF Sender' : s.amDetails.source === 'profile_assigned' ? 'Profile Assigned' : s.amDetails.source,
+                  'Profile AM': s.amDetails.profileAm || '-',
+                  'AM Confirmed': s.isAmConfirmed ? 'Confirmed' : 'Pending',
+                  'Commission Attribution': s.commissionAttribution === 'am_signed' ? 'AM Commission' : s.commissionAttribution === 'head_office' ? 'Head Office (No Commission)' : 'Unreviewed',
+                  'Lead Type': s.leadType,
+                  'Date SCF Accepted': s.dateScfAccepted,
+                  'Date Signed Up': s.dateSignedUp,
+                  'Signed MRR ($)': s.signedMrr.toFixed(2),
+                })), 'signed_revenue_analysis')}
               >
                 <Download className="mr-1.5 h-3.5 w-3.5" /> Export Signed CSV
               </Button>
@@ -3064,76 +3378,502 @@ export default function RevenueAnalysisClient() {
           </div>
 
           {/* Table of Signed Leads */}
-          <div className="bg-white rounded-lg border border-slate-200 overflow-hidden shadow-xs">
-            <div className="px-4 py-3 bg-emerald-50/40 border-b border-slate-200 flex items-center justify-between">
-              <h4 className="text-xs font-bold text-emerald-950 uppercase tracking-wide">List of Signed Leads &amp; Customers</h4>
-              <span className="text-xs text-slate-500 font-medium">{signedLeadsData.signedList.length} leads</span>
+          <div className="bg-white rounded-xl border border-slate-200/90 overflow-hidden shadow-xs">
+            <div className="px-5 py-3.5 bg-slate-50/70 border-b border-slate-200/80 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <h4 className="text-xs font-bold text-[#1A3D33] uppercase tracking-wider">List of Signed Leads &amp; Customers</h4>
+                <span className="text-[11px] text-slate-500 font-medium tabular-nums bg-white px-2 py-0.5 rounded-md border border-slate-200/80">
+                  {signedLeadsData.filteredSignedList.length} of {signedLeadsData.signedList.length}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setSignedAttributionFilter('all')}
+                  className={cn(
+                    "px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer whitespace-nowrap",
+                    signedAttributionFilter === 'all'
+                      ? "bg-[#1A3D33] text-white border-[#1A3D33]"
+                      : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                  )}
+                >
+                  All ({signedLeadsData.totalSignedCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSignedAttributionFilter('am_signed')}
+                  className={cn(
+                    "px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer whitespace-nowrap tabular-nums",
+                    signedAttributionFilter === 'am_signed'
+                      ? "bg-emerald-600 text-white border-emerald-600"
+                      : "bg-white text-emerald-800 border-emerald-200 hover:bg-emerald-50"
+                  )}
+                >
+                  AM Commission ({signedLeadsData.amSignedCount} · ${signedLeadsData.amSignedMrr.toLocaleString(undefined, { maximumFractionDigits: 0 })})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSignedAttributionFilter('head_office')}
+                  className={cn(
+                    "px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer whitespace-nowrap tabular-nums",
+                    signedAttributionFilter === 'head_office'
+                      ? "bg-[#095c7b] text-white border-[#095c7b]"
+                      : "bg-white text-[#095c7b] border-[#095c7b]/25 hover:bg-[#095c7b]/5"
+                  )}
+                >
+                  Head Office ({signedLeadsData.headOfficeCount} · ${signedLeadsData.headOfficeMrr.toLocaleString(undefined, { maximumFractionDigits: 0 })})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSignedAttributionFilter('unreviewed')}
+                  className={cn(
+                    "px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer whitespace-nowrap tabular-nums",
+                    signedAttributionFilter === 'unreviewed'
+                      ? "bg-amber-600 text-white border-amber-600"
+                      : "bg-white text-amber-800 border-amber-200 hover:bg-amber-50"
+                  )}
+                >
+                  Unreviewed ({signedLeadsData.unreviewedCount})
+                </button>
+                {signedLeadsData.amMismatchCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSignedAttributionFilter('am_mismatch')}
+                    className={cn(
+                      "px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer whitespace-nowrap tabular-nums",
+                      signedAttributionFilter === 'am_mismatch'
+                        ? "bg-rose-600 text-white border-rose-600"
+                        : "bg-white text-rose-700 border-rose-200 hover:bg-rose-50"
+                    )}
+                  >
+                    AM Mismatch ({signedLeadsData.amMismatchCount})
+                  </button>
+                )}
+              </div>
             </div>
-            <div className="max-h-[350px] overflow-y-auto">
-              {signedLeadsData.signedList.length === 0 ? (
-                <div className="text-center py-8 text-muted-foreground text-xs">No signed leads found in this period.</div>
+            {canReviewRevenueAttribution && selectedSignedIds.length > 0 && (
+              <div className="px-5 py-2.5 bg-[#095c7b]/[0.06] border-b border-[#095c7b]/20 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-2.5">
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <Badge className="bg-[#095c7b] text-white text-[11px] font-semibold tabular-nums px-2.5 py-0.5">
+                    {selectedSignedIds.length} selected
+                  </Badge>
+                  <span className="text-xs font-semibold text-slate-800 tabular-nums">
+                    $
+                    {signedLeadsData.filteredSignedList
+                      .filter((i) => selectedSignedIds.includes(i.id))
+                      .reduce((sum, i) => sum + i.signedMrr, 0)
+                      .toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{' '}
+                    MRR
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSignedIds([])}
+                    className="text-[11px] font-medium text-slate-500 hover:text-slate-800 underline ml-1 cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={isBulkSaving}
+                    onClick={() =>
+                      handleBulkSaveRevenueAttribution({ commissionAttribution: 'am_signed' })
+                    }
+                    className="h-7 px-2.5 text-[11px] font-semibold border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-50 cursor-pointer whitespace-nowrap"
+                  >
+                    Mark AM Signed
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={isBulkSaving}
+                    onClick={() =>
+                      handleBulkSaveRevenueAttribution({ commissionAttribution: 'head_office' })
+                    }
+                    className="h-7 px-2.5 text-[11px] font-semibold border-[#095c7b]/30 bg-white text-[#095c7b] hover:bg-[#095c7b]/5 cursor-pointer whitespace-nowrap"
+                  >
+                    Mark Head Office
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={isBulkSaving}
+                    onClick={() => handleBulkSaveRevenueAttribution({ confirmAm: true })}
+                    className="h-7 px-2.5 text-[11px] font-semibold border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-50 cursor-pointer whitespace-nowrap"
+                  >
+                    <Check className="h-3 w-3 mr-1" />
+                    Confirm Shown AM
+                  </Button>
+                  <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2 py-1">
+                    <div className="w-44">
+                      <SearchableSelect
+                        value={bulkAmValue}
+                        onValueChange={setBulkAmValue}
+                        options={amSelectOptions}
+                        placeholder="Assign AM..."
+                        searchPlaceholder="Search AM..."
+                        sortAlphabetically
+                        triggerClassName="h-6 text-[11px] border-0 shadow-none px-1"
+                      />
+                    </div>
+                    <label
+                      className="flex items-center gap-1 text-[11px] text-slate-600 cursor-pointer whitespace-nowrap"
+                      title="Also update Company Profile accountManagerAssigned"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={bulkUpdateProfileAm}
+                        onChange={(e) => setBulkUpdateProfileAm(e.target.checked)}
+                        className="rounded border-slate-300"
+                      />
+                      <span>Profile AM</span>
+                    </label>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={!bulkAmValue || isBulkSaving}
+                      onClick={() =>
+                        handleBulkSaveRevenueAttribution({
+                          signedUpAccountManager: bulkAmValue,
+                          isOverride: true,
+                          updateProfileAm: bulkUpdateProfileAm,
+                        })
+                      }
+                      className="h-6 px-2.5 text-[11px] bg-[#095c7b] hover:bg-[#074861] text-white cursor-pointer whitespace-nowrap"
+                    >
+                      Apply AM
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            )}
+            <div className="max-h-[480px] overflow-auto">
+              {signedLeadsData.filteredSignedList.length === 0 ? (
+                <div className="text-center py-10 text-muted-foreground text-xs">No signed leads match the current filter.</div>
               ) : (
-                <Table>
-                  <TableHeader className="bg-slate-50 sticky top-0">
-                    <TableRow>
-                      <TableHead className="text-xs font-bold text-slate-600">Company Name</TableHead>
-                      <TableHead className="text-xs font-bold text-slate-600">Status</TableHead>
-                      <TableHead className="text-xs font-bold text-slate-600">Account Type</TableHead>
-                      <TableHead className="text-xs font-bold text-slate-600">Origin Bucket</TableHead>
-                      <TableHead className="text-xs font-bold text-slate-600">Account Manager</TableHead>
-                      <TableHead className="text-xs font-bold text-slate-600">Lead Type</TableHead>
-                      <TableHead className="text-xs font-bold text-slate-600">SCF Accepted</TableHead>
-                      <TableHead className="text-xs font-bold text-slate-600">Date Signed Up</TableHead>
-                      <TableHead className="text-xs font-bold text-slate-600 text-right">Signed MRR</TableHead>
-                      <TableHead className="text-xs font-bold text-slate-600 text-center">Action</TableHead>
+                <Table className="min-w-[1080px]">
+                  <TableHeader className="bg-slate-50/95 sticky top-0 z-10 border-b border-slate-200">
+                    <TableRow className="hover:bg-transparent">
+                      {canReviewRevenueAttribution && (
+                        <TableHead className="w-10 pl-4 pr-2 text-center">
+                          <Checkbox
+                            aria-label="Select all visible signed leads"
+                            checked={
+                              signedLeadsData.filteredSignedList.length > 0 &&
+                              signedLeadsData.filteredSignedList.every((item) =>
+                                selectedSignedIds.includes(item.id)
+                              )
+                            }
+                            onCheckedChange={(checked) => {
+                              if (checked) {
+                                setSelectedSignedIds(
+                                  signedLeadsData.filteredSignedList.map((item) => item.id)
+                                );
+                              } else {
+                                setSelectedSignedIds([]);
+                              }
+                            }}
+                          />
+                        </TableHead>
+                      )}
+                      <TableHead className="text-[11px] font-bold uppercase tracking-wider text-slate-500 py-3">Company</TableHead>
+                      <TableHead className="text-[11px] font-bold uppercase tracking-wider text-slate-500 py-3">Segment &amp; Origin</TableHead>
+                      <TableHead className="text-[11px] font-bold uppercase tracking-wider text-slate-500 py-3">Account Manager</TableHead>
+                      <TableHead className="text-[11px] font-bold uppercase tracking-wider text-slate-500 py-3">Commission</TableHead>
+                      <TableHead className="text-[11px] font-bold uppercase tracking-wider text-slate-500 py-3">Lead Type</TableHead>
+                      <TableHead className="text-[11px] font-bold uppercase tracking-wider text-slate-500 py-3">SCF Status</TableHead>
+                      <TableHead className="text-[11px] font-bold uppercase tracking-wider text-slate-500 py-3">Signed Up</TableHead>
+                      <TableHead className="text-[11px] font-bold uppercase tracking-wider text-slate-500 py-3 text-right">Signed MRR</TableHead>
+                      <TableHead className="text-[11px] font-bold uppercase tracking-wider text-slate-500 py-3 pr-4 text-right">Action</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {signedLeadsData.signedList.map((item) => {
+                    {signedLeadsData.filteredSignedList.map((item) => {
                       const isScfPending = !item.isScfAccepted;
+                      const isSaving = Boolean(savingAttributionIds[item.id]) || (isBulkSaving && selectedSignedIds.includes(item.id));
+                      const isEditingThisAm = editingAmLeadId === item.id;
+                      const isRowSelected = selectedSignedIds.includes(item.id);
+                      const sourceLabel =
+                        item.amDetails.source === 'sm_override'
+                          ? 'SM Updated'
+                          : item.amDetails.source === 'scf_author'
+                            ? 'SCF'
+                            : item.amDetails.source === 'signed_up_field'
+                              ? 'Signed Up'
+                              : item.amDetails.source === 'profile_assigned'
+                                ? 'Profile'
+                                : null;
+
                       return (
                         <TableRow
                           key={item.id}
                           className={cn(
-                            "text-xs transition-colors",
-                            isScfPending
-                              ? "bg-rose-50/50 hover:bg-rose-100/60"
-                              : "hover:bg-emerald-50/20"
+                            "text-xs transition-colors border-b border-slate-100 last:border-b-0",
+                            isRowSelected
+                              ? "bg-[#095c7b]/[0.05] hover:bg-[#095c7b]/[0.08]"
+                              : "bg-white hover:bg-slate-50/80"
                           )}
                         >
-                          <TableCell className="font-semibold text-slate-800">
-                            <div className="flex items-center gap-1.5">
-                              <span>{item.companyName}</span>
+                          {canReviewRevenueAttribution && (
+                            <TableCell className="w-10 pl-4 pr-2 text-center align-middle">
+                              <Checkbox
+                                aria-label={`Select ${item.companyName}`}
+                                checked={isRowSelected}
+                                onCheckedChange={(checked) => {
+                                  setSelectedSignedIds((prev) =>
+                                    checked
+                                      ? Array.from(new Set([...prev, item.id]))
+                                      : prev.filter((id) => id !== item.id)
+                                  );
+                                }}
+                              />
+                            </TableCell>
+                          )}
+                          <TableCell className="py-3 pr-3 align-middle max-w-[240px]">
+                            <div className="font-semibold text-slate-900 leading-snug">
+                              {item.companyName}
+                            </div>
+                            <div className="flex items-center gap-1.5 mt-1">
+                              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200/80 whitespace-nowrap">
+                                {item.status}
+                              </span>
                               {isScfPending && (
-                                <span className="text-[9px] font-bold text-rose-700 uppercase tracking-tight bg-rose-100 px-1.5 py-0.5 rounded border border-rose-200 shadow-2xs" title="SCF is not accepted - needs investigation">
+                                <span
+                                  className="inline-flex items-center text-[10px] font-semibold text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded border border-rose-200 whitespace-nowrap"
+                                  title="SCF is not accepted - needs investigation"
+                                >
                                   Needs Investigation
                                 </span>
                               )}
                             </div>
                           </TableCell>
-                          <TableCell><Badge variant="secondary" className="bg-emerald-100 text-emerald-700 text-[10px]">{item.status}</Badge></TableCell>
-                          <TableCell><AccountTypeBadge type={item.accountType} className="text-[10px] py-0 px-1.5" /></TableCell>
-                          <TableCell><Badge variant="outline" className="text-[10px] font-normal">{item.originBucket}</Badge></TableCell>
-                          <TableCell className="text-slate-600">{item.accountManager}</TableCell>
-                          <TableCell className="text-slate-600">{item.leadType}</TableCell>
-                          <TableCell className="font-medium">
-                            {item.isScfAccepted ? (
-                              <span className="text-slate-700">{item.dateScfAccepted}</span>
+                          <TableCell className="py-3 pr-3 align-middle whitespace-nowrap">
+                            <div className="flex flex-col items-start gap-1">
+                              <AccountTypeBadge type={item.accountType} className="text-[10px] py-0 px-1.5 whitespace-nowrap" />
+                              <span className="text-[11px] text-slate-500 font-medium pl-0.5">
+                                {item.originBucket}
+                              </span>
+                            </div>
+                          </TableCell>
+                          <TableCell className="py-3 pr-3 align-middle min-w-[205px]">
+                            <div className="flex flex-col gap-1">
+                              <div className="flex items-center gap-1.5 whitespace-nowrap">
+                                <span className="font-semibold text-slate-800">{item.accountManager}</span>
+                                {sourceLabel && (
+                                  <span className={cn(
+                                    "text-[10px] font-semibold px-1.5 py-0.5 rounded border whitespace-nowrap",
+                                    item.amDetails.source === 'sm_override'
+                                      ? "bg-sky-50 text-[#095c7b] border-[#095c7b]/25"
+                                      : item.amDetails.source === 'scf_author'
+                                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                        : "bg-slate-50 text-slate-600 border-slate-200"
+                                  )}>
+                                    {sourceLabel}
+                                  </span>
+                                )}
+                                {item.isAmConfirmed && (
+                                  <span
+                                    className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded whitespace-nowrap"
+                                    title={item.amConfirmedBy ? `Confirmed by ${item.amConfirmedBy}` : 'Confirmed by Sales Manager'}
+                                  >
+                                    <ShieldCheck className="h-2.5 w-2.5" />
+                                    Confirmed
+                                  </span>
+                                )}
+                              </div>
+                              {item.amDetails.hasProfileMismatch && (
+                                <div className="text-[11px] text-amber-700 font-medium whitespace-nowrap">
+                                  Profile AM: {item.amDetails.profileAm}
+                                </div>
+                              )}
+                              {canReviewRevenueAttribution && (
+                                <div className="flex items-center gap-1.5 mt-0.5 whitespace-nowrap">
+                                  {!item.isAmConfirmed && item.accountManager !== 'Unassigned' && (
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      disabled={isSaving}
+                                      onClick={() =>
+                                        handleSaveRevenueAttribution(item.lead, {
+                                          confirmAm: true,
+                                          signedUpAccountManager: item.accountManager,
+                                        })
+                                      }
+                                      className="h-6 px-2 text-[11px] font-medium text-emerald-700 border-emerald-200 hover:bg-emerald-50 bg-white cursor-pointer"
+                                      title="Confirm this Account Manager is correct"
+                                    >
+                                      <Check className="h-3 w-3 mr-1" />
+                                      Confirm
+                                    </Button>
+                                  )}
+                                  <Popover
+                                    open={isEditingThisAm}
+                                    onOpenChange={(open) => {
+                                      if (open) {
+                                        setEditingAmLeadId(item.id);
+                                        setEditingAmValue(
+                                          item.accountManager !== 'Unassigned' ? item.accountManager : ''
+                                        );
+                                        setEditingUpdateProfileAm(true);
+                                      } else if (isEditingThisAm) {
+                                        setEditingAmLeadId(null);
+                                      }
+                                    }}
+                                  >
+                                    <PopoverTrigger asChild>
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        disabled={isSaving}
+                                        className="h-6 px-2 text-[11px] font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
+                                        title="Update Account Manager"
+                                      >
+                                        <Pencil className="h-3 w-3 mr-1" />
+                                        Edit AM
+                                      </Button>
+                                    </PopoverTrigger>
+                                    <PopoverContent className="w-72 p-3 space-y-3" align="start">
+                                      <div className="space-y-1">
+                                        <div className="text-xs font-bold text-slate-800">
+                                          Update Account Manager
+                                        </div>
+                                        <p className="text-[11px] text-slate-500">
+                                          Select the correct AM for {item.companyName}.
+                                        </p>
+                                      </div>
+                                      <SearchableSelect
+                                        value={editingAmValue}
+                                        onValueChange={setEditingAmValue}
+                                        options={amSelectOptions}
+                                        placeholder="Select Account Manager..."
+                                        searchPlaceholder="Search account manager..."
+                                        sortAlphabetically
+                                        triggerClassName="h-8 text-xs"
+                                      />
+                                      <label className="flex items-center gap-2 text-[11px] text-slate-600 cursor-pointer">
+                                        <input
+                                          type="checkbox"
+                                          checked={editingUpdateProfileAm}
+                                          onChange={(e) => setEditingUpdateProfileAm(e.target.checked)}
+                                          className="rounded border-slate-300"
+                                        />
+                                        <span>Also update Company Profile AM</span>
+                                      </label>
+                                      <div className="flex items-center justify-end gap-1.5 pt-1">
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="sm"
+                                          className="h-7 text-xs"
+                                          onClick={() => setEditingAmLeadId(null)}
+                                        >
+                                          Cancel
+                                        </Button>
+                                        <Button
+                                          type="button"
+                                          size="sm"
+                                          disabled={!editingAmValue || isSaving}
+                                          className="h-7 text-xs bg-[#095c7b] hover:bg-[#074861] text-white"
+                                          onClick={() =>
+                                            handleSaveRevenueAttribution(item.lead, {
+                                              signedUpAccountManager: editingAmValue,
+                                              isOverride: true,
+                                              updateProfileAm: editingUpdateProfileAm,
+                                            })
+                                          }
+                                        >
+                                          Save AM
+                                        </Button>
+                                      </div>
+                                    </PopoverContent>
+                                  </Popover>
+                                </div>
+                              )}
+                            </div>
+                          </TableCell>
+                          <TableCell className="py-3 pr-3 align-middle whitespace-nowrap">
+                            {canReviewRevenueAttribution ? (
+                              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100/70 p-0.5 whitespace-nowrap">
+                                <button
+                                  type="button"
+                                  disabled={isSaving}
+                                  onClick={() =>
+                                    handleSaveRevenueAttribution(item.lead, {
+                                      commissionAttribution: 'am_signed',
+                                    })
+                                  }
+                                  className={cn(
+                                    "px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap",
+                                    item.commissionAttribution === 'am_signed'
+                                      ? "bg-emerald-600 text-white shadow-2xs"
+                                      : "text-slate-600 hover:text-slate-900"
+                                  )}
+                                  title="Mark as AM signed / commission eligible"
+                                >
+                                  AM Signed
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isSaving}
+                                  onClick={() =>
+                                    handleSaveRevenueAttribution(item.lead, {
+                                      commissionAttribution: 'head_office',
+                                    })
+                                  }
+                                  className={cn(
+                                    "px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap",
+                                    item.commissionAttribution === 'head_office'
+                                      ? "bg-[#095c7b] text-white shadow-2xs"
+                                      : "text-slate-600 hover:text-slate-900"
+                                  )}
+                                  title="Mark as created by Head Office (no AM commission)"
+                                >
+                                  Head Office
+                                </button>
+                              </div>
+                            ) : item.commissionAttribution === 'am_signed' ? (
+                              <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200 text-[10px] whitespace-nowrap">
+                                AM Commission
+                              </Badge>
+                            ) : item.commissionAttribution === 'head_office' ? (
+                              <Badge className="bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/25 text-[10px] whitespace-nowrap">
+                                Head Office
+                              </Badge>
                             ) : (
-                              <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded bg-rose-100 text-rose-700 border border-rose-300">
+                              <Badge variant="outline" className="text-amber-700 border-amber-300 bg-amber-50 text-[10px] whitespace-nowrap">
+                                Unreviewed
+                              </Badge>
+                            )}
+                          </TableCell>
+                          <TableCell className="py-3 pr-3 align-middle text-slate-600 whitespace-nowrap">{item.leadType}</TableCell>
+                          <TableCell className="py-3 pr-3 align-middle font-medium whitespace-nowrap">
+                            {item.isScfAccepted ? (
+                              <span className="inline-flex items-center gap-1.5 text-slate-700 tabular-nums">
+                                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0" />
+                                {item.dateScfAccepted}
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap">
                                 Not Accepted
                               </span>
                             )}
                           </TableCell>
-                          <TableCell className="text-slate-500 font-medium">{item.dateSignedUp || '-'}</TableCell>
-                          <TableCell className="text-right font-bold text-emerald-600">
+                          <TableCell className="py-3 pr-3 align-middle text-slate-600 font-medium tabular-nums whitespace-nowrap">{item.dateSignedUp || '-'}</TableCell>
+                          <TableCell className="py-3 pr-3 align-middle text-right font-bold text-emerald-700 tabular-nums whitespace-nowrap">
                             ${item.signedMrr.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </TableCell>
-                          <TableCell className="text-center">
+                          <TableCell className="py-3 pr-4 align-middle text-right whitespace-nowrap">
                             <Button
                               variant="ghost"
                               size="sm"
-                              className="h-6 px-2 text-xs text-[#095c7b] hover:bg-[#095c7b]/10"
+                              className="h-7 px-2.5 text-xs font-semibold text-[#095c7b] hover:bg-[#095c7b]/10 cursor-pointer"
                               onClick={() => window.open((item.lead as any).isCompany ? `/companies/${item.id}` : `/leads/${item.id}`, '_blank')}
                             >
                               View <ExternalLink className="h-3 w-3 ml-1" />
@@ -3150,9 +3890,8 @@ export default function RevenueAnalysisClient() {
         </CardContent>
       </Card>
 
-      {/* Lost Revenue & Churned Leads Analysis Section (Rose) */}
-      <Card className="border border-slate-200/80 shadow-sm bg-white rounded-2xl overflow-hidden relative">
-        <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-rose-500 to-red-600" />
+      {/* Lost Revenue & Churned Leads Analysis Section */}
+      <Card className="border border-slate-200/80 shadow-sm bg-white rounded-2xl overflow-hidden">
         <CardHeader className="border-b border-slate-100 bg-slate-50/50 py-4 px-5">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
@@ -3337,52 +4076,189 @@ export default function RevenueAnalysisClient() {
           </div>
 
           {/* Table of Lost Leads */}
-          <div className="bg-white rounded-lg border border-slate-200 overflow-hidden shadow-xs">
-            <div className="px-4 py-3 bg-rose-50/40 border-b border-slate-200 flex items-center justify-between">
-              <h4 className="text-xs font-bold text-rose-950 uppercase tracking-wide">List of Lost Leads &amp; Churned Accounts</h4>
-              <span className="text-xs text-slate-500 font-medium">{lostLeadsData.lostList.length} leads</span>
+          <div className="bg-white rounded-xl border border-slate-200/90 overflow-hidden shadow-xs">
+            <div className="px-5 py-3.5 bg-slate-50/70 border-b border-slate-200/80 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <h4 className="text-xs font-bold text-[#1A3D33] uppercase tracking-wider">List of Lost Leads &amp; Churned Accounts</h4>
+                <span className="text-[11px] text-slate-500 font-medium tabular-nums bg-white px-2 py-0.5 rounded-md border border-slate-200/80">
+                  {lostLeadsData.lostList.length} leads
+                </span>
+              </div>
             </div>
-            <div className="max-h-[350px] overflow-y-auto">
+            <div className="max-h-[420px] overflow-auto">
               {lostLeadsData.lostList.length === 0 ? (
-                <div className="text-center py-8 text-muted-foreground text-xs">No lost leads found in this period.</div>
+                <div className="text-center py-10 text-muted-foreground text-xs">No lost leads found in this period.</div>
               ) : (
-                <Table>
-                  <TableHeader className="bg-slate-50 sticky top-0">
-                    <TableRow>
-                      <TableHead className="text-xs font-bold text-slate-600">Company Name</TableHead>
-                      <TableHead className="text-xs font-bold text-slate-600">Status / Outcome</TableHead>
-                      <TableHead className="text-xs font-bold text-slate-600">Account Type</TableHead>
-                      <TableHead className="text-xs font-bold text-slate-600">Origin Bucket</TableHead>
-                      <TableHead className="text-xs font-bold text-slate-600">Account Manager</TableHead>
-                      <TableHead className="text-xs font-bold text-slate-600">Lead Type</TableHead>
-                      <TableHead className="text-xs font-bold text-slate-600 text-right">Lost MRR</TableHead>
-                      <TableHead className="text-xs font-bold text-slate-600 text-center">Action</TableHead>
+                <Table className="min-w-[920px]">
+                  <TableHeader className="bg-slate-50/95 sticky top-0 z-10 border-b border-slate-200">
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead className="text-[11px] font-bold uppercase tracking-wider text-slate-500 py-3 pl-4">Company</TableHead>
+                      <TableHead className="text-[11px] font-bold uppercase tracking-wider text-slate-500 py-3">Status / Outcome</TableHead>
+                      <TableHead className="text-[11px] font-bold uppercase tracking-wider text-slate-500 py-3">Segment &amp; Origin</TableHead>
+                      <TableHead className="text-[11px] font-bold uppercase tracking-wider text-slate-500 py-3">Account Manager</TableHead>
+                      <TableHead className="text-[11px] font-bold uppercase tracking-wider text-slate-500 py-3">Lead Type</TableHead>
+                      <TableHead className="text-[11px] font-bold uppercase tracking-wider text-slate-500 py-3 text-right">Lost MRR</TableHead>
+                      <TableHead className="text-[11px] font-bold uppercase tracking-wider text-slate-500 py-3 pr-4 text-right">Action</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {lostLeadsData.lostList.map((item) => (
-                      <TableRow key={item.id} className="hover:bg-rose-50/20 text-xs">
-                        <TableCell className="font-semibold text-slate-800">{item.companyName}</TableCell>
-                        <TableCell><Badge variant="secondary" className="bg-rose-100 text-rose-700 text-[10px]">{item.status}</Badge></TableCell>
-                        <TableCell><AccountTypeBadge type={item.accountType} className="text-[10px] py-0 px-1.5" /></TableCell>
-                        <TableCell><Badge variant="outline" className="text-[10px] font-normal">{item.originBucket}</Badge></TableCell>
-                        <TableCell className="text-slate-600">{item.accountManager}</TableCell>
-                        <TableCell className="text-slate-600">{item.leadType}</TableCell>
-                        <TableCell className="text-right font-bold text-rose-600">
-                          ${item.lostMrr.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                        </TableCell>
-                        <TableCell className="text-center">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-6 px-2 text-xs text-[#095c7b] hover:bg-[#095c7b]/10"
-                            onClick={() => window.open((item.lead as any).isCompany ? `/companies/${item.id}` : `/leads/${item.id}`, '_blank')}
-                          >
-                            View <ExternalLink className="h-3 w-3 ml-1" />
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
+                    {lostLeadsData.lostList.map((item) => {
+                      const amDetails = resolveRevenueAmDetails(item.lead);
+                      const isSaving = Boolean(savingAttributionIds[item.id]);
+                      const editKey = `lost:${item.id}`;
+                      const isEditingThisAm = editingAmLeadId === editKey;
+                      const sourceLabel =
+                        amDetails.source === 'sm_override'
+                          ? 'SM Updated'
+                          : amDetails.source === 'scf_author'
+                            ? 'SCF'
+                            : amDetails.source === 'signed_up_field'
+                              ? 'Signed Up'
+                              : amDetails.source === 'profile_assigned'
+                                ? 'Profile'
+                                : null;
+
+                      return (
+                        <TableRow key={item.id} className="bg-white hover:bg-slate-50/80 text-xs transition-colors border-b border-slate-100 last:border-b-0">
+                          <TableCell className="py-3 pl-4 pr-3 font-semibold text-slate-900 align-middle">{item.companyName}</TableCell>
+                          <TableCell className="py-3 pr-3 align-middle whitespace-nowrap">
+                            <Badge variant="secondary" className="bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-semibold whitespace-nowrap">
+                              {item.status}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="py-3 pr-3 align-middle whitespace-nowrap">
+                            <div className="flex flex-col items-start gap-1">
+                              <AccountTypeBadge type={item.accountType} className="text-[10px] py-0 px-1.5 whitespace-nowrap" />
+                              <span className="text-[11px] text-slate-500 font-medium pl-0.5">{item.originBucket}</span>
+                            </div>
+                          </TableCell>
+                          <TableCell className="py-3 pr-3 align-middle min-w-[200px]">
+                            <div className="flex flex-col gap-1">
+                              <div className="flex items-center gap-1.5 whitespace-nowrap">
+                                <span className="font-semibold text-slate-800">{item.accountManager}</span>
+                                {sourceLabel && (
+                                  <span className={cn(
+                                    "text-[10px] font-semibold px-1.5 py-0.5 rounded border whitespace-nowrap",
+                                    amDetails.source === 'sm_override'
+                                      ? "bg-sky-50 text-[#095c7b] border-[#095c7b]/25"
+                                      : amDetails.source === 'scf_author'
+                                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                        : "bg-slate-50 text-slate-600 border-slate-200"
+                                  )}>
+                                    {sourceLabel}
+                                  </span>
+                                )}
+                              </div>
+                              {amDetails.hasProfileMismatch && (
+                                <div className="text-[11px] text-amber-700 font-medium whitespace-nowrap">
+                                  Profile AM: {amDetails.profileAm}
+                                </div>
+                              )}
+                              {canReviewRevenueAttribution && (
+                                <div className="flex items-center gap-1.5 mt-0.5 whitespace-nowrap">
+                                  <Popover
+                                    open={isEditingThisAm}
+                                    onOpenChange={(open) => {
+                                      if (open) {
+                                        setEditingAmLeadId(editKey);
+                                        setEditingAmValue(
+                                          item.accountManager !== 'Unassigned' ? item.accountManager : ''
+                                        );
+                                        setEditingUpdateProfileAm(true);
+                                      } else if (isEditingThisAm) {
+                                        setEditingAmLeadId(null);
+                                      }
+                                    }}
+                                  >
+                                    <PopoverTrigger asChild>
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        disabled={isSaving}
+                                        className="h-6 px-2 text-[11px] font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
+                                        title="Update Account Manager"
+                                      >
+                                        <Pencil className="h-3 w-3 mr-1" />
+                                        Edit AM
+                                      </Button>
+                                    </PopoverTrigger>
+                                    <PopoverContent className="w-72 p-3 space-y-3" align="start">
+                                      <div className="space-y-1">
+                                        <div className="text-xs font-bold text-slate-800">
+                                          Update Account Manager
+                                        </div>
+                                        <p className="text-[11px] text-slate-500">
+                                          Select the correct AM for {item.companyName}.
+                                        </p>
+                                      </div>
+                                      <SearchableSelect
+                                        value={editingAmValue}
+                                        onValueChange={setEditingAmValue}
+                                        options={amSelectOptions}
+                                        placeholder="Select Account Manager..."
+                                        searchPlaceholder="Search account manager..."
+                                        sortAlphabetically
+                                        triggerClassName="h-8 text-xs"
+                                      />
+                                      <label className="flex items-center gap-2 text-[11px] text-slate-600 cursor-pointer">
+                                        <input
+                                          type="checkbox"
+                                          checked={editingUpdateProfileAm}
+                                          onChange={(e) => setEditingUpdateProfileAm(e.target.checked)}
+                                          className="rounded border-slate-300"
+                                        />
+                                        <span>Also update Company Profile AM</span>
+                                      </label>
+                                      <div className="flex items-center justify-end gap-1.5 pt-1">
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="sm"
+                                          className="h-7 text-xs"
+                                          onClick={() => setEditingAmLeadId(null)}
+                                        >
+                                          Cancel
+                                        </Button>
+                                        <Button
+                                          type="button"
+                                          size="sm"
+                                          disabled={!editingAmValue || isSaving}
+                                          className="h-7 text-xs bg-[#095c7b] hover:bg-[#074861] text-white"
+                                          onClick={() =>
+                                            handleSaveRevenueAttribution(item.lead, {
+                                              signedUpAccountManager: editingAmValue,
+                                              isOverride: true,
+                                              updateProfileAm: editingUpdateProfileAm,
+                                            })
+                                          }
+                                        >
+                                          Save AM
+                                        </Button>
+                                      </div>
+                                    </PopoverContent>
+                                  </Popover>
+                                </div>
+                              )}
+                            </div>
+                          </TableCell>
+                          <TableCell className="py-3 pr-3 align-middle text-slate-600 whitespace-nowrap">{item.leadType}</TableCell>
+                          <TableCell className="py-3 pr-3 align-middle text-right font-bold text-rose-600 tabular-nums whitespace-nowrap">
+                            ${item.lostMrr.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </TableCell>
+                          <TableCell className="py-3 pr-4 align-middle text-right whitespace-nowrap">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 px-2.5 text-xs font-semibold text-[#095c7b] hover:bg-[#095c7b]/10 cursor-pointer"
+                              onClick={() => window.open((item.lead as any).isCompany ? `/companies/${item.id}` : `/leads/${item.id}`, '_blank')}
+                            >
+                              View <ExternalLink className="h-3 w-3 ml-1" />
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
                   </TableBody>
                 </Table>
               )}

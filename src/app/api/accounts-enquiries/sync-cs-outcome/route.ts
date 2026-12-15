@@ -7,9 +7,17 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const outcome = body?.outcome;
-    if (outcome !== 'cancelled' && outcome !== 'saved' && outcome !== 'service_change') {
+    if (
+      outcome !== 'cancelled' &&
+      outcome !== 'saved' &&
+      outcome !== 'service_change' &&
+      outcome !== 'closed_no_change'
+    ) {
       return NextResponse.json(
-        { success: false, error: 'outcome must be cancelled, saved, or service_change' },
+        {
+          success: false,
+          error: 'outcome must be cancelled, saved, service_change, or closed_no_change',
+        },
         { status: 400 }
       );
     }

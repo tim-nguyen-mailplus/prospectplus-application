@@ -12,9 +12,14 @@ import {
   ExternalLink,
   Lock,
   Loader2,
+  ShieldCheck,
+  PauseCircle,
+  Ban,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
   Table,
@@ -25,7 +30,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { SearchableSelect } from '@/components/ui/searchable-select';
-import type { SalesCommissionRecord } from '@/lib/sales-commission-types';
+import type { FinanceCommissionStatus, SalesCommissionRecord } from '@/lib/sales-commission-types';
 import { ServiceBreakdownPopover } from '@/components/sales-commission/service-breakdown-popover';
 import { cn } from '@/lib/utils';
 
@@ -38,13 +43,27 @@ type SortField =
   | 'mrr';
 type SortDir = 'asc' | 'desc';
 
-type AccountsTab = 'all' | 'qualified_3m' | 'building_1_2m' | 'not_invoiced' | 'discrepancy';
+type AccountsTab =
+  | 'all'
+  | 'sm_confirmed'
+  | 'finance_pending'
+  | 'finance_approved'
+  | 'qualified_3m'
+  | 'building_1_2m'
+  | 'not_invoiced'
+  | 'discrepancy';
 
 interface CommissionSignupsTableProps {
   records: SalesCommissionRecord[];
   accountManagerOptions: string[];
   isLoading: boolean;
+  canConfirmFinance: boolean;
   onLockSignupAm: (companyId: string, accountManager: string) => Promise<void>;
+  onFinanceConfirm: (
+    companyIds: string[],
+    status: FinanceCommissionStatus,
+    notes?: string
+  ) => Promise<void>;
   onResetFilters: () => void;
 }
 
@@ -79,7 +98,9 @@ export function CommissionSignupsTable({
   records,
   accountManagerOptions,
   isLoading,
+  canConfirmFinance,
   onLockSignupAm,
+  onFinanceConfirm,
   onResetFilters,
 }: CommissionSignupsTableProps) {
   const [sortField, setSortField] = useState<SortField>('serviceStartDate');
@@ -88,13 +109,23 @@ export function CommissionSignupsTable({
   const [editingCompanyId, setEditingCompanyId] = useState<string | null>(null);
   const [selectedAm, setSelectedAm] = useState<string>('');
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [isBulkFinanceSaving, setIsBulkFinanceSaving] = useState<boolean>(false);
+  const [bulkFinanceNote, setBulkFinanceNote] = useState<string>('');
+  const [savingFinanceId, setSavingFinanceId] = useState<string | null>(null);
 
   const tabCounts = useMemo(() => {
+    let smConfirmed = 0;
+    let financePending = 0;
+    let financeApproved = 0;
     let qualified = 0;
     let building = 0;
     let notInvoiced = 0;
     let discrepancy = 0;
     for (const r of records) {
+      if (r.smConfirmed) smConfirmed += 1;
+      if (r.financeCommissionStatus === 'approved') financeApproved += 1;
+      else if (r.financeCommissionStatus === 'pending') financePending += 1;
       if (r.invoiceSummary.commissionQualification === 'qualified_3m') qualified += 1;
       else if (r.invoiceSummary.commissionQualification === 'building_1_2m') building += 1;
       else notInvoiced += 1;
@@ -102,6 +133,9 @@ export function CommissionSignupsTable({
     }
     return {
       all: records.length,
+      sm_confirmed: smConfirmed,
+      finance_pending: financePending,
+      finance_approved: financeApproved,
       qualified_3m: qualified,
       building_1_2m: building,
       not_invoiced: notInvoiced,
@@ -111,6 +145,9 @@ export function CommissionSignupsTable({
 
   const sortedRecords = useMemo(() => {
     const filteredByTab = records.filter((r) => {
+      if (activeTab === 'sm_confirmed') return r.smConfirmed;
+      if (activeTab === 'finance_pending') return r.financeCommissionStatus === 'pending';
+      if (activeTab === 'finance_approved') return r.financeCommissionStatus === 'approved';
       if (activeTab === 'qualified_3m') return r.invoiceSummary.commissionQualification === 'qualified_3m';
       if (activeTab === 'building_1_2m') return r.invoiceSummary.commissionQualification === 'building_1_2m';
       if (activeTab === 'not_invoiced') return r.invoiceSummary.commissionQualification === 'not_invoiced';
@@ -149,15 +186,42 @@ export function CommissionSignupsTable({
     return copy;
   }, [records, activeTab, sortField, sortDir]);
 
-  const { totalMrr, eligibleMrr } = useMemo(() => {
+  const { totalMrr, eligibleMrr, financeApprovedMrr } = useMemo(() => {
     let total = 0;
     let eligible = 0;
+    let approved = 0;
     for (const r of sortedRecords) {
       total += r.mrr;
       if (r.invoiceSummary.commissionEligible) eligible += r.mrr;
+      if (r.financeCommissionStatus === 'approved') approved += r.mrr;
     }
-    return { totalMrr: total, eligibleMrr: eligible };
+    return { totalMrr: total, eligibleMrr: eligible, financeApprovedMrr: approved };
   }, [sortedRecords]);
+
+  const handleSingleFinanceConfirm = async (
+    companyId: string,
+    status: FinanceCommissionStatus,
+    notes?: string
+  ) => {
+    setSavingFinanceId(companyId);
+    try {
+      await onFinanceConfirm([companyId], status, notes);
+    } finally {
+      setSavingFinanceId(null);
+    }
+  };
+
+  const handleBulkFinanceConfirm = async (status: FinanceCommissionStatus) => {
+    if (selectedIds.length === 0) return;
+    setIsBulkFinanceSaving(true);
+    try {
+      await onFinanceConfirm(selectedIds, status, bulkFinanceNote.trim() || undefined);
+      setSelectedIds([]);
+      setBulkFinanceNote('');
+    } finally {
+      setIsBulkFinanceSaving(false);
+    }
+  };
 
   const toggleSort = (field: SortField) => {
     if (sortField === field) {
@@ -249,6 +313,9 @@ export function CommissionSignupsTable({
           {(
             [
               { id: 'all', label: 'All Accounts', count: tabCounts.all },
+              { id: 'sm_confirmed', label: 'SM Confirmed', count: tabCounts.sm_confirmed },
+              { id: 'finance_pending', label: 'Pending Finance', count: tabCounts.finance_pending },
+              { id: 'finance_approved', label: 'Finance Approved', count: tabCounts.finance_approved },
               { id: 'qualified_3m', label: 'Ready (3+ Mo Invoiced)', count: tabCounts.qualified_3m },
               { id: 'building_1_2m', label: 'In 1–2 Mo Window', count: tabCounts.building_1_2m },
               { id: 'not_invoiced', label: 'No Invoices Yet', count: tabCounts.not_invoiced },
@@ -286,10 +353,93 @@ export function CommissionSignupsTable({
         </span>
       </div>
 
+      {canConfirmFinance && selectedIds.length > 0 && (
+        <div className="px-4 py-2.5 bg-[#095c7b]/[0.06] border-b border-[#095c7b]/20 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <Badge className="bg-[#095c7b] text-white text-[11px] font-semibold tabular-nums">
+              {selectedIds.length} selected
+            </Badge>
+            <span className="text-xs font-semibold text-slate-800 tabular-nums">
+              {currencyFmt.format(
+                sortedRecords
+                  .filter((r) => selectedIds.includes(r.companyId))
+                  .reduce((sum, r) => sum + r.mrr, 0)
+              )}{' '}
+              MRR
+            </span>
+            <button
+              type="button"
+              onClick={() => setSelectedIds([])}
+              className="text-[11px] font-medium text-slate-500 hover:text-slate-800 underline cursor-pointer"
+            >
+              Clear
+            </button>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <Input
+              value={bulkFinanceNote}
+              onChange={(e) => setBulkFinanceNote(e.target.value)}
+              placeholder="Optional finance note..."
+              className="h-7 w-48 text-xs bg-white"
+            />
+            <Button
+              type="button"
+              size="sm"
+              disabled={isBulkFinanceSaving}
+              onClick={() => handleBulkFinanceConfirm('approved')}
+              className="h-7 px-2.5 text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer whitespace-nowrap"
+            >
+              <CheckCircle2 className="h-3 w-3 mr-1" />
+              Approve Commission
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isBulkFinanceSaving}
+              onClick={() => handleBulkFinanceConfirm('on_hold')}
+              className="h-7 px-2.5 text-[11px] font-semibold border-amber-300 bg-white text-amber-800 hover:bg-amber-50 cursor-pointer whitespace-nowrap"
+            >
+              <PauseCircle className="h-3 w-3 mr-1" />
+              Hold
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isBulkFinanceSaving}
+              onClick={() => handleBulkFinanceConfirm('ineligible')}
+              className="h-7 px-2.5 text-[11px] font-semibold border-rose-300 bg-white text-rose-700 hover:bg-rose-50 cursor-pointer whitespace-nowrap"
+            >
+              <Ban className="h-3 w-3 mr-1" />
+              Ineligible
+            </Button>
+          </div>
+        </div>
+      )}
+
       <div className="overflow-x-auto">
         <Table>
           <TableHeader className="bg-slate-50/95 border-b border-slate-200">
             <TableRow className="hover:bg-transparent">
+              {canConfirmFinance && (
+                <TableHead className="w-10 pl-4 pr-2 text-center">
+                  <Checkbox
+                    aria-label="Select all visible commission records"
+                    checked={
+                      sortedRecords.length > 0 &&
+                      sortedRecords.every((r) => selectedIds.includes(r.companyId))
+                    }
+                    onCheckedChange={(checked) => {
+                      if (checked) {
+                        setSelectedIds(sortedRecords.map((r) => r.companyId));
+                      } else {
+                        setSelectedIds([]);
+                      }
+                    }}
+                  />
+                </TableHead>
+              )}
               <TableHead className="min-w-[230px] py-3">
                 {renderSortHeader('Customer', 'companyName')}
               </TableHead>
@@ -320,6 +470,11 @@ export function CommissionSignupsTable({
                   1st Invoice & 1–3 Mo Rule
                 </span>
               </TableHead>
+              <TableHead className="min-w-[215px] py-3">
+                <span className="font-semibold text-[11px] uppercase tracking-wider text-slate-500">
+                  SM &amp; Finance Sign-Off
+                </span>
+              </TableHead>
               <TableHead className="w-[100px] py-3 text-right">
                 <span className="font-semibold text-[11px] uppercase tracking-wider text-slate-500">
                   Audit
@@ -348,11 +503,32 @@ export function CommissionSignupsTable({
 
               const timing = row.invoiceSummary.commissionTiming;
 
+              const isRowSelected = selectedIds.includes(row.companyId);
+              const isSavingFin = savingFinanceId === row.companyId || (isBulkFinanceSaving && isRowSelected);
+
               return (
                 <TableRow
                   key={row.companyId}
-                  className="bg-white hover:bg-slate-50/75 transition-colors"
+                  className={cn(
+                    'transition-colors',
+                    isRowSelected ? 'bg-[#095c7b]/[0.05] hover:bg-[#095c7b]/[0.08]' : 'bg-white hover:bg-slate-50/75'
+                  )}
                 >
+                  {canConfirmFinance && (
+                    <TableCell className="w-10 pl-4 pr-2 text-center align-top py-3.5">
+                      <Checkbox
+                        aria-label={`Select ${row.companyName}`}
+                        checked={isRowSelected}
+                        onCheckedChange={(checked) => {
+                          setSelectedIds((prev) =>
+                            checked
+                              ? Array.from(new Set([...prev, row.companyId]))
+                              : prev.filter((id) => id !== row.companyId)
+                          );
+                        }}
+                      />
+                    </TableCell>
+                  )}
                   {/* 1. Customer */}
                   <TableCell className="align-top py-3.5">
                     <Link
@@ -580,7 +756,96 @@ export function CommissionSignupsTable({
                     </div>
                   </TableCell>
 
-                  {/* 9. Audit Action */}
+                  {/* 9. SM & Finance Sign-Off */}
+                  <TableCell className="align-top py-3.5">
+                    <div className="flex flex-col items-start gap-1.5">
+                      {/* Sales Manager sign-off */}
+                      {row.smConfirmed ? (
+                        <span
+                          className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap"
+                          title={row.amConfirmedBy ? `SM Confirmed by ${row.amConfirmedBy}` : 'Sales Manager Confirmed'}
+                        >
+                          <ShieldCheck className="h-3 w-3" />
+                          SM Confirmed
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 whitespace-nowrap">
+                          Pending SM Review
+                        </span>
+                      )}
+
+                      {/* Finance Manager confirmation */}
+                      {canConfirmFinance ? (
+                        <div className="inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5 whitespace-nowrap">
+                          <button
+                            type="button"
+                            disabled={isSavingFin}
+                            onClick={() => handleSingleFinanceConfirm(row.companyId, 'approved')}
+                            className={cn(
+                              'px-2 py-0.5 rounded text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap',
+                              row.financeCommissionStatus === 'approved'
+                                ? 'bg-emerald-600 text-white shadow-2xs'
+                                : 'text-slate-600 hover:text-slate-900'
+                            )}
+                            title="Approve commission based on generated invoices"
+                          >
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isSavingFin}
+                            onClick={() => handleSingleFinanceConfirm(row.companyId, 'on_hold')}
+                            className={cn(
+                              'px-2 py-0.5 rounded text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap',
+                              row.financeCommissionStatus === 'on_hold'
+                                ? 'bg-amber-500 text-white shadow-2xs'
+                                : 'text-slate-600 hover:text-slate-900'
+                            )}
+                            title="Hold pending invoice or MRR check"
+                          >
+                            Hold
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isSavingFin}
+                            onClick={() => handleSingleFinanceConfirm(row.companyId, 'ineligible')}
+                            className={cn(
+                              'px-2 py-0.5 rounded text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap',
+                              row.financeCommissionStatus === 'ineligible'
+                                ? 'bg-rose-600 text-white shadow-2xs'
+                                : 'text-slate-600 hover:text-slate-900'
+                            )}
+                            title="Mark ineligible for commission"
+                          >
+                            Ineligible
+                          </button>
+                        </div>
+                      ) : row.financeCommissionStatus === 'approved' ? (
+                        <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200 text-[10px] whitespace-nowrap">
+                          Finance Approved
+                        </Badge>
+                      ) : row.financeCommissionStatus === 'on_hold' ? (
+                        <Badge className="bg-amber-100 text-amber-800 border-amber-200 text-[10px] whitespace-nowrap">
+                          On Hold
+                        </Badge>
+                      ) : row.financeCommissionStatus === 'ineligible' ? (
+                        <Badge className="bg-rose-100 text-rose-800 border-rose-200 text-[10px] whitespace-nowrap">
+                          Ineligible
+                        </Badge>
+                      ) : (
+                        <Badge variant="outline" className="text-slate-600 border-slate-200 bg-slate-50 text-[10px] whitespace-nowrap">
+                          Pending Finance
+                        </Badge>
+                      )}
+                      {row.financeCommissionNotes && (
+                        <span className="text-[10px] text-slate-500 max-w-[195px] truncate" title={row.financeCommissionNotes}>
+                          {row.financeCommissionNotes}
+                        </span>
+                      )}
+                    </div>
+                  </TableCell>
+
+                  {/* 10. Audit Action */}
                   <TableCell className="align-top py-3.5 text-right">
                     <Popover
                       open={editingCompanyId === row.companyId}
@@ -665,8 +930,12 @@ export function CommissionSignupsTable({
         </span>
         <div className="flex flex-wrap items-center gap-4 tabular-nums">
           <span>
+            Finance Approved MRR:{' '}
+            <span className="font-bold text-emerald-700">{currencyFmt.format(financeApprovedMrr)}</span>
+          </span>
+          <span>
             Eligible MRR:{' '}
-            <span className="font-bold text-emerald-700">{currencyFmt.format(eligibleMrr)}</span>
+            <span className="font-bold text-slate-700">{currencyFmt.format(eligibleMrr)}</span>
           </span>
           <span>
             Total MRR:{' '}

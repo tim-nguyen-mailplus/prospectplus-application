@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Building2, DollarSign, CalendarCheck2, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { Building2, DollarSign, CalendarCheck2, AlertTriangle, CheckCircle2, ShieldCheck } from 'lucide-react';
 import type { SalesCommissionSummary } from '@/lib/sales-commission-types';
 import { cn } from '@/lib/utils';
 
@@ -26,7 +26,7 @@ export function CommissionKpiStrip({
   isLoading = false,
 }: CommissionKpiStripProps) {
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
       <div className="bg-white rounded-xl border border-slate-200/80 px-4 py-3.5 shadow-sm">
         <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
           <span>Accounts in View</span>
@@ -63,6 +63,19 @@ export function CommissionKpiStrip({
         </div>
         <p className="mt-1 text-xs text-slate-500 tabular-nums">
           {summary.startMonthCount} start · {summary.nextMonthCarryoverCount} +1 mo · {summary.delayedInvoiceCount} +2+ mo · {summary.notEligibleCount - summary.delayedInvoiceCount} none
+        </p>
+      </div>
+
+      <div className="bg-white rounded-xl border border-slate-200/80 px-4 py-3.5 shadow-sm">
+        <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+          <span>Finance Approved</span>
+          <ShieldCheck className="h-4 w-4 text-emerald-600" />
+        </div>
+        <div className="mt-1.5 text-2xl font-bold tracking-tight text-emerald-700 tabular-nums">
+          {isLoading ? '—' : currencyFmt.format(summary.financeApprovedMrr)}
+        </div>
+        <p className="mt-1 text-xs text-slate-500 tabular-nums">
+          {summary.financeApprovedCount} approved · {summary.financePendingCount} pending · {summary.smConfirmedCount} SM confirmed
         </p>
       </div>
 

@@ -20,7 +20,7 @@ import { useStagedFilters } from '@/hooks/use-staged-filters';
 import { useAuth } from '@/hooks/use-auth';
 import { useToast } from '@/hooks/use-toast';
 import { buildCommissionCsv } from '@/lib/sales-commission-helper';
-import type { SalesCommissionResponse } from '@/lib/sales-commission-types';
+import type { FinanceCommissionStatus, SalesCommissionResponse } from '@/lib/sales-commission-types';
 import { CommissionKpiStrip } from '@/components/sales-commission/commission-kpi-strip';
 import { CommissionSignupsTable } from '@/components/sales-commission/commission-signups-table';
 import { cn } from '@/lib/utils';
@@ -196,6 +196,68 @@ export function SalesCommissionClient() {
     await fetchCommissionData(appliedFilters);
   };
 
+  const canConfirmFinance = useMemo(() => {
+    if (!userProfile) return false;
+    if (Boolean((userProfile as any).isSuperAdmin) || Boolean((userProfile as any).superAdmin)) {
+      return true;
+    }
+    const allowed = new Set(['admin', 'superadmin', 'super user', 'finance manager', 'finanace manager']);
+    const candidates = [
+      userProfile.activeRole,
+      userProfile.role,
+      ...(Array.isArray(userProfile.assignedRoles) ? userProfile.assignedRoles : []),
+    ];
+    return candidates.some((r) =>
+      allowed.has(String(r || '').trim().toLowerCase().replace(/[_-]+/g, ' '))
+    );
+  }, [userProfile]);
+
+  const handleFinanceConfirm = async (
+    companyIds: string[],
+    financeCommissionStatus: FinanceCommissionStatus,
+    financeCommissionNotes?: string
+  ) => {
+    if (!user || companyIds.length === 0) return;
+    const token = await user.getIdToken();
+    const res = await fetch('/api/sales-commission', {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+        ...(userProfile?.activeRole ? { 'X-Active-Role': String(userProfile.activeRole) } : {}),
+      },
+      body: JSON.stringify({
+        companyIds,
+        financeCommissionStatus,
+        ...(financeCommissionNotes !== undefined ? { financeCommissionNotes } : {}),
+      }),
+    });
+
+    const json = await res.json();
+    if (!res.ok) {
+      toast({
+        variant: 'destructive',
+        title: 'Finance Confirmation Failed',
+        description: json?.error || 'Could not update finance commission status.',
+      });
+      return;
+    }
+
+    const label =
+      financeCommissionStatus === 'approved'
+        ? 'Finance Approved'
+        : financeCommissionStatus === 'on_hold'
+          ? 'Placed On Hold'
+          : financeCommissionStatus === 'ineligible'
+            ? 'Marked Ineligible'
+            : 'Reset to Pending';
+    toast({
+      title: label,
+      description: `Updated ${json.count || companyIds.length} ${(json.count || companyIds.length) === 1 ? 'company' : 'companies'}.`,
+    });
+    await fetchCommissionData(appliedFilters);
+  };
+
   const handleExportCsv = () => {
     if (!data || data.records.length === 0) {
       toast({
@@ -269,6 +331,12 @@ export function SalesCommissionClient() {
     qualified3mMrr: 0,
     totalServices: 0,
     discrepancyCount: 0,
+    smConfirmedCount: 0,
+    financeApprovedCount: 0,
+    financeApprovedMrr: 0,
+    financePendingCount: 0,
+    financeOnHoldCount: 0,
+    financeIneligibleCount: 0,
     byAccountManager: [],
   };
 
@@ -579,7 +647,9 @@ export function SalesCommissionClient() {
         records={data?.records || []}
         accountManagerOptions={data?.filterOptions.accountManagers || []}
         isLoading={isLoading}
+        canConfirmFinance={canConfirmFinance}
         onLockSignupAm={handleLockSignupAm}
+        onFinanceConfirm={handleFinanceConfirm}
         onResetFilters={clearAllFilters}
       />
     </div>
