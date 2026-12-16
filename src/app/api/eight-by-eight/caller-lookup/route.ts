@@ -102,18 +102,23 @@ function buildCrmUrl(recordType: string | null, recordId: string | null): string
 
 async function handleLookup(req: NextRequest, phone: string, requestBody: unknown = null) {
   const digits = phone.replace(/\D/g, '');
+  const wantRedirect = req.nextUrl.searchParams.get('redirect') === '1' || req.nextUrl.searchParams.get('redirect') === 'true';
   if (!phone || digits.length < 6) {
     void logExternalApiRequest({
       req,
       route: ROUTE_PATH,
       body: requestBody,
       statusCode: 400,
-      outcome: 'invalid_or_missing_phone',
+      outcome: `invalid_or_missing_phone (${phone || 'empty'})`,
     });
+    if (wantRedirect) {
+      const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || 'https://prospectplus.com.au').replace(/\/$/, '');
+      return NextResponse.redirect(`${baseUrl}/account-lookup`, 302);
+    }
     return NextResponse.json(
       {
         success: false,
-        error: 'A valid caller phone number (at least 6 digits) is required.',
+        error: `A valid caller phone number (at least 6 digits) is required.${phone ? ` Received: "${phone}"` : ''}`,
       },
       { status: 400 }
     );
@@ -136,7 +141,6 @@ async function handleLookup(req: NextRequest, phone: string, requestBody: unknow
       outcome,
     });
 
-    const wantRedirect = req.nextUrl.searchParams.get('redirect') === '1' || req.nextUrl.searchParams.get('redirect') === 'true';
     if (wantRedirect) {
       const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || 'https://prospectplus.com.au').replace(/\/$/, '');
       const targetUrl = crmUrl || `${baseUrl}/account-lookup?search=${encodeURIComponent(phone)}`;
@@ -182,13 +186,6 @@ export async function GET(req: NextRequest) {
       statusCode: auth.status,
       outcome: `rejected_${auth.status}`,
     });
-    const wantRedirect = req.nextUrl.searchParams.get('redirect') === '1' || req.nextUrl.searchParams.get('redirect') === 'true';
-    if (wantRedirect) {
-      const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || 'https://prospectplus.com.au').replace(/\/$/, '');
-      const targetUrl = crmUrl || `${baseUrl}/account-lookup?search=${encodeURIComponent(phone)}`;
-      return NextResponse.redirect(targetUrl, 302);
-    }
-
     return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
   }
 
@@ -205,13 +202,6 @@ export async function POST(req: NextRequest) {
       statusCode: auth.status,
       outcome: `rejected_${auth.status}`,
     });
-    const wantRedirect = req.nextUrl.searchParams.get('redirect') === '1' || req.nextUrl.searchParams.get('redirect') === 'true';
-    if (wantRedirect) {
-      const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || 'https://prospectplus.com.au').replace(/\/$/, '');
-      const targetUrl = crmUrl || `${baseUrl}/account-lookup?search=${encodeURIComponent(phone)}`;
-      return NextResponse.redirect(targetUrl, 302);
-    }
-
     return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
   }
 

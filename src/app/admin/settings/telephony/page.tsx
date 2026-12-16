@@ -181,7 +181,7 @@ export default function TelephonySettingsPage() {
   const activeProvider = settings?.activeProvider && settings.activeProvider !== 'aircall' ? settings.activeProvider : 'telcode';
   const telcodeWebhookUrl = `https://prospectplus.com.au/api/telcode/webhook?token=${process.env.NEXT_PUBLIC_WEBHOOK_SECRET || 'a5882b1fcfcd41a085b624fae1cd2948'}`;
   const dialpadWebhookUrl = `https://prospectplus.com.au/api/dialpad/webhook/${process.env.NEXT_PUBLIC_WEBHOOK_SECRET || 'a5882b1fcfcd41a085b624fae1cd2948'}`;
-  const eightByEightCallerLookupUrl = `https://prospectplus.com.au/api/eight-by-eight/caller-lookup?phone={caller_number}`;
+  const eightByEightCallerLookupUrl = `https://prospectplus.com.au/api/eight-by-eight/caller-lookup?phone=%%CallerNumber%%&token=<EIGHT_BY_EIGHT_WEBHOOK_SECRET>&redirect=1`;
   const eightByEightCronUrl = `https://prospectplus.com.au/api/cron/poll-8x8-cdrs`;
 
   const telcodeUsers = users.filter(u => u.preferredTelephonyProvider === 'telcode');
