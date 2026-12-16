@@ -254,7 +254,13 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
         : ''
     );
     const isFuelExempt = (company.serviceFuelSurcharge || '').toLowerCase() === 'no';
-    setFixedFuelSurchargeDraft(!isFuelExempt && company.fixedFuelSurcharge === true);
+    const hasCustomFuelValue =
+      company.serviceFuelSurchargeValue !== undefined &&
+      company.serviceFuelSurchargeValue !== null &&
+      String(company.serviceFuelSurchargeValue).trim() !== '';
+    setFixedFuelSurchargeDraft(
+      !isFuelExempt && (company.fixedFuelSurcharge === true || (company.fixedFuelSurcharge !== false && hasCustomFuelValue))
+    );
     setMaapBankAcctNoDraft(company.maapBankAcctNo || (company as any)?.maap_bank_acct_no || (company as any)?.maapBankAccountNo || '');
     setCustomerPoDraft(
       company.customerPO ||
@@ -4185,11 +4191,12 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                       value={
                         company.serviceFuelSurcharge?.toLowerCase() === 'no'
                           ? '0% (Exempt)'
-                          : company.fixedFuelSurcharge === true &&
-                            company.serviceFuelSurchargeValue !== undefined &&
+                          : company.serviceFuelSurchargeValue !== undefined &&
                             company.serviceFuelSurchargeValue !== null &&
                             String(company.serviceFuelSurchargeValue).trim() !== ''
-                            ? `${String(company.serviceFuelSurchargeValue).replace('%', '')}% (Fixed Rate)`
+                            ? company.fixedFuelSurcharge === true
+                              ? `${String(company.serviceFuelSurchargeValue).replace('%', '')}% (Fixed Rate)`
+                              : `${String(company.serviceFuelSurchargeValue).replace('%', '')}%`
                             : 'MailPlus Monthly Default'
                       }
                       actionIcon={canManageInvoicingRules ? Edit : undefined}

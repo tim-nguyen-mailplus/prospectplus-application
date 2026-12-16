@@ -1894,7 +1894,13 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         : ''
     );
     const isFuelExempt = (lead.serviceFuelSurcharge || '').toLowerCase() === 'no';
-    setFixedFuelSurchargeDraft(!isFuelExempt && lead.fixedFuelSurcharge === true);
+    const hasCustomFuelValue =
+      lead.serviceFuelSurchargeValue !== undefined &&
+      lead.serviceFuelSurchargeValue !== null &&
+      String(lead.serviceFuelSurchargeValue).trim() !== '';
+    setFixedFuelSurchargeDraft(
+      !isFuelExempt && (lead.fixedFuelSurcharge === true || (lead.fixedFuelSurcharge !== false && hasCustomFuelValue))
+    );
     setMaapBankAcctNoDraft(lead.maapBankAcctNo || (lead as any)?.maap_bank_acct_no || (lead as any)?.maapBankAccountNo || '');
     setCustomerPoDraft(
       lead.customerPO ||
@@ -13121,11 +13127,12 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                           value={
                             lead.serviceFuelSurcharge?.toLowerCase() === 'no'
                               ? '0% (Exempt)'
-                              : lead.fixedFuelSurcharge === true &&
-                                lead.serviceFuelSurchargeValue !== undefined &&
+                              : lead.serviceFuelSurchargeValue !== undefined &&
                                 lead.serviceFuelSurchargeValue !== null &&
                                 String(lead.serviceFuelSurchargeValue).trim() !== ''
-                                ? `${String(lead.serviceFuelSurchargeValue).replace('%', '')}% (Fixed Rate)`
+                                ? lead.fixedFuelSurcharge === true
+                                  ? `${String(lead.serviceFuelSurchargeValue).replace('%', '')}% (Fixed Rate)`
+                                  : `${String(lead.serviceFuelSurchargeValue).replace('%', '')}%`
                                 : 'MailPlus Monthly Default'
                           }
                           actionIcon={canManageInvoicingRules ? Edit : undefined}
