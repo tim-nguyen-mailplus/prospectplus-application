@@ -473,6 +473,85 @@ export function getCustomerFollowUpDueInfo(
   };
 }
 
+export interface EnquiryNoActionStatus {
+  /** True when no first reply/action has been recorded and 24h+ or 1+ working day has elapsed. */
+  awaitingReplyUrgent: boolean;
+  /** True when no first reply/action has been recorded and 3+ working days have elapsed. */
+  noAction3PlusWorkingDays: boolean;
+  /** Working days elapsed since first customer contact while awaiting first reply, or null if already replied/closed. */
+  workingDaysWaiting: number | null;
+}
+
+/**
+ * Computes whether an open enquiry is still awaiting its first reply/action
+ * and whether it has breached the 24h/1wd urgent or 3+ working-day no-action SLA.
+ */
+export function getEnquiryNoActionStatus(
+  row: {
+    status: AccountsEnquiryStatus;
+    workingDaysToReply?: number | null;
+    firstCustomerContactAt?: string;
+    firstAccountsReplyAt?: string;
+    emailsSent?: Array<{ sentAt?: string }>;
+    createdAt?: string;
+    closedAt?: string;
+    resolvedAt?: string;
+    daysOpen?: number | null;
+  },
+  now: Date = new Date()
+): EnquiryNoActionStatus {
+  if (!isOpenEnquiry(row)) {
+    return {
+      awaitingReplyUrgent: false,
+      noAction3PlusWorkingDays: false,
+      workingDaysWaiting: null,
+    };
+  }
+
+  const firstContactAt = row.firstCustomerContactAt || row.createdAt;
+  const resolvedWorkingDaysToReply =
+    row.workingDaysToReply !== undefined
+      ? row.workingDaysToReply
+      : calculateWorkingDaysBetween(
+          firstContactAt,
+          row.firstAccountsReplyAt ||
+            row.emailsSent?.[0]?.sentAt ||
+            row.closedAt ||
+            row.resolvedAt
+        );
+
+  if (resolvedWorkingDaysToReply !== null) {
+    return {
+      awaitingReplyUrgent: false,
+      noAction3PlusWorkingDays: false,
+      workingDaysWaiting: null,
+    };
+  }
+
+  const contactMs = firstContactAt
+    ? new Date(firstContactAt).getTime()
+    : NaN;
+  const hoursSinceContact = !Number.isNaN(contactMs)
+    ? (now.getTime() - contactMs) / (1000 * 60 * 60)
+    : 0;
+  const workingDaysWaiting = firstContactAt
+    ? calculateWorkingDaysBetween(firstContactAt, now.toISOString())
+    : row.daysOpen ?? null;
+
+  const noAction3PlusWorkingDays =
+    workingDaysWaiting !== null && workingDaysWaiting >= 3;
+  const awaitingReplyUrgent =
+    noAction3PlusWorkingDays ||
+    hoursSinceContact >= 24 ||
+    (workingDaysWaiting !== null && workingDaysWaiting >= 1);
+
+  return {
+    awaitingReplyUrgent,
+    noAction3PlusWorkingDays,
+    workingDaysWaiting,
+  };
+}
+
 export function isNotActionedEnquiry(
   enquiry: Pick<
     AccountsEnquiry,

@@ -169,6 +169,18 @@ export function isDashbackCustomer(
   return resolveCustomerPartnerChannel(leadOrCompany || {}, invoiceData || {}) === 'Dashback';
 }
 
+export function normalizeSpecialAccountRef(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  const trimmed = String(value).trim();
+  const lower = trimmed.toLowerCase();
+  if (!trimmed || lower === 'null' || lower === 'undefined') return '';
+  return trimmed;
+}
+
+export function hasValidSpecialAccountRef(value: unknown): boolean {
+  return normalizeSpecialAccountRef(value).length > 0;
+}
+
 /**
  * Returns true if a company is a Secure Cash End Customer based on its `linkedSpecialAccountId`
  * pointing to a Secure Cash Parent Company in the provided lookup map/record.
@@ -185,7 +197,7 @@ export function isLinkedSecureCashEndCustomer(
       specInfo.role === 'Parent Company'
     );
   }
-  const linkedId = String(leadOrCompany.linkedSpecialAccountId || '').trim();
+  const linkedId = normalizeSpecialAccountRef(leadOrCompany.linkedSpecialAccountId);
   if (!linkedId) return false;
 
   const linkedRecord =
@@ -289,7 +301,10 @@ export function isPartnerProgramAccount(leadOrCompany?: Partial<Lead> | any): bo
   if (!leadOrCompany) return false;
   if (resolvePartnerProgramBucket(leadOrCompany) !== null) return true;
   if (isSpecialCustomer(leadOrCompany)) return true;
-  if (Boolean(leadOrCompany.linkedSpecialAccountId || leadOrCompany.specialCustomerGroupId)) {
+  if (
+    hasValidSpecialAccountRef(leadOrCompany.linkedSpecialAccountId) ||
+    hasValidSpecialAccountRef(leadOrCompany.specialCustomerGroupId)
+  ) {
     return true;
   }
   return false;

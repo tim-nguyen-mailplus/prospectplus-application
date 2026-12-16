@@ -43,6 +43,13 @@ const ManageCancellationSchema = z.object({
   processCommission: z.boolean().optional(),
   newFuelSurchargeRate: z.number().min(0).max(100).optional().nullable(),
   services: z.array(z.any()).optional(),
+  reactivateAccess: z
+    .object({
+      shipmate: z.boolean().optional(),
+      localMile: z.boolean().optional(),
+      contactEmails: z.array(z.string()).optional(),
+    })
+    .optional(),
   attachments: z
     .array(
       z.object({
@@ -287,32 +294,73 @@ export async function POST(req: NextRequest) {
       });
     };
 
-    const runReactivationIfNeeded = async () => {
+    const runReactivationIfNeeded = async (reactivateAccess?: {
+      shipmate?: boolean;
+      localMile?: boolean;
+      contactEmails?: string[];
+    }): Promise<string[]> => {
+      const accessSummary: string[] = [];
       const wasMailplusDeactivated = Boolean(existingDocData.mailplusCustomerDeactivated);
       const wasLost =
         existingDocData.customerStatus === 'Lost Customer' ||
         existingDocData.status === 'Lost Customer';
 
-      if (wasMailplusDeactivated || wasLost) {
+      const selectedEmails = Array.isArray(reactivateAccess?.contactEmails)
+        ? reactivateAccess!.contactEmails
+            .map((e) => String(e || '').trim().toLowerCase())
+            .filter((e) => e.includes('@'))
+        : undefined;
+
+      const shouldReactivateShipmate = reactivateAccess
+        ? Boolean(reactivateAccess.shipmate)
+        : wasMailplusDeactivated || wasLost;
+
+      const shouldReactivateLocalMile = reactivateAccess
+        ? Boolean(reactivateAccess.localMile)
+        : wasLost;
+
+      if (shouldReactivateShipmate) {
         const mpRes = await activateMailPlusCustomerOnServer({
           leadId,
           nsId: resolvedNsId || undefined,
           triggeredBy: actor,
+          activateStaff: true,
+          ...(selectedEmails && selectedEmails.length > 0 ? { staffEmails: selectedEmails } : {}),
         });
         if (!mpRes.success) {
           warnings.push(`MailPlus reactivation: ${mpRes.message}`);
+        } else {
+          const staffActivated = mpRes.staffActivation?.activatedEmails || [];
+          const staffFailed = mpRes.staffActivation?.failedEmails || [];
+          if (staffFailed.length > 0) {
+            warnings.push(
+              `ShipMate staff reactivation failed for: ${staffFailed.join(', ')}`
+            );
+          }
+          accessSummary.push(
+            `ShipMate Reactivated${staffActivated.length > 0 ? ` (Staff: ${staffActivated.join(', ')})` : ''}`
+          );
         }
       }
 
-      if (wasLost) {
+      if (shouldReactivateLocalMile) {
         const lmRes = await reactivateLocalMileCompany({
           companyId: leadId,
           reactivatedBy: actor,
+          ...(selectedEmails && selectedEmails.length > 0
+            ? { selectedContactEmails: selectedEmails }
+            : {}),
         }).catch((err: any) => ({ success: false, message: err?.message || 'LocalMile reactivation failed' }));
         if (!lmRes.success && !String(lmRes.message || '').includes('does not exist in LocalMile')) {
           warnings.push(`LocalMile reactivation: ${lmRes.message}`);
+        } else if (lmRes.success) {
+          accessSummary.push(
+            `LocalMile Reactivated${selectedEmails && selectedEmails.length > 0 ? ` (Contacts: ${selectedEmails.join(', ')})` : ''}`
+          );
         }
       }
+
+      return accessSummary;
     };
 
     // ---------------- ACTION 1: UPDATE DATE & DETAILS ----------------
@@ -523,8 +571,12 @@ export async function POST(req: NextRequest) {
           ? `\nAttachments (${attachmentsPayload.length}): ${attachmentsPayload.map((a) => a.name).join(', ')}`
           : '');
 
-      await runReactivationIfNeeded();
-      await applyToCompanyAndLead(saveUpdates, actNote, attachmentsPayload);
+      const accessSummary = await runReactivationIfNeeded(data.reactivateAccess);
+      const fullActNote =
+        accessSummary.length > 0
+          ? `${actNote}\nAccess Reactivated: ${accessSummary.join(' | ')}`
+          : actNote;
+      await applyToCompanyAndLead(saveUpdates, fullActNote, attachmentsPayload);
 
       if (parsedFuelRate !== undefined) {
         try {

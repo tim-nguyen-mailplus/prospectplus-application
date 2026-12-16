@@ -38,19 +38,25 @@ import {
 } from '@/components/customer-success/service-schedule-editor';
 import {
   AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
   Award,
   Calendar,
   CheckCircle2,
   Clock,
   Edit3,
   ExternalLink,
+  KeyRound,
   Loader2,
   Mail,
   Paperclip,
   Plus,
   RotateCcw,
+  ShieldCheck,
   Trash2,
+  UserCheck,
   UserMinus,
+  Users,
 } from 'lucide-react';
 
 export interface CancellationAttachment {
@@ -144,6 +150,20 @@ export function ManageCancellationDialog({
   const [sendNotificationEmail, setSendNotificationEmail] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
+  // Mark as Saved: Step 2 — System access & contact selection
+  interface ContactOption {
+    email: string;
+    name: string;
+    role?: string;
+  }
+  const [savedStep, setSavedStep] = useState<1 | 2>(1);
+  const [grantShipmateAccess, setGrantShipmateAccess] = useState(true);
+  const [grantLocalMileAccess, setGrantLocalMileAccess] = useState(true);
+  const [availableContacts, setAvailableContacts] = useState<ContactOption[]>([]);
+  const [selectedContactEmails, setSelectedContactEmails] = useState<string[]>([]);
+  const [loadingContacts, setLoadingContacts] = useState(false);
+  const [manualAccessEmail, setManualAccessEmail] = useState('');
+
   useEffect(() => {
     if (!open) return;
     const today = getTodaySydney();
@@ -163,15 +183,32 @@ export function ManageCancellationDialog({
     setEditServices([]);
     setAttachments(Array.isArray(initialAttachments) ? initialAttachments : []);
     setSendNotificationEmail(false);
+    setSavedStep(1);
+    setGrantShipmateAccess(true);
+    setGrantLocalMileAccess(currentStatus === 'Cancelled');
+    setAvailableContacts([]);
+    setSelectedContactEmails([]);
+    setManualAccessEmail('');
 
     if (leadId) {
-      getDoc(doc(firestore, 'companies', leadId))
-        .then(async (compSnap) => {
-          const snap = compSnap.exists() ? compSnap : await getDoc(doc(firestore, 'leads', leadId));
-          if (snap.exists()) {
+      setLoadingContacts(true);
+      Promise.all([
+        getDoc(doc(firestore, 'companies', leadId)).catch(() => null),
+        getDoc(doc(firestore, 'leads', leadId)).catch(() => null),
+        getDocs(collection(firestore, 'companies', leadId, 'contacts')).catch(() => null),
+        getDocs(collection(firestore, 'leads', leadId, 'contacts')).catch(() => null),
+      ])
+        .then(([compSnap, leadSnap, compContactsSnap, leadContactsSnap]) => {
+          const snap = compSnap && compSnap.exists() ? compSnap : leadSnap;
+          if (snap && snap.exists()) {
             const data = snap.data();
             if (Array.isArray(data.services)) {
               setEditServices(normalizeServiceSelections(data.services));
+            }
+            if (typeof data.mailplusCustomerDeactivated === 'boolean') {
+              setGrantShipmateAccess(
+                data.mailplusCustomerDeactivated || currentStatus === 'Cancelled'
+              );
             }
             const schedAtts = Array.isArray(data.scheduledCancellation?.attachments)
               ? data.scheduledCancellation.attachments
@@ -190,8 +227,36 @@ export function ManageCancellationDialog({
               });
             }
           }
+
+          const contactMap = new Map<string, ContactOption>();
+          const addContact = (raw: any) => {
+            const email = typeof raw?.email === 'string' ? raw.email.trim().toLowerCase() : '';
+            if (!email || !email.includes('@')) return;
+            if (!contactMap.has(email)) {
+              const nameParts = [raw?.firstName, raw?.lastName].filter(Boolean).join(' ').trim();
+              const name = String(raw?.name || nameParts || email).trim();
+              const role = String(raw?.title || raw?.role || raw?.position || '').trim() || undefined;
+              contactMap.set(email, { email, name, role });
+            }
+          };
+
+          compContactsSnap?.docs.forEach((d) => addContact(d.data()));
+          leadContactsSnap?.docs.forEach((d) => addContact(d.data()));
+          [compSnap, leadSnap].forEach((s) => {
+            if (s && s.exists()) {
+              const d = s.data();
+              if (Array.isArray(d?.contacts)) {
+                d.contacts.forEach(addContact);
+              }
+            }
+          });
+
+          const list = Array.from(contactMap.values());
+          setAvailableContacts(list);
+          setSelectedContactEmails(list.map((c) => c.email));
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => setLoadingContacts(false));
     }
 
     if (!propThemes || propThemes.length === 0) {
@@ -224,11 +289,21 @@ export function ManageCancellationDialog({
 
   const impactSummary = useMemo(() => {
     if (mode === 'mark_saved') {
+      const systems: string[] = [];
+      if (grantShipmateAccess) systems.push('ShipMate (Customer & Staff)');
+      if (grantLocalMileAccess) systems.push('LocalMile');
+      const systemsText =
+        systems.length > 0
+          ? `Reactivates ${systems.join(' & ')}${
+              selectedContactEmails.length > 0
+                ? ` for ${selectedContactEmails.length} selected contact(s)`
+                : ''
+            }.`
+          : 'No ShipMate or LocalMile reactivation selected (CRM status only).';
       return {
         tone: 'emerald' as const,
         title: 'Restore Customer to Signed (Saved)',
-        description:
-          'Clears scheduled/active cancellation details, restores customer status to Signed, marks linked CS/Cancellation requests as Saved, and reactivates MailPlus & LocalMile if previously deactivated.',
+        description: `Clears scheduled/active cancellation details, restores customer status to Signed, and marks linked CS/Cancellation requests as Saved. ${systemsText}`,
       };
     }
 
@@ -280,7 +355,16 @@ export function ManageCancellationDialog({
       description:
         'Updates the recorded cancellation date and reason across the company profile, CS Requests, and Cancellation Reporting.',
     };
-  }, [mode, currentStatus, isFutureDate, cancellationDate, todayStr]);
+  }, [
+    mode,
+    currentStatus,
+    isFutureDate,
+    cancellationDate,
+    todayStr,
+    grantShipmateAccess,
+    grantLocalMileAccess,
+    selectedContactEmails.length,
+  ]);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
@@ -340,6 +424,31 @@ export function ManageCancellationDialog({
     setAttachments((prev) => prev.filter((_, i) => i !== index));
   };
 
+  const toggleContactEmail = (email: string) => {
+    setSelectedContactEmails((prev) =>
+      prev.includes(email) ? prev.filter((e) => e !== email) : [...prev, email]
+    );
+  };
+
+  const handleAddManualAccessEmail = () => {
+    const cleaned = manualAccessEmail.trim().toLowerCase();
+    if (!cleaned || !cleaned.includes('@')) {
+      toast({
+        variant: 'destructive',
+        title: 'Invalid Email',
+        description: 'Please enter a valid email address.',
+      });
+      return;
+    }
+    if (!availableContacts.some((c) => c.email === cleaned)) {
+      setAvailableContacts((prev) => [...prev, { email: cleaned, name: cleaned, role: 'Manual Entry' }]);
+    }
+    if (!selectedContactEmails.includes(cleaned)) {
+      setSelectedContactEmails((prev) => [...prev, cleaned]);
+    }
+    setManualAccessEmail('');
+  };
+
   const handleSubmit = async () => {
     if (!leadId) return;
     if (isFranchiseeUser) {
@@ -372,6 +481,23 @@ export function ManageCancellationDialog({
         return;
       }
       parsedFuelSurchargeRate = numericRate;
+    }
+
+    const needsAccessContacts =
+      mode === 'mark_saved' && (grantShipmateAccess || grantLocalMileAccess);
+    if (
+      needsAccessContacts &&
+      savedStep === 2 &&
+      availableContacts.length > 0 &&
+      selectedContactEmails.length === 0
+    ) {
+      toast({
+        variant: 'destructive',
+        title: 'Select at Least One Contact',
+        description:
+          'Please select which contact(s) should receive ShipMate / LocalMile access, or uncheck both systems.',
+      });
+      return;
     }
 
     setSubmitting(true);
@@ -419,6 +545,15 @@ export function ManageCancellationDialog({
           processCommission: mode === 'mark_saved' ? processCommission : undefined,
           newFuelSurchargeRate: mode === 'mark_saved' ? parsedFuelSurchargeRate : undefined,
           services: mode === 'mark_saved' ? editServices : undefined,
+          reactivateAccess:
+            mode === 'mark_saved'
+              ? {
+                  shipmate: grantShipmateAccess,
+                  localMile: grantLocalMileAccess,
+                  contactEmails:
+                    grantShipmateAccess || grantLocalMileAccess ? selectedContactEmails : [],
+                }
+              : undefined,
           attachments,
           userDisplayName,
           userEmail,
@@ -600,19 +735,48 @@ export function ManageCancellationDialog({
 
           {mode === 'mark_saved' ? (
             <div className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <Label htmlFor="manage-save-strategy" className="text-xs font-semibold text-slate-700">
-                    Retention / Save Strategy
-                  </Label>
-                  <Select value={saveStrategy} onValueChange={setSaveStrategy} disabled={submitting}>
-                    <SelectTrigger
-                      id="manage-save-strategy"
-                      className="bg-white focus-visible:ring-2 focus-visible:ring-[#095c7b]"
-                    >
-                      <SelectValue placeholder="Select save strategy" />
-                    </SelectTrigger>
-                    <SelectContent>
+              {/* Step Indicator for Mark as Saved */}
+              <div className="flex items-center gap-2 text-xs font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setSavedStep(1)}
+                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border transition-colors ${
+                    savedStep === 1
+                      ? 'bg-[#095c7b] text-white border-[#095c7b]'
+                      : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                  }`}
+                >
+                  <span>1. Retention Details</span>
+                </button>
+                <span className="text-slate-400">→</span>
+                <button
+                  type="button"
+                  onClick={() => setSavedStep(2)}
+                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border transition-colors ${
+                    savedStep === 2
+                      ? 'bg-[#095c7b] text-white border-[#095c7b]'
+                      : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
+                  }`}
+                >
+                  <span>2. Access &amp; Contacts</span>
+                </button>
+              </div>
+
+              {savedStep === 1 ? (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="manage-save-strategy" className="text-xs font-semibold text-slate-700">
+                        Retention / Save Strategy
+                      </Label>
+                      <Select value={saveStrategy} onValueChange={setSaveStrategy} disabled={submitting}>
+                        <SelectTrigger
+                          id="manage-save-strategy"
+                          className="bg-white focus-visible:ring-2 focus-visible:ring-[#095c7b]"
+                        >
+                          <SelectValue placeholder="Select save strategy" />
+                        </SelectTrigger>
+                        <SelectContent>
                       {RETENTION_STRATEGIES.map((st) => (
                         <SelectItem key={st} value={st}>
                           {st}
@@ -696,6 +860,195 @@ export function ManageCancellationDialog({
                 defaultExpanded={false}
                 disabled={submitting}
               />
+                </>
+              ) : (
+                <div className="space-y-4">
+                  {/* System Access Selection */}
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
+                    <div className="flex items-center gap-2">
+                      <KeyRound className="w-4 h-4 text-[#095c7b]" aria-hidden="true" />
+                      <div>
+                        <div className="text-xs font-bold text-slate-800">
+                          Which system access needs to be granted / reactivated?
+                        </div>
+                        <p className="text-[11px] text-slate-500">
+                          Choose the platforms to reactivate for {companyName} when marking as Saved.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <label
+                        className={`flex items-start gap-2.5 rounded-lg border p-3 cursor-pointer transition-colors ${
+                          grantShipmateAccess
+                            ? 'bg-emerald-50/70 border-emerald-300 text-emerald-950'
+                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={grantShipmateAccess}
+                          onChange={(e) => setGrantShipmateAccess(e.target.checked)}
+                          disabled={submitting}
+                          className="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600 h-4 w-4"
+                        />
+                        <div className="text-xs">
+                          <div className="font-semibold flex items-center gap-1.5">
+                            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
+                            ShipMate (MailPlus)
+                          </div>
+                          <p className="text-[11px] text-slate-500 mt-0.5">
+                            Reactivates customer account &amp; selected ShipMate staff logins.
+                          </p>
+                        </div>
+                      </label>
+
+                      <label
+                        className={`flex items-start gap-2.5 rounded-lg border p-3 cursor-pointer transition-colors ${
+                          grantLocalMileAccess
+                            ? 'bg-emerald-50/70 border-emerald-300 text-emerald-950'
+                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={grantLocalMileAccess}
+                          onChange={(e) => setGrantLocalMileAccess(e.target.checked)}
+                          disabled={submitting}
+                          className="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600 h-4 w-4"
+                        />
+                        <div className="text-xs">
+                          <div className="font-semibold flex items-center gap-1.5">
+                            <UserCheck className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
+                            LocalMile
+                          </div>
+                          <p className="text-[11px] text-slate-500 mt-0.5">
+                            Reactivates LocalMile company &amp; selected user accounts.
+                          </p>
+                        </div>
+                      </label>
+                    </div>
+                  </div>
+
+                  {/* Contact Selection */}
+                  {(grantShipmateAccess || grantLocalMileAccess) ? (
+                    <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Users className="w-4 h-4 text-[#095c7b]" aria-hidden="true" />
+                          <div>
+                            <div className="text-xs font-bold text-slate-800">
+                              Which contact(s) need access?
+                            </div>
+                            <p className="text-[11px] text-slate-500">
+                              Selected emails will be reactivated on the chosen platform(s).
+                            </p>
+                          </div>
+                        </div>
+                        {availableContacts.length > 0 && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            disabled={submitting}
+                            onClick={() =>
+                              setSelectedContactEmails(
+                                selectedContactEmails.length === availableContacts.length
+                                  ? []
+                                  : availableContacts.map((c) => c.email)
+                              )
+                            }
+                            className="h-7 px-2 text-[11px] font-semibold text-[#095c7b]"
+                          >
+                            {selectedContactEmails.length === availableContacts.length
+                              ? 'Deselect All'
+                              : 'Select All'}
+                          </Button>
+                        )}
+                      </div>
+
+                      {loadingContacts ? (
+                        <div className="flex items-center gap-2 text-xs text-slate-500 py-2">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                          Loading company contacts...
+                        </div>
+                      ) : availableContacts.length > 0 ? (
+                        <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1">
+                          {availableContacts.map((contact) => {
+                            const checked = selectedContactEmails.includes(contact.email);
+                            return (
+                              <label
+                                key={contact.email}
+                                className={`flex items-center justify-between gap-2.5 rounded-lg border px-3 py-2 cursor-pointer text-xs transition-colors ${
+                                  checked
+                                    ? 'bg-emerald-50/50 border-emerald-200 text-slate-900'
+                                    : 'bg-slate-50/50 border-slate-200 text-slate-600 hover:bg-slate-50'
+                                }`}
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() => toggleContactEmail(contact.email)}
+                                    disabled={submitting}
+                                    className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-600 h-3.5 w-3.5 shrink-0"
+                                  />
+                                  <div className="min-w-0">
+                                    <div className="font-semibold truncate">{contact.name}</div>
+                                    <div className="text-[11px] text-slate-500 truncate">{contact.email}</div>
+                                  </div>
+                                </div>
+                                {contact.role && (
+                                  <Badge variant="outline" className="text-[10px] shrink-0 bg-white">
+                                    {contact.role}
+                                  </Badge>
+                                )}
+                              </label>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                          No contact emails found on this company record. Add an email below if you want to reactivate a specific ShipMate / LocalMile user.
+                        </p>
+                      )}
+
+                      {/* Manual Email Entry */}
+                      <div className="flex items-center gap-2 pt-1">
+                        <Input
+                          type="email"
+                          placeholder="Add another login email (e.g. staff@company.com)"
+                          value={manualAccessEmail}
+                          onChange={(e) => setManualAccessEmail(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleAddManualAccessEmail();
+                            }
+                          }}
+                          disabled={submitting}
+                          className="h-8 text-xs bg-white focus-visible:ring-2 focus-visible:ring-[#095c7b]"
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={handleAddManualAccessEmail}
+                          disabled={submitting || !manualAccessEmail.trim()}
+                          className="h-8 px-2.5 text-xs shrink-0"
+                        >
+                          <Plus className="w-3.5 h-3.5 mr-1" aria-hidden="true" />
+                          Add
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600">
+                      Neither ShipMate nor LocalMile selected. Only the CRM status will be restored to <strong>Signed (Saved)</strong>.
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           ) : (
             <div className="space-y-4">
@@ -754,8 +1107,10 @@ export function ManageCancellationDialog({
             </div>
           )}
 
-          {/* Shared Notes */}
-          <div className="space-y-1.5">
+          {!(mode === 'mark_saved' && savedStep === 2) && (
+            <>
+              {/* Shared Notes */}
+              <div className="space-y-1.5">
             <Label htmlFor="manage-cancel-notes" className="text-xs font-semibold text-slate-700">
               Notes / Reason for Update
             </Label>
@@ -852,36 +1207,82 @@ export function ManageCancellationDialog({
               <strong>Notify Franchisee by Email</strong> (unchecked by default so routine edits do not send duplicate emails)
             </span>
           </label>
+            </>
+          )}
         </div>
 
         <DialogFooter className="gap-2 sm:gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => onOpenChange(false)}
-            disabled={submitting}
-          >
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            onClick={handleSubmit}
-            disabled={submitting || uploadingFile}
-            className={
-              mode === 'mark_saved'
-                ? 'bg-emerald-600 hover:bg-emerald-700 text-white font-semibold'
-                : mode === 'mark_cancelled'
-                ? 'bg-rose-600 hover:bg-rose-700 text-white font-semibold'
-                : 'bg-[#095c7b] hover:bg-[#07475f] text-white font-semibold'
-            }
-          >
-            {submitting && <Loader2 className="w-4 h-4 mr-1.5 animate-spin" aria-hidden="true" />}
-            {mode === 'mark_saved'
-              ? 'Confirm & Mark as Saved'
-              : mode === 'mark_cancelled'
-              ? 'Confirm Cancellation'
-              : 'Save Changes'}
-          </Button>
+          {mode === 'mark_saved' && savedStep === 2 ? (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setSavedStep(1)}
+                disabled={submitting}
+              >
+                <ArrowLeft className="w-4 h-4 mr-1.5" aria-hidden="true" />
+                Back
+              </Button>
+              <Button
+                type="button"
+                onClick={handleSubmit}
+                disabled={submitting || uploadingFile}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+              >
+                {submitting && <Loader2 className="w-4 h-4 mr-1.5 animate-spin" aria-hidden="true" />}
+                Confirm &amp; Mark as Saved
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onOpenChange(false)}
+                disabled={submitting}
+              >
+                Cancel
+              </Button>
+              {mode === 'mark_saved' ? (
+                <Button
+                  type="button"
+                  onClick={() => {
+                    if (newFuelSurchargeRate.trim() !== '') {
+                      const numericRate = Number(newFuelSurchargeRate.trim());
+                      if (Number.isNaN(numericRate) || numericRate < 0 || numericRate > 100) {
+                        toast({
+                          variant: 'destructive',
+                          title: 'Invalid Fuel Surcharge Rate',
+                          description: 'Please enter a valid percentage between 0 and 100.',
+                        });
+                        return;
+                      }
+                    }
+                    setSavedStep(2);
+                  }}
+                  disabled={submitting || uploadingFile}
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                >
+                  Next: Access &amp; Contacts
+                  <ArrowRight className="w-4 h-4 ml-1.5" aria-hidden="true" />
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  onClick={handleSubmit}
+                  disabled={submitting || uploadingFile}
+                  className={
+                    mode === 'mark_cancelled'
+                      ? 'bg-rose-600 hover:bg-rose-700 text-white font-semibold'
+                      : 'bg-[#095c7b] hover:bg-[#07475f] text-white font-semibold'
+                  }
+                >
+                  {submitting && <Loader2 className="w-4 h-4 mr-1.5 animate-spin" aria-hidden="true" />}
+                  {mode === 'mark_cancelled' ? 'Confirm Cancellation' : 'Save Changes'}
+                </Button>
+              )}
+            </>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

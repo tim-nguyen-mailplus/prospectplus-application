@@ -5,12 +5,13 @@ import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { WeeklyEnquiryReportMetrics } from '@/lib/accounts-enquiry-types';
 import {
-  calculateWorkingDaysBetween,
   formatOwnerWithUserName,
+  getEnquiryNoActionStatus,
   getEnquiryTypeLabel,
   getStatusMetadata,
 } from '@/lib/accounts-enquiry-helper';
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
@@ -269,23 +270,11 @@ export function ExcelMasterReportTable({
               row.workingDaysToReply !== null && row.workingDaysToReply >= 4;
             const replyFast =
               row.workingDaysToReply !== null && row.workingDaysToReply <= 1;
-            const contactMs = row.firstCustomerContactAt
-              ? new Date(row.firstCustomerContactAt).getTime()
-              : NaN;
-            const hoursSinceContact = !Number.isNaN(contactMs)
-              ? (Date.now() - contactMs) / (1000 * 60 * 60)
-              : 0;
-            const workingDaysWaiting =
-              row.workingDaysToReply === null && row.firstCustomerContactAt
-                ? calculateWorkingDaysBetween(
-                    row.firstCustomerContactAt,
-                    new Date().toISOString()
-                  )
-                : null;
-            const awaitingReplyUrgent =
-              row.workingDaysToReply === null &&
-              (hoursSinceContact >= 24 ||
-                (workingDaysWaiting !== null && workingDaysWaiting >= 1));
+            const {
+              awaitingReplyUrgent,
+              noAction3PlusWorkingDays,
+              workingDaysWaiting,
+            } = getEnquiryNoActionStatus(row);
             const isRateReduced =
               row.finalSurchargeRate !== undefined && row.finalSurchargeRate < 32.8;
 
@@ -293,7 +282,11 @@ export function ExcelMasterReportTable({
               <React.Fragment key={row.id}>
                 <tr
                   className={`transition-colors duration-150 ${
-                    awaitingReplyUrgent
+                    noAction3PlusWorkingDays
+                      ? isExpanded
+                        ? 'bg-rose-100'
+                        : 'bg-rose-100/70 hover:bg-rose-100'
+                      : awaitingReplyUrgent
                       ? isExpanded
                         ? 'bg-rose-50/70'
                         : 'bg-rose-50/40 hover:bg-rose-50/70'
@@ -303,7 +296,11 @@ export function ExcelMasterReportTable({
                   }`}
                 >
                   {/* Expand Toggle */}
-                  <td className="px-2 py-3 text-center align-top">
+                  <td
+                    className={`px-2 py-3 text-center align-top ${
+                      noAction3PlusWorkingDays ? 'border-l-4 border-l-rose-600' : ''
+                    }`}
+                  >
                     <button
                       type="button"
                       onClick={() => toggleExpand(row.id)}
@@ -452,6 +449,14 @@ export function ExcelMasterReportTable({
                             : `Replied in ${row.workingDaysToReply} working ${
                                 row.workingDaysToReply === 1 ? 'day' : 'days'
                               }`}
+                        </span>
+                      ) : noAction3PlusWorkingDays ? (
+                        <span
+                          title={`No action or reply recorded in ${workingDaysWaiting} working days (flagged critical after 3+ working days)`}
+                          className="inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-bold border bg-rose-600 text-white border-rose-700 shadow-xs cursor-help"
+                        >
+                          <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                          No action · {workingDaysWaiting}wd
                         </span>
                       ) : awaitingReplyUrgent ? (
                         <span

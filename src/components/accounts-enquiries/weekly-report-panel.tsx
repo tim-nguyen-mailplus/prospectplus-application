@@ -19,6 +19,7 @@ import {
 import {
   ENQUIRY_TYPE_LABELS,
   formatOwnerWithUserName,
+  getEnquiryNoActionStatus,
   getEnquiryTypeLabel,
   getStatusMetadata,
   isOpenEnquiry,
@@ -30,6 +31,7 @@ import {
 } from './excel-master-report-table';
 import {
   AlertCircle,
+  AlertTriangle,
   CheckCircle2,
   Clock,
   Download,
@@ -66,6 +68,7 @@ type DatePreset = '7d' | '30d' | 'month' | 'custom';
 type QuickLedgerFilter =
   | 'all'
   | 'not_actioned'
+  | 'no_action_3d'
   | 'open'
   | 'closed'
   | 'saved'
@@ -80,6 +83,7 @@ type QuickLedgerFilter =
 const QUICK_FILTER_LABELS: Record<QuickLedgerFilter, string> = {
   all: 'All Enquiries',
   not_actioned: 'Waiting for 1st Reply',
+  no_action_3d: 'No Action (3+ Working Days)',
   open: 'Still Open',
   closed: 'Resolved & Closed',
   saved: 'Accounts Saved',
@@ -384,6 +388,11 @@ export function WeeklyReportPanel() {
       .catch(() => {});
   }, []);
 
+  const noAction3DaysCount = useMemo(() => {
+    const rows = metrics?.enquiryRows || [];
+    return rows.filter((r) => getEnquiryNoActionStatus(r).noAction3PlusWorkingDays).length;
+  }, [metrics]);
+
   const filteredRows = useMemo(() => {
     const rows = metrics?.enquiryRows || [];
     const q = ledgerSearch.trim().toLowerCase();
@@ -414,6 +423,8 @@ export function WeeklyReportPanel() {
         const matchesQuick =
           quickFilter === 'not_actioned'
             ? isNotActioned
+            : quickFilter === 'no_action_3d'
+            ? getEnquiryNoActionStatus(r).noAction3PlusWorkingDays
             : quickFilter === 'open'
             ? isOpenEnquiry(r)
             : quickFilter === 'closed'
@@ -679,6 +690,40 @@ export function WeeklyReportPanel() {
           </div>
         </CardContent>
       </Card>
+
+      {noAction3DaysCount > 0 && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-rose-950 shadow-xs"
+        >
+          <div className="flex items-start sm:items-center gap-2.5">
+            <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
+            <div className="text-xs sm:text-sm">
+              <span className="font-semibold text-rose-900">
+                {noAction3DaysCount} {noAction3DaysCount === 1 ? 'enquiry has' : 'enquiries have'} had no action for 3+ working days
+              </span>
+              <span className="text-rose-800 ml-1.5">
+                — no first reply or CS contact has been recorded yet.
+              </span>
+            </div>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant={quickFilter === 'no_action_3d' ? 'outline' : 'destructive'}
+            onClick={() =>
+              quickFilter === 'no_action_3d'
+                ? setQuickFilter('all')
+                : applyQuickFilter('no_action_3d')
+            }
+            className="cursor-pointer shrink-0 text-xs"
+          >
+            {quickFilter === 'no_action_3d'
+              ? 'Clear 3+ Day Filter'
+              : `View ${noAction3DaysCount} Unactioned`}
+          </Button>
+        </div>
+      )}
 
       {/* Top Pipeline Health KPIs — Reconciled & Clickable to Filter Ledger */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3.5">

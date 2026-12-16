@@ -204,6 +204,7 @@ export interface ReactivateLocalMileCompanyOptions {
   contactId?: string;
   contactEmail?: string;
   contacts?: LocalMileReactivateContactItem[];
+  selectedContactEmails?: string[];
   reactivateScheduledJobs?: boolean;
 }
 
@@ -329,6 +330,7 @@ export async function reactivateLocalMileCompany(
     contactEmail,
     contactId,
     contacts,
+    selectedContactEmails,
     reactivateScheduledJobs = true,
   } = options;
 
@@ -380,10 +382,20 @@ export async function reactivateLocalMileCompany(
       console.warn('[LocalMile Reactivation] Could not initialize LocalMile Admin Auth:', authInitErr);
     }
 
+    const selectedEmailSet = new Set(
+      (Array.isArray(selectedContactEmails) ? selectedContactEmails : [])
+        .map((e) => String(e || '').trim().toLowerCase())
+        .filter((e) => e.includes('@'))
+    );
+
     for (const doc of userDocs) {
       if (!seenUserIds.has(doc.id)) {
         seenUserIds.add(doc.id);
         const u = doc.data() || {};
+        const docEmail = String(u.email || '').trim().toLowerCase();
+        if (selectedEmailSet.size > 0 && (!docEmail || !selectedEmailSet.has(docEmail))) {
+          continue;
+        }
         const updates: any = {};
 
         if (u.disabled) {

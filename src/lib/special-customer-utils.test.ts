@@ -132,6 +132,24 @@ describe('partner program buckets, AM quote restrictions, and Dashback commissio
     assert.equal(isPartnerQuoteRestrictedForUser(endPartner, amUser, true), false);
   });
 
+  it('ignores literal "null" or "undefined" strings in linkedSpecialAccountId and specialCustomerGroupId', () => {
+    const amUser = { uid: 'am1', email: 'am@mailplus.com.au', activeRole: 'Account Managers', assignedRoles: ['Account Managers'] } as any;
+    const bauWithNullString = {
+      id: '2055204',
+      companyName: 'No Loose Ends',
+      accountType: 'BAU',
+      bucket: 'account_manager',
+      specialCustomerType: '',
+      specialBillingRole: 'End Customer',
+      linkedSpecialAccountId: 'null',
+      specialCustomerGroupId: 'undefined',
+    };
+
+    assert.equal(isPartnerProgramAccount(bauWithNullString), false);
+    assert.equal(isPartnerQuoteRestrictedForUser(bauWithNullString, amUser, false), false);
+    assert.equal(isExcludedCommissionCustomer(bauWithNullString), false);
+  });
+
   it('excludes Dashback accounts from Sales Commission', () => {
     assert.equal(isExcludedCommissionCustomer({ bucket: 'dashback', companyName: 'Hotel X' }), true);
     assert.equal(isExcludedCommissionCustomer({ specialCustomerType: 'Dashback', companyName: 'Hotel X' }), true);

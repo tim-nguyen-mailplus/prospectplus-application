@@ -1,5 +1,5 @@
 import { calculateMonthlyValue } from '@/lib/mrr';
-import { resolveSpecialCustomerInfo } from '@/lib/special-customer-utils';
+import { hasValidSpecialAccountRef, resolveSpecialCustomerInfo } from '@/lib/special-customer-utils';
 import { isParentSuffixLeadOrCompany } from '@/lib/utils';
 import type {
   AmCommissionRollup,
@@ -85,7 +85,10 @@ export function isExcludedCommissionCustomer(data: Record<string, any> | undefin
   }
 
   // Explicitly exclude any linked direct customer under SC / NeoPost / IM
-  if (data.linkedSpecialAccountId || data.linkedSpecialAccountName) {
+  if (
+    hasValidSpecialAccountRef(data.linkedSpecialAccountId) ||
+    hasValidSpecialAccountRef(data.linkedSpecialAccountName)
+  ) {
     return true;
   }
 

@@ -25,6 +25,7 @@ import {
   formatMultiCustomerLabel,
   formatOwnerWithUserName,
   getCustomerFollowUpDueInfo,
+  getEnquiryNoActionStatus,
   getEnquiryOwnerUserName,
   getEnquiryTypeLabel,
   getEnquiryTypes,
@@ -74,7 +75,7 @@ export function AccountsEnquiriesDashboard() {
   const [manageTypesOpen, setManageTypesOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState('all');
   const [statusQuickFilter, setStatusQuickFilter] = useState<
-    'all' | 'not_actioned' | 'waiting_customer' | 'waiting_franchisee' | 'with_cs'
+    'all' | 'not_actioned' | 'no_action_3d' | 'waiting_customer' | 'waiting_franchisee' | 'with_cs'
   >('all');
   const [ownerFilter, setOwnerFilter] = useState('all');
   const [colorFilter, setColorFilter] = useState('all');
@@ -304,6 +305,8 @@ export function AccountsEnquiriesDashboard() {
       if (statusQuickFilter !== 'all') {
         if (statusQuickFilter === 'not_actioned') {
           if (!isNotActionedEnquiry(item)) return false;
+        } else if (statusQuickFilter === 'no_action_3d') {
+          if (!getEnquiryNoActionStatus(item).noAction3PlusWorkingDays) return false;
         } else if (statusQuickFilter === 'waiting_customer') {
           if (!isWaitingOnCustomer(item)) return false;
         } else if (statusQuickFilter === 'waiting_franchisee') {
@@ -395,6 +398,11 @@ export function AccountsEnquiriesDashboard() {
       }
     });
   }, [enquiries, queueScope, searchTerm, franchiseeFilter, enquiryTypeFilter, statusFilter, statusQuickFilter, ownerFilter, colorFilter, sortField, sortDir, typeLabelMap]);
+
+  const noAction3DaysCount = useMemo(
+    () => enquiries.filter((item) => getEnquiryNoActionStatus(item).noAction3PlusWorkingDays).length,
+    [enquiries]
+  );
 
   const kpis = useMemo(() => {
     const openAccounts = enquiries.filter(
@@ -780,6 +788,43 @@ export function AccountsEnquiriesDashboard() {
             </span>
           </div>
 
+          {noAction3DaysCount > 0 && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-rose-950 shadow-xs"
+            >
+              <div className="flex items-start sm:items-center gap-2.5">
+                <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
+                <div className="text-xs sm:text-sm">
+                  <span className="font-semibold text-rose-900">
+                    {noAction3DaysCount} {noAction3DaysCount === 1 ? 'enquiry has' : 'enquiries have'} had no action for 3+ working days
+                  </span>
+                  <span className="text-rose-800 ml-1.5">
+                    — no first reply or CS contact has been recorded yet.
+                  </span>
+                </div>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant={statusQuickFilter === 'no_action_3d' ? 'outline' : 'destructive'}
+                onClick={() => {
+                  if (statusQuickFilter === 'no_action_3d') {
+                    setStatusQuickFilter('all');
+                  } else {
+                    setQueueScope('all');
+                    setStatusQuickFilter('no_action_3d');
+                  }
+                }}
+                className="cursor-pointer shrink-0 text-xs"
+              >
+                {statusQuickFilter === 'no_action_3d'
+                  ? 'Clear 3+ Day Filter'
+                  : `View ${noAction3DaysCount} Unactioned`}
+              </Button>
+            </div>
+          )}
+
           {/* Filter Bar */}
           <Card className="bg-white">
             <CardContent className="p-4 space-y-3">
@@ -836,6 +881,7 @@ export function AccountsEnquiriesDashboard() {
                 {[
                   { code: 'all' as const, label: 'All', cls: 'bg-slate-100 text-slate-800 border-slate-300' },
                   { code: 'not_actioned' as const, label: 'Not Actioned', cls: 'bg-slate-100 text-slate-800 border-slate-300' },
+                  { code: 'no_action_3d' as const, label: 'No Action (3+ wd)', cls: 'bg-rose-600 text-white border-rose-700' },
                   { code: 'waiting_customer' as const, label: 'Waiting on Customer', cls: 'bg-amber-100 text-amber-900 border-amber-300' },
                   { code: 'waiting_franchisee' as const, label: 'Waiting on Franchisee', cls: 'bg-orange-100 text-orange-900 border-orange-300' },
                   { code: 'with_cs' as const, label: 'With CS / Escalated', cls: 'bg-rose-100 text-rose-900 border-rose-300' },
@@ -924,7 +970,13 @@ export function AccountsEnquiriesDashboard() {
                         ? `CS (${item.csTrack?.assignedToName || item.assignedCsUserName || 'Sarah'}) + Finance`
                         : formatOwnerWithUserName(meta.owner, ownerUserName);
                       const followUpInfo = getCustomerFollowUpDueInfo(item);
+                      const noActionStatus = getEnquiryNoActionStatus(item);
                       const invStatus = item.invoiceStatus || (item.dateInvoicePaid ? 'Paid in Full' : undefined);
+                      const compactRowHighlight = noActionStatus.noAction3PlusWorkingDays
+                        ? 'border-l-4 border-l-rose-600 bg-rose-100/70 hover:bg-rose-100'
+                        : noActionStatus.awaitingReplyUrgent
+                        ? 'bg-rose-50/40 hover:bg-rose-50/70'
+                        : `${meta.rowClass} hover:bg-slate-100/70`;
                       return (
                         <button
                           key={item.id}
@@ -933,8 +985,8 @@ export function AccountsEnquiriesDashboard() {
                           aria-current={isActive ? 'true' : undefined}
                           className={`w-full text-left px-4 py-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#095c7b] ${
                             isActive
-                              ? `${meta.rowClass} ring-2 ring-inset ring-[#095c7b]`
-                              : `${meta.rowClass} hover:bg-slate-100/70`
+                              ? `${compactRowHighlight} ring-2 ring-inset ring-[#095c7b]`
+                              : compactRowHighlight
                           }`}
                         >
                           <div className="flex items-start justify-between gap-2">
@@ -971,8 +1023,25 @@ export function AccountsEnquiriesDashboard() {
                               {new Date(item.createdAt).toLocaleDateString('en-AU')}
                             </span>
                           </div>
-                          {(followUpInfo.isDue || invStatus) && (
+                          {(noActionStatus.awaitingReplyUrgent || followUpInfo.isDue || invStatus) && (
                             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                              {noActionStatus.noAction3PlusWorkingDays ? (
+                                <span
+                                  title={`No action or reply recorded in ${noActionStatus.workingDaysWaiting} working days (flagged critical after 3+ working days)`}
+                                  className="inline-flex items-center gap-1 rounded border border-rose-700 bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold text-white"
+                                >
+                                  <AlertTriangle className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                                  No action · {noActionStatus.workingDaysWaiting}wd
+                                </span>
+                              ) : noActionStatus.awaitingReplyUrgent ? (
+                                <span
+                                  title="No reply or CS contact recorded yet (flagged red after 24 hours or 1+ working day)"
+                                  className="inline-flex items-center gap-1 rounded border border-rose-300 bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-800"
+                                >
+                                  <span className="h-1.5 w-1.5 rounded-full bg-rose-600" aria-hidden="true" />
+                                  Needs reply
+                                </span>
+                              ) : null}
                               {followUpInfo.isDue && (
                                 <span className="inline-flex items-center rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
                                   Follow-up due · {followUpInfo.workingDaysSinceLastContact}wd
@@ -1082,6 +1151,12 @@ export function AccountsEnquiriesDashboard() {
                             item.status,
                             item.sarahFollowUpAttempts?.length || 0
                           );
+                          const noActionStatus = getEnquiryNoActionStatus(item);
+                          const desktopRowClass = noActionStatus.noAction3PlusWorkingDays
+                            ? 'bg-rose-100/70 hover:bg-rose-100'
+                            : noActionStatus.awaitingReplyUrgent
+                            ? 'bg-rose-50/40 hover:bg-rose-50/70'
+                            : `${meta.rowClass} hover:bg-slate-100/70`;
                           return (
                             <tr
                               key={item.id}
@@ -1093,9 +1168,13 @@ export function AccountsEnquiriesDashboard() {
                                   setSelectedEnquiry(item);
                                 }
                               }}
-                              className={`cursor-pointer hover:bg-slate-100/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#095c7b] transition-colors ${meta.rowClass}`}
+                              className={`cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#095c7b] transition-colors ${desktopRowClass}`}
                             >
-                              <td className="px-4 py-3">
+                              <td
+                                className={`px-4 py-3 ${
+                                  noActionStatus.noAction3PlusWorkingDays ? 'border-l-4 border-l-rose-600' : ''
+                                }`}
+                              >
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <span className="font-semibold text-slate-900">
                                     {item.companyName}
@@ -1187,6 +1266,23 @@ export function AccountsEnquiriesDashboard() {
                                 <div className="flex flex-col items-start gap-1">
                                   {renderStatusBadge(item)}
                                   {renderDualTrackPills(item)}
+                                  {noActionStatus.noAction3PlusWorkingDays ? (
+                                    <span
+                                      title={`No action or reply recorded in ${noActionStatus.workingDaysWaiting} working days (flagged critical after 3+ working days)`}
+                                      className="inline-flex items-center gap-1 rounded border border-rose-700 bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold text-white cursor-help"
+                                    >
+                                      <AlertTriangle className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                                      No action · {noActionStatus.workingDaysWaiting}wd
+                                    </span>
+                                  ) : noActionStatus.awaitingReplyUrgent ? (
+                                    <span
+                                      title="No reply or CS contact recorded yet (flagged red after 24 hours or 1+ working day)"
+                                      className="inline-flex items-center gap-1 rounded border border-rose-300 bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-800 cursor-help"
+                                    >
+                                      <span className="h-1.5 w-1.5 rounded-full bg-rose-600" aria-hidden="true" />
+                                      Needs reply
+                                    </span>
+                                  ) : null}
                                   {(() => {
                                     const followUpInfo = getCustomerFollowUpDueInfo(item);
                                     return followUpInfo.isDue ? (
