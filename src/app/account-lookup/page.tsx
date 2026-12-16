@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { Suspense, useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { 
   Search, 
   X, 
@@ -107,7 +108,10 @@ interface InvoiceResult {
   url?: string;
 }
 
-export default function AccountLookupPage() {
+function AccountLookupPageContent() {
+  const searchParams = useSearchParams();
+  const initialSearchParam = searchParams.get('search')?.trim() || '';
+  const initialTypeParam = searchParams.get('type')?.trim() || '';
   const { user, userProfile } = useAuth();
   const greetingName =
     userProfile?.firstName?.trim() ||
@@ -115,9 +119,20 @@ export default function AccountLookupPage() {
     user?.displayName?.trim().split(/\s+/)[0] ||
     'there';
   const greeting = useTimeOfDayGreeting(greetingName);
-  const [query, setQuery] = useState('');
-  const [debouncedQuery, setDebouncedQuery] = useState('');
-  const [searchType, setSearchType] = useState<'all' | 'company' | 'id' | 'aircall' | 'invoice' | 'address' | 'email' | 'phone' | 'package' | 'ticket'>('all');
+  const [query, setQuery] = useState(initialSearchParam);
+  const [debouncedQuery, setDebouncedQuery] = useState(initialSearchParam);
+  const [searchType, setSearchType] = useState<'all' | 'company' | 'id' | 'aircall' | 'invoice' | 'address' | 'email' | 'phone' | 'package' | 'ticket'>(
+    initialTypeParam === 'phone' ? 'phone' : 'all'
+  );
+
+  useEffect(() => {
+    const paramSearch = searchParams.get('search')?.trim() || '';
+    if (paramSearch && paramSearch !== query) {
+      setQuery(paramSearch);
+      setDebouncedQuery(paramSearch);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
   const [loading, setLoading] = useState(false);
   const [searchingPackage, setSearchingPackage] = useState(false);
   const [packageResult, setPackageResult] = useState<any>(null);
@@ -1325,5 +1340,13 @@ export default function AccountLookupPage() {
     </div>
   </div>
 </div>
+  );
+}
+
+export default function AccountLookupPage() {
+  return (
+    <Suspense fallback={null}>
+      <AccountLookupPageContent />
+    </Suspense>
   );
 }
