@@ -18,6 +18,14 @@ public:
     method: POST
   - path: /api/telcode/webhook/**
     method: POST
+  - path: /api/eight-by-eight/caller-lookup
+    method: GET
+  - path: /api/eight-by-eight/caller-lookup
+    method: POST
+  - path: /api/eight-by-eight/caller-lookup/**
+    method: GET
+  - path: /api/eight-by-eight/caller-lookup/**
+    method: POST
   - path: /api/webhooks/firmable/**
     method: POST
   - path: /api/firmable/webhook/**
@@ -74,5 +82,13 @@ env:
     secret: TELCODE_SIGNING_SECRET
   - variable: TELCODE_ACCOUNT_ID
     secret: TELCODE_ACCOUNT_ID
+  - variable: EIGHT_BY_EIGHT_PBX_ID
+    value: arrowvoiceanddata791
+  - variable: EIGHT_BY_EIGHT_API_KEY
+    secret: EIGHT_BY_EIGHT_API_KEY
+  - variable: EIGHT_BY_EIGHT_API_SECRET
+    secret: EIGHT_BY_EIGHT_API_SECRET
+  - variable: EIGHT_BY_EIGHT_WEBHOOK_SECRET
+    secret: EIGHT_BY_EIGHT_WEBHOOK_SECRET
 
 # Re-trigger rollout: 2026-10-21T12:42:00+11:00

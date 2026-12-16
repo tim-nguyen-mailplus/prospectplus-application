@@ -1,4 +1,5 @@
 import type { UserProfile, TelephonyProviderType } from '@/lib/types';
+import { normalizeToE164AU } from '@/lib/phone-utils';
 
 /**
  * Returns a human-readable label for a telephony provider.
@@ -7,6 +8,8 @@ export function getTelephonyProviderLabel(
   provider?: TelephonyProviderType | string | null
 ): string {
   switch (provider) {
+    case '8x8':
+      return '8x8 Work';
     case 'dialpad':
       return 'Dialpad';
     // AirCall licenses suspended:
@@ -18,6 +21,28 @@ export function getTelephonyProviderLabel(
     default:
       return 'Telcode';
   }
+}
+
+/**
+ * Resolves the telephony provider for a recorded Call activity based on its
+ * stored `telephonyProvider` or `notes`, falling back to the provided default.
+ */
+export function resolveActivityCallProvider(
+  item: { telephonyProvider?: string | null; notes?: string | null },
+  fallbackProvider: TelephonyProviderType = 'telcode'
+): TelephonyProviderType {
+  const raw = String(item.telephonyProvider || '').trim().toLowerCase();
+  if (raw === '8x8') return '8x8';
+  if (raw === 'dialpad') return 'dialpad';
+  if (raw === 'telcode') return 'telcode';
+  if (raw === 'aircall') return 'aircall';
+
+  const notes = String(item.notes || '').toLowerCase();
+  if (notes.includes('8x8')) return '8x8';
+  if (notes.includes('dialpad')) return 'dialpad';
+  if (notes.includes('telcode')) return 'telcode';
+
+  return fallbackProvider === 'aircall' ? 'telcode' : fallbackProvider;
 }
 
 /**
@@ -48,6 +73,8 @@ export function getMobileAppLabel(
   provider?: TelephonyProviderType | string | null
 ): string {
   switch (provider) {
+    case '8x8':
+      return '8x8 Work';
     case 'dialpad':
       return 'Dialpad';
     case 'telcode':
@@ -77,6 +104,10 @@ export function getDialerUri(
     provider = resolveUserTelephonyProvider(providerOrUser, safeDefault);
   }
 
+  if (provider === '8x8') {
+    const e164 = normalizeToE164AU(phoneNumber) || cleanDigits;
+    return `callto://${e164}`;
+  }
   if (provider === 'dialpad') {
     return `dialpad:${cleanDigits}`;
   }
@@ -106,6 +137,10 @@ export function getMobileDialerUri(
     provider = resolveUserTelephonyProvider(providerOrUser, safeDefault);
   }
 
+  if (provider === '8x8') {
+    const e164 = normalizeToE164AU(phoneNumber) || cleanDigits;
+    return `callto://${e164}`;
+  }
   if (provider === 'dialpad') {
     return `dialpad:${cleanDigits}`;
   }
@@ -169,6 +204,17 @@ export function getRepresentativePhoneNumber(
 
   const effectiveProvider = resolveUserTelephonyProvider(user, globalDefault);
 
+  if (effectiveProvider === '8x8') {
+    return (
+      user.eightByEightPhoneNumber ||
+      user.telcodePhoneNumber ||
+      user.dialpadPhoneNumber ||
+      user.mobileNumber ||
+      user.phoneNumber ||
+      ''
+    );
+  }
+
   if (effectiveProvider === 'dialpad') {
     return (
       user.dialpadPhoneNumber ||
@@ -222,6 +268,30 @@ export function initiateOutboundCall(
     providerOrUser && typeof providerOrUser === 'object'
       ? String(providerOrUser.telcodeUserId || '').trim()
       : '';
+
+  if (provider === '8x8') {
+    const e164 = normalizeToE164AU(phoneNumber);
+    if (!e164) return;
+
+    void import('@/lib/auth-fetch')
+      .then(({ authFetch }) =>
+        authFetch('/api/calls/intent', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            crmRecordId: target?.entityId || '',
+            entityCollection: target?.entityCollection || 'leads',
+            customerPhone: e164,
+          }),
+        })
+      )
+      .catch((err) => {
+        console.error('[8x8 Click-to-Dial] Failed to log call intent:', err);
+      });
+
+    window.location.href = `callto://${e164}`;
+    return;
+  }
 
   if (provider === 'telcode' && extension) {
     const cleanDigits = phoneNumber.trim().replace(/[^\d+]/g, '');

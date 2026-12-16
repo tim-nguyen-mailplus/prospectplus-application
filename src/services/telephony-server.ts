@@ -3,6 +3,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 import type { TelephonySettings, TelephonyProviderType } from '@/lib/types';
 import { testDialpadConnection } from './telephony/dialpad-provider';
 import { testTelcodeConnection } from './telephony/telcode-provider';
+import { test8x8Connection } from './telephony/eight-by-eight-provider';
 
 const db = getFirestore(adminApp);
 const SETTINGS_DOC_PATH = 'system_settings/telephony';
@@ -56,6 +57,16 @@ export async function getTelephonySettingsServer(forceFresh = false): Promise<Te
             ? data.telcode.allowedIps
             : (process.env.TELCODE_ALLOWED_IPS || '').split(',').map((s) => s.trim()).filter(Boolean),
         },
+        eightByEight: {
+          enabled: data.eightByEight?.enabled !== false && Boolean(data.eightByEight?.apiKey || process.env.EIGHT_BY_EIGHT_API_KEY),
+          pbxId: data.eightByEight?.pbxId || process.env.EIGHT_BY_EIGHT_PBX_ID || 'arrowvoiceanddata791',
+          apiKey: data.eightByEight?.apiKey || process.env.EIGHT_BY_EIGHT_API_KEY || '',
+          apiSecret: data.eightByEight?.apiSecret || process.env.EIGHT_BY_EIGHT_API_SECRET || '',
+          webhookSecret: data.eightByEight?.webhookSecret || process.env.EIGHT_BY_EIGHT_WEBHOOK_SECRET || process.env.WEBHOOK_SECRET || '',
+          allowedIps: Array.isArray(data.eightByEight?.allowedIps)
+            ? data.eightByEight.allowedIps
+            : (process.env.EIGHT_BY_EIGHT_ALLOWED_IPS || '').split(',').map((s) => s.trim()).filter(Boolean),
+        },
         updatedAt: data.updatedAt,
         updatedBy: data.updatedBy,
       };
@@ -86,6 +97,14 @@ export async function getTelephonySettingsServer(forceFresh = false): Promise<Te
           outboundMode: 'api',
           allowedIps: (process.env.TELCODE_ALLOWED_IPS || '').split(',').map((s) => s.trim()).filter(Boolean),
         },
+        eightByEight: {
+          enabled: Boolean(process.env.EIGHT_BY_EIGHT_API_KEY),
+          pbxId: process.env.EIGHT_BY_EIGHT_PBX_ID || 'arrowvoiceanddata791',
+          apiKey: process.env.EIGHT_BY_EIGHT_API_KEY || '',
+          apiSecret: process.env.EIGHT_BY_EIGHT_API_SECRET || '',
+          webhookSecret: process.env.EIGHT_BY_EIGHT_WEBHOOK_SECRET || process.env.WEBHOOK_SECRET || '',
+          allowedIps: (process.env.EIGHT_BY_EIGHT_ALLOWED_IPS || '').split(',').map((s) => s.trim()).filter(Boolean),
+        },
         updatedAt: new Date().toISOString(),
         updatedBy: 'system',
       };
@@ -115,6 +134,14 @@ export async function getTelephonySettingsServer(forceFresh = false): Promise<Te
         dialerScheme: 'telcode',
         outboundMode: 'api',
         allowedIps: (process.env.TELCODE_ALLOWED_IPS || '').split(',').map((s) => s.trim()).filter(Boolean),
+      },
+      eightByEight: {
+        enabled: Boolean(process.env.EIGHT_BY_EIGHT_API_KEY),
+        pbxId: process.env.EIGHT_BY_EIGHT_PBX_ID || 'arrowvoiceanddata791',
+        apiKey: process.env.EIGHT_BY_EIGHT_API_KEY || '',
+        apiSecret: process.env.EIGHT_BY_EIGHT_API_SECRET || '',
+        webhookSecret: process.env.EIGHT_BY_EIGHT_WEBHOOK_SECRET || process.env.WEBHOOK_SECRET || '',
+        allowedIps: (process.env.EIGHT_BY_EIGHT_ALLOWED_IPS || '').split(',').map((s) => s.trim()).filter(Boolean),
       },
       updatedAt: new Date().toISOString(),
       updatedBy: 'fallback',
@@ -147,6 +174,10 @@ export async function updateTelephonySettingsServer(
     telcode: {
       ...current.telcode,
       ...(updates.telcode || {}),
+    },
+    eightByEight: {
+      ...current.eightByEight,
+      ...(updates.eightByEight || {}),
     },
     updatedAt: new Date().toISOString(),
     updatedBy,
@@ -195,6 +226,21 @@ export async function testProviderConnectionServer(
         details: res,
       };
     }
+  } else if (provider === '8x8') {
+    const settings = await getTelephonySettingsServer();
+    const res = await test8x8Connection(customApiKey, settings.eightByEight?.pbxId);
+    if (res.success) {
+      return {
+        success: true,
+        message: `Successfully connected to 8x8 Work Analytics API (PBX: ${res.pbxId}, recent CDRs: ${res.cdrCount ?? 0}).`,
+        details: res,
+      };
+    }
+    return {
+      success: false,
+      message: res.error || 'Failed to connect to 8x8 Work API',
+      details: res,
+    };
   } else {
     // AirCall licenses suspended:
     return { success: false, message: 'AirCall integration has been suspended.' };

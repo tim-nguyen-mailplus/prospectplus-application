@@ -121,8 +121,12 @@ export interface Activity {
   isReviewed?: boolean;
   syncedWithNetSuite?: boolean;
   aircallStatus?: string;
-  telephonyProvider?: 'aircall' | 'dialpad' | 'telcode' | string;
+  telephonyProvider?: 'aircall' | 'dialpad' | 'telcode' | '8x8' | string;
   telephonyStatus?: string;
+  agentExtension?: string;
+  clickedAt?: string;
+  crmRecordId?: string;
+  entityCollection?: string;
   direction?: 'inbound' | 'outbound';
   phoneNumber?: string;
   recordingUrl?: string;
@@ -706,7 +710,9 @@ export interface UserProfile {
   dialpadUserId?: string
   telcodePhoneNumber?: string
   telcodeUserId?: string
-  preferredTelephonyProvider?: 'default' | 'aircall' | 'dialpad' | 'telcode'
+  eightByEightExtension?: string
+  eightByEightPhoneNumber?: string
+  preferredTelephonyProvider?: 'default' | 'aircall' | 'dialpad' | 'telcode' | '8x8'
   salesRepId?: string
   accountManagerId?: string
   netsuiteId?: string
@@ -2432,7 +2438,7 @@ export interface LpoLead {
   linkedPartnerLocationName?: string | null;
 }
 
-export type TelephonyProviderType = 'aircall' | 'dialpad' | 'telcode';
+export type TelephonyProviderType = 'aircall' | 'dialpad' | 'telcode' | '8x8';
 
 export interface TelephonySettings {
   activeProvider: TelephonyProviderType;
@@ -2458,6 +2464,14 @@ export interface TelephonySettings {
     webhookId?: string;
     dialerScheme?: string;
     outboundMode?: 'uri' | 'api';
+    allowedIps?: string[];
+  };
+  eightByEight?: {
+    enabled?: boolean;
+    pbxId?: string;
+    apiKey?: string;
+    apiSecret?: string;
+    webhookSecret?: string;
     allowedIps?: string[];
   };
   updatedAt?: string;

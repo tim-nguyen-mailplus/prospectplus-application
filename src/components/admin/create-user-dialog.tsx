@@ -52,7 +52,9 @@ const formSchema = z.object({
   dialpadUserId: z.string().optional(),
   telcodePhoneNumber: z.string().optional(),
   telcodeUserId: z.string().optional(),
-  preferredTelephonyProvider: z.enum(['default', 'aircall', 'dialpad', 'telcode']).default('default'),
+  eightByEightExtension: z.string().optional(),
+  eightByEightPhoneNumber: z.string().optional(),
+  preferredTelephonyProvider: z.enum(['default', 'aircall', 'dialpad', 'telcode', '8x8']).default('default'),
   linkedSalesRep: z.string().optional(),
   linkedBDR: z.string().optional(),
   managerId: z.string().optional(),
@@ -113,6 +115,8 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
       dialpadUserId: '',
       telcodePhoneNumber: '',
       telcodeUserId: '',
+      eightByEightExtension: '',
+      eightByEightPhoneNumber: '',
       preferredTelephonyProvider: 'default',
       linkedSalesRep: '',
       linkedBDR: '',
@@ -697,6 +701,12 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
                               <span>Dialpad (User Override)</span>
                             </span>
                           </SelectItem>
+                          <SelectItem value="8x8">
+                            <span className="inline-flex items-center gap-2">
+                              <span className="h-2 w-2 rounded-full bg-emerald-600" aria-hidden="true" />
+                              <span>8x8 Work (User Override)</span>
+                            </span>
+                          </SelectItem>
                           {/* AirCall licenses suspended
                           <SelectItem value="aircall">
                             <span className="inline-flex items-center gap-2">
@@ -733,6 +743,12 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
                     )} />
                     <FormField control={form.control} name="telcodeUserId" render={({ field }) => (
                       <FormItem><FormLabel className="text-xs">Telcode User ID / Extension</FormLabel><FormControl><Input className="bg-white dark:bg-slate-950" {...field} placeholder="Optional ID / Extension" /></FormControl><FormMessage /></FormItem>
+                    )} />
+                    <FormField control={form.control} name="eightByEightExtension" render={({ field }) => (
+                      <FormItem><FormLabel className="text-xs">8x8 Extension</FormLabel><FormControl><Input className="bg-white dark:bg-slate-950" {...field} placeholder="e.g. 301" /></FormControl><FormMessage /></FormItem>
+                    )} />
+                    <FormField control={form.control} name="eightByEightPhoneNumber" render={({ field }) => (
+                      <FormItem><FormLabel className="text-xs">8x8 Phone Number</FormLabel><FormControl><Input className="bg-white dark:bg-slate-950" {...field} placeholder="e.g. +61298765432" /></FormControl><FormMessage /></FormItem>
                     )} />
                   </div>
                 </div>

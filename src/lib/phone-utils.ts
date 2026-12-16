@@ -308,3 +308,27 @@ export function getAustralianPhoneVariations(phoneNumber: string): string[] {
   if (trimmed) variations.add(trimmed);
   return Array.from(variations);
 }
+
+/**
+ * Normalizes an Australian phone number (mobile or landline) to E.164 format (+61...).
+ * Falls back to `+<digits>` for non-AU international numbers or stripped digits if short.
+ */
+export function normalizeToE164AU(rawPhone: string | null | undefined): string {
+  const input = String(rawPhone || '').trim();
+  if (!input) return '';
+
+  const local = normalizeAustralianPhone(input);
+  if (local) {
+    if (local.length === 10 && local.startsWith('0')) {
+      return `+61${local.slice(1)}`;
+    }
+    return `+61${local}`;
+  }
+
+  const digits = input.replace(/\D/g, '');
+  if (!digits) return '';
+  if (input.startsWith('+')) return `+${digits}`;
+  if (digits.startsWith('61') && digits.length >= 11) return `+${digits}`;
+  if (digits.startsWith('0') && digits.length === 10) return `+61${digits.slice(1)}`;
+  return `+${digits}`;
+}

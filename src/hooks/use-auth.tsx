@@ -856,6 +856,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                 dialpadUserId: userData.dialpadUserId || null,
                 telcodePhoneNumber: userData.telcodePhoneNumber || null,
                 telcodeUserId: userData.telcodeUserId || null,
+                eightByEightExtension: userData.eightByEightExtension || null,
+                eightByEightPhoneNumber: userData.eightByEightPhoneNumber || null,
                 preferredTelephonyProvider: userData.preferredTelephonyProvider || 'default',
                 disabled: false,
                 linkedSalesRep: userData.linkedSalesRep || null,

@@ -140,7 +140,9 @@ export function UserManagementTable({
   const [newDialpadUserId, setNewDialpadUserId] = useState('');
   const [newTelcodePhoneNumber, setNewTelcodePhoneNumber] = useState('');
   const [newTelcodeUserId, setNewTelcodeUserId] = useState('');
-  const [newPreferredTelephonyProvider, setNewPreferredTelephonyProvider] = useState<'default' | 'aircall' | 'dialpad' | 'telcode'>('default');
+  const [newEightByEightExtension, setNewEightByEightExtension] = useState('');
+  const [newEightByEightPhoneNumber, setNewEightByEightPhoneNumber] = useState('');
+  const [newPreferredTelephonyProvider, setNewPreferredTelephonyProvider] = useState<'default' | 'aircall' | 'dialpad' | 'telcode' | '8x8'>('default');
   const [isBulkSettingTelephony, setIsBulkSettingTelephony] = useState(false);
   const [allFranchisees, setAllFranchisees] = useState<Franchisee[]>([]);
 
@@ -453,6 +455,8 @@ export function UserManagementTable({
       setNewDialpadUserId(userToEdit.dialpadUserId || '');
       setNewTelcodePhoneNumber(userToEdit.telcodePhoneNumber || '');
       setNewTelcodeUserId(userToEdit.telcodeUserId || '');
+      setNewEightByEightExtension(userToEdit.eightByEightExtension || '');
+      setNewEightByEightPhoneNumber(userToEdit.eightByEightPhoneNumber || '');
       setNewPreferredTelephonyProvider(userToEdit.preferredTelephonyProvider || 'default');
       setNewFranchiseeRole(userToEdit.franchiseeRole || linkedFran?.relationship || 'owner');
       setNewLoginEmail(userToEdit.email || '');
@@ -608,7 +612,7 @@ export function UserManagementTable({
     }
   };
 
-  const handleBulkSetTelephonyProvider = async (provider: 'default' | 'aircall' | 'dialpad' | 'telcode') => {
+  const handleBulkSetTelephonyProvider = async (provider: 'default' | 'aircall' | 'dialpad' | 'telcode' | '8x8') => {
     if (!selectedUserIds.length) return;
     setIsBulkSettingTelephony(true);
     try {
@@ -618,7 +622,7 @@ export function UserManagementTable({
       setUsers(prev => prev.map(u => selectedUserIds.includes(u.uid) ? { ...u, preferredTelephonyProvider: provider } : u));
       toast({
         title: 'Phone System Updated',
-        description: `Successfully updated ${selectedUserIds.length} user(s) to ${provider === 'telcode' ? 'Telcode' : provider === 'dialpad' ? 'Dialpad' : provider === 'aircall' ? 'AirCall' : 'System Default'}.`,
+        description: `Successfully updated ${selectedUserIds.length} user(s) to ${provider === '8x8' ? '8x8 Work' : provider === 'telcode' ? 'Telcode' : provider === 'dialpad' ? 'Dialpad' : provider === 'aircall' ? 'AirCall' : 'System Default'}.`,
       });
       setSelectedUserIds([]);
     } catch (err: any) {
@@ -1039,6 +1043,8 @@ export function UserManagementTable({
         dialpadUserId: effectiveAssignedRoles.includes('Franchisee') ? '' : newDialpadUserId,
         telcodePhoneNumber: effectiveAssignedRoles.includes('Franchisee') ? '' : newTelcodePhoneNumber,
         telcodeUserId: effectiveAssignedRoles.includes('Franchisee') ? '' : newTelcodeUserId,
+        eightByEightExtension: effectiveAssignedRoles.includes('Franchisee') ? '' : newEightByEightExtension,
+        eightByEightPhoneNumber: effectiveAssignedRoles.includes('Franchisee') ? '' : newEightByEightPhoneNumber,
         preferredTelephonyProvider: effectiveAssignedRoles.includes('Franchisee') ? 'default' : newPreferredTelephonyProvider,
         ...(() => {
           if (effectiveAssignedRoles.includes('Franchisee')) {
@@ -2658,7 +2664,11 @@ export function UserManagementTable({
 
                       {/* Telephony Provider Cell */}
                       <TableCell className="py-3">
-                        {user.preferredTelephonyProvider === 'telcode' ? (
+                        {user.preferredTelephonyProvider === '8x8' ? (
+                          <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 whitespace-nowrap text-[11px] font-medium">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 mr-1.5 inline-block" aria-hidden="true"></span> 8x8 Work{user.eightByEightExtension ? ` (${user.eightByEightExtension})` : ''}
+                          </Badge>
+                        ) : user.preferredTelephonyProvider === 'telcode' ? (
                           <Badge className="bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950 dark:text-blue-300 whitespace-nowrap text-[11px] font-medium">
                             <span className="w-1.5 h-1.5 rounded-full bg-blue-600 mr-1.5 inline-block" aria-hidden="true"></span> Telcode
                           </Badge>
@@ -3928,6 +3938,12 @@ export function UserManagementTable({
                           <span>Dialpad (User Override)</span>
                         </span>
                       </SelectItem>
+                      <SelectItem value="8x8">
+                        <span className="inline-flex items-center gap-2">
+                          <span className="h-2 w-2 rounded-full bg-emerald-600" aria-hidden="true" />
+                          <span>8x8 Work (User Override)</span>
+                        </span>
+                      </SelectItem>
                       {/* AirCall licenses suspended
                       <SelectItem value="aircall">
                         <span className="inline-flex items-center gap-2">
@@ -3964,6 +3980,14 @@ export function UserManagementTable({
                   <div className="space-y-1.5">
                     <Label htmlFor="telcode-user-id" className="text-xs">Telcode User ID / Extension</Label>
                     <Input id="telcode-user-id" className="bg-white dark:bg-slate-950" value={newTelcodeUserId} onChange={(e) => setNewTelcodeUserId(e.target.value)} placeholder="e.g. ext 101 or Telcode ID" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="eight-by-eight-extension" className="text-xs">8x8 Extension</Label>
+                    <Input id="eight-by-eight-extension" className="bg-white dark:bg-slate-950" value={newEightByEightExtension} onChange={(e) => setNewEightByEightExtension(e.target.value)} placeholder="e.g. 301" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="eight-by-eight-number" className="text-xs">8x8 Phone Number</Label>
+                    <Input id="eight-by-eight-number" className="bg-white dark:bg-slate-950" value={newEightByEightPhoneNumber} onChange={(e) => setNewEightByEightPhoneNumber(e.target.value)} placeholder="e.g. +61298765432" />
                   </div>
                 </div>
               </div>

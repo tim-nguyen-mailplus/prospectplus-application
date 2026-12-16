@@ -1096,8 +1096,10 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const hasLinkedAircallNumber = !isFranchiseeRole && Boolean(
     (userProfile?.telcodePhoneNumber && userProfile.telcodePhoneNumber.trim().length > 0) ||
     (userProfile?.dialpadPhoneNumber && userProfile.dialpadPhoneNumber.trim().length > 0) ||
+    (userProfile?.eightByEightPhoneNumber && userProfile.eightByEightPhoneNumber.trim().length > 0) ||
     userProfile?.telcodeUserId ||
-    userProfile?.dialpadUserId
+    userProfile?.dialpadUserId ||
+    userProfile?.eightByEightExtension
   );
   const canViewTickets = canView('tickets');
   const canViewLpoLeads = canView('lpoLeads');

@@ -26,6 +26,12 @@ export async function GET(req: NextRequest) {
           apiKey: settings.telcode?.apiKey ? '••••••••' + settings.telcode.apiKey.slice(-4) : '',
           apiSecret: settings.telcode?.apiSecret ? '••••••••' : '',
         },
+        eightByEight: {
+          ...settings.eightByEight,
+          apiKey: settings.eightByEight?.apiKey ? '••••••••' + settings.eightByEight.apiKey.slice(-4) : '',
+          apiSecret: settings.eightByEight?.apiSecret ? '••••••••' : '',
+          webhookSecret: settings.eightByEight?.webhookSecret ? '••••••••' : '',
+        },
       }
     });
   } catch (error: any) {
@@ -40,10 +46,10 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { activeProvider, aircall, dialpad, telcode } = body;
+    const { activeProvider, aircall, dialpad, telcode, eightByEight } = body;
 
-    if (activeProvider && !['dialpad', 'telcode'].includes(activeProvider)) {
-      return NextResponse.json({ success: false, error: 'Invalid provider. Must be "dialpad" or "telcode"' }, { status: 400 });
+    if (activeProvider && !['dialpad', 'telcode', '8x8'].includes(activeProvider)) {
+      return NextResponse.json({ success: false, error: 'Invalid provider. Must be "dialpad", "telcode", or "8x8"' }, { status: 400 });
     }
 
     const updated = await updateTelephonySettingsServer(
@@ -52,6 +58,7 @@ export async function POST(req: NextRequest) {
         aircall,
         dialpad,
         telcode,
+        eightByEight,
       },
       user.email || user.uid
     );

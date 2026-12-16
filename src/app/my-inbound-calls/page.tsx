@@ -20,8 +20,10 @@ export default function MyInboundCallsPage() {
   const hasLinkedTelephony = Boolean(
     (userProfile?.telcodePhoneNumber && userProfile.telcodePhoneNumber.trim().length > 0) ||
     (userProfile?.dialpadPhoneNumber && userProfile.dialpadPhoneNumber.trim().length > 0) ||
+    (userProfile?.eightByEightPhoneNumber && userProfile.eightByEightPhoneNumber.trim().length > 0) ||
     userProfile?.telcodeUserId ||
-    userProfile?.dialpadUserId
+    userProfile?.dialpadUserId ||
+    userProfile?.eightByEightExtension
   );
 
   if (isFranchisee || !hasLinkedTelephony) {

@@ -12,14 +12,16 @@ export type CallerMatchSource =
   | 'company_customer_phone'
   | 'company_accounts_phone'
   | 'lead_customer_phone'
-  | 'cs_request';
+  | 'cs_request'
+  | 'franchisee'
+  | 'operator';
 
 export interface CallerLookupResult {
   found: boolean;
   contactName: string | null;
   businessName: string | null;
   customerName: string | null;
-  recordType: 'company' | 'lead' | 'cs_request' | null;
+  recordType: 'company' | 'lead' | 'cs_request' | 'franchisee' | 'operator' | null;
   recordId: string | null;
   prospectPlusId: string | null;
   contactTitle: string | null;
@@ -123,6 +125,9 @@ async function executeCallerLookup(
     companyAccountsSnaps,
     leadCustomerSnaps,
     csRequestSnaps,
+    franchiseeSnaps,
+    operatorContactSnaps,
+    operatorMobileSnaps,
   ] = await Promise.all([
     Promise.all(
       chunks.map((chunk) =>
@@ -149,6 +154,21 @@ async function executeCallerLookup(
         db.collection('cs_requests').where('contactPhone', 'in', chunk).limit(3).get()
       )
     ),
+    Promise.all(
+      chunks.map((chunk) =>
+        db.collection('franchisees').where('mobile', 'in', chunk).limit(3).get()
+      )
+    ),
+    Promise.all(
+      chunks.map((chunk) =>
+        db.collection('operators').where('contactPhone', 'in', chunk).limit(3).get()
+      )
+    ),
+    Promise.all(
+      chunks.map((chunk) =>
+        db.collection('operators').where('mobile', 'in', chunk).limit(3).get()
+      )
+    ),
   ]);
 
   const contactDocs = contactSnaps.flatMap((s) => s.docs);
@@ -156,6 +176,11 @@ async function executeCallerLookup(
   const companyAccountsDocs = companyAccountsSnaps.flatMap((s) => s.docs);
   const leadCustomerDocs = leadCustomerSnaps.flatMap((s) => s.docs);
   const csRequestDocs = csRequestSnaps.flatMap((s) => s.docs);
+  const franchiseeDocs = franchiseeSnaps.flatMap((s) => s.docs);
+  const operatorDocs = [
+    ...operatorContactSnaps.flatMap((s) => s.docs),
+    ...operatorMobileSnaps.flatMap((s) => s.docs),
+  ];
 
   const companyContactMatch = contactDocs.find(
     (d) => d.ref.parent.parent?.parent?.id === 'companies'
@@ -308,6 +333,50 @@ async function executeCallerLookup(
         latencyMs: Date.now() - startedAt,
       };
     }
+  }
+
+  // Priority 7: Franchisee matched by mobile
+  if (franchiseeDocs.length > 0) {
+    const franDoc = franchiseeDocs[0];
+    const franData = franDoc.data() || {};
+    const franchiseeName = cleanString(franData.name) || cleanString(franData.territoryName);
+    const contactName = cleanString(franData.mainContact) || franchiseeName;
+    return {
+      found: true,
+      contactName,
+      businessName: franchiseeName,
+      customerName: franchiseeName,
+      recordType: 'franchisee',
+      recordId: franDoc.id,
+      prospectPlusId: null,
+      contactTitle: 'Franchisee',
+      matchSource: 'franchisee',
+      latencyMs: Date.now() - startedAt,
+    };
+  }
+
+  // Priority 8: Operator matched by contactPhone or mobile
+  if (operatorDocs.length > 0) {
+    const opDoc = operatorDocs[0];
+    const opData = opDoc.data() || {};
+    const opName =
+      cleanString(opData.operatorName) ||
+      [cleanString(opData.givenNames), cleanString(opData.surname)].filter(Boolean).join(' ').trim() ||
+      [cleanString(opData.firstName), cleanString(opData.lastName)].filter(Boolean).join(' ').trim() ||
+      'Operator';
+    const franchiseeName = cleanString(opData.franchiseeName);
+    return {
+      found: true,
+      contactName: opName,
+      businessName: franchiseeName || opName,
+      customerName: franchiseeName || opName,
+      recordType: 'operator',
+      recordId: opDoc.id,
+      prospectPlusId: null,
+      contactTitle: 'Operator',
+      matchSource: 'operator',
+      latencyMs: Date.now() - startedAt,
+    };
   }
 
   return {

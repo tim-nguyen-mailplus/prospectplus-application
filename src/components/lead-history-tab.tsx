@@ -3,14 +3,12 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import Link from 'next/link';
 import type { DateRange } from 'react-day-picker';
-import { getTelephonyProviderLabel } from '@/lib/telephony';
+import {
+  getTelephonyProviderLabel,
+  resolveActivityCallProvider,
+  resolveUserTelephonyProvider,
+} from '@/lib/telephony';
 import { TelcodeAudioPlayer } from '@/components/telephony/telcode-audio-player';
-
-function resolveActivityCallProvider(item: { telephonyProvider?: string; notes?: string }): 'telcode' | 'dialpad' | 'aircall' {
-  if (item.telephonyProvider === 'telcode' || item.notes?.toLowerCase().includes('telcode')) return 'telcode';
-  if (item.telephonyProvider === 'dialpad' || item.notes?.toLowerCase().includes('dialpad')) return 'dialpad';
-  return 'telcode';
-}
 import { startOfDay, endOfDay } from 'date-fns';
 import {
   Activity as ActivityIcon,
@@ -413,35 +411,52 @@ export function LeadHistoryTab({
   const [historyFilter, setHistoryFilter] = useState<HistorySectionFilter>('all');
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [syncingTelcodeActivityId, setSyncingTelcodeActivityId] = useState<string | null>(null);
+  const [syncing8x8ActivityId, setSyncing8x8ActivityId] = useState<string | null>(null);
   const { toast } = useToast();
+  const userDefaultProvider = resolveUserTelephonyProvider(userProfile);
 
-  const handleSyncTelcodeCall = async (activityId: string, phone?: string) => {
+  const handleSyncProviderCall = async (
+    provider: 'telcode' | '8x8',
+    activityId: string,
+    phone?: string
+  ) => {
     if (!phone) {
       toast({ variant: 'destructive', title: 'Missing Phone Number', description: 'No phone number found on this call activity.' });
       return;
     }
-    setSyncingTelcodeActivityId(activityId);
+    const is8x8 = provider === '8x8';
+    const label = is8x8 ? '8x8 Work' : 'Telcode';
+    const endpoint = is8x8 ? '/api/eight-by-eight/sync-call' : '/api/telcode/sync-call';
+    const payload = {
+      leadId: lead.id,
+      phoneNumber: phone,
+      activityId,
+      collectionType: isSignedOrWonCompany(lead) ? 'companies' : 'leads',
+    };
+
+    console.log(`[Telephony Sync] Provider: ${label} | Endpoint: POST ${endpoint} | Params:`, payload);
+
+    if (is8x8) setSyncing8x8ActivityId(activityId);
+    else setSyncingTelcodeActivityId(activityId);
+
     try {
-      const res = await authFetch('/api/telcode/sync-call', {
+      const res = await authFetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          leadId: lead.id,
-          phoneNumber: phone,
-          activityId,
-          collectionType: isSignedOrWonCompany(lead) ? 'companies' : 'leads',
-        }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json().catch(() => ({}));
+      console.log(`[Telephony Sync] ${label} response (${res.status}):`, data);
       if (res.ok && data.success) {
-        toast({ title: 'Telcode Call Synced', description: data.message || 'Call details updated from Telcode.' });
+        toast({ title: `${label} Call Synced`, description: data.message || `Call details updated from ${label}.` });
       } else {
-        toast({ variant: 'destructive', title: 'Telcode Sync', description: data.message || 'No matching Telcode call found yet.' });
+        toast({ variant: 'destructive', title: `${label} Sync`, description: data.message || `No matching ${label} call found yet.` });
       }
     } catch (err: any) {
-      toast({ variant: 'destructive', title: 'Telcode Sync Failed', description: err?.message || 'Network error' });
+      toast({ variant: 'destructive', title: `${label} Sync Failed`, description: err?.message || 'Network error' });
     } finally {
-      setSyncingTelcodeActivityId(null);
+      if (is8x8) setSyncing8x8ActivityId(null);
+      else setSyncingTelcodeActivityId(null);
     }
   };
 
@@ -893,13 +908,16 @@ export function LeadHistoryTab({
                 {callsPagination.pagedItems.map((entry) => {
                   if (entry.kind === 'pending') {
                     const pCall = entry.item;
-                    const provider = resolveActivityCallProvider(pCall);
+                    const provider = resolveActivityCallProvider(pCall, userDefaultProvider);
                     const providerLabel = getTelephonyProviderLabel(provider);
                     const isDialpad = provider === 'dialpad';
                     const isTelcode = provider === 'telcode';
-                    const isSyncing = isTelcode
-                      ? syncingTelcodeActivityId === pCall.id
-                      : syncingDialpadActivityId === pCall.id;
+                    const is8x8 = provider === '8x8';
+                    const isSyncing = is8x8
+                      ? syncing8x8ActivityId === pCall.id
+                      : isTelcode
+                        ? syncingTelcodeActivityId === pCall.id
+                        : syncingDialpadActivityId === pCall.id;
                     return (
                       <div
                         key={`pending-${pCall.id}`}
@@ -943,23 +961,18 @@ export function LeadHistoryTab({
                           >
                             {formatCompactTimestamp(pCall.date)}
                           </span>
-                          {(isDialpad || isTelcode) && (
+                          {(isDialpad || isTelcode || is8x8) && (
                             <Button
                               size="sm"
                               variant="outline"
                               title={`Sync Call ID from ${providerLabel}`}
                               className="h-7 px-2.5 text-xs font-medium text-[#095c7b] border-slate-200 bg-white hover:bg-slate-50 hover:text-[#07475f] inline-flex items-center gap-1.5"
-                              onClick={() =>
-                                isTelcode
-                                  ? handleSyncTelcodeCall(
-                                      pCall.id,
-                                      pCall.phoneNumber || lead.customerPhone || (lead as any).phone
-                                    )
-                                  : onSyncDialpadCall(
-                                      pCall.id,
-                                      pCall.phoneNumber || lead.customerPhone || (lead as any).phone
-                                    )
-                              }
+                              onClick={() => {
+                                const phone = pCall.phoneNumber || lead.customerPhone || (lead as any).phone;
+                                if (is8x8) return handleSyncProviderCall('8x8', pCall.id, phone);
+                                if (isTelcode) return handleSyncProviderCall('telcode', pCall.id, phone);
+                                return onSyncDialpadCall(pCall.id, phone);
+                              }}
                               disabled={isSyncing}
                             >
                               {isSyncing ? (
@@ -976,7 +989,7 @@ export function LeadHistoryTab({
                   }
 
                   const call = entry.item;
-                  const provider = resolveActivityCallProvider(call);
+                  const provider = resolveActivityCallProvider(call, userDefaultProvider);
                   const providerLabel = getTelephonyProviderLabel(provider);
                   const isDialpadCall = provider === 'dialpad';
                   const recordingAssetUrl =
@@ -1168,8 +1181,10 @@ export function LeadHistoryTab({
           cleanCallNotes={cleanCallNotes}
           syncingDialpadActivityId={syncingDialpadActivityId}
           syncingTelcodeActivityId={syncingTelcodeActivityId}
+          syncing8x8ActivityId={syncing8x8ActivityId}
           onSyncDialpadCall={onSyncDialpadCall}
-          onSyncTelcodeCall={handleSyncTelcodeCall}
+          onSyncTelcodeCall={(id, phone) => handleSyncProviderCall('telcode', id, phone)}
+          onSync8x8Call={(id, phone) => handleSyncProviderCall('8x8', id, phone)}
         />
       )}
 

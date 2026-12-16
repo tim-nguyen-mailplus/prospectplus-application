@@ -7,6 +7,7 @@ import { z } from 'genkit';
 import { logTranscriptActivityServer } from '@/services/firebase-server';
 import { fetchDialpadTranscript } from '@/services/telephony/dialpad-provider';
 import { fetchTelcodeTranscript } from '@/services/telephony/telcode-provider';
+import { fetch8x8CallDetails } from '@/services/telephony/eight-by-eight-provider';
 import { getTelephonySettingsServer } from '@/services/telephony-server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
@@ -39,6 +40,37 @@ const getCallTranscriptByCallIdFlow = ai.defineFlow(
   },
   async ({ callId, leadId, leadAuthor, provider, collectionType, skipRetry }) => {
     const targetCollection = collectionType || 'leads';
+
+    // If provider is explicitly 8x8, fetch call details & transcript from 8x8 Work Analytics v2
+    if (provider === '8x8') {
+      const settings = await getTelephonySettingsServer().catch(() => null);
+      const details = await fetch8x8CallDetails(callId, {
+        pbxId: settings?.eightByEight?.pbxId,
+        apiKey: settings?.eightByEight?.apiKey,
+        apiSecret: settings?.eightByEight?.apiSecret,
+      });
+      if (details?.transcriptText) {
+        const content = details.utterances?.length
+          ? JSON.stringify(details.utterances)
+          : JSON.stringify([{ speaker: leadAuthor || '8x8 Work', text: details.transcriptText, participant_type: 'external' }]);
+
+        if (leadId) {
+          await logTranscriptActivityServer(
+            leadId,
+            targetCollection,
+            {
+              callId,
+              date: details.startTime || new Date().toISOString(),
+              author: leadAuthor,
+              content,
+              recordingUrl: details.recordingUrl,
+            }
+          );
+        }
+        return { transcriptFound: true, content };
+      }
+      return { transcriptFound: false, statusCode: 404, error: 'Transcript not available in 8x8 call details yet.' };
+    }
 
     // If provider is explicitly Telcode, fetch directly from Telcode API
     if (provider === 'telcode') {

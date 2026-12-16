@@ -29,7 +29,10 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn, formatInTimezone, safeFormatDate } from '@/lib/utils';
-import { getTelephonyProviderLabel } from '@/lib/telephony';
+import {
+  getTelephonyProviderLabel,
+  resolveActivityCallProvider,
+} from '@/lib/telephony';
 import {
   resolveActivityAttachments,
   type CsRequestAttachmentSource,
@@ -90,19 +93,6 @@ const CHANNEL_TABS: Array<{
     emptyLabel: 'No general activity recorded.',
   },
 ];
-
-function resolveActivityCallProvider(item: {
-  telephonyProvider?: string;
-  notes?: string;
-}): 'telcode' | 'dialpad' | 'aircall' {
-  if (item.telephonyProvider === 'telcode' || item.notes?.toLowerCase().includes('telcode')) {
-    return 'telcode';
-  }
-  if (item.telephonyProvider === 'dialpad' || item.notes?.toLowerCase().includes('dialpad')) {
-    return 'dialpad';
-  }
-  return 'telcode';
-}
 
 function formatCompactTimestamp(raw: unknown): string {
   const formatted = formatInTimezone(raw as any, 'Australia/Sydney', {
@@ -205,8 +195,10 @@ export interface ActivityLogSectionProps {
   cleanCallNotes?: (notes: string) => string;
   syncingDialpadActivityId?: string | null;
   syncingTelcodeActivityId?: string | null;
+  syncing8x8ActivityId?: string | null;
   onSyncDialpadCall?: (activityId: string, phone?: string) => void;
   onSyncTelcodeCall?: (activityId: string, phone?: string) => void;
+  onSync8x8Call?: (activityId: string, phone?: string) => void;
 }
 
 export function ActivityLogSection({
@@ -223,8 +215,10 @@ export function ActivityLogSection({
   cleanCallNotes,
   syncingDialpadActivityId,
   syncingTelcodeActivityId,
+  syncing8x8ActivityId,
   onSyncDialpadCall,
   onSyncTelcodeCall,
+  onSync8x8Call,
 }: ActivityLogSectionProps) {
   const [activeChannel, setActiveChannel] = useState<ActivityChannelFilter>(defaultChannel);
   const [selectedSection, setSelectedSection] = useState<'all' | ProfileFieldSection>('all');
@@ -484,6 +478,7 @@ export function ActivityLogSection({
             const actProviderLabel = getTelephonyProviderLabel(actProvider);
             const isDialpadAct = actProvider === 'dialpad';
             const isTelcodeAct = actProvider === 'telcode';
+            const is8x8Act = actProvider === '8x8';
             const recordingAssetUrl =
               a.recordingAssetUrl ||
               a.recordingUrl ||
@@ -494,7 +489,8 @@ export function ActivityLogSection({
               !a.callId &&
               (a.notes?.includes('Initiated call') ||
                 a.aircallStatus === 'initiated' ||
-                a.telephonyStatus === 'initiated');
+                a.telephonyStatus === 'initiated' ||
+                a.telephonyStatus === 'intent_logged');
 
             const { badgeClass, iconBgClass, Icon: CatIcon } = getChannelVisuals(a, classified);
             const rawDisplayText =
@@ -656,36 +652,46 @@ export function ActivityLogSection({
                             className={`inline-flex items-center text-[10px] font-medium px-1.5 py-0.5 rounded border ${
                               isDialpadAct
                                 ? 'bg-purple-50 text-purple-700 border-purple-200'
-                                : 'bg-amber-50 text-amber-700 border-amber-200'
+                                : is8x8Act
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : 'bg-amber-50 text-amber-700 border-amber-200'
                             }`}
-                            title={`Call initiated client-side; awaiting ${actProviderLabel} webhook completion to attach Call ID`}
+                            title={`Call initiated client-side; awaiting ${actProviderLabel} sync to attach Call ID`}
                           >
                             Initiated via {actProviderLabel} (Pending Sync)
                           </span>
-                          {(isDialpadAct || isTelcodeAct) && (onSyncDialpadCall || onSyncTelcodeCall) && (
+                          {(isDialpadAct || isTelcodeAct || is8x8Act) &&
+                            (onSyncDialpadCall || onSyncTelcodeCall || onSync8x8Call) && (
                             <Button
                               variant="ghost"
                               size="sm"
                               className={`h-5 px-1.5 text-[10px] font-medium inline-flex items-center gap-1 ${
-                                isTelcodeAct
-                                  ? 'text-blue-700 hover:text-blue-800 hover:bg-blue-100/60'
-                                  : 'text-purple-700 hover:text-purple-800 hover:bg-purple-100/60'
+                                is8x8Act
+                                  ? 'text-emerald-700 hover:text-emerald-800 hover:bg-emerald-100/60'
+                                  : isTelcodeAct
+                                    ? 'text-blue-700 hover:text-blue-800 hover:bg-blue-100/60'
+                                    : 'text-purple-700 hover:text-purple-800 hover:bg-purple-100/60'
                               }`}
-                              onClick={() =>
-                                isTelcodeAct
-                                  ? onSyncTelcodeCall?.(a.id, a.phoneNumber || fallbackPhone)
-                                  : onSyncDialpadCall?.(a.id, a.phoneNumber || fallbackPhone)
-                              }
+                              onClick={() => {
+                                const phone = a.phoneNumber || fallbackPhone;
+                                if (is8x8Act) return onSync8x8Call?.(a.id, phone);
+                                if (isTelcodeAct) return onSyncTelcodeCall?.(a.id, phone);
+                                return onSyncDialpadCall?.(a.id, phone);
+                              }}
                               disabled={
-                                isTelcodeAct
-                                  ? syncingTelcodeActivityId === a.id
-                                  : syncingDialpadActivityId === a.id
+                                is8x8Act
+                                  ? syncing8x8ActivityId === a.id
+                                  : isTelcodeAct
+                                    ? syncingTelcodeActivityId === a.id
+                                    : syncingDialpadActivityId === a.id
                               }
                               title={`Check ${actProviderLabel} for concluded call details and sync Call ID`}
                             >
-                              {(isTelcodeAct
-                                ? syncingTelcodeActivityId === a.id
-                                : syncingDialpadActivityId === a.id) ? (
+                              {(is8x8Act
+                                ? syncing8x8ActivityId === a.id
+                                : isTelcodeAct
+                                  ? syncingTelcodeActivityId === a.id
+                                  : syncingDialpadActivityId === a.id) ? (
                                 <Loader2 className="w-2.5 h-2.5 animate-spin" />
                               ) : (
                                 <RefreshCw className="w-2.5 h-2.5" />
