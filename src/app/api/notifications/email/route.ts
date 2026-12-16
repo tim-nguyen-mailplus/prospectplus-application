@@ -143,7 +143,13 @@ export async function POST(request: Request) {
 </body>
 </html>`;
 
-      const res = await sendPhysicalEmail({ to: recipients, subject, html, leadId });
+      const res = await sendPhysicalEmail({
+        to: recipients,
+        subject,
+        html,
+        leadId,
+        customFrom: 'MailPlus Customer Service <customerservice@mailplus.com.au>',
+      });
       return NextResponse.json({ ...res });
     }
 
@@ -219,7 +225,13 @@ export async function POST(request: Request) {
 </body>
 </html>`;
 
-      const res = await sendPhysicalEmail({ to: recipients, subject, html, leadId: companyId });
+      const res = await sendPhysicalEmail({
+        to: recipients,
+        subject,
+        html,
+        leadId: companyId,
+        customFrom: 'MailPlus Customer Service <customerservice@mailplus.com.au>',
+      });
       return NextResponse.json({ ...res });
     }
 
@@ -486,6 +498,7 @@ export async function POST(request: Request) {
         html,
         leadId: String(companyId),
         prospectPlusId: prospectPlusId ? String(prospectPlusId) : undefined,
+        customFrom: 'MailPlus Customer Service <customerservice@mailplus.com.au>',
       });
       return NextResponse.json({ ...res });
     }
@@ -563,7 +576,13 @@ export async function POST(request: Request) {
 </body>
 </html>`;
 
-      const res = await sendPhysicalEmail({ to: accountManagerEmail, subject, html, leadId: companyId });
+      const res = await sendPhysicalEmail({
+        to: accountManagerEmail,
+        subject,
+        html,
+        leadId: companyId,
+        customFrom: 'MailPlus Customer Service <customerservice@mailplus.com.au>',
+      });
       return NextResponse.json({ ...res });
     }
 
@@ -657,7 +676,13 @@ export async function POST(request: Request) {
 </body>
 </html>`;
 
-      const res = await sendPhysicalEmail({ to: recipients, subject, html, leadId });
+      const res = await sendPhysicalEmail({
+        to: recipients,
+        subject,
+        html,
+        leadId,
+        customFrom: 'MailPlus Customer Service <customerservice@mailplus.com.au>',
+      });
       return NextResponse.json({ ...res });
     }
 
@@ -751,7 +776,13 @@ export async function POST(request: Request) {
 </body>
 </html>`;
 
-      const res = await sendPhysicalEmail({ to: recipients, subject, html, leadId });
+      const res = await sendPhysicalEmail({
+        to: recipients,
+        subject,
+        html,
+        leadId,
+        customFrom: 'MailPlus Customer Service <customerservice@mailplus.com.au>',
+      });
       return NextResponse.json({ ...res });
     }
 
@@ -844,7 +875,13 @@ export async function POST(request: Request) {
 </body>
 </html>`;
 
-      const res = await sendPhysicalEmail({ to: recipients, subject, html, leadId });
+      const res = await sendPhysicalEmail({
+        to: recipients,
+        subject,
+        html,
+        leadId,
+        customFrom: 'MailPlus Customer Service <customerservice@mailplus.com.au>',
+      });
       return NextResponse.json({ ...res });
     }
 
@@ -970,7 +1007,14 @@ export async function POST(request: Request) {
 </body>
 </html>`;
 
-      const res = await sendPhysicalEmail({ to: recipients, cc, subject, html, ticketId });
+      const res = await sendPhysicalEmail({
+        to: recipients,
+        cc,
+        subject,
+        html,
+        ticketId,
+        customFrom: 'MailPlus Customer Service <customerservice@mailplus.com.au>',
+      });
       return NextResponse.json({ ...res });
     }
 
@@ -1187,6 +1231,7 @@ export async function POST(request: Request) {
         subject,
         html,
         leadId,
+        customFrom: 'MailPlus Customer Service <customerservice@mailplus.com.au>',
       });
       return NextResponse.json({ ...res });
     }

@@ -133,6 +133,7 @@ export async function POST(request: Request) {
       cc: 'michael.mcdaid@mailplus.com.au',
       subject: `Deed of Variation Executed - ${existingData.mainDetails?.tradingEntity || existingData.franchiseeName}`,
       html: emailHtml,
+      customFrom: 'MailPlus Customer Service <customerservice@mailplus.com.au>',
     });
 
     return NextResponse.json({

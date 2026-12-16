@@ -239,6 +239,7 @@ export async function POST(req: NextRequest) {
         to: assignedAmEmail,
         cc: actorEmail && actorEmail !== assignedAmEmail ? actorEmail : undefined,
         subject: `[AM Escalation] ${companyName} — Rate / Service Discussion Required`,
+        customFrom: 'MailPlus Customer Service <customerservice@mailplus.com.au>',
         html: `
           <div style="font-family: Inter, system-ui, sans-serif; color: #1e293b; max-width: 600px;">
             <h2 style="color: #095c7b; margin-bottom: 8px;">CS Request Escalated to Account Manager</h2>

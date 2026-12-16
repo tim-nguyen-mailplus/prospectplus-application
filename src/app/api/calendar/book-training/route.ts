@@ -440,6 +440,7 @@ export async function POST(req: NextRequest) {
       to: recipients.join(','),
       subject: `Confirmed: ProspectPlus Training Session with Aleyna on ${formattedDate} (${timeSlot})`,
       html: confirmationHtml,
+      customFrom: 'MailPlus Customer Service <customerservice@mailplus.com.au>',
       attachments: [
         {
           name: 'training-session.ics',

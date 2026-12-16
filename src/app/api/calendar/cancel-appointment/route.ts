@@ -259,6 +259,7 @@ export async function POST(req: NextRequest) {
       to: recipients.join(','),
       subject: `Cancelled: ProspectPlus Appointment - ${leadName} on ${formattedDate}`,
       html: cancellationHtml,
+      customFrom: 'MailPlus Customer Service <customerservice@mailplus.com.au>',
       attachments: [
         {
           name: 'cancel-appointment.ics',

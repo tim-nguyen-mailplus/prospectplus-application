@@ -364,6 +364,7 @@ export async function sendInvoicingCompletionEmail(data: InvoicingCompletionEmai
       subject,
       html,
       skipTracking: true,
+      customFrom: 'MailPlus Customer Service <customerservice@mailplus.com.au>',
     });
   } catch (error: any) {
     console.error('[Invoicing Completion Email Error]:', error);
@@ -552,6 +553,7 @@ export async function sendSalesFollowupInvoicingEmail(data: SalesFollowupInvoici
       subject,
       html,
       skipTracking: true,
+      customFrom: 'MailPlus Customer Service <customerservice@mailplus.com.au>',
     });
   } catch (error: any) {
     console.error('[Sales Follow-up Invoicing Email Error]:', error);
@@ -788,6 +790,7 @@ export async function sendInvoicingReminderEmail(data: InvoicingReminderEmailDat
       subject,
       html,
       skipTracking: true,
+      customFrom: 'MailPlus Customer Service <customerservice@mailplus.com.au>',
     });
   } catch (error: any) {
     console.error('[Invoicing Reminder Email Error]:', error);

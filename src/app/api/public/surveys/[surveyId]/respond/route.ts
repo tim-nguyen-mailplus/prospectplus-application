@@ -355,6 +355,7 @@ export async function POST(
           html,
           trackingCategory: 'system',
           skipTracking: true,
+          customFrom: 'MailPlus Customer Service <customerservice@mailplus.com.au>',
         }).catch((e) => console.warn('[Survey Detractor Alert] Email failed:', e));
       }
     }

@@ -157,7 +157,8 @@ export async function GET(req: NextRequest) {
         await sendPhysicalEmail({
           to: [recipientEmail, 'aleyna.harnett@mailplus.com.au'].join(','),
           subject: `Reminder: ProspectPlus Training Session with Aleyna Today at ${timeSlot}`,
-          html: reminderHtml
+          html: reminderHtml,
+          customFrom: 'MailPlus Customer Service <customerservice@mailplus.com.au>',
         });
 
         await docSnap.ref.update({ reminderEmailSent: true });

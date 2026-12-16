@@ -327,5 +327,6 @@ export async function sendCompanyIdentityChangeItEmail(
     attachments: emailAttachments.length > 0 ? emailAttachments : undefined,
     trackingCategory: 'system',
     skipTracking: true,
+    customFrom: 'MailPlus Customer Service <customerservice@mailplus.com.au>',
   });
 }

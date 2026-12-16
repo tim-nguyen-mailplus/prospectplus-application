@@ -175,6 +175,7 @@ export async function sendInvoicePdfDecisionEmail(params: {
     subject: `${subjectPrefix}: Invoice PDF Download Request (${invoiceNumber})`,
     html: wrapMailPlusEmailHtml(bodyHtml),
     skipTracking: true,
+    customFrom: 'MailPlus Customer Service <customerservice@mailplus.com.au>',
   });
 }
 
@@ -268,5 +269,6 @@ export async function sendInvoicePdfManagerAlertEmail(params: {
     subject: `Approval Needed: Invoice PDF Request from ${requesterName} (${invoiceNumber})`,
     html: wrapMailPlusEmailHtml(bodyHtml),
     skipTracking: true,
+    customFrom: 'MailPlus Customer Service <customerservice@mailplus.com.au>',
   });
 }

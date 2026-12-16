@@ -282,6 +282,7 @@ export async function sendCSRequestNotificationEmail(data: CSRequestNotification
       subject,
       html,
       leadId,
+      customFrom: 'MailPlus Customer Service <customerservice@mailplus.com.au>',
     });
 
     if (sendRes.success && leadId) {

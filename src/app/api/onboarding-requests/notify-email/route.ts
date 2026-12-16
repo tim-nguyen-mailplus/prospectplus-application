@@ -237,6 +237,7 @@ export async function POST(request: Request) {
       cc: ccEmail,
       subject,
       html,
+      customFrom: 'MailPlus Customer Service <customerservice@mailplus.com.au>',
     });
 
     return NextResponse.json({

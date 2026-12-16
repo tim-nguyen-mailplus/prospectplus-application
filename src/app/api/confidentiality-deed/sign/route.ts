@@ -189,6 +189,7 @@ export async function POST(req: Request) {
         subject: `[Confidentiality Deed Signed] ${prospectName} (${territory})`,
         html: emailHtml,
         prospectPlusId: prospectId,
+        customFrom: 'MailPlus Customer Service <customerservice@mailplus.com.au>',
       });
     } catch (emailErr) {
       console.error('Error dispatching deed notification email:', emailErr);

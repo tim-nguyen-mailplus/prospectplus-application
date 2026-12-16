@@ -188,6 +188,7 @@ export async function POST(req: NextRequest) {
         cc: 'Michael.McDaid@mailplus.com.au, ankith.ravindran@mailplus.com.au',
         subject: `New LPO Lead: ${lpoName}`,
         html: emailHtml,
+        customFrom: 'MailPlus Customer Service <customerservice@mailplus.com.au>',
       });
     } catch (emailErr) {
       console.error('[LPO Lead API] Email dispatch failed:', emailErr);

@@ -104,6 +104,7 @@ export async function POST(
             leadId: inv.recipientType !== 'franchisee' ? inv.entityId : undefined,
             trackingCategory: 'custom',
             skipTracking: true,
+            customFrom: 'MailPlus Customer Service <customerservice@mailplus.com.au>',
           });
 
           if (sendResult.success) {

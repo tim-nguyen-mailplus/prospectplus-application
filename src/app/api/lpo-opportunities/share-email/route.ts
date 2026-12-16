@@ -157,6 +157,7 @@ export async function POST(req: NextRequest) {
       html: emailHtml,
       leadId: docSnap.id,
       prospectPlusId,
+      customFrom: 'MailPlus Customer Service <customerservice@mailplus.com.au>',
     });
 
     if (!emailResult.success) {

@@ -475,6 +475,7 @@ export async function POST(
         await sendPhysicalEmail({
           to: 'mailplusit@mailplus.com.au',
           cc: [csNotifyEmail, actorEmail].filter(Boolean).join(', '),
+          customFrom: 'MailPlus Customer Service <customerservice@mailplus.com.au>',
           subject: fsChangeRequested
             ? `[AM Action / FS Change Request] ${companyName} (Effective ${effectiveDate})`
             : `[AM Service/Rate Update] ${companyName} (Effective ${effectiveDate})`,
