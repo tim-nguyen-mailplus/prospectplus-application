@@ -2,6 +2,8 @@
  * Search Utilities for Prospect+ Universal Lookup
  */
 
+import { matchesPhoneSearch, normalizeAustralianPhone } from '@/lib/phone-utils';
+
 // Normalize text for token matching by splitting on delimiters and stripping punctuation (e.g. apostrophes)
 export function normalizeForSearchMatch(text: string): string {
   if (!text) return '';
@@ -126,11 +128,34 @@ export function generateSearchKeywords(data: any): string[] {
   if (data.contactEmail) addEmail(data.contactEmail);
   if (data.billingEmail) addEmail(data.billingEmail);
   if (data.accountsEmail) addEmail(data.accountsEmail);
+  const addPhone = (phoneVal: any) => {
+    if (!phoneVal) return;
+    const rawPhone = String(phoneVal);
+    addText(rawPhone);
+    const digits = rawPhone.replace(/\D/g, '');
+    if (digits.length >= 3) {
+      keywords.add(digits);
+      if (digits.startsWith('61') && digits.length > 2) {
+        keywords.add(`0${digits.substring(2)}`);
+      } else if (digits.startsWith('0') && digits.length > 1) {
+        keywords.add(`61${digits.substring(1)}`);
+      }
+      const norm = normalizeAustralianPhone(rawPhone);
+      if (norm && norm.length >= 3) {
+        keywords.add(norm);
+        if (norm.startsWith('0') && norm.length === 10) {
+          keywords.add(`61${norm.substring(1)}`);
+          keywords.add(norm.substring(1));
+        }
+      }
+    }
+  };
+
   if (Array.isArray(data.contacts)) {
     data.contacts.forEach((c: any) => {
       if (c && c.email) addEmail(c.email);
       if (c && c.name) addText(c.name);
-      if (c && c.phone) addText(c.phone);
+      if (c && c.phone) addPhone(c.phone);
     });
   }
 
@@ -138,29 +163,9 @@ export function generateSearchKeywords(data: any): string[] {
   if (data.contactName) addText(data.contactName);
   if (data.primaryContact) addText(data.primaryContact);
 
-  if (data.customerPhone || data.phone) {
-    const rawPhone = String(data.customerPhone || data.phone);
-    addText(rawPhone);
-    const digits = rawPhone.replace(/\D/g, '');
-    if (digits.length >= 3) {
-      keywords.add(digits);
-      if (digits.startsWith('61')) {
-        keywords.add(`0${digits.substring(2)}`);
-      }
-    }
-  }
-
-  if (data.accountsPhone) {
-    const rawPhone = String(data.accountsPhone);
-    addText(rawPhone);
-    const digits = rawPhone.replace(/\D/g, '');
-    if (digits.length >= 3) {
-      keywords.add(digits);
-      if (digits.startsWith('61')) {
-        keywords.add(`0${digits.substring(2)}`);
-      }
-    }
-  }
+  if (data.customerPhone) addPhone(data.customerPhone);
+  if (data.phone) addPhone(data.phone);
+  if (data.accountsPhone) addPhone(data.accountsPhone);
 
   // 3. Address components
   if (data.address) {
@@ -326,6 +331,27 @@ export function scoreSearchResult(item: { id: string; type: string; data: any },
       score = Math.max(score, 90);
     } else if (hasSubDomain) {
       score = Math.max(score, 80);
+    }
+  }
+
+  // 7b. Phone number match boost (handles +61 / 04 / spaced / landline normalization)
+  const rawDigits = rawLower.replace(/\D/g, '');
+  if (rawDigits.length >= 3 && !/[a-z]/i.test(rawLower)) {
+    const docPhones: string[] = [
+      data.customerPhone,
+      data.phone,
+      data.accountsPhone,
+      data._matchedContactPhone,
+    ].filter(Boolean).map(p => String(p));
+
+    if (Array.isArray(data.contacts)) {
+      data.contacts.forEach((c: any) => {
+        if (c && c.phone) docPhones.push(String(c.phone));
+      });
+    }
+
+    if (docPhones.some(p => matchesPhoneSearch(p, rawLower))) {
+      score = Math.max(score, rawDigits.length >= 8 ? 92 : 80);
     }
   }
 

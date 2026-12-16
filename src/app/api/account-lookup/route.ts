@@ -5,6 +5,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 import { resolveImpersonatedUid } from '@/lib/api-auth';
 import { scoreSearchResult, normalizeForSearchMatch } from '@/lib/search/search-utils';
+import { getAustralianPhoneVariations, matchesPhoneSearch, normalizeAustralianPhone } from '@/lib/phone-utils';
 import { findAllLeadsByPhoneNumberServer } from '@/services/firebase-server';
 import { getTelephonySettingsServer } from '@/services/telephony-server';
 import { fetchTelcodeCall } from '@/services/telephony/telcode-provider';
@@ -50,29 +51,9 @@ const resolveAddress = (data: any) => {
   return null;
 };
 
-// Helper to generate variations of the phone number
+// Helper to generate variations of the phone number (supports +61, 04, spaces, dashes, landlines)
 function getPhoneVariations(phoneNum: string): string[] {
-  const digits = phoneNum.replace(/\D/g, '');
-  const variations = new Set<string>();
-  if (!digits) return [];
-  variations.add(digits);
-  variations.add(`+${digits}`);
-  if (digits.startsWith('61')) {
-    const localPart = digits.substring(2);
-    variations.add(`0${localPart}`);
-    variations.add(localPart);
-  } else if (digits.startsWith('0')) {
-    const localPart = digits.substring(1);
-    variations.add(`61${localPart}`);
-    variations.add(`+61${localPart}`);
-    variations.add(localPart);
-  } else {
-    variations.add(`0${digits}`);
-    variations.add(`61${digits}`);
-    variations.add(`+61${digits}`);
-  }
-  variations.add(phoneNum.trim());
-  return Array.from(variations);
+  return getAustralianPhoneVariations(phoneNum);
 }
 
 // Resilient promise resolver to handle missing indexes gracefully
@@ -563,7 +544,8 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // 3. Smart Phone Prefix Queries
+    // 3. Smart Phone Prefix & Normalized Keyword Queries
+    const isPhoneLikeQuery = digitsOnly.length >= 3 && !/[a-zA-Z]/.test(q.trim());
     if (type === 'all' || type === 'phone') {
       if (digitsOnly.length >= 3) {
         const prefixes = new Set<string>();
@@ -580,10 +562,24 @@ export async function GET(req: NextRequest) {
               .limit(30)
               .get()
           );
+          leadPromises.push(
+            db.collection('leads')
+              .where('accountsPhone', '>=', prefix)
+              .where('accountsPhone', '<=', prefix + '\uf8ff')
+              .limit(30)
+              .get()
+          );
           companyPromises.push(
             db.collection('companies')
               .where('customerPhone', '>=', prefix)
               .where('customerPhone', '<=', prefix + '\uf8ff')
+              .limit(30)
+              .get()
+          );
+          companyPromises.push(
+            db.collection('companies')
+              .where('accountsPhone', '>=', prefix)
+              .where('accountsPhone', '<=', prefix + '\uf8ff')
               .limit(30)
               .get()
           );
@@ -594,6 +590,58 @@ export async function GET(req: NextRequest) {
               .limit(30)
               .get()
           );
+        }
+
+        // Also query searchKeywords with normalized domestic/international digit variants
+        if (isPhoneLikeQuery) {
+          const normPhone = normalizeAustralianPhone(q);
+          const phoneKeywordCandidates = Array.from(new Set([
+            digitsOnly,
+            normPhone,
+            ...(normPhone.startsWith('0') && normPhone.length === 10
+              ? [`61${normPhone.substring(1)}`, normPhone.substring(1)]
+              : []),
+            ...phoneVariations.map(v => v.replace(/\D/g, '')).filter(d => d.length >= 3),
+          ])).filter(Boolean).slice(0, 10);
+
+          if (phoneKeywordCandidates.length > 0) {
+            leadPromises.push(
+              db.collection('leads')
+                .where('searchKeywords', 'array-contains-any', phoneKeywordCandidates)
+                .limit(30)
+                .get()
+            );
+            companyPromises.push(
+              db.collection('companies')
+                .where('searchKeywords', 'array-contains-any', phoneKeywordCandidates)
+                .limit(30)
+                .get()
+            );
+          }
+
+          // For full-length phone queries, also resolve via findAllLeadsByPhoneNumberServer
+          // (covers leads, companies, contacts, cs_requests, cancellations, onboarding_requests)
+          if (digitsOnly.length >= 6) {
+            const phoneMatchesPromise = findAllLeadsByPhoneNumberServer(q).catch(() => []);
+            leadPromises.push(
+              phoneMatchesPromise.then(async (matches) => {
+                const leadMatches = matches.filter(m => m.type === 'leads').slice(0, 20);
+                const docs = await Promise.all(
+                  leadMatches.map(m => db.collection('leads').doc(m.id).get().catch(() => null))
+                );
+                return { docs: docs.filter((d): d is FirebaseFirestore.DocumentSnapshot => Boolean(d && d.exists)) };
+              })
+            );
+            companyPromises.push(
+              phoneMatchesPromise.then(async (matches) => {
+                const companyMatches = matches.filter(m => m.type === 'companies').slice(0, 20);
+                const docs = await Promise.all(
+                  companyMatches.map(m => db.collection('companies').doc(m.id).get().catch(() => null))
+                );
+                return { docs: docs.filter((d): d is FirebaseFirestore.DocumentSnapshot => Boolean(d && d.exists)) };
+              })
+            );
+          }
         }
       }
     }
@@ -840,6 +888,7 @@ export async function GET(req: NextRequest) {
       matchedInvoice?: string;
       matchedInvoiceId?: string;
       matchedContactEmail?: string;
+      matchedContactPhone?: string;
     }[] = [];
     const matchedInvoicesRaw = new Map<
       string,
@@ -863,11 +912,17 @@ export async function GET(req: NextRequest) {
             const type = parentRef.path.startsWith('leads') ? 'lead' : 'company';
             const key = `${type}-${parentRef.id}`;
             if (!rawMatchedDocs.has(key)) {
-              parentFetchItems.push({ ref: parentRef, type, matchedContactEmail: cData.email });
+              parentFetchItems.push({
+                ref: parentRef,
+                type,
+                matchedContactEmail: cData.email,
+                matchedContactPhone: cData.phone,
+              });
             } else {
               const existing = rawMatchedDocs.get(key);
-              if (existing && existing.data && cData.email) {
-                existing.data._matchedContactEmail = cData.email;
+              if (existing && existing.data) {
+                if (cData.email) existing.data._matchedContactEmail = cData.email;
+                if (cData.phone) existing.data._matchedContactPhone = cData.phone;
               }
             }
           }
@@ -1142,6 +1197,9 @@ export async function GET(req: NextRequest) {
           if (item.matchedContactEmail) {
             data._matchedContactEmail = item.matchedContactEmail;
           }
+          if (item.matchedContactPhone) {
+            data._matchedContactPhone = item.matchedContactPhone;
+          }
           rawMatchedDocs.set(`${item.type}-${snap.id}`, { type: item.type, id: snap.id, data });
         }
       });
@@ -1210,8 +1268,19 @@ export async function GET(req: NextRequest) {
       const prospectPlusIdStr = (data.prospectPlusId || data.prospectplusId || data.prospect_plus_id || '').toLowerCase();
       const entityIdStr = (data.entityId || data.customerEntityId || '').toLowerCase();
       const emailFieldStr = (data.customerServiceEmail || data.email || '').toLowerCase();
-      const phoneFieldStr = (data.customerPhone || data.phone || '').toString();
-      const phoneDigits = phoneFieldStr.replace(/\D/g, '');
+      const phoneFieldStr = (data.customerPhone || data.phone || data.accountsPhone || '').toString();
+      const docPhones: string[] = [
+        data.customerPhone,
+        data.phone,
+        data.accountsPhone,
+        data._matchedContactPhone,
+      ].filter(Boolean).map(p => String(p).trim());
+      if (Array.isArray(data.contacts)) {
+        data.contacts.forEach((c: any) => {
+          if (c && c.phone) docPhones.push(String(c.phone).trim());
+        });
+      }
+      const phoneDigits = docPhones.map(p => p.replace(/\D/g, '')).filter(Boolean).join(' ');
 
       const matchedInvoiceStr = (data._matchedInvoiceNumber || '').toLowerCase();
       const lastInvoiceNumberStr = (data.lastInvoiceNumber || '').toLowerCase();
@@ -1237,7 +1306,7 @@ export async function GET(req: NextRequest) {
         ? `${resolvedAddr.address1} ${resolvedAddr.street} ${resolvedAddr.city} ${resolvedAddr.state} ${resolvedAddr.zip}`.toLowerCase()
         : '';
 
-      const fullCombinedStr = `${companyNameStr} ${altNamesStr} ${prospectPlusIdStr} ${entityIdStr} ${emailFieldStr} ${docEmails.join(' ')} ${addressStr} ${phoneFieldStr} ${phoneDigits} ${matchedInvoiceStr} ${lastInvoiceNumberStr}`.toLowerCase();
+      const fullCombinedStr = `${companyNameStr} ${altNamesStr} ${prospectPlusIdStr} ${entityIdStr} ${emailFieldStr} ${docEmails.join(' ')} ${addressStr} ${docPhones.join(' ')} ${phoneDigits} ${matchedInvoiceStr} ${lastInvoiceNumberStr}`.toLowerCase();
       const companyNameNormalized = normalizeForSearchMatch(companyNameStr);
       const addressNormalized = normalizeForSearchMatch(addressStr);
       const fullCombinedNormalized = normalizeForSearchMatch(fullCombinedStr);
@@ -1294,18 +1363,17 @@ export async function GET(req: NextRequest) {
         if (!matches) continue;
       } else if (type === 'phone') {
         if (digitsOnly.length >= 3) {
-          const matchesPhone = phoneVariations.some(v => {
-            const vDigits = v.replace(/\D/g, '');
-            return phoneDigits.includes(vDigits) || vDigits.includes(phoneDigits);
-          });
+          const matchesPhone = docPhones.some(p => matchesPhoneSearch(p, q));
           if (!matchesPhone) continue;
         } else {
-          const matches = queryWords.every(w => phoneFieldStr.includes(w));
+          const matches = queryWords.every(w => docPhones.some(p => p.toLowerCase().includes(w)) || phoneFieldStr.toLowerCase().includes(w));
           if (!matches) continue;
         }
       } else {
-        // 'all' type: every significant query word must appear somewhere in the combined document text
-        const matches = checkWords.every(w => {
+        // 'all' type: match normalized phone numbers directly when query is phone-like,
+        // or require every significant query word to appear somewhere in the combined document text
+        const matchesPhone = isPhoneLikeQuery && docPhones.some(p => matchesPhoneSearch(p, q));
+        const matches = matchesPhone || checkWords.every(w => {
           const cleanW = w.replace(/^inv/i, '');
           return (
             fullCombinedStr.includes(w) ||
