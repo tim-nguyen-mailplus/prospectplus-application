@@ -18,6 +18,7 @@ export interface BillCreditImportGroup {
   cleanInvoiceId: string;
   linkedCreditMemoInternalId: string;
   linkedCreditMemoNumber: string;
+  linkedFranchiseeInternalId?: string;
   amountExGst: number;
   gstAmount: number;
   amountIncGst: number;
@@ -40,6 +41,7 @@ export type BillCreditStandardField =
   | 'invoiceDocumentNumber'
   | 'linkedCreditMemoInternalId'
   | 'linkedCreditMemoNumber'
+  | 'linkedFranchiseeInternalId'
   | 'memo'
   | 'amount'
   | 'taxItem'
@@ -58,6 +60,7 @@ export const STANDARD_BILL_CREDIT_FIELDS: Array<{
   { key: 'invoiceDocumentNumber', label: 'Invoice Document ID' },
   { key: 'linkedCreditMemoInternalId', label: 'Credit Memo Internal ID' },
   { key: 'linkedCreditMemoNumber', label: 'Credit Memo Document ID' },
+  { key: 'linkedFranchiseeInternalId', label: 'Linked Franchisee Internal ID' },
   { key: 'memo', label: 'Memo', required: true },
   { key: 'amount', label: 'Amount', required: true },
   { key: 'taxItem', label: 'Tax Item' },
@@ -132,6 +135,7 @@ export function autoDetectBillCreditColumnMappings(
     invoiceDocumentNumber: '',
     linkedCreditMemoInternalId: '',
     linkedCreditMemoNumber: '',
+    linkedFranchiseeInternalId: '',
     memo: '',
     amount: '',
     taxItem: '',
@@ -169,6 +173,12 @@ export function autoDetectBillCreditColumnMappings(
     'creditmemonumber',
     'cmnumber',
   ]);
+  mapping.linkedFranchiseeInternalId = findExact([
+    'linkedfranchiseeinternalid',
+    'franchiseeinternalid',
+    'linkedfranchiseeid',
+    'franchiseeid',
+  ]);
   mapping.memo = findExact(['memo', 'description', 'linedescription']);
   mapping.amount = findExact(['amount', 'amountnet', 'linetotal']);
   mapping.taxItem = findExact(['taxitem', 'taxcode', 'tax']);
@@ -205,6 +215,7 @@ export function normalizeAndGroupBillCreditRows(
     cleanInvoiceId: string;
     linkedCreditMemoInternalId: string;
     linkedCreditMemoNumber: string;
+    linkedFranchiseeInternalId: string;
     serviceRows: Array<{
       rawMemo: string;
       parsed: ParsedBillCreditMemo;
@@ -233,6 +244,7 @@ export function normalizeAndGroupBillCreditRows(
     const cleanInvoiceId = cleanInvoiceDocNumber(invoiceDocumentNumber);
     const linkedCreditMemoInternalId = getVal('linkedCreditMemoInternalId');
     const linkedCreditMemoNumber = getVal('linkedCreditMemoNumber');
+    const linkedFranchiseeInternalId = getVal('linkedFranchiseeInternalId');
     const rawMemo = getVal('memo');
     const amountMag = round2(Math.abs(parseCurrencyValue(getVal('amount'))));
     const taxItem = getVal('taxItem') || 'GST';
@@ -273,6 +285,7 @@ export function normalizeAndGroupBillCreditRows(
         cleanInvoiceId,
         linkedCreditMemoInternalId,
         linkedCreditMemoNumber,
+        linkedFranchiseeInternalId,
         serviceRows: [],
         taxRowsTotal: 0,
         hasExplicitTaxRow: false,
@@ -287,6 +300,9 @@ export function normalizeAndGroupBillCreditRows(
     }
     if (!group.linkedCreditMemoNumber && linkedCreditMemoNumber) {
       group.linkedCreditMemoNumber = linkedCreditMemoNumber;
+    }
+    if (!group.linkedFranchiseeInternalId && linkedFranchiseeInternalId) {
+      group.linkedFranchiseeInternalId = linkedFranchiseeInternalId;
     }
 
     group.sourceRowIndices.push(rowIndex);
@@ -356,6 +372,7 @@ export function normalizeAndGroupBillCreditRows(
       cleanInvoiceId: g.cleanInvoiceId,
       linkedCreditMemoInternalId: g.linkedCreditMemoInternalId,
       linkedCreditMemoNumber: g.linkedCreditMemoNumber,
+      linkedFranchiseeInternalId: g.linkedFranchiseeInternalId,
       amountExGst,
       gstAmount,
       amountIncGst,
@@ -377,6 +394,7 @@ export function generateSampleBillCreditCsv(): string {
     'Invoice Document ID',
     'Credit Memo Internal ID',
     'Credit Memo Document ID',
+    'Linked Franchisee Internal ID',
     'Memo',
     'Amount',
     'Tax Item',
@@ -391,6 +409,7 @@ export function generateSampleBillCreditCsv(): string {
       'INV1321256',
       '5348729',
       'CM20104',
+      '2086652',
       '-4 x Pick up and Delivery from PO @ $21.50',
       '-60.20',
       'GST',
@@ -404,6 +423,7 @@ export function generateSampleBillCreditCsv(): string {
       'INV1321256',
       '5348729',
       'CM20104',
+      '2086652',
       '-1 x Account Admin Fee @ $9.00',
       '-6.30',
       'GST',
@@ -417,6 +437,7 @@ export function generateSampleBillCreditCsv(): string {
       'INV1321256',
       '5348729',
       'CM20104',
+      '2086652',
       '-1 x Fuel Surcharge @ $13.77',
       '-9.64',
       'GST',
@@ -430,6 +451,7 @@ export function generateSampleBillCreditCsv(): string {
       'INV1321256',
       '5348729',
       'CM20104',
+      '2086652',
       'Tax',
       '-7.61',
       'GST',

@@ -71,6 +71,7 @@ export function BulkImportBillCredits() {
     invoiceDocumentNumber: '',
     linkedCreditMemoInternalId: '',
     linkedCreditMemoNumber: '',
+    linkedFranchiseeInternalId: '',
     memo: '',
     amount: '',
     taxItem: '',
@@ -468,6 +469,7 @@ export function BulkImportBillCredits() {
                     <TableHead>Date</TableHead>
                     <TableHead>Linked CM #</TableHead>
                     <TableHead>Invoice #</TableHead>
+                    <TableHead>Franchisee ID</TableHead>
                     <TableHead>Parsed Items</TableHead>
                     <TableHead className="text-right">Ex-GST</TableHead>
                     <TableHead className="text-right">GST (Tax)</TableHead>
@@ -483,6 +485,9 @@ export function BulkImportBillCredits() {
                         {g.linkedCreditMemoNumber || g.linkedCreditMemoInternalId || '—'}
                       </TableCell>
                       <TableCell className="font-mono text-xs">{g.invoiceDocumentNumber}</TableCell>
+                      <TableCell className="font-mono text-xs">
+                        {g.linkedFranchiseeInternalId || '—'}
+                      </TableCell>
                       <TableCell className="text-xs">
                         {g.lines.map((l) => `${l.quantity}× ${l.itemName}`).join(', ')}
                       </TableCell>
@@ -608,7 +613,14 @@ export function BulkImportBillCredits() {
                         {r.linkedCreditMemoNumber || '—'}
                       </TableCell>
                       <TableCell className="font-mono text-xs">{r.billId}</TableCell>
-                      <TableCell className="text-xs">{r.franchiseeName}</TableCell>
+                      <TableCell className="text-xs">
+                        <div>{r.franchiseeName}</div>
+                        {(r.linkedFranchiseeInternalId || r.franchiseeId) && (
+                          <div className="font-mono text-[11px] text-slate-500">
+                            ID: {r.linkedFranchiseeInternalId || r.franchiseeId}
+                          </div>
+                        )}
+                      </TableCell>
                       <TableCell className="text-right text-xs font-semibold text-amber-700">
                         -{fmtCurrency(r.amountIncGst)}
                       </TableCell>
@@ -641,6 +653,7 @@ export function BulkImportBillCredits() {
                     <TableHead>Invoice Internal ID</TableHead>
                     <TableHead>Invoice #</TableHead>
                     <TableHead>Linked CM #</TableHead>
+                    <TableHead>Franchisee ID</TableHead>
                     <TableHead className="text-right">Amount</TableHead>
                     <TableHead>Reason</TableHead>
                   </TableRow>
@@ -652,6 +665,9 @@ export function BulkImportBillCredits() {
                       <TableCell className="font-mono text-xs">{u.invoiceInternalId}</TableCell>
                       <TableCell className="font-mono text-xs">{u.invoiceDocumentNumber}</TableCell>
                       <TableCell className="font-mono text-xs">{u.linkedCreditMemoNumber}</TableCell>
+                      <TableCell className="font-mono text-xs">
+                        {u.linkedFranchiseeInternalId || '—'}
+                      </TableCell>
                       <TableCell className="text-right text-xs">{fmtCurrency(u.amountIncGst)}</TableCell>
                       <TableCell className="text-xs text-rose-600">{u.reason}</TableCell>
                     </TableRow>

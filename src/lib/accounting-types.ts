@@ -348,6 +348,7 @@ export interface CustomerCreditMemo {
   companyName: string;
   franchiseeId: string;
   franchiseeName: string;
+  linkedFranchiseeInternalId?: string;
   amountExGst: number;
   gstAmount: number;
   amountIncGst: number;
@@ -386,6 +387,7 @@ export interface FranchiseeBillCreditSummary {
   linkedCreditMemoInternalId?: string;
   linkedCreditMemoNumber?: string;
   linkedCreditMemoDocId?: string | null;
+  linkedFranchiseeInternalId?: string;
   memo?: string;
   amountExGst: number;
   gstAmount: number;
@@ -411,6 +413,7 @@ export interface FranchiseeBillCredit {
   linkedCreditMemoPath: string | null;
   franchiseeId: string;
   franchiseeName: string;
+  linkedFranchiseeInternalId?: string;
   amountExGst: number;
   gstAmount: number;
   amountIncGst: number;

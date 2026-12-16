@@ -32,6 +32,7 @@ const headers = [
   'Invoice Document ID',
   'Credit Memo Internal ID',
   'Credit Memo Document ID',
+  'Linked Franchisee Internal ID',
   'Memo',
   'Amount',
   'Tax Item',
@@ -42,6 +43,7 @@ assert.equal(mapping.billCreditInternalId, 'Bill Credit Internal ID');
 assert.equal(mapping.creditDate, 'Date');
 assert.equal(mapping.linkedCreditMemoInternalId, 'Credit Memo Internal ID');
 assert.equal(mapping.linkedCreditMemoNumber, 'Credit Memo Document ID');
+assert.equal(mapping.linkedFranchiseeInternalId, 'Linked Franchisee Internal ID');
 assert.equal(mapping.memo, 'Memo');
 
 const aliasMapping = autoDetectBillCreditColumnMappings(['Transaction Date', 'Memo']);
@@ -57,6 +59,7 @@ const sampleRows = [
     'Invoice Document ID': 'INV1321256',
     'Credit Memo Internal ID': '5348729',
     'Credit Memo Document ID': 'CM20104',
+    'Linked Franchisee Internal ID': '2086652',
     Memo: '-4 x Pick up and Delivery from PO @ $21.50',
     Amount: '-60.20',
     'Tax Item': 'GST',
@@ -109,6 +112,7 @@ assert.equal(bc.creditDate, '2026-11-15');
 assert.equal(bc.creditMonth, '2026-11');
 assert.equal(bc.linkedCreditMemoInternalId, '5348729');
 assert.equal(bc.linkedCreditMemoNumber, 'CM20104');
+assert.equal(bc.linkedFranchiseeInternalId, '2086652');
 assert.equal(bc.amountExGst, 76.14);
 assert.equal(bc.gstAmount, 7.61);
 assert.equal(bc.amountIncGst, 83.75);
@@ -118,6 +122,7 @@ assert.equal(bc.lines[0].effectiveCommissionPercent, 70);
 const csvText = generateSampleBillCreditCsv();
 assert.ok(csvText.includes('Date'));
 assert.ok(csvText.includes('CM20104'));
+assert.ok(csvText.includes('Linked Franchisee Internal ID'));
 assert.ok(csvText.includes('Pick up and Delivery from PO'));
 
 // Explicit $0.00 tax rows should not be reported as skipped and should suppress 10% fallback
