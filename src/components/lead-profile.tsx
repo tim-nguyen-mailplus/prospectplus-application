@@ -15632,6 +15632,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                         { label: 'Remaining Trials', placeholder: '{{Trials.Remaining}}' },
                         { label: 'Prospect ID', placeholder: '{{Prospect.ProspectPlusID}}' },
                         { label: 'AM Name', placeholder: '{{AccountManager.Name}}' },
+                        { label: 'AM Telcode Number', placeholder: '{{AccountManager.TelcodeNumber}}' },
                         { label: 'AM Mobile', placeholder: '{{AccountManager.Mobile}}' },
                         { label: 'AM Calendly', placeholder: '{{AccountManager.Calendly}}' },
                         { label: 'Logged-In User Name', placeholder: '{{CurrentUser.Name}}' },

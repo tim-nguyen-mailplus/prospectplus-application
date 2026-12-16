@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { VisualIframeEditor } from './ui/visual-iframe-editor';
-import { replaceTemplatePlaceholders, extractUserMobile, extractUserName, extractUserAircallNumber } from '@/lib/template-replacer';
+import { replaceTemplatePlaceholders, extractUserMobile, extractUserName, extractUserAircallNumber, extractUserTelcodeNumber } from '@/lib/template-replacer';
+import { getRepresentativePhoneNumber } from '@/lib/telephony';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
@@ -1538,7 +1539,19 @@ export function ServiceSelectionDialog({
       const amAssigned = (lead.accountManagerAssigned || '').toLowerCase().trim();
       return fullName === amAssigned || dispName === amAssigned || emailName === amAssigned || u.uid === lead.accountManagerAssigned || u.email?.toLowerCase().trim() === amAssigned;
     });
-    const amMobile = amUser?.mobileNumber || amUser?.mobile || amUser?.phoneNumber || amUser?.phone || amUser?.aircallPhoneNumber || (user as any)?.mobileNumber || (user as any)?.mobile || (user as any)?.phoneNumber || (user as any)?.phone || '';
+    const amMobile =
+      getRepresentativePhoneNumber(amUser, 'telcode') ||
+      amUser?.mobileNumber ||
+      amUser?.mobile ||
+      amUser?.phoneNumber ||
+      amUser?.phone ||
+      amUser?.aircallPhoneNumber ||
+      (user as any)?.mobileNumber ||
+      (user as any)?.mobile ||
+      (user as any)?.phoneNumber ||
+      (user as any)?.phone ||
+      '';
+    const amTelcodeNumber = extractUserTelcodeNumber(amUser || userProfile || user, 'telcode') || amMobile;
     const amCalendly = amUser?.calendly || (user as any)?.calendly || '';
 
     // Format Start Date
@@ -1563,11 +1576,13 @@ export function ServiceSelectionDialog({
       accountManager: {
         name: lead.accountManagerAssigned || salesRepName,
         mobile: amMobile,
+        telcodeNumber: amTelcodeNumber,
         calendly: amCalendly
       },
       currentUser: {
         name: extractUserName(userProfile || user),
-        aircallNumber: extractUserAircallNumber(userProfile)
+        aircallNumber: extractUserAircallNumber(userProfile, 'telcode'),
+        telcodeNumber: extractUserTelcodeNumber(userProfile || user, 'telcode')
       },
       fuelSurchargeRate: currentFuelSurchargeRate,
       salesRep: salesRepName,
@@ -3566,9 +3581,11 @@ export function ServiceSelectionDialog({
                           <DropdownMenuItem onClick={() => insertContent('{{SalesRep.Name}}')}>Sales Rep Name</DropdownMenuItem>
                           <DropdownMenuItem onClick={() => insertContent('{{Franchisee.Name}}')}>Franchisee Name</DropdownMenuItem>
                           <DropdownMenuItem onClick={() => insertContent('{{AccountManager.Name}}')}>AM Name</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => insertContent('{{AccountManager.TelcodeNumber}}')}>AM Telcode Number</DropdownMenuItem>
                           <DropdownMenuItem onClick={() => insertContent('{{AccountManager.Mobile}}')}>AM Mobile</DropdownMenuItem>
                           <DropdownMenuItem onClick={() => insertContent('{{AccountManager.Calendly}}')}>AM Calendly</DropdownMenuItem>
                           <DropdownMenuItem onClick={() => insertContent('{{CurrentUser.Name}}')}>Logged-In User Name</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => insertContent('{{CurrentUser.TelcodeNumber}}')}>Logged-In User Telcode Number</DropdownMenuItem>
                           <DropdownMenuItem onClick={() => insertContent('{{CurrentUser.AirCallNumber}}')}>Logged-In User AirCall Number</DropdownMenuItem>
                           <DropdownMenuItem onClick={() => insertContent('{{FuelSurcharge.Rate}}')}>Current Fuel Surcharge Rate</DropdownMenuItem>
                           <DropdownMenuItem onClick={() => insertContent('{{Lead.ContactBookingLink}}')}>Contact Booking Link</DropdownMenuItem>

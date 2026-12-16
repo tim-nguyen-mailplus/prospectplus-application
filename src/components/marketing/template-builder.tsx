@@ -1413,9 +1413,11 @@ export function TemplateBuilder() {
                   <DropdownMenuItem onClick={() => insertContent('{{Prospect.ProspectPlusID}}')}>+ Prospect+ ID</DropdownMenuItem>
                   <DropdownMenuItem onClick={() => insertContent('{{SalesRep.Name}}')}>+ Sales Rep Name</DropdownMenuItem>
                   <DropdownMenuItem onClick={() => insertContent('{{AccountManager.Name}}')}>+ AM Name</DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => insertContent('{{AccountManager.TelcodeNumber}}')}>+ AM Telcode Number</DropdownMenuItem>
                   <DropdownMenuItem onClick={() => insertContent('{{AccountManager.Mobile}}')}>+ AM Mobile</DropdownMenuItem>
                   <DropdownMenuItem onClick={() => insertContent('{{AccountManager.Calendly}}')}>+ AM Calendly</DropdownMenuItem>
                   <DropdownMenuItem onClick={() => insertContent('{{CurrentUser.Name}}')}>+ Logged-In User Name</DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => insertContent('{{CurrentUser.TelcodeNumber}}')}>+ Logged-In User Telcode Number</DropdownMenuItem>
                   <DropdownMenuItem onClick={() => insertContent('{{CurrentUser.TelephonyNumber}}')}>+ Logged-In User Telephony Number (Auto-switches)</DropdownMenuItem>
                   <DropdownMenuItem onClick={() => insertContent('{{CurrentUser.AirCallNumber}}')}>+ Logged-In User AirCall Number (Auto-switches)</DropdownMenuItem>
                   <DropdownMenuItem onClick={() => insertContent('{{FuelSurcharge.Rate}}')}>+ Current Fuel Surcharge Rate</DropdownMenuItem>

@@ -234,6 +234,7 @@ export async function POST(request: Request) {
 
     // Fetch AM details to resolve mobile & calendly
     let amMobile = '';
+    let amTelcodeNumber = '';
     let amCalendly = '';
     try {
       const usersSnap = await db.collection('users').get();
@@ -250,6 +251,7 @@ export async function POST(request: Request) {
         const d = matchedUser.data() || {};
         const activeProvider = (await getTelephonySettingsServer()).activeProvider;
         amMobile = formatMobileForDisplay(getRepresentativePhoneNumber(d, activeProvider) || d.mobileNumber || d.mobile || d.phoneNumber || d.phone || '');
+        amTelcodeNumber = formatMobileForDisplay(d.telcodePhoneNumber || d.telcodePhone || '') || amMobile;
         amCalendly = d.calendlyLink || d.calendly || '';
       }
     } catch (err) {
@@ -275,6 +277,8 @@ export async function POST(request: Request) {
     templateHtml = templateHtml.replace(/\{\{Schedule\.ServiceDate\}\}/gi, startDate);
     
     templateHtml = templateHtml.replace(/\{\{AccountManager\.Name\}\}/gi, salesRepName);
+    templateHtml = templateHtml.replace(/\{\{AccountManager\.TelcodeNumber\}\}/gi, amTelcodeNumber || amMobile);
+    templateHtml = templateHtml.replace(/\{\{AccountManager\.TelephonyNumber\}\}/gi, amTelcodeNumber || amMobile);
     templateHtml = templateHtml.replace(/\{\{AccountManager\.Mobile\}\}/gi, amMobile);
     templateHtml = templateHtml.replace(/\{\{AccountManager\.Calendly\}\}/gi, amCalendly);
     

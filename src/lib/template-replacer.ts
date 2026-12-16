@@ -4,6 +4,7 @@ import type { TelephonyProviderType } from '@/lib/types';
 export interface AccountManagerInfo {
   name?: string;
   mobile?: string;
+  telcodeNumber?: string;
   email?: string;
   calendly?: string;
 }
@@ -11,6 +12,7 @@ export interface AccountManagerInfo {
 export interface CurrentUserInfo {
   name?: string;
   aircallNumber?: string;
+  telcodeNumber?: string;
   email?: string;
 }
 
@@ -127,15 +129,31 @@ export function extractUserName(user: any): string {
  */
 export function extractUserAircallNumber(
   user: any,
-  globalDefault: TelephonyProviderType = 'aircall'
+  globalDefault: TelephonyProviderType = 'telcode'
 ): string {
   if (!user) return '';
   const resolved = getRepresentativePhoneNumber(user, globalDefault);
-  const raw = (resolved || user.aircallPhone || user.dialpadPhone || user.telcodePhone || '').trim();
+  const raw = (resolved || user.telcodePhone || user.dialpadPhone || user.aircallPhone || '').trim();
   return formatMobileForDisplay(raw);
 }
 
 export const extractUserTelephonyNumber = extractUserAircallNumber;
+
+/**
+ * Extracts the user's Telcode number (or falls back to their active telephony number
+ * if they don't use Telcode or have no Telcode number configured).
+ */
+export function extractUserTelcodeNumber(
+  user: any,
+  globalDefault: TelephonyProviderType = 'telcode'
+): string {
+  if (!user) return '';
+  const explicitTelcode = (user.telcodePhoneNumber || user.telcodePhone || '').trim();
+  if (explicitTelcode) {
+    return formatMobileForDisplay(explicitTelcode);
+  }
+  return extractUserAircallNumber(user, globalDefault);
+}
 
 /**
  * Replaces all placeholders in an email template or subject string.
@@ -181,6 +199,8 @@ export function replaceTemplatePlaceholders(
   const amName = am.name || lead.accountManagerAssigned || lead.salesRepAssigned || context.salesRep || 'MailPlus Team';
   const rawAmMobile = am.mobile || lead.accountManagerMobile || lead.accountManagerPhone || '';
   const amMobile = formatMobileForDisplay(rawAmMobile);
+  const rawAmTelcode = am.telcodeNumber || am.mobile || lead.accountManagerTelcodeNumber || lead.accountManagerMobile || lead.accountManagerPhone || '';
+  const amTelcode = formatMobileForDisplay(rawAmTelcode);
   const amEmail = am.email || lead.accountManagerEmail || '';
   const amCalendly = am.calendly || lead.accountManagerCalendly || lead.salesRepAssignedCalendlyLink || '';
 
@@ -191,6 +211,7 @@ export function replaceTemplatePlaceholders(
   const currentUser = context.currentUser || {};
   const currentUserName = (currentUser.name || context.salesRep || amName || '').trim();
   const currentUserAircall = formatMobileForDisplay(currentUser.aircallNumber || '');
+  const currentUserTelcode = formatMobileForDisplay(currentUser.telcodeNumber || currentUser.aircallNumber || '');
 
   // Current Fuel Surcharge Rate
   const rawFuelRate = context.fuelSurchargeRate;
@@ -379,6 +400,12 @@ export function replaceTemplatePlaceholders(
   // Replace Text Placeholders
   content = content
     // Account Manager
+    .replace(/\{\{\s*AccountManager\.TelcodeNumber\s*\}\}/gi, amTelcode)
+    .replace(/\{\{\s*AccountManager\.TelephonyNumber\s*\}\}/gi, amTelcode)
+    .replace(/\{\{\s*account_manager_telcode_number\s*\}\}/gi, amTelcode)
+    .replace(/\{\{\s*account_manager_telephony_number\s*\}\}/gi, amTelcode)
+    .replace(/\{\{\s*AM\.TelcodeNumber\s*\}\}/gi, amTelcode)
+    .replace(/\{\{\s*AMTelcodeNumber\s*\}\}/gi, amTelcode)
     .replace(/\{\{\s*AccountManager\.Mobile\s*\}\}/gi, amMobile)
     .replace(/\{\{\s*AccountManager\.Phone\s*\}\}/gi, amMobile)
     .replace(/\{\{\s*account_manager_mobile\s*\}\}/gi, amMobile)
@@ -406,6 +433,11 @@ export function replaceTemplatePlaceholders(
     .replace(/\{\{\s*User\.Name\s*\}\}/gi, currentUserName)
     .replace(/\{\{\s*current_user_name\s*\}\}/gi, currentUserName)
     .replace(/\{\{\s*logged_in_user_name\s*\}\}/gi, currentUserName)
+    .replace(/\{\{\s*CurrentUser\.TelcodeNumber\s*\}\}/gi, currentUserTelcode)
+    .replace(/\{\{\s*LoggedInUser\.TelcodeNumber\s*\}\}/gi, currentUserTelcode)
+    .replace(/\{\{\s*User\.TelcodeNumber\s*\}\}/gi, currentUserTelcode)
+    .replace(/\{\{\s*current_user_telcode_number\s*\}\}/gi, currentUserTelcode)
+    .replace(/\{\{\s*logged_in_user_telcode_number\s*\}\}/gi, currentUserTelcode)
     .replace(/\{\{\s*CurrentUser\.AirCallNumber\s*\}\}/gi, currentUserAircall)
     .replace(/\{\{\s*LoggedInUser\.AirCallNumber\s*\}\}/gi, currentUserAircall)
     .replace(/\{\{\s*User\.AirCallNumber\s*\}\}/gi, currentUserAircall)

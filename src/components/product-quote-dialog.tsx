@@ -28,6 +28,8 @@ import { isContactEmpty } from '@/lib/contact-utils';
 import { encryptLeadId } from '@/lib/localmile-security';
 import { OpenTrackingTips } from '@/components/ui/open-tracking-tips';
 import { authFetch } from '@/lib/auth-fetch';
+import { getRepresentativePhoneNumber } from '@/lib/telephony';
+import { extractUserName, extractUserTelcodeNumber, formatMobileForDisplay, replaceTemplatePlaceholders } from '@/lib/template-replacer';
 
 interface ProductQuoteDialogProps {
   isOpen: boolean;
@@ -360,7 +362,8 @@ export function ProductQuoteDialog({
       const currentSenderEmail = defaultSender || senderEmail;
       const senderUser = usersList.find(u => u.email?.toLowerCase().trim() === currentSenderEmail?.toLowerCase().trim());
       const senderNameVal = senderUser?.displayName || (currentSenderEmail ? currentSenderEmail.split('@')[0] : 'Account Manager');
-      const senderPhoneVal = senderUser?.phoneNumber || senderUser?.mobile || '';
+      const senderPhoneVal = formatMobileForDisplay(getRepresentativePhoneNumber(senderUser, 'telcode') || senderUser?.phoneNumber || senderUser?.mobile || '');
+      const senderTelcodeVal = extractUserTelcodeNumber(senderUser || userProfile, 'telcode') || senderPhoneVal;
       const senderSignatureVal = `
         <p style="margin-top: 20px;">Kind regards,<br/>
         <strong>${senderNameVal}</strong><br/>
@@ -403,6 +406,23 @@ export function ProductQuoteDialog({
         .replace(/\{\{fsc_20kg\}\}/gi, getProductValue('20kg', 'surcharge'))
         .replace(/\{\{ProductsTable\}\}/gi, productsTableHTML)
         .replace(/\{\{Products\}\}/gi, productsTableHTML);
+
+      finalBody = replaceTemplatePlaceholders(finalBody, {
+        lead,
+        accountManager: {
+          name: lead.accountManagerAssigned || senderNameVal,
+          mobile: senderPhoneVal,
+          telcodeNumber: senderTelcodeVal,
+          email: currentSenderEmail,
+        },
+        currentUser: {
+          name: extractUserName(userProfile) || senderNameVal,
+          aircallNumber: senderTelcodeVal,
+          telcodeNumber: senderTelcodeVal,
+          email: currentSenderEmail,
+        },
+        salesRep: lead.salesRepAssigned || senderNameVal,
+      });
 
       const hasCustomTable = /\{\{prm_1kg\}\}/i.test(rawBody) || /\{\{prm_3kg\}\}/i.test(rawBody);
 

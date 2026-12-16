@@ -4,7 +4,7 @@ import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { sendPhysicalEmail, wrapLinksWithTracking } from '@/lib/email-dispatcher';
 import { logEmailServer } from '@/services/firebase-server';
 import { encryptLeadId } from '@/lib/localmile-security';
-import { replaceTemplatePlaceholders, extractUserName, extractUserAircallNumber } from '@/lib/template-replacer';
+import { replaceTemplatePlaceholders, extractUserName, extractUserAircallNumber, extractUserTelcodeNumber } from '@/lib/template-replacer';
 import { getTelephonySettingsServer } from '@/services/telephony-server';
 import { getRepresentativePhoneNumber } from '@/lib/telephony';
 import { getCurrentFuelSurchargeRate } from '@/lib/fuel-surcharge-history-server';
@@ -479,11 +479,13 @@ export async function POST(request: Request) {
         accountManager: {
           name: amName,
           mobile: amMobile,
+          telcodeNumber: (amName && userMap.get(amName.trim().toLowerCase())?.telcodePhoneNumber) || amMobile,
           calendly: targetDocData.salesRepAssignedCalendlyLink || ''
         },
         currentUser: {
           name: extractUserName(currentUserProfile),
-          aircallNumber: extractUserAircallNumber(currentUserProfile, (await getTelephonySettingsServer()).activeProvider)
+          aircallNumber: extractUserAircallNumber(currentUserProfile, (await getTelephonySettingsServer()).activeProvider),
+          telcodeNumber: extractUserTelcodeNumber(currentUserProfile, (await getTelephonySettingsServer()).activeProvider)
         },
         fuelSurchargeRate: currentFuelSurchargeRate,
         salesRep: salesRepAssigned,

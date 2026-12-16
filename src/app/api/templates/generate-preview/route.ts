@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
-import { replaceTemplatePlaceholders, extractUserMobile, extractUserName, extractUserAircallNumber, formatMobileForDisplay } from '@/lib/template-replacer';
+import { replaceTemplatePlaceholders, extractUserMobile, extractUserName, extractUserAircallNumber, extractUserTelcodeNumber, formatMobileForDisplay } from '@/lib/template-replacer';
 import { getCurrentFuelSurchargeRate } from '@/lib/fuel-surcharge-history-server';
 import { getTelephonySettingsServer } from '@/services/telephony-server';
 import { getRepresentativePhoneNumber } from '@/lib/telephony';
@@ -185,11 +185,13 @@ export async function POST(request: Request) {
       accountManager: {
         name: accountManagerName,
         mobile: accountManagerMobile,
+        telcodeNumber: accountManagerMobile,
         calendly: accountManagerCalendly
       },
       currentUser: {
         name: extractUserName(currentUserProfile),
-        aircallNumber: extractUserAircallNumber(currentUserProfile, activeProvider)
+        aircallNumber: extractUserAircallNumber(currentUserProfile, activeProvider),
+        telcodeNumber: extractUserTelcodeNumber(currentUserProfile, activeProvider)
       },
       fuelSurchargeRate: currentFuelSurchargeRate,
       salesRep: salesRepName,
