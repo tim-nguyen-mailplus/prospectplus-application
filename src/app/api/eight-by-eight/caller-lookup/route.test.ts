@@ -93,4 +93,22 @@ describe('/api/eight-by-eight/caller-lookup', () => {
     expect(json.found).toBe(true);
     expect(lookupCallerByPhoneServer).toHaveBeenCalledWith('+61412345678');
   });
+
+  it('redirects to record on single match and to account-lookup on multi-match when redirect=1', async () => {
+    (mockState.lookupResult as any).matchCount = 1;
+    const singleReq = new NextRequest(
+      'http://localhost/api/eight-by-eight/caller-lookup?phone=0412345678&token=test-8x8-secret&redirect=1'
+    );
+    const singleRes = await GET(singleReq);
+    expect(singleRes.status).toBe(302);
+    expect(singleRes.headers.get('location')).toContain('/companies/comp-1');
+
+    (mockState.lookupResult as any).matchCount = 3;
+    const multiReq = new NextRequest(
+      'http://localhost/api/eight-by-eight/caller-lookup?phone=0402712233&token=test-8x8-secret&redirect=1'
+    );
+    const multiRes = await GET(multiReq);
+    expect(multiRes.status).toBe(302);
+    expect(multiRes.headers.get('location')).toContain('/account-lookup?search=0402712233');
+  });
 });

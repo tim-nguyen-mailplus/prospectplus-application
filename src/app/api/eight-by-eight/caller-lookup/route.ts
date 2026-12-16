@@ -141,15 +141,22 @@ async function handleLookup(req: NextRequest, phone: string, requestBody: unknow
       outcome,
     });
 
+    const matchCount = result.matchCount ?? (result.found ? 1 : 0);
+
     if (wantRedirect) {
       const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || 'https://prospectplus.com.au').replace(/\/$/, '');
-      const targetUrl = crmUrl || `${baseUrl}/account-lookup?search=${encodeURIComponent(phone)}`;
+      const targetUrl =
+        result.found && matchCount === 1 && crmUrl
+          ? crmUrl
+          : `${baseUrl}/account-lookup?search=${encodeURIComponent(phone)}`;
       return NextResponse.redirect(targetUrl, 302);
     }
 
     return NextResponse.json({
       success: true,
       found: result.found,
+      matchCount,
+      matches: result.matches ?? [],
       contactName: result.contactName,
       businessName: result.businessName,
       customerName: result.customerName,

@@ -16,6 +16,14 @@ export type CallerMatchSource =
   | 'franchisee'
   | 'operator';
 
+export interface CallerMatchSummary {
+  recordType: 'company' | 'lead' | 'cs_request' | 'franchisee' | 'operator';
+  recordId: string;
+  businessName: string | null;
+  contactName: string | null;
+  matchSource: CallerMatchSource;
+}
+
 export interface CallerLookupResult {
   found: boolean;
   contactName: string | null;
@@ -26,6 +34,8 @@ export interface CallerLookupResult {
   prospectPlusId: string | null;
   contactTitle: string | null;
   matchSource: CallerMatchSource | null;
+  matchCount?: number;
+  matches?: CallerMatchSummary[];
   latencyMs: number;
   timedOut?: boolean;
 }
@@ -189,6 +199,103 @@ async function executeCallerLookup(
     (d) => d.ref.parent.parent?.parent?.id === 'leads'
   );
 
+  // Collect deduplicated match summaries across all collections for multi-match disambiguation
+  const seenMatchKeys = new Set<string>();
+  const allMatches: CallerMatchSummary[] = [];
+  const addMatch = (m: CallerMatchSummary) => {
+    const key = `${m.recordType}:${m.recordId}`;
+    if (!seenMatchKeys.has(key)) {
+      seenMatchKeys.add(key);
+      allMatches.push(m);
+    }
+  };
+
+  for (const d of contactDocs) {
+    const parentCol = d.ref.parent.parent?.parent?.id;
+    const parentId = d.ref.parent.parent?.id;
+    if ((parentCol === 'companies' || parentCol === 'leads') && parentId) {
+      addMatch({
+        recordType: parentCol === 'companies' ? 'company' : 'lead',
+        recordId: parentId,
+        businessName: null,
+        contactName: extractContactName(d.data() || {}),
+        matchSource: 'contacts_subcollection',
+      });
+    }
+  }
+  for (const d of companyCustomerDocs) {
+    const data = d.data() || {};
+    addMatch({
+      recordType: 'company',
+      recordId: d.id,
+      businessName: cleanString(data.companyName),
+      contactName: null,
+      matchSource: 'company_customer_phone',
+    });
+  }
+  for (const d of companyAccountsDocs) {
+    const data = d.data() || {};
+    addMatch({
+      recordType: 'company',
+      recordId: d.id,
+      businessName: cleanString(data.companyName),
+      contactName: null,
+      matchSource: 'company_accounts_phone',
+    });
+  }
+  for (const d of leadCustomerDocs) {
+    const data = d.data() || {};
+    addMatch({
+      recordType: 'lead',
+      recordId: d.id,
+      businessName: cleanString(data.companyName),
+      contactName: null,
+      matchSource: 'lead_customer_phone',
+    });
+  }
+  for (const d of csRequestDocs) {
+    const data = d.data() || {};
+    addMatch({
+      recordType: data.leadId ? 'company' : 'cs_request',
+      recordId: cleanString(data.leadId) || d.id,
+      businessName: cleanString(data.companyName),
+      contactName: cleanString(data.contactName),
+      matchSource: 'cs_request',
+    });
+  }
+  for (const d of franchiseeDocs) {
+    const data = d.data() || {};
+    const franName = cleanString(data.name) || cleanString(data.territoryName);
+    addMatch({
+      recordType: 'franchisee',
+      recordId: d.id,
+      businessName: franName,
+      contactName: cleanString(data.mainContact) || franName,
+      matchSource: 'franchisee',
+    });
+  }
+  for (const d of operatorDocs) {
+    const data = d.data() || {};
+    const opName =
+      cleanString(data.operatorName) ||
+      [cleanString(data.givenNames), cleanString(data.surname)].filter(Boolean).join(' ').trim() ||
+      [cleanString(data.firstName), cleanString(data.lastName)].filter(Boolean).join(' ').trim() ||
+      'Operator';
+    addMatch({
+      recordType: 'operator',
+      recordId: d.id,
+      businessName: cleanString(data.franchiseeName) || opName,
+      contactName: opName,
+      matchSource: 'operator',
+    });
+  }
+
+  const withMatches = (res: CallerLookupResult): CallerLookupResult => ({
+    ...res,
+    matchCount: allMatches.length || (res.found ? 1 : 0),
+    matches: allMatches,
+  });
+
   // Priority 1: Contact subcollection under an active company
   if (companyContactMatch) {
     const parentRef = companyContactMatch.ref.parent.parent!;
@@ -197,7 +304,7 @@ async function executeCallerLookup(
       const parentData = parentSnap.data() || {};
       const contactData = companyContactMatch.data() || {};
       const businessName = cleanString(parentData.companyName);
-      return {
+      return withMatches({
         found: true,
         contactName: extractContactName(contactData),
         businessName,
@@ -208,7 +315,7 @@ async function executeCallerLookup(
         contactTitle: cleanString(contactData.title),
         matchSource: 'contacts_subcollection',
         latencyMs: Date.now() - startedAt,
-      };
+      });
     }
   }
 
@@ -224,7 +331,7 @@ async function executeCallerLookup(
       phoneNumber,
       false
     );
-    return {
+    return withMatches({
       found: true,
       contactName: contact.contactName,
       businessName,
@@ -235,7 +342,7 @@ async function executeCallerLookup(
       contactTitle: contact.contactTitle,
       matchSource: 'company_customer_phone',
       latencyMs: Date.now() - startedAt,
-    };
+    });
   }
 
   // Priority 3: Company matched by accountsPhone
@@ -250,7 +357,7 @@ async function executeCallerLookup(
       phoneNumber,
       true
     );
-    return {
+    return withMatches({
       found: true,
       contactName: contact.contactName,
       businessName,
@@ -261,7 +368,7 @@ async function executeCallerLookup(
       contactTitle: contact.contactTitle,
       matchSource: 'company_accounts_phone',
       latencyMs: Date.now() - startedAt,
-    };
+    });
   }
 
   // Priority 4: Contact subcollection under a lead
@@ -272,7 +379,7 @@ async function executeCallerLookup(
       const parentData = parentSnap.data() || {};
       const contactData = leadContactMatch.data() || {};
       const businessName = cleanString(parentData.companyName);
-      return {
+      return withMatches({
         found: true,
         contactName: extractContactName(contactData),
         businessName,
@@ -283,7 +390,7 @@ async function executeCallerLookup(
         contactTitle: cleanString(contactData.title),
         matchSource: 'contacts_subcollection',
         latencyMs: Date.now() - startedAt,
-      };
+      });
     }
   }
 
@@ -299,7 +406,7 @@ async function executeCallerLookup(
       phoneNumber,
       false
     );
-    return {
+    return withMatches({
       found: true,
       contactName: contact.contactName,
       businessName,
@@ -310,7 +417,7 @@ async function executeCallerLookup(
       contactTitle: contact.contactTitle,
       matchSource: 'lead_customer_phone',
       latencyMs: Date.now() - startedAt,
-    };
+    });
   }
 
   // Priority 6: Customer service request fallback
@@ -320,7 +427,7 @@ async function executeCallerLookup(
     const businessName = cleanString(reqData.companyName);
     const contactName = cleanString(reqData.contactName);
     if (businessName || contactName) {
-      return {
+      return withMatches({
         found: true,
         contactName,
         businessName,
@@ -331,7 +438,7 @@ async function executeCallerLookup(
         contactTitle: null,
         matchSource: 'cs_request',
         latencyMs: Date.now() - startedAt,
-      };
+      });
     }
   }
 
@@ -341,7 +448,7 @@ async function executeCallerLookup(
     const franData = franDoc.data() || {};
     const franchiseeName = cleanString(franData.name) || cleanString(franData.territoryName);
     const contactName = cleanString(franData.mainContact) || franchiseeName;
-    return {
+    return withMatches({
       found: true,
       contactName,
       businessName: franchiseeName,
@@ -352,7 +459,7 @@ async function executeCallerLookup(
       contactTitle: 'Franchisee',
       matchSource: 'franchisee',
       latencyMs: Date.now() - startedAt,
-    };
+    });
   }
 
   // Priority 8: Operator matched by contactPhone or mobile
@@ -365,7 +472,7 @@ async function executeCallerLookup(
       [cleanString(opData.firstName), cleanString(opData.lastName)].filter(Boolean).join(' ').trim() ||
       'Operator';
     const franchiseeName = cleanString(opData.franchiseeName);
-    return {
+    return withMatches({
       found: true,
       contactName: opName,
       businessName: franchiseeName || opName,
@@ -376,7 +483,7 @@ async function executeCallerLookup(
       contactTitle: 'Operator',
       matchSource: 'operator',
       latencyMs: Date.now() - startedAt,
-    };
+    });
   }
 
   return {

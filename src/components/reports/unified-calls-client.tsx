@@ -139,7 +139,8 @@ const DIRECTION_OPTIONS = [
 ];
 
 const PROVIDER_OPTIONS = [
-  { value: 'all', label: 'All Providers (Telcode & DialPad)' },
+  { value: 'all', label: 'All Providers (8x8, Telcode & DialPad)' },
+  { value: '8x8', label: '8x8 Work Only' },
   { value: 'telcode', label: 'Telcode Only' },
   // { value: 'aircall', label: 'AirCall Only' }, // AirCall suspended
   { value: 'dialpad', label: 'DialPad Only' },
@@ -197,7 +198,7 @@ function formatDuration(sec: number): string {
 export interface UnifiedCallsFilterState {
   datePreset: string;
   dateRange: DateRange;
-  provider: 'all' | 'aircall' | 'dialpad' | 'telcode';
+  provider: 'all' | 'aircall' | 'dialpad' | 'telcode' | '8x8';
   direction: 'all' | 'inbound' | 'outbound';
   lineKeys: string[];
   userIds: string[];
@@ -362,7 +363,7 @@ export default function UnifiedCallsClient({
     const lines = reportData?.linesBreakdown || [];
     return lines.map((line) => ({
       value: line.lineKey,
-      label: `${line.name} (${line.provider === 'telcode' ? 'Telcode' : line.provider === 'aircall' ? 'AirCall' : 'DialPad'})`,
+      label: `${line.name} (${line.provider === '8x8' ? '8x8 Work' : line.provider === 'telcode' ? 'Telcode' : line.provider === 'aircall' ? 'AirCall' : 'DialPad'})`,
       sublabel: [line.digits, line.assignedUserName].filter(Boolean).join(' • '),
     }));
   }, [reportData?.linesBreakdown]);
@@ -374,7 +375,7 @@ export default function UnifiedCallsClient({
       value: u.uid,
       label: u.displayName,
       sublabel: [
-        u.providers.map((p) => (p === 'telcode' ? 'Telcode' : p === 'aircall' ? 'AirCall' : 'DialPad')).join(' + '),
+        u.providers.map((p) => (p === '8x8' ? '8x8 Work' : p === 'telcode' ? 'Telcode' : p === 'aircall' ? 'AirCall' : 'DialPad')).join(' + '),
         u.telcodePhoneNumber || u.aircallPhoneNumber || u.dialpadPhoneNumber || u.email,
       ]
         .filter(Boolean)
@@ -899,6 +900,31 @@ export default function UnifiedCallsClient({
               </Button>
               {reportData && (
                 <div className="flex items-center gap-1.5 mr-1">
+                  {reportData.providerStatus.eightByEight && (
+                    <Badge
+                      variant="outline"
+                      className={cn(
+                        'bg-white/90 text-xs font-medium',
+                        reportData.providerStatus.eightByEight.ok
+                          ? 'border-emerald-300 text-emerald-800'
+                          : reportData.providerStatus.eightByEight.configured
+                          ? 'border-rose-300 text-rose-700'
+                          : 'border-slate-300 text-slate-600'
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'w-1.5 h-1.5 rounded-full mr-1.5',
+                          reportData.providerStatus.eightByEight.ok
+                            ? 'bg-emerald-500'
+                            : reportData.providerStatus.eightByEight.configured
+                            ? 'bg-rose-500'
+                            : 'bg-slate-400'
+                        )}
+                      />
+                      8x8 {reportData.providerStatus.eightByEight.ok ? `(${reportData.providerStatus.eightByEight.callCount})` : reportData.providerStatus.eightByEight.configured ? 'Error' : 'Off'}
+                    </Badge>
+                  )}
                   {reportData.providerStatus.telcode && (
                     <Badge
                       variant="outline"
@@ -1099,7 +1125,7 @@ export default function UnifiedCallsClient({
               </label>
               <SearchableSelect
                 value={draftFilters.provider}
-                onValueChange={(val) => updateDraftFilter('provider', val as 'all' | 'aircall' | 'dialpad' | 'telcode')}
+                onValueChange={(val) => updateDraftFilter('provider', val as 'all' | 'aircall' | 'dialpad' | 'telcode' | '8x8')}
                 options={PROVIDER_OPTIONS}
                 sortAlphabetically={false}
                 placeholder="All Providers"
@@ -1465,6 +1491,11 @@ export default function UnifiedCallsClient({
                           </TableCell>
                           <TableCell>
                             <div className="flex flex-wrap items-center gap-1.5">
+                              {u.providers.includes('8x8') && (
+                                <Badge variant="outline" className="bg-emerald-50 text-emerald-800 border-emerald-200 text-[11px]">
+                                  8x8 Work {u.eightByEightPhoneNumber ? `· ${u.eightByEightPhoneNumber}` : ''}
+                                </Badge>
+                              )}
                               {u.providers.includes('telcode') && (
                                 <Badge variant="outline" className="bg-violet-50 text-violet-800 border-violet-200 text-[11px]">
                                   Telcode {u.telcodePhoneNumber ? `· ${u.telcodePhoneNumber}` : ''}
@@ -1771,14 +1802,16 @@ export default function UnifiedCallsClient({
                                   variant="outline"
                                   className={cn(
                                     'w-fit text-[10px] px-1.5 py-0',
-                                    call.provider === 'telcode'
+                                    call.provider === '8x8'
+                                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                      : call.provider === 'telcode'
                                       ? 'bg-blue-50 text-blue-800 border-blue-200'
                                       : call.provider === 'aircall'
                                       ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                                       : 'bg-sky-50 text-sky-800 border-sky-200'
                                   )}
                                 >
-                                  {call.provider === 'telcode' ? 'Telcode' : call.provider === 'aircall' ? 'AirCall' : 'DialPad'}
+                                  {call.provider === '8x8' ? '8x8 Work' : call.provider === 'telcode' ? 'Telcode' : call.provider === 'aircall' ? 'AirCall' : 'DialPad'}
                                 </Badge>
                               </div>
                             </TableCell>

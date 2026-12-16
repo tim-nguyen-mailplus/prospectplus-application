@@ -27,8 +27,11 @@ export async function GET(req: NextRequest) {
       toSeconds = tmp;
     }
 
-    const provider: 'all' | 'aircall' | 'dialpad' | 'telcode' =
-      providerParam === 'aircall' || providerParam === 'dialpad' || providerParam === 'telcode'
+    const provider: 'all' | 'aircall' | 'dialpad' | 'telcode' | '8x8' =
+      providerParam === 'aircall' ||
+      providerParam === 'dialpad' ||
+      providerParam === 'telcode' ||
+      providerParam === '8x8'
         ? providerParam
         : 'all';
 

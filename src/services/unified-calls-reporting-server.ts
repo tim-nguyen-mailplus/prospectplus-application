@@ -30,9 +30,14 @@ import {
   type TelcodeUser,
 } from './telephony/telcode-provider';
 
+import {
+  fetch8x8CdrsInRange,
+  type EightByEightCdrRecord,
+} from './telephony/eight-by-eight-provider';
+
 const db = getFirestore(adminApp);
 
-export type CallProvider = 'aircall' | 'dialpad' | 'telcode';
+export type CallProvider = 'aircall' | 'dialpad' | 'telcode' | '8x8';
 export type CallDirection = 'inbound' | 'outbound';
 
 export interface TelephonyUserOption {
@@ -47,6 +52,8 @@ export interface TelephonyUserOption {
   dialpadPhoneNumber?: string;
   telcodeUserId?: string;
   telcodePhoneNumber?: string;
+  eightByEightExtension?: string;
+  eightByEightPhoneNumber?: string;
 }
 
 export interface UnifiedPhoneLine {
@@ -78,6 +85,7 @@ export interface UserCallMetric {
   aircallPhoneNumber?: string;
   dialpadPhoneNumber?: string;
   telcodePhoneNumber?: string;
+  eightByEightPhoneNumber?: string;
   totalCalls: number;
   inboundTotal: number;
   inboundAnswered: number;
@@ -170,6 +178,7 @@ export interface UnifiedCallsReportResponse {
     aircall: ProviderHealthStatus;
     dialpad: ProviderHealthStatus;
     telcode?: ProviderHealthStatus;
+    eightByEight?: ProviderHealthStatus;
   };
   telephonyUsers: TelephonyUserOption[];
   userBreakdown: UserCallMetric[];
@@ -234,10 +243,15 @@ async function fetchTelephonyUsersFromFirestore(): Promise<TelephonyUserOption[]
         (d.telcodeUserId && String(d.telcodeUserId).trim()) ||
           (d.telcodePhoneNumber && String(d.telcodePhoneNumber).trim())
       );
+      const hasEightByEight = Boolean(
+        (d.eightByEightExtension && String(d.eightByEightExtension).trim()) ||
+          (d.eightByEightPhoneNumber && String(d.eightByEightPhoneNumber).trim())
+      );
 
-      if (!hasAircall && !hasDialpad && !hasTelcode) return;
+      if (!hasAircall && !hasDialpad && !hasTelcode && !hasEightByEight) return;
 
       const providers: CallProvider[] = [];
+      if (hasEightByEight) providers.push('8x8');
       if (hasTelcode) providers.push('telcode');
       if (hasAircall) providers.push('aircall');
       if (hasDialpad) providers.push('dialpad');
@@ -257,6 +271,8 @@ async function fetchTelephonyUsersFromFirestore(): Promise<TelephonyUserOption[]
         dialpadPhoneNumber: d.dialpadPhoneNumber ? String(d.dialpadPhoneNumber).trim() : undefined,
         telcodeUserId: d.telcodeUserId ? String(d.telcodeUserId).trim() : undefined,
         telcodePhoneNumber: d.telcodePhoneNumber ? String(d.telcodePhoneNumber).trim() : undefined,
+        eightByEightExtension: d.eightByEightExtension ? String(d.eightByEightExtension).trim() : undefined,
+        eightByEightPhoneNumber: d.eightByEightPhoneNumber ? String(d.eightByEightPhoneNumber).trim() : undefined,
       });
     });
 
@@ -521,6 +537,7 @@ function buildUserMatcher(users: TelephonyUserOption[]) {
   const byAircallId = new Map<string, TelephonyUserOption>();
   const byDialpadId = new Map<string, TelephonyUserOption>();
   const byTelcodeId = new Map<string, TelephonyUserOption>();
+  const byEightByEightExt = new Map<string, TelephonyUserOption>();
   const byEmail = new Map<string, TelephonyUserOption>();
   const byPhone = new Map<string, TelephonyUserOption>();
   const byName = new Map<string, TelephonyUserOption>();
@@ -529,6 +546,7 @@ function buildUserMatcher(users: TelephonyUserOption[]) {
     if (u.aircallUserId) byAircallId.set(u.aircallUserId, u);
     if (u.dialpadUserId) byDialpadId.set(u.dialpadUserId, u);
     if (u.telcodeUserId) byTelcodeId.set(u.telcodeUserId, u);
+    if (u.eightByEightExtension) byEightByEightExt.set(u.eightByEightExtension.trim(), u);
     if (u.email) byEmail.set(u.email.toLowerCase(), u);
     if (u.aircallPhoneNumber) {
       const norm = normalizePhoneDigits(u.aircallPhoneNumber);
@@ -540,6 +558,10 @@ function buildUserMatcher(users: TelephonyUserOption[]) {
     }
     if (u.telcodePhoneNumber) {
       const norm = normalizePhoneDigits(u.telcodePhoneNumber);
+      if (norm) byPhone.set(norm, u);
+    }
+    if (u.eightByEightPhoneNumber) {
+      const norm = normalizePhoneDigits(u.eightByEightPhoneNumber);
       if (norm) byPhone.set(norm, u);
     }
     if (u.displayName) byName.set(u.displayName.toLowerCase(), u);
@@ -561,6 +583,9 @@ function buildUserMatcher(users: TelephonyUserOption[]) {
     if (opts.provider === 'telcode' && opts.providerUserId && byTelcodeId.has(opts.providerUserId)) {
       return byTelcodeId.get(opts.providerUserId);
     }
+    if (opts.provider === '8x8' && opts.providerUserId && byEightByEightExt.has(opts.providerUserId.trim())) {
+      return byEightByEightExt.get(opts.providerUserId.trim());
+    }
     if (opts.email && byEmail.has(opts.email.toLowerCase())) {
       return byEmail.get(opts.email.toLowerCase());
     }
@@ -578,7 +603,7 @@ function buildUserMatcher(users: TelephonyUserOption[]) {
 export interface UnifiedCallsReportParams {
   fromSeconds: number;
   toSeconds: number;
-  provider?: 'all' | 'aircall' | 'dialpad' | 'telcode';
+  provider?: 'all' | 'aircall' | 'dialpad' | 'telcode' | '8x8';
   direction?: 'all' | 'inbound' | 'outbound';
   lineKeys?: string[];
   userIds?: string[];
@@ -604,11 +629,14 @@ export async function generateUnifiedCallsReport(
   const dialpadConfigured = Boolean(dialpadApiKey);
   const telcodeApiKey = (settings.telcode?.apiKey || getTelcodeApiKey() || '').trim();
   const telcodeConfigured = Boolean(telcodeApiKey) && settings.telcode?.enabled !== false;
+  const eightByEightApiKey = (settings.eightByEight?.apiKey || process.env.EIGHT_BY_EIGHT_API_KEY || '').trim();
+  const eightByEightConfigured = Boolean(eightByEightApiKey) && settings.eightByEight?.enabled !== false;
 
-  // 1. Fetch Firestore telephony users + AirCall + DialPad + Telcode in parallel
+  // 1. Fetch Firestore telephony users + AirCall + DialPad + Telcode + 8x8 in parallel
   const shouldFetchAircall = aircallConfigured && (provider === 'all' || provider === 'aircall');
   const shouldFetchDialpad = dialpadConfigured && (provider === 'all' || provider === 'dialpad');
   const shouldFetchTelcode = settings.telcode?.enabled !== false && (provider === 'all' || provider === 'telcode');
+  const shouldFetchEightByEight = settings.eightByEight?.enabled !== false && (provider === 'all' || provider === '8x8');
 
   const aircallStatus: ProviderHealthStatus = {
     configured: aircallConfigured,
@@ -628,12 +656,19 @@ export async function generateUnifiedCallsReport(
     callCount: 0,
     lineCount: 0,
   };
+  const eightByEightStatus: ProviderHealthStatus = {
+    configured: eightByEightConfigured,
+    ok: false,
+    callCount: 0,
+    lineCount: 0,
+  };
 
   const [
     telephonyUsers,
     aircallResult,
     dialpadResult,
     telcodeResult,
+    eightByEightResult,
   ] = await Promise.all([
     fetchTelephonyUsersFromFirestore(),
     shouldFetchAircall
@@ -826,6 +861,96 @@ export async function generateUnifiedCallsReport(
           }
         })()
       : Promise.resolve({ tcUsers: [] as TelcodeUser[], tcNumbers: [] as TelcodeNumber[], tcCalls: [] as TelcodeCallRecord[] }),
+    shouldFetchEightByEight
+      ? (async (): Promise<EightByEightCdrRecord[]> => {
+          try {
+            const fromIso = new Date(fromSeconds * 1000).toISOString();
+            const toIso = new Date(toSeconds * 1000).toISOString();
+            const [apiCdrs, fsCalls] = await Promise.all([
+              eightByEightConfigured
+                ? fetch8x8CdrsInRange(new Date(fromSeconds * 1000), new Date(toSeconds * 1000), {
+                    pageSize: 200,
+                    pbxId: settings.eightByEight?.pbxId,
+                    apiKey: eightByEightApiKey,
+                    apiSecret: settings.eightByEight?.apiSecret,
+                  }).catch((err: any) => {
+                    eightByEightStatus.error = err?.message || 'Failed to fetch 8x8 CDRs';
+                    return [] as EightByEightCdrRecord[];
+                  })
+                : Promise.resolve([] as EightByEightCdrRecord[]),
+              (async (): Promise<EightByEightCdrRecord[]> => {
+                const records: EightByEightCdrRecord[] = [];
+                try {
+                  const [actSnap, unassignedSnap] = await Promise.all([
+                    db
+                      .collectionGroup('activity')
+                      .where('type', '==', 'Call')
+                      .where('date', '>=', fromIso)
+                      .where('date', '<=', toIso)
+                      .orderBy('date', 'desc')
+                      .limit(500)
+                      .get(),
+                    db
+                      .collection('unassigned_calls')
+                      .where('telephonyProvider', '==', '8x8')
+                      .get(),
+                  ]);
+
+                  const mapDoc = (d: Record<string, any>): EightByEightCdrRecord | null => {
+                    if (d.telephonyProvider !== '8x8') return null;
+                    const callId = String(d.callId || '').trim();
+                    if (!callId) return null;
+                    const tsMs = d.date ? new Date(d.date).getTime() : NaN;
+                    if (!isNaN(tsMs) && (tsMs < fromSeconds * 1000 || tsMs > toSeconds * 1000)) {
+                      return null;
+                    }
+                    const isOutbound = String(d.direction || '').toLowerCase().includes('out');
+                    return {
+                      callId,
+                      direction: isOutbound ? 'Outbound' : 'Inbound',
+                      caller: isOutbound ? d.agentExtension : d.phoneNumber,
+                      callerExtension: isOutbound ? d.agentExtension : undefined,
+                      callee: isOutbound ? d.phoneNumber : d.agentExtension,
+                      calleeExtension: isOutbound ? undefined : d.agentExtension,
+                      startTime: d.date,
+                      duration: Number(d.durationSeconds || 0),
+                      recordingUrl: d.recordingUrl || undefined,
+                      raw: d,
+                    };
+                  };
+
+                  actSnap.docs.forEach((doc) => {
+                    const mapped = mapDoc(doc.data() || {});
+                    if (mapped) records.push(mapped);
+                  });
+                  unassignedSnap.docs.forEach((doc) => {
+                    const mapped = mapDoc(doc.data() || {});
+                    if (mapped) records.push(mapped);
+                  });
+                } catch (err) {
+                  console.warn('[Unified Calls] Failed to load Firestore 8x8 calls:', err);
+                }
+                return records;
+              })(),
+            ]);
+
+            const byId = new Map<string, EightByEightCdrRecord>();
+            for (const c of fsCalls) byId.set(c.callId, c);
+            for (const c of apiCdrs) {
+              const prev = byId.get(c.callId);
+              byId.set(c.callId, prev ? { ...prev, ...c, recordingUrl: c.recordingUrl || prev.recordingUrl } : c);
+            }
+            const merged = Array.from(byId.values());
+            eightByEightStatus.configured = eightByEightConfigured || merged.length > 0;
+            eightByEightStatus.ok = !eightByEightStatus.error || merged.length > 0;
+            eightByEightStatus.callCount = merged.length;
+            return merged;
+          } catch (err: any) {
+            eightByEightStatus.error = err?.message || 'Failed to fetch 8x8 calls';
+            return [];
+          }
+        })()
+      : Promise.resolve([] as EightByEightCdrRecord[]),
   ]);
 
   const matchUser = buildUserMatcher(telephonyUsers);
@@ -1299,6 +1424,113 @@ export async function generateUnifiedCallsReport(
     });
   }
 
+  // 3d. Normalize 8x8 Work calls
+  let eightByEightLineCount = 0;
+  for (const cdr of eightByEightResult) {
+    const rawId = String(cdr.callId || '').trim();
+    if (!rawId) continue;
+
+    const dir: CallDirection = String(cdr.direction || '').toLowerCase().includes('out')
+      ? 'outbound'
+      : 'inbound';
+    const startedMs = cdr.startTime ? new Date(cdr.startTime).getTime() : Date.now();
+    const startedSec = Math.floor((isNaN(startedMs) ? Date.now() : startedMs) / 1000);
+    const durationSec = Math.round(Number(cdr.duration ?? cdr.talkTime ?? 0) || 0);
+    const stateLower = String(cdr.disposition || cdr.raw?.status || '').toLowerCase();
+    const isMissed =
+      stateLower === 'missed' ||
+      stateLower === 'abandoned' ||
+      stateLower === 'no_answer' ||
+      stateLower === 'noanswer' ||
+      (dir === 'inbound' && durationSec === 0);
+
+    const isOOH = isOutOfBusinessHours(startedSec);
+    const externalNum = (dir === 'inbound' ? cdr.caller : cdr.callee) || 'Unknown';
+    const ext = (dir === 'outbound' ? cdr.callerExtension : cdr.calleeExtension) || '';
+    const lineKey = `8x8:${ext || 'pbx'}`;
+    const lineName = ext ? `8x8 Ext ${ext}` : '8x8 Work';
+    const matchedUser = matchUser({
+      provider: '8x8',
+      providerUserId: ext || undefined,
+      lineDigits: ext || undefined,
+      email: cdr.raw?.agentEmail || undefined,
+      name: cdr.raw?.agentName || undefined,
+    });
+
+    if (!lineRegistry.has(lineKey)) {
+      eightByEightLineCount++;
+      lineRegistry.set(lineKey, {
+        lineKey,
+        provider: '8x8',
+        lineId: ext || 'pbx',
+        name: lineName,
+        digits: matchedUser?.eightByEightPhoneNumber || ext || '',
+        assignedUserName: matchedUser?.displayName || (ext ? `Ext ${ext}` : '8x8 Work'),
+        assignedUserId: matchedUser?.uid,
+        totalCalls: 0,
+        inboundTotal: 0,
+        inboundAnswered: 0,
+        inboundMissed: 0,
+        outboundTotal: 0,
+        outboundConnected: 0,
+        missedRate: 0,
+        followupRate: 0,
+        unaddressedMissed: 0,
+        totalDurationSeconds: 0,
+      });
+    }
+
+    const userName = matchedUser?.displayName || (ext ? `Ext ${ext}` : 'Unassigned');
+
+    if (dir === 'outbound') {
+      const norm = normalizePhoneDigits(externalNum);
+      if (norm) {
+        if (!outboundByNormPhone.has(norm)) outboundByNormPhone.set(norm, []);
+        outboundByNormPhone.get(norm)!.push({
+          timestamp: startedSec,
+          author: userName,
+          duration: durationSec,
+          connected: !isMissed,
+          rawId,
+        });
+      }
+    }
+
+    allNormalized.push({
+      id: `8x8:${rawId}`,
+      rawId,
+      provider: '8x8',
+      direction: dir,
+      isMissed,
+      startedAtTimestamp: startedSec,
+      startedAt: new Date(startedSec * 1000).toISOString(),
+      endedAt: cdr.endTime || undefined,
+      duration: durationSec,
+      callerOrRecipientNumber: externalNum,
+      lineKey,
+      lineName,
+      lineDigits: matchedUser?.eightByEightPhoneNumber || ext || '',
+      user: matchedUser,
+      userName,
+      userEmail: matchedUser?.email,
+      missedReason: isMissed
+        ? isOOH
+          ? 'Out of Opening Hours'
+          : stateLower === 'missed'
+          ? 'Missed Call'
+          : 'Unanswered'
+        : dir === 'inbound'
+        ? 'Answered'
+        : 'Connected',
+      isOutOfHours: isOOH,
+      status: cdr.disposition || (isMissed ? 'missed' : 'connected'),
+      recordingUrl: cdr.recordingUrl || undefined,
+      summary: cdr.raw?.transcriptSummary || undefined,
+      transcript: cdr.transcriptText || undefined,
+    });
+  }
+  eightByEightStatus.lineCount = eightByEightLineCount;
+
   // Sort newest first
   allNormalized.sort((a, b) => b.startedAtTimestamp - a.startedAtTimestamp);
 
@@ -1731,6 +1963,7 @@ export async function generateUnifiedCallsReport(
       aircall: aircallStatus,
       dialpad: dialpadStatus,
       telcode: telcodeStatus,
+      eightByEight: eightByEightStatus,
     },
     telephonyUsers,
     userBreakdown,
