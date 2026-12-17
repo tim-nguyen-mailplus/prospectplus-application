@@ -11982,6 +11982,18 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                   onSetReassignCallTarget={setReassignCallTarget}
                   onPreviewEmail={setPreviewEmail}
                   onForwardEmail={setForwardEmail}
+                  onCallSynced={async () => {
+                    if (isSignedOrWonCompany(lead)) {
+                      const actSnap = await getDocs(collection(firestore, 'companies', lead.id, 'activity'));
+                      const activitiesData = actSnap.docs.map(d => ({ id: d.id, ...d.data() })) as Activity[];
+                      setLead(prev => ({ ...prev, activity: activitiesData }));
+                      return;
+                    }
+                    const updatedLead = await getLeadFromFirebase(lead.id, true);
+                    if (updatedLead) {
+                      setLead(updatedLead);
+                    }
+                  }}
                   csRequests={csRequests}
                 />
               </TabsContent>

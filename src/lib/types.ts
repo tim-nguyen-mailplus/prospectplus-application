@@ -138,6 +138,17 @@ export interface Activity {
   disposition?: string;
   durationSeconds?: number;
   durationLabel?: string;
+  callTimeSeconds?: number;
+  talkTimeSeconds?: number;
+  ringDurationSeconds?: number;
+  startTime?: string;
+  answeredTime?: string;
+  stopTime?: string;
+  answered?: boolean;
+  missed?: boolean;
+  abandoned?: boolean;
+  callerName?: string;
+  calleeName?: string;
   event?: string;
   isCustomerSuccess?: boolean;
   callTargetType?: 'customer' | 'franchisee' | 'operator' | string;

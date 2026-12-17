@@ -36,6 +36,7 @@ import {
 } from '@/lib/debt-management-types';
 import { evaluateLastContact } from '@/lib/debt-management/last-contact';
 import { cn } from '@/lib/utils';
+import { resolveActivityCallProvider } from '@/lib/telephony';
 import {
   Phone,
   Mail,
@@ -2214,7 +2215,7 @@ ${refText}` : refText));
                                       <Check className="w-3 h-3 text-emerald-600" />
                                       Transcript Available
                                     </span>
-                                  ) : call.callId ? (
+                                  ) : call.callId && resolveActivityCallProvider(call) !== '8x8' ? (
                                     <span className="text-[10px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded-lg border border-amber-200 font-medium">
                                       Transcript processing or ready to fetch
                                     </span>
@@ -2253,7 +2254,7 @@ ${refText}` : refText));
                                         <span>⚡ Analyze with AI</span>
                                       </Button>
                                     </>
-                                  ) : call.callId ? (
+                                  ) : call.callId && resolveActivityCallProvider(call) !== '8x8' ? (
                                     <Button
                                       type="button"
                                       size="sm"

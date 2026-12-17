@@ -942,13 +942,13 @@ export function CsRequestCommsPanel({
                         selectedPhone.trim(),
                         userProfile,
                         undefined,
-                        contactName
-                          ? {
-                              contactName,
-                              contactType: 'contact',
-                              description: companyName || 'CS Comms',
-                            }
-                          : undefined
+                        {
+                          ...(contactName ? { contactName, contactType: 'contact' as const } : {}),
+                          description: companyName || 'CS Comms',
+                          ...(leadId ? { entityCollection: 'companies', entityId: leadId } : {}),
+                          csRequestId,
+                          sourceLabel: requestType === 'cancellation' ? 'CS Cancellation' : 'CS Change of Service',
+                        }
                       )
                     }
                     className="h-9 px-3 text-xs border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/10 shrink-0 focus-visible:ring-2 focus-visible:ring-[#095c7b]"

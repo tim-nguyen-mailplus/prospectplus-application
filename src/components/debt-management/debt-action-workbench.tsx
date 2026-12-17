@@ -43,6 +43,7 @@ import { evaluateContactVerification } from '@/lib/debt-management/contact-verif
 import { evaluateLastContact } from '@/lib/debt-management/last-contact';
 import { DebtContactDialog } from './debt-contact-dialog';
 import { cn } from '@/lib/utils';
+import { resolveActivityCallProvider } from '@/lib/telephony';
 import { LeadStatusBadge } from '@/components/lead-status-badge';
 import type { LeadStatus } from '@/lib/types';
 import {
@@ -4282,7 +4283,7 @@ export function DebtActionWorkbench({
                                 <Check className="w-3.5 h-3.5 text-emerald-600" />
                                 Transcript Available
                               </span>
-                            ) : call.callId ? (
+                            ) : call.callId && resolveActivityCallProvider(call) !== '8x8' ? (
                               <span className="text-xs text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-lg border border-amber-200 font-medium">
                                 Transcript processing or ready to fetch
                               </span>
@@ -4321,7 +4322,7 @@ export function DebtActionWorkbench({
                                   <span>⚡ Analyze with AI</span>
                                 </Button>
                               </>
-                            ) : call.callId ? (
+                            ) : call.callId && resolveActivityCallProvider(call) !== '8x8' ? (
                               <Button
                                 type="button"
                                 size="sm"

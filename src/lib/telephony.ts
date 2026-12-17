@@ -242,6 +242,10 @@ export interface OutboundCallTargetMetadata {
   description?: string;
   entityCollection?: string;
   entityId?: string;
+  sourceLabel?: string;
+  csRequestId?: string;
+  enquiryId?: string;
+  ticketId?: string;
 }
 
 /**
@@ -282,6 +286,10 @@ export function initiateOutboundCall(
             crmRecordId: target?.entityId || '',
             entityCollection: target?.entityCollection || 'leads',
             customerPhone: e164,
+            ...(target?.sourceLabel ? { sourceLabel: target.sourceLabel } : {}),
+            ...(target?.csRequestId ? { csRequestId: target.csRequestId } : {}),
+            ...(target?.enquiryId ? { enquiryId: target.enquiryId } : {}),
+            ...(target?.ticketId ? { ticketId: target.ticketId } : {}),
           }),
         })
       )

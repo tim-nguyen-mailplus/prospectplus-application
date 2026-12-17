@@ -12,13 +12,21 @@ export interface EightByEightCdrRecord {
   callId: string;
   direction?: string;
   caller?: string;
+  callerName?: string;
   callerExtension?: string;
   callee?: string;
+  calleeName?: string;
   calleeExtension?: string;
   startTime?: string;
+  answeredTime?: string;
   endTime?: string;
   duration?: number;
+  callTime?: number;
   talkTime?: number;
+  ringDuration?: number;
+  answered?: boolean;
+  missed?: boolean;
+  abandoned?: boolean;
   disposition?: string;
   recordingUrl?: string;
   transcriptText?: string;
@@ -150,17 +158,38 @@ async function fetch8x8Analytics(url: string, cfg: EightByEightConfig): Promise<
   });
 }
 
+function parseClockOrSeconds(val: unknown): number | undefined {
+  if (typeof val === 'number' && !Number.isNaN(val) && val >= 0) return Math.round(val);
+  const str = String(val ?? '').trim();
+  if (!str) return undefined;
+  if (/^\d+$/.test(str)) return Number(str);
+  const parts = str.split(':').map(Number);
+  if (parts.some((n) => Number.isNaN(n))) return undefined;
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  return undefined;
+}
+
 function parseDurationSeconds(item: Record<string, any>): number | undefined {
   if (typeof item.duration === 'number') return item.duration;
   if (typeof item.durationSeconds === 'number') return item.durationSeconds;
+  if (typeof item.callTimeMS === 'number' && item.callTimeMS >= 0) {
+    return Math.round(item.callTimeMS / 1000);
+  }
   if (typeof item.talkTimeMS === 'number' && item.talkTimeMS >= 0) {
     return Math.round(item.talkTimeMS / 1000);
   }
-  if (typeof item.talkTime === 'number') return item.talkTime;
-  const str = String(item.talkTime || item.callTime || '').trim();
-  if (/^\d+:\d{2}:\d{2}$/.test(str)) {
-    const [h, m, s] = str.split(':').map(Number);
-    return h * 3600 + m * 60 + s;
+  return parseClockOrSeconds(item.callTime ?? item.talkTime);
+}
+
+function parseBoolFlag(val: unknown, trueTokens: string[]): boolean | undefined {
+  if (typeof val === 'boolean') return val;
+  if (typeof val === 'number') return val > 0;
+  if (typeof val === 'string') {
+    const lower = val.trim().toLowerCase();
+    if (!lower) return undefined;
+    if (trueTokens.includes(lower) || lower === 'true' || lower === '1' || lower === 'yes') return true;
+    if (lower === 'false' || lower === '0' || lower === 'no') return false;
   }
   return undefined;
 }
@@ -205,33 +234,82 @@ function normalizeCdrItem(item: Record<string, any>): EightByEightCdrRecord | nu
     extractPartyValue(item.calleeExt) ||
     (isIn && looksLikeExtension(callee) ? callee : undefined);
 
-  const duration = parseDurationSeconds(item);
-  const isMissedFlag = item.missed === true || item.missed === 'Missed' || item.abandoned === true;
-  const disposition = item.disposition
-    ? String(item.disposition)
-    : isMissedFlag
+  const talkTime =
+    typeof item.talkTimeMS === 'number' && item.talkTimeMS >= 0
+      ? Math.round(item.talkTimeMS / 1000)
+      : parseClockOrSeconds(item.talkTime);
+  const callTime =
+    typeof item.callTimeMS === 'number' && item.callTimeMS >= 0
+      ? Math.round(item.callTimeMS / 1000)
+      : parseClockOrSeconds(item.callTime) ?? parseDurationSeconds(item);
+  const ringDuration =
+    typeof item.ringTimeMS === 'number' && item.ringTimeMS >= 0
+      ? Math.round(item.ringTimeMS / 1000)
+      : typeof item.ringDurationMS === 'number' && item.ringDurationMS >= 0
+        ? Math.round(item.ringDurationMS / 1000)
+        : parseClockOrSeconds(item.ringDuration ?? item.ringTime);
+
+  const duration = callTime ?? talkTime ?? parseDurationSeconds(item);
+
+  const startTime = item.startTime ? String(item.startTime) : item.start_time ? String(item.start_time) : undefined;
+  const answeredTime = item.answeredTime
+    ? String(item.answeredTime)
+    : item.answered_time
+      ? String(item.answered_time)
+      : undefined;
+  const endTime = item.disconnectedTime
+    ? String(item.disconnectedTime)
+    : item.stopTime
+      ? String(item.stopTime)
+      : item.endTime
+        ? String(item.endTime)
+        : item.end_time
+          ? String(item.end_time)
+          : undefined;
+
+  const isMissed = parseBoolFlag(item.missed, ['missed']) ?? false;
+  const isAbandoned = parseBoolFlag(item.abandoned, ['abandoned']) ?? false;
+  const isAnswered =
+    parseBoolFlag(item.answered, ['answered']) ??
+    (!isMissed && !isAbandoned && (Boolean(answeredTime) || (typeof talkTime === 'number' && talkTime > 0)));
+
+  const rawDisp = item.disposition || item.lastLegDisposition;
+  const disposition = isAbandoned
+    ? 'abandoned'
+    : isMissed
       ? 'missed'
-      : item.lastLegDisposition
-        ? String(item.lastLegDisposition)
-        : undefined;
+      : isAnswered
+        ? 'answered'
+        : rawDisp
+          ? String(rawDisp).toLowerCase()
+          : undefined;
+
+  const callerName =
+    extractPartyValue(item.callerName) ||
+    (item.caller && typeof item.caller === 'object' ? extractPartyValue(item.caller.name) : undefined);
+  const calleeName =
+    extractPartyValue(item.calleeName) ||
+    (item.callee && typeof item.callee === 'object' ? extractPartyValue(item.callee.name) : undefined);
 
   return {
     callId,
     direction: rawDirection,
     caller,
+    callerName,
     callerExtension,
     callee,
+    calleeName,
     calleeExtension,
-    startTime: item.startTime ? String(item.startTime) : item.start_time ? String(item.start_time) : undefined,
-    endTime: item.disconnectedTime
-      ? String(item.disconnectedTime)
-      : item.endTime
-        ? String(item.endTime)
-        : item.end_time
-          ? String(item.end_time)
-          : undefined,
+    startTime,
+    answeredTime,
+    endTime,
     duration,
-    talkTime: duration,
+    callTime,
+    talkTime,
+    ringDuration,
+    answered: isAnswered,
+    missed: isMissed,
+    abandoned: isAbandoned,
     disposition,
     recordingUrl: item.recordingUrl || item.recording_url || undefined,
     transcriptText: item.transcriptText || item.transcript_text || item.transcript || undefined,

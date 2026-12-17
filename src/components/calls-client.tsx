@@ -28,7 +28,7 @@ import { Loader, FullScreenLoader } from '@/components/ui/loader'
 import { Button } from '@/components/ui/button'
 import { Phone, Calendar, Clock, Filter, SlidersHorizontal, User, Hash, X, Voicemail, Download, FileText, MessageSquare, Edit, Users, ArrowUpDown, ChevronUp, ChevronDown, MoreVertical, Layers, Loader2, Building2, ArrowRightLeft, Search, RotateCcw, CheckCircle2 } from 'lucide-react'
 import { ReassignCallDialog } from '@/components/reassign-call-dialog'
-import { canManageCallLink } from '@/lib/telephony'
+import { canManageCallLink, resolveActivityCallProvider } from '@/lib/telephony'
 import { useToast } from '@/hooks/use-toast'
 import { ToastAction } from '@/components/ui/toast'
 import { buildTranscriptsCsv, buildTranscriptsTxt, triggerFileDownload, type ExportableTranscriptItem } from '@/lib/transcript-export'
@@ -1053,7 +1053,7 @@ export default function CallsClientPage() {
                   <span>View Transcript</span>
                 </DropdownMenuItem>
               )}
-              {call.callId && !transcript && (
+              {call.callId && !transcript && resolveActivityCallProvider(call) !== '8x8' && (
                 <DropdownMenuItem
                   onClick={() => handleGetTranscriptForCall(call)}
                   disabled={fetchingTranscriptId === call.callId}

@@ -26,6 +26,10 @@ export async function POST(req: NextRequest) {
     const entityCollection = VALID_COLLECTIONS.has(entityCollectionRaw) ? entityCollectionRaw : 'leads';
     const rawPhone = typeof body.customerPhone === 'string' ? body.customerPhone.trim() : '';
     const customerPhone = normalizeToE164AU(rawPhone);
+    const sourceLabel = typeof body.sourceLabel === 'string' ? body.sourceLabel.trim() : '';
+    const csRequestId = typeof body.csRequestId === 'string' ? body.csRequestId.trim() : '';
+    const enquiryId = typeof body.enquiryId === 'string' ? body.enquiryId.trim() : '';
+    const ticketId = typeof body.ticketId === 'string' ? body.ticketId.trim() : '';
 
     if (!customerPhone) {
       return NextResponse.json(
@@ -60,11 +64,16 @@ export async function POST(req: NextRequest) {
           agentExtension: agentExtension || null,
           crmRecordId,
           entityCollection,
-          notes: `Initiated call to ${customerPhone} via 8x8 Work Desktop App.`,
+          notes: sourceLabel
+            ? `Initiated call to ${customerPhone} via 8x8 Work Desktop App (${sourceLabel}).`
+            : `Initiated call to ${customerPhone} via 8x8 Work Desktop App.`,
           author,
           ...(user.email ? { email: user.email } : {}),
           telephonyProvider: '8x8',
           telephonyStatus: 'intent_logged',
+          ...(csRequestId ? { csRequestId } : {}),
+          ...(enquiryId ? { enquiryId } : {}),
+          ...(ticketId ? { ticketId } : {}),
         });
       activityDocPath = activityRef.path;
     }
@@ -85,6 +94,9 @@ export async function POST(req: NextRequest) {
       recordingUrl: null,
       transcriptText: null,
       status: 'intent_logged',
+      ...(csRequestId ? { csRequestId } : {}),
+      ...(enquiryId ? { enquiryId } : {}),
+      ...(ticketId ? { ticketId } : {}),
     });
 
     return NextResponse.json(

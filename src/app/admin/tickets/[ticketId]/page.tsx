@@ -65,7 +65,7 @@ import {
   Folder
 } from "lucide-react";
 import { replaceTemplatePlaceholders, extractUserName, extractUserAircallNumber } from "@/lib/template-replacer";
-import { initiateOutboundCall, buildInitiatedCallActivity } from "@/lib/telephony";
+import { initiateOutboundCall, buildInitiatedCallActivity, resolveUserTelephonyProvider } from "@/lib/telephony";
 import { MobileCallQrButton } from "@/components/telephony/mobile-call-qr-button";
 import { logActivity, logFranchiseeActivity } from "@/services/firebase";
 import Link from "next/link";
@@ -3014,26 +3014,31 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                                     if (!phone) return;
                                     const franId = String(franchiseeInfo.id || franchiseeInfo.internalId || "").trim();
                                     const franName = franchiseeInfo.name || franchiseeInfo.mainContact || "Franchisee";
+                                    const activeProvider = resolveUserTelephonyProvider(userProfile);
                                     initiateOutboundCall(phone, userProfile, undefined, {
                                       contactName: franName,
                                       contactType: 'franchisee',
                                       description: 'Franchisee',
                                       ...(franId ? { entityCollection: 'franchisees', entityId: franId } : {}),
-                                    });
-                                    const payload = buildInitiatedCallActivity(phone, userProfile, {
-                                      author: userProfile?.displayName || userProfile?.email || "Unknown",
-                                      email: userProfile?.email || undefined,
-                                      callTargetType: "franchisee",
-                                      franchiseeId: franId || undefined,
-                                      franchiseeName: franName,
-                                      relatedCompanyId: ticket?.leadId ? String(ticket.leadId) : undefined,
-                                      relatedCompanyName: ticket?.customerName || undefined,
+                                      ticketId: String(ticket.id),
                                       sourceLabel: ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber}` : "Ticket",
                                     });
-                                    if (ticket?.leadId) {
-                                      logActivity(String(ticket.leadId), payload, "companies").catch(console.error);
-                                    } else if (franId) {
-                                      logFranchiseeActivity(franId, payload).catch(console.error);
+                                    if (activeProvider !== '8x8') {
+                                      const payload = buildInitiatedCallActivity(phone, userProfile, {
+                                        author: userProfile?.displayName || userProfile?.email || "Unknown",
+                                        email: userProfile?.email || undefined,
+                                        callTargetType: "franchisee",
+                                        franchiseeId: franId || undefined,
+                                        franchiseeName: franName,
+                                        relatedCompanyId: ticket?.leadId ? String(ticket.leadId) : undefined,
+                                        relatedCompanyName: ticket?.customerName || undefined,
+                                        sourceLabel: ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber}` : "Ticket",
+                                      });
+                                      if (ticket?.leadId) {
+                                        logActivity(String(ticket.leadId), payload, "companies").catch(console.error);
+                                      } else if (franId) {
+                                        logFranchiseeActivity(franId, payload).catch(console.error);
+                                      }
                                     }
                                   }}
                                 >

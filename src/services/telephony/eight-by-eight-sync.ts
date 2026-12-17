@@ -33,6 +33,29 @@ function formatDuration(seconds: number | undefined | null): string {
   return mins === 0 ? `${secs}s` : `${mins}m ${secs}s`;
 }
 
+function buildCdrMetricsPatch(cdr: EightByEightCdrRecord): Record<string, any> {
+  const durationSeconds = cdr.duration ?? cdr.callTime ?? cdr.talkTime ?? 0;
+  const durationLabel = formatDuration(durationSeconds);
+  return {
+    duration: durationLabel,
+    durationSeconds,
+    durationLabel,
+    ...(typeof cdr.callTime === 'number' ? { callTimeSeconds: cdr.callTime } : {}),
+    ...(typeof cdr.talkTime === 'number' ? { talkTimeSeconds: cdr.talkTime } : {}),
+    ...(typeof cdr.ringDuration === 'number' ? { ringDurationSeconds: cdr.ringDuration } : {}),
+    ...(cdr.startTime ? { startTime: cdr.startTime } : {}),
+    ...(cdr.answeredTime ? { answeredTime: cdr.answeredTime } : {}),
+    ...(cdr.endTime ? { stopTime: cdr.endTime } : {}),
+    ...(cdr.disposition ? { disposition: cdr.disposition } : {}),
+    ...(typeof cdr.answered === 'boolean' ? { answered: cdr.answered } : {}),
+    ...(typeof cdr.missed === 'boolean' ? { missed: cdr.missed } : {}),
+    ...(typeof cdr.abandoned === 'boolean' ? { abandoned: cdr.abandoned } : {}),
+    ...(cdr.callerName ? { callerName: cdr.callerName } : {}),
+    ...(cdr.calleeName ? { calleeName: cdr.calleeName } : {}),
+    ...(cdr.recordingUrl ? { recordingUrl: cdr.recordingUrl } : {}),
+  };
+}
+
 function parseTimestampMs(ts?: string): number {
   if (!ts) return NaN;
   const trimmed = String(ts).trim();
@@ -87,6 +110,42 @@ async function isCallAlreadyRecorded(callId: string): Promise<boolean> {
     .limit(1)
     .get();
   return !existingUnassigned.empty;
+}
+
+/**
+ * Atomically claims a CDR callId so concurrent cron runs or manual sync clicks
+ * cannot process the same call twice.
+ */
+async function claimCdrForProcessing(callId: string): Promise<boolean> {
+  try {
+    await db.collection('eight_by_eight_processed_cdrs').doc(callId).create({
+      callId,
+      claimedAt: new Date().toISOString(),
+    });
+    return true;
+  } catch (err: any) {
+    // Firestore ALREADY_EXISTS (code 6)
+    if (err?.code === 6 || String(err?.message || '').includes('ALREADY_EXISTS')) {
+      return false;
+    }
+    throw err;
+  }
+}
+
+async function runWithConcurrency<T>(
+  items: T[],
+  concurrency: number,
+  worker: (item: T) => Promise<void>
+): Promise<void> {
+  if (items.length === 0) return;
+  let index = 0;
+  const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (index < items.length) {
+      const current = items[index++];
+      await worker(current);
+    }
+  });
+  await Promise.all(runners);
 }
 
 export function matchIntentWithinWindow(
@@ -146,6 +205,7 @@ async function enrichCallFromDetails(
   const patch: Record<string, any> = {
     ...(typeof details.durationSeconds === 'number'
       ? {
+          duration: formatDuration(details.durationSeconds),
           durationSeconds: details.durationSeconds,
           durationLabel: formatDuration(details.durationSeconds),
         }
@@ -211,7 +271,8 @@ async function createMatchedOrUnassignedCall(
   const customerPhone = normalizeToE164AU(customerPhoneRaw) || String(customerPhoneRaw || '').trim();
   const rep = await resolve8x8RepByExtension(agentExtension);
   const author = rep?.displayName || (agentExtension ? `Ext ${agentExtension}` : '8x8 Work');
-  const durationSeconds = cdr.duration || 0;
+  const metricsPatch = buildCdrMetricsPatch(cdr);
+  const durationSeconds = metricsPatch.durationSeconds;
   const callDate = cdr.startTime || new Date().toISOString();
 
   const lookup = customerPhone ? await lookupCallerByPhoneServer(customerPhone) : null;
@@ -238,14 +299,12 @@ async function createMatchedOrUnassignedCall(
         agentExtension: agentExtension || null,
         crmRecordId: targetId,
         entityCollection: targetCollection,
-        durationSeconds,
-        durationLabel: formatDuration(durationSeconds),
+        ...metricsPatch,
         notes: `${direction === 'inbound' ? 'Inbound' : 'Outbound'} call (${formatDuration(durationSeconds)}) via 8x8 Work.`,
         author,
         ...(rep?.email ? { email: rep.email } : {}),
         telephonyProvider: '8x8',
         telephonyStatus: 'cdr_matched',
-        ...(cdr.recordingUrl ? { recordingUrl: cdr.recordingUrl } : {}),
       });
     activityDocPath = actRef.path;
   } else {
@@ -257,11 +316,9 @@ async function createMatchedOrUnassignedCall(
       author,
       ...(rep?.email ? { email: rep.email } : {}),
       date: callDate,
-      durationSeconds,
-      durationLabel: formatDuration(durationSeconds),
+      ...metricsPatch,
       telephonyProvider: '8x8',
       telephonyStatus: 'cdr_matched',
-      ...(cdr.recordingUrl ? { recordingUrl: cdr.recordingUrl } : {}),
       createdAt: new Date().toISOString(),
     });
   }
@@ -278,7 +335,7 @@ async function createMatchedOrUnassignedCall(
     customerPhone,
     clickedAt: callDate,
     eightByEightCallId: cdr.callId,
-    durationSeconds,
+    ...metricsPatch,
     recordingUrl: cdr.recordingUrl || null,
     transcriptText: cdr.transcriptText || null,
     status: 'cdr_matched',
@@ -337,11 +394,15 @@ export async function pollAndCorrelate8x8Cdrs(options?: {
     errors: [],
   };
 
-  for (const cdr of cdrs) {
+  await runWithConcurrency(cdrs, 5, async (cdr) => {
     try {
       if (await isCallAlreadyRecorded(cdr.callId)) {
         result.skippedDuplicates++;
-        continue;
+        return;
+      }
+      if (!(await claimCdrForProcessing(cdr.callId))) {
+        result.skippedDuplicates++;
+        return;
       }
 
       const dir = String(cdr.direction || '').toLowerCase();
@@ -396,11 +457,11 @@ export async function pollAndCorrelate8x8Cdrs(options?: {
 
         if (matchedIntentDoc) {
           const intentData = matchedIntentDoc.data() || {};
-          const durationSeconds = cdr.duration || 0;
+          const metricsPatch = buildCdrMetricsPatch(cdr);
           await matchedIntentDoc.ref.set(
             {
               eightByEightCallId: cdr.callId,
-              durationSeconds,
+              ...metricsPatch,
               status: 'cdr_matched',
               matchedAt: new Date().toISOString(),
             },
@@ -411,8 +472,7 @@ export async function pollAndCorrelate8x8Cdrs(options?: {
             await db.doc(intentData.activityDocPath).set(
               {
                 callId: cdr.callId,
-                durationSeconds,
-                durationLabel: formatDuration(durationSeconds),
+                ...metricsPatch,
                 telephonyStatus: 'cdr_matched',
               },
               { merge: true }
@@ -458,7 +518,7 @@ export async function pollAndCorrelate8x8Cdrs(options?: {
     } catch (err: any) {
       result.errors.push(`${cdr.callId}: ${err?.message || 'unknown error'}`);
     }
-  }
+  });
 
   return result;
 }
@@ -521,14 +581,12 @@ export async function syncSpecific8x8Activity(options: {
 
   if (!bestCdr) return null;
 
-  const durationSeconds = bestCdr.duration || 0;
+  const metricsPatch = buildCdrMetricsPatch(bestCdr);
   await db.doc(options.activityDocPath).set(
     {
       callId: bestCdr.callId,
-      durationSeconds,
-      durationLabel: formatDuration(durationSeconds),
+      ...metricsPatch,
       telephonyStatus: 'cdr_matched',
-      ...(bestCdr.recordingUrl ? { recordingUrl: bestCdr.recordingUrl } : {}),
     },
     { merge: true }
   );
@@ -543,7 +601,7 @@ export async function syncSpecific8x8Activity(options: {
     await intentRef.set(
       {
         eightByEightCallId: bestCdr.callId,
-        durationSeconds,
+        ...metricsPatch,
         status: 'cdr_matched',
         matchedAt: new Date().toISOString(),
       },

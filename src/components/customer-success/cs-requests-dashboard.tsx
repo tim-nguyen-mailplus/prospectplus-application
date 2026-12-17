@@ -36,7 +36,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { useToast } from '@/hooks/use-toast';
 import { logActivity } from '@/services/firebase';
-import { initiateOutboundCall, buildInitiatedCallActivity } from '@/lib/telephony';
+import { initiateOutboundCall, buildInitiatedCallActivity, resolveUserTelephonyProvider } from '@/lib/telephony';
 import { MobileCallQrButton } from '@/components/telephony/mobile-call-qr-button';
 import { sendFieldSalesOutcomeToNetSuite } from '@/services/netsuite-field-sales-proxy';
 import { ServiceSelectionDialog } from '@/components/service-selection-dialog';
@@ -1555,17 +1555,18 @@ export default function CSRequestsDashboard() {
 
   const handleInitiateCall = async (req: CSRequest, phoneNumber: string) => {
     if (!phoneNumber) return;
+    const activeProvider = resolveUserTelephonyProvider(userProfile);
     initiateOutboundCall(
       phoneNumber,
       userProfile,
       undefined,
-      req.contactName
-        ? {
-            contactName: req.contactName,
-            contactType: 'contact',
-            description: req.companyName || 'CS Request',
-          }
-        : undefined
+      {
+        ...(req.contactName ? { contactName: req.contactName, contactType: 'contact' as const } : {}),
+        description: req.companyName || 'CS Request',
+        ...(req.leadId ? { entityCollection: 'companies', entityId: req.leadId } : {}),
+        ...(req.id ? { csRequestId: req.id } : {}),
+        sourceLabel: req.requestType || 'CS Request',
+      }
     );
     try {
       const currentCalls = (req as any).callsCount || 0;
@@ -1581,7 +1582,8 @@ export default function CSRequestsDashboard() {
         }).catch(err => console.warn('Could not update callsCount on cs_requests:', err));
       }
 
-      if (req.leadId) {
+      // 8x8 call intents already create the linked companies/{leadId}/activity doc via /api/calls/intent
+      if (req.leadId && activeProvider !== '8x8') {
         const userDisplayName = userProfile?.displayName || userProfile?.email || 'Customer Success Rep';
         await logActivity(
           req.leadId,

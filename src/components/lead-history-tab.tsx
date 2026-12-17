@@ -153,6 +153,30 @@ function formatBucketLabel(bucket?: string): string {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+function formatCallSeconds(seconds?: number): string {
+  if (typeof seconds !== 'number' || Number.isNaN(seconds) || seconds < 0) return '0s';
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+  return mins === 0 ? `${secs}s` : `${mins}m ${secs}s`;
+}
+
+function getCallOutcomeBadge(call: Activity): { label: string; className: string } | null {
+  const disp = String(call.disposition || '').toLowerCase();
+  if (call.abandoned || disp === 'abandoned') {
+    return { label: 'Abandoned', className: 'bg-rose-50 text-rose-700 border-rose-200' };
+  }
+  if (call.missed || disp === 'missed') {
+    return { label: 'Missed', className: 'bg-amber-50 text-amber-700 border-amber-200' };
+  }
+  if (call.answered || disp === 'answered') {
+    return { label: 'Answered', className: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
+  }
+  if (disp) {
+    return { label: disp, className: 'bg-slate-100 text-slate-700 border-slate-200 capitalize' };
+  }
+  return null;
+}
+
 function classifyActivity(activity: Activity): {
   category: ActivityCategory;
   label: string;
@@ -376,6 +400,7 @@ export interface LeadHistoryTabProps {
   onSetReassignCallTarget: (target: ReassignCallTarget) => void;
   onPreviewEmail: (email: EmailRecord) => void;
   onForwardEmail: (email: EmailRecord) => void;
+  onCallSynced?: () => Promise<void> | void;
   csRequests?: CsRequestAttachmentSource[];
 }
 
@@ -406,6 +431,7 @@ export function LeadHistoryTab({
   onSetReassignCallTarget,
   onPreviewEmail,
   onForwardEmail,
+  onCallSynced,
   csRequests,
 }: LeadHistoryTabProps) {
   const [historyFilter, setHistoryFilter] = useState<HistorySectionFilter>('all');
@@ -449,6 +475,7 @@ export function LeadHistoryTab({
       console.log(`[Telephony Sync] ${label} response (${res.status}):`, data);
       if (res.ok && data.success) {
         toast({ title: `${label} Call Synced`, description: data.message || `Call details updated from ${label}.` });
+        await onCallSynced?.();
       } else {
         toast({ variant: 'destructive', title: `${label} Sync`, description: data.message || `No matching ${label} call found yet.` });
       }
@@ -1037,8 +1064,23 @@ export function LeadHistoryTab({
                               )}
                               <span className="inline-flex items-center gap-1 bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded text-[10px] font-medium">
                                 <Clock className="w-2.5 h-2.5 text-slate-500" />
-                                {call.duration || '0s'}
+                                {call.duration ||
+                                  call.durationLabel ||
+                                  (typeof call.durationSeconds === 'number'
+                                    ? formatCallSeconds(call.durationSeconds)
+                                    : '0s')}
                               </span>
+                              {(() => {
+                                const outcome = getCallOutcomeBadge(call);
+                                return outcome ? (
+                                  <Badge
+                                    variant="outline"
+                                    className={cn('text-[10px] px-1.5 py-0 h-4 font-semibold', outcome.className)}
+                                  >
+                                    {outcome.label}
+                                  </Badge>
+                                ) : null;
+                              })()}
                               {callStatus && (
                                 <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4 capitalize">
                                   {callStatus}
@@ -1056,6 +1098,42 @@ export function LeadHistoryTab({
                                 </code>
                               </span>
                             </div>
+                            {(typeof call.callTimeSeconds === 'number' ||
+                              typeof call.talkTimeSeconds === 'number' ||
+                              typeof call.ringDurationSeconds === 'number' ||
+                              call.direction) && (
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600 pt-0.5">
+                                {call.direction && (
+                                  <span className="capitalize">
+                                    Direction: <strong className="font-medium text-slate-800">{call.direction}</strong>
+                                  </span>
+                                )}
+                                {typeof call.callTimeSeconds === 'number' && (
+                                  <span>
+                                    Call Time:{' '}
+                                    <strong className="font-medium text-slate-800 tabular-nums">
+                                      {formatCallSeconds(call.callTimeSeconds)}
+                                    </strong>
+                                  </span>
+                                )}
+                                {typeof call.talkTimeSeconds === 'number' && (
+                                  <span>
+                                    Talk Time:{' '}
+                                    <strong className="font-medium text-slate-800 tabular-nums">
+                                      {formatCallSeconds(call.talkTimeSeconds)}
+                                    </strong>
+                                  </span>
+                                )}
+                                {typeof call.ringDurationSeconds === 'number' && (
+                                  <span>
+                                    Ring Time:{' '}
+                                    <strong className="font-medium text-slate-800 tabular-nums">
+                                      {formatCallSeconds(call.ringDurationSeconds)}
+                                    </strong>
+                                  </span>
+                                )}
+                              </div>
+                            )}
                           </div>
                           <span
                             className="text-[11px] text-slate-500 shrink-0 tabular-nums whitespace-nowrap"
@@ -1101,7 +1179,7 @@ export function LeadHistoryTab({
                                   <FileText className="mr-1.5 h-3 w-3" />
                                   View Transcript
                                 </Button>
-                              ) : (
+                              ) : provider !== '8x8' ? (
                                 <Button
                                   variant="outline"
                                   size="sm"
@@ -1116,7 +1194,7 @@ export function LeadHistoryTab({
                                   )}
                                   Fetch Transcript
                                 </Button>
-                              );
+                              ) : null;
                             })()}
                           {canManageCallLink(userProfile, call, {
                             isSuperAdmin,

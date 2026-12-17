@@ -60,6 +60,7 @@ import {
   wrapEnquiryEmailHtmlForPreview,
 } from '@/lib/accounts-enquiry-helper';
 import {
+  getTelephonyProviderLabel,
   initiateOutboundCall,
   resolveUserTelephonyProvider,
 } from '@/lib/telephony';
@@ -3467,13 +3468,15 @@ export function EnquiryDetailPanel({
                             onClick={async () => {
                               const mobile = franchiseeInfo.franchiseeMobile!;
                               const provider = resolveUserTelephonyProvider(userProfile);
-                              const providerLabel = provider === 'dialpad' ? 'Dialpad' : 'Telcode';
+                              const providerLabel = getTelephonyProviderLabel(provider);
                               const franName = franchiseeInfo.franchiseeContact || franchiseeInfo.franchiseeName || enquiry.franchisee || 'Franchisee';
                               initiateOutboundCall(mobile, userProfile, undefined, {
                                 contactName: franName,
                                 contactType: 'franchisee',
                                 description: 'Franchisee',
                                 ...(franchiseeInfo.franchiseeId ? { entityCollection: 'franchisees', entityId: String(franchiseeInfo.franchiseeId) } : {}),
+                                enquiryId: String(enquiry.id),
+                                sourceLabel: 'Accounts Enquiry',
                               });
                               await callEndpoint(
                                 `/api/accounts-enquiries/${enquiry.id}/follow-up`,
