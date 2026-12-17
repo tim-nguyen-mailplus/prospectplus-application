@@ -7,6 +7,11 @@ vi.mock('firebase-admin/firestore', () => ({
 }));
 
 import { matchIntentWithinWindow } from '@/services/telephony/eight-by-eight-sync';
+import {
+  clear8x8TokenCache,
+  fetch8x8CdrsInRange,
+  get8x8AccessToken,
+} from '@/services/telephony/eight-by-eight-provider';
 
 describe('normalizeToE164AU', () => {
   it('normalizes Australian mobile numbers to +614...', () => {
@@ -42,5 +47,70 @@ describe('matchIntentWithinWindow', () => {
     ];
     const matched = matchIntentWithinWindow(intents, '+61412345678', '2026-12-17T08:05:00.000Z');
     expect(matched).toBeNull();
+  });
+});
+
+describe('8x8 OAuth token handling', () => {
+  it('throws missing-credentials error instead of falling back to client_credentials when username/password are absent', async () => {
+    clear8x8TokenCache();
+    const prevUser = process.env.EIGHT_BY_EIGHT_USERNAME;
+    const prevPass = process.env.EIGHT_BY_EIGHT_PASSWORD;
+    delete process.env.EIGHT_BY_EIGHT_USERNAME;
+    delete process.env.EIGHT_BY_EIGHT_PASSWORD;
+
+    try {
+      await expect(
+        get8x8AccessToken({ apiKey: 'key-1', apiSecret: 'secret-1', username: '', password: '' })
+      ).rejects.toThrow('EIGHT_BY_EIGHT_USERNAME and EIGHT_BY_EIGHT_PASSWORD');
+    } finally {
+      if (prevUser !== undefined) process.env.EIGHT_BY_EIGHT_USERNAME = prevUser;
+      if (prevPass !== undefined) process.env.EIGHT_BY_EIGHT_PASSWORD = prevPass;
+    }
+  });
+
+  it('refreshes the cached token and retries once on 401 from CDR query', async () => {
+    clear8x8TokenCache();
+    const prevUser = process.env.EIGHT_BY_EIGHT_USERNAME;
+    const prevPass = process.env.EIGHT_BY_EIGHT_PASSWORD;
+    process.env.EIGHT_BY_EIGHT_USERNAME = 'analytics-user';
+    process.env.EIGHT_BY_EIGHT_PASSWORD = 'analytics-password';
+
+    const fetchMock = vi
+      .fn()
+      // 1st token call -> stale/invalid token
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ access_token: 'stale-token', expires_in: 1800 }), { status: 200 })
+      )
+      // 1st CDR call -> 401
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'invalid_token' }), { status: 401 })
+      )
+      // 2nd token call -> fresh token
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ access_token: 'fresh-token', expires_in: 1800 }), { status: 200 })
+      )
+      // 2nd CDR call -> 200
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ data: [{ callId: 'call-123' }] }), { status: 200 })
+      );
+
+    vi.stubGlobal('fetch', fetchMock);
+
+    try {
+      const cdrs = await fetch8x8CdrsInRange(
+        new Date('2026-12-17T00:00:00Z'),
+        new Date('2026-12-17T00:05:00Z'),
+        { apiKey: 'key-1', pbxId: 'pbx-1' }
+      );
+      expect(cdrs).toHaveLength(1);
+      expect(cdrs[0].callId).toBe('call-123');
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.unstubAllGlobals();
+      if (prevUser !== undefined) process.env.EIGHT_BY_EIGHT_USERNAME = prevUser;
+      else delete process.env.EIGHT_BY_EIGHT_USERNAME;
+      if (prevPass !== undefined) process.env.EIGHT_BY_EIGHT_PASSWORD = prevPass;
+      else delete process.env.EIGHT_BY_EIGHT_PASSWORD;
+    }
   });
 });
