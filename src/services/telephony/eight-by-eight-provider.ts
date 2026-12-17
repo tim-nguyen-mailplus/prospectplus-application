@@ -158,11 +158,11 @@ async function fetch8x8Analytics(url: string, cfg: EightByEightConfig): Promise<
   });
 }
 
-function parseClockOrSeconds(val: unknown): number | undefined {
-  if (typeof val === 'number' && !Number.isNaN(val) && val >= 0) return Math.round(val);
+function parseDurationMsToSeconds(val: unknown): number | undefined {
+  if (typeof val === 'number' && !Number.isNaN(val) && val >= 0) return Math.round(val / 1000);
   const str = String(val ?? '').trim();
   if (!str) return undefined;
-  if (/^\d+$/.test(str)) return Number(str);
+  if (/^\d+(?:\.\d+)?$/.test(str)) return Math.round(Number(str) / 1000);
   const parts = str.split(':').map(Number);
   if (parts.some((n) => Number.isNaN(n))) return undefined;
   if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
@@ -171,15 +171,16 @@ function parseClockOrSeconds(val: unknown): number | undefined {
 }
 
 function parseDurationSeconds(item: Record<string, any>): number | undefined {
-  if (typeof item.duration === 'number') return item.duration;
-  if (typeof item.durationSeconds === 'number') return item.durationSeconds;
+  if (typeof item.durationSeconds === 'number' && item.durationSeconds >= 0) {
+    return Math.round(item.durationSeconds);
+  }
   if (typeof item.callTimeMS === 'number' && item.callTimeMS >= 0) {
     return Math.round(item.callTimeMS / 1000);
   }
   if (typeof item.talkTimeMS === 'number' && item.talkTimeMS >= 0) {
     return Math.round(item.talkTimeMS / 1000);
   }
-  return parseClockOrSeconds(item.callTime ?? item.talkTime);
+  return parseDurationMsToSeconds(item.callTime ?? item.duration ?? item.talkTime);
 }
 
 function parseBoolFlag(val: unknown, trueTokens: string[]): boolean | undefined {
@@ -237,17 +238,17 @@ function normalizeCdrItem(item: Record<string, any>): EightByEightCdrRecord | nu
   const talkTime =
     typeof item.talkTimeMS === 'number' && item.talkTimeMS >= 0
       ? Math.round(item.talkTimeMS / 1000)
-      : parseClockOrSeconds(item.talkTime);
+      : parseDurationMsToSeconds(item.talkTime);
   const callTime =
     typeof item.callTimeMS === 'number' && item.callTimeMS >= 0
       ? Math.round(item.callTimeMS / 1000)
-      : parseClockOrSeconds(item.callTime) ?? parseDurationSeconds(item);
+      : parseDurationMsToSeconds(item.callTime) ?? parseDurationSeconds(item);
   const ringDuration =
     typeof item.ringTimeMS === 'number' && item.ringTimeMS >= 0
       ? Math.round(item.ringTimeMS / 1000)
       : typeof item.ringDurationMS === 'number' && item.ringDurationMS >= 0
         ? Math.round(item.ringDurationMS / 1000)
-        : parseClockOrSeconds(item.ringDuration ?? item.ringTime);
+        : parseDurationMsToSeconds(item.ringDuration ?? item.ringTime);
 
   const duration = callTime ?? talkTime ?? parseDurationSeconds(item);
 
@@ -434,12 +435,7 @@ export async function fetch8x8CallDetails(
     callee: data?.callee ? String(data.callee) : undefined,
     calleeExtension: data?.calleeExtension ? String(data.calleeExtension) : undefined,
     startTime: data?.startTime ? String(data.startTime) : undefined,
-    durationSeconds:
-      typeof data?.duration === 'number'
-        ? data.duration
-        : typeof data?.durationSeconds === 'number'
-          ? data.durationSeconds
-          : undefined,
+    durationSeconds: parseDurationSeconds(data ?? {}),
     recordingUrl: recordingUrl ? String(recordingUrl) : undefined,
     transcriptText,
     utterances,

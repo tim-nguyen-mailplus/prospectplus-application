@@ -121,4 +121,50 @@ describe('8x8 OAuth token handling', () => {
       else delete process.env.EIGHT_BY_EIGHT_PASSWORD;
     }
   });
+
+  it('converts numeric 8x8 callTime/talkTime/ringTime from milliseconds to seconds while preserving HH:MM:SS strings', async () => {
+    clear8x8TokenCache();
+    const prevUser = process.env.EIGHT_BY_EIGHT_USERNAME;
+    const prevPass = process.env.EIGHT_BY_EIGHT_PASSWORD;
+    process.env.EIGHT_BY_EIGHT_USERNAME = 'analytics-user';
+    process.env.EIGHT_BY_EIGHT_PASSWORD = 'analytics-password';
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ access_token: 'tok-1', expires_in: 1800 }), { status: 200 })
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: [
+              { callId: 'c-ms', callTime: 64740, talkTime: 59200, ringTime: 4800 },
+              { callId: 'c-clock', callTime: '00:01:05', talkTime: '01:00', ringTime: 4500 },
+              { callId: 'c-ms-fields', callTimeMS: 260100, talkTimeMS: 250000, ringTimeMS: 10100 },
+            ],
+          }),
+          { status: 200 }
+        )
+      );
+
+    vi.stubGlobal('fetch', fetchMock);
+
+    try {
+      const cdrs = await fetch8x8CdrsInRange(
+        new Date('2026-12-17T00:00:00Z'),
+        new Date('2026-12-17T00:05:00Z'),
+        { apiKey: 'key-1', pbxId: 'pbx-1' }
+      );
+      expect(cdrs).toHaveLength(3);
+      expect(cdrs[0]).toMatchObject({ callId: 'c-ms', duration: 65, callTime: 65, talkTime: 59, ringDuration: 5 });
+      expect(cdrs[1]).toMatchObject({ callId: 'c-clock', duration: 65, callTime: 65, talkTime: 60, ringDuration: 5 });
+      expect(cdrs[2]).toMatchObject({ callId: 'c-ms-fields', duration: 260, callTime: 260, talkTime: 250, ringDuration: 10 });
+    } finally {
+      vi.unstubAllGlobals();
+      if (prevUser !== undefined) process.env.EIGHT_BY_EIGHT_USERNAME = prevUser;
+      else delete process.env.EIGHT_BY_EIGHT_USERNAME;
+      if (prevPass !== undefined) process.env.EIGHT_BY_EIGHT_PASSWORD = prevPass;
+      else delete process.env.EIGHT_BY_EIGHT_PASSWORD;
+    }
+  });
 });
