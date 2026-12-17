@@ -336,7 +336,7 @@ export async function pollAndCorrelate8x8Cdrs(options?: {
       }
 
       const dir = String(cdr.direction || '').toLowerCase();
-      if (dir === 'outbound') {
+      if (dir.includes('out')) {
         const ext = String(cdr.callerExtension || '').trim();
         let matchedIntentDoc: FirebaseFirestore.QueryDocumentSnapshot | null = null;
 
@@ -411,7 +411,7 @@ export async function pollAndCorrelate8x8Cdrs(options?: {
           else result.unassignedLogged++;
           if (created.enriched) result.enrichedCount++;
         }
-      } else if (dir === 'inbound') {
+      } else if (dir.includes('in')) {
         const created = await createMatchedOrUnassignedCall(
           cdr,
           'inbound',

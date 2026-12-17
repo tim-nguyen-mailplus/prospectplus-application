@@ -4,6 +4,8 @@ export interface EightByEightConfig {
   pbxId: string;
   apiKey: string;
   apiSecret: string;
+  username?: string;
+  password?: string;
 }
 
 export interface EightByEightCdrRecord {
@@ -43,6 +45,8 @@ export function get8x8Config(overrides?: Partial<EightByEightConfig>): EightByEi
     pbxId: (overrides?.pbxId || process.env.EIGHT_BY_EIGHT_PBX_ID || 'arrowvoiceanddata791').trim(),
     apiKey: (overrides?.apiKey || process.env.EIGHT_BY_EIGHT_API_KEY || '').trim(),
     apiSecret: (overrides?.apiSecret || process.env.EIGHT_BY_EIGHT_API_SECRET || '').trim(),
+    username: (overrides?.username || process.env.EIGHT_BY_EIGHT_USERNAME || '').trim(),
+    password: (overrides?.password || process.env.EIGHT_BY_EIGHT_PASSWORD || '').trim(),
   };
 }
 
@@ -50,53 +54,65 @@ export function format8x8SydneyTimestamp(date: Date): string {
   return date.toLocaleString('sv-SE', { timeZone: 'Australia/Sydney' });
 }
 
-let cachedOAuthToken: { token: string; expiresAt: number } | null = null;
+let cachedOAuthToken: { cacheKey: string; token: string; expiresAt: number } | null = null;
+
+export function clear8x8TokenCache(): void {
+  cachedOAuthToken = null;
+}
 
 /**
- * Resolves the bearer token for 8x8 Work Analytics v2.
- * Uses cached OAuth token when `apiSecret` is configured and `/oauth/v2/token` succeeds,
- * otherwise falls back to `apiKey` as Bearer token (matching 8x8 Work API Key auth).
+ * Resolves the OAuth bearer token for 8x8 Work Analytics v2 via
+ * POST https://api.8x8.com/analytics/work/v1/oauth/token.
  */
-export async function get8x8AccessToken(overrides?: Partial<EightByEightConfig>): Promise<string> {
-  const { apiKey, apiSecret } = get8x8Config(overrides);
+export async function get8x8AccessToken(
+  overrides?: Partial<EightByEightConfig> & { forceRefresh?: boolean }
+): Promise<string> {
+  const { apiKey, username, password } = get8x8Config(overrides);
   if (!apiKey) {
     throw new Error('8x8 API key is missing (EIGHT_BY_EIGHT_API_KEY).');
   }
 
-  if (cachedOAuthToken && Date.now() < cachedOAuthToken.expiresAt) {
+  if (!username || !password) {
+    throw new Error(
+      '8x8 Analytics OAuth credentials missing: set EIGHT_BY_EIGHT_USERNAME and EIGHT_BY_EIGHT_PASSWORD (8x8 Work Analytics user) in Secret Manager / .env.local.'
+    );
+  }
+
+  const cacheKey = `${apiKey}:${username}`;
+  if (
+    !overrides?.forceRefresh &&
+    cachedOAuthToken &&
+    cachedOAuthToken.cacheKey === cacheKey &&
+    Date.now() < cachedOAuthToken.expiresAt
+  ) {
     return cachedOAuthToken.token;
   }
 
-  if (apiSecret) {
-    try {
-      const basic = Buffer.from(`${apiKey}:${apiSecret}`).toString('base64');
-      const res = await fetch('https://api.8x8.com/oauth/v2/token', {
-        method: 'POST',
-        headers: {
-          Authorization: `Basic ${basic}`,
-          'Content-Type': 'application/x-www-form-urlencoded',
-          Accept: 'application/json',
-        },
-        body: 'grant_type=client_credentials',
-      });
-      if (res.ok) {
-        const data = await res.json().catch(() => ({}));
-        const accessToken = String(data?.access_token || '').trim();
-        const expiresIn = Number(data?.expires_in || 1800);
-        if (accessToken) {
-          cachedOAuthToken = {
-            token: accessToken,
-            expiresAt: Date.now() + Math.max(60, expiresIn - 60) * 1000,
-          };
-          return accessToken;
-        }
-      }
-    } catch {
-      // Fall back to direct API key bearer token
-    }
+  const res = await fetch('https://api.8x8.com/analytics/work/v1/oauth/token', {
+    method: 'POST',
+    headers: {
+      '8x8-apikey': apiKey,
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Accept: 'application/json',
+    },
+    body: new URLSearchParams({ username, password }).toString(),
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`8x8 OAuth token request failed (${res.status}): ${errText.slice(0, 200)}`);
   }
-
-  return apiKey;
+  const data = await res.json().catch(() => ({}));
+  const accessToken = String(data?.access_token || '').trim();
+  const expiresIn = Number(data?.expires_in || 1800);
+  if (!accessToken) {
+    throw new Error('8x8 OAuth response did not include access_token.');
+  }
+  cachedOAuthToken = {
+    cacheKey,
+    token: accessToken,
+    expiresAt: Date.now() + Math.max(60, expiresIn - 60) * 1000,
+  };
+  return accessToken;
 }
 
 function build8x8Headers(apiKey: string, bearerToken: string): Record<string, string> {
@@ -107,34 +123,105 @@ function build8x8Headers(apiKey: string, bearerToken: string): Record<string, st
   };
 }
 
+/**
+ * Executes an authenticated GET against 8x8 Work Analytics v2, refreshing the
+ * cached OAuth token once if the API responds with 401.
+ */
+async function fetch8x8Analytics(url: string, cfg: EightByEightConfig): Promise<Response> {
+  const token = await get8x8AccessToken(cfg);
+  const res = await fetch(url, {
+    method: 'GET',
+    headers: build8x8Headers(cfg.apiKey, token),
+  });
+
+  if (res.status !== 401) {
+    return res;
+  }
+
+  clear8x8TokenCache();
+  const freshToken = await get8x8AccessToken({ ...cfg, forceRefresh: true });
+  return fetch(url, {
+    method: 'GET',
+    headers: build8x8Headers(cfg.apiKey, freshToken),
+  });
+}
+
+function parseDurationSeconds(item: Record<string, any>): number | undefined {
+  if (typeof item.duration === 'number') return item.duration;
+  if (typeof item.durationSeconds === 'number') return item.durationSeconds;
+  if (typeof item.talkTimeMS === 'number' && item.talkTimeMS >= 0) {
+    return Math.round(item.talkTimeMS / 1000);
+  }
+  if (typeof item.talkTime === 'number') return item.talkTime;
+  const str = String(item.talkTime || item.callTime || '').trim();
+  if (/^\d+:\d{2}:\d{2}$/.test(str)) {
+    const [h, m, s] = str.split(':').map(Number);
+    return h * 3600 + m * 60 + s;
+  }
+  return undefined;
+}
+
+function looksLikeExtension(val: string | undefined): boolean {
+  const s = String(val || '').trim();
+  return /^\d{2,6}$/.test(s);
+}
+
 function normalizeCdrItem(item: Record<string, any>): EightByEightCdrRecord | null {
   const callId = String(item.callId || item.call_id || item.id || '').trim();
   if (!callId) return null;
 
+  const rawDirection = item.direction ? String(item.direction) : undefined;
+  const dirLower = (rawDirection || '').toLowerCase();
+  const isOut = dirLower.includes('out');
+  const isIn = dirLower.includes('in');
+
+  const caller = item.caller ? String(item.caller) : item.callerNumber ? String(item.callerNumber) : undefined;
+  const callee = item.callee ? String(item.callee) : item.calleeNumber ? String(item.calleeNumber) : undefined;
+
+  const callerExtension = item.callerExtension
+    ? String(item.callerExtension)
+    : item.callerExt
+      ? String(item.callerExt)
+      : isOut && looksLikeExtension(caller)
+        ? caller
+        : undefined;
+
+  const calleeExtension = item.calleeExtension
+    ? String(item.calleeExtension)
+    : item.calleeExt
+      ? String(item.calleeExt)
+      : isIn && looksLikeExtension(callee)
+        ? callee
+        : undefined;
+
+  const duration = parseDurationSeconds(item);
+  const isMissedFlag = item.missed === true || item.missed === 'Missed' || item.abandoned === true;
+  const disposition = item.disposition
+    ? String(item.disposition)
+    : isMissedFlag
+      ? 'missed'
+      : item.lastLegDisposition
+        ? String(item.lastLegDisposition)
+        : undefined;
+
   return {
     callId,
-    direction: item.direction ? String(item.direction) : undefined,
-    caller: item.caller ? String(item.caller) : item.callerNumber ? String(item.callerNumber) : undefined,
-    callerExtension: item.callerExtension
-      ? String(item.callerExtension)
-      : item.callerExt
-        ? String(item.callerExt)
-        : undefined,
-    callee: item.callee ? String(item.callee) : item.calleeNumber ? String(item.calleeNumber) : undefined,
-    calleeExtension: item.calleeExtension
-      ? String(item.calleeExtension)
-      : item.calleeExt
-        ? String(item.calleeExt)
-        : undefined,
+    direction: rawDirection,
+    caller,
+    callerExtension,
+    callee,
+    calleeExtension,
     startTime: item.startTime ? String(item.startTime) : item.start_time ? String(item.start_time) : undefined,
-    endTime: item.endTime ? String(item.endTime) : item.end_time ? String(item.end_time) : undefined,
-    duration: typeof item.duration === 'number'
-      ? item.duration
-      : typeof item.talkTime === 'number'
-        ? item.talkTime
-        : Number(item.durationSeconds || 0) || undefined,
-    talkTime: typeof item.talkTime === 'number' ? item.talkTime : undefined,
-    disposition: item.disposition ? String(item.disposition) : undefined,
+    endTime: item.disconnectedTime
+      ? String(item.disconnectedTime)
+      : item.endTime
+        ? String(item.endTime)
+        : item.end_time
+          ? String(item.end_time)
+          : undefined,
+    duration,
+    talkTime: duration,
+    disposition,
     recordingUrl: item.recordingUrl || item.recording_url || undefined,
     transcriptText: item.transcriptText || item.transcript_text || item.transcript || undefined,
     raw: item,
@@ -154,7 +241,6 @@ export async function fetch8x8CdrsInRange(
     throw new Error('8x8 credentials (EIGHT_BY_EIGHT_API_KEY / EIGHT_BY_EIGHT_PBX_ID) are missing.');
   }
 
-  const token = await get8x8AccessToken(cfg);
   const params = new URLSearchParams({
     pbxId: cfg.pbxId,
     startTime: format8x8SydneyTimestamp(startTime),
@@ -163,11 +249,8 @@ export async function fetch8x8CdrsInRange(
     pageSize: String(options?.pageSize ?? 100),
   });
 
-  const url = `${EIGHT_BY_EIGHT_ANALYTICS_BASE}/pbxes/${encodeURIComponent(cfg.pbxId)}/cdrs?${params.toString()}`;
-  const res = await fetch(url, {
-    method: 'GET',
-    headers: build8x8Headers(cfg.apiKey, token),
-  });
+  const url = `${EIGHT_BY_EIGHT_ANALYTICS_BASE}/call-records?${params.toString()}`;
+  const res = await fetch8x8Analytics(url, cfg);
 
   if (!res.ok) {
     const bodyText = await res.text().catch(() => '');
@@ -202,12 +285,8 @@ export async function fetch8x8CallDetails(
     throw new Error('8x8 credentials (EIGHT_BY_EIGHT_API_KEY / EIGHT_BY_EIGHT_PBX_ID) are missing.');
   }
 
-  const token = await get8x8AccessToken(cfg);
   const url = `${EIGHT_BY_EIGHT_ANALYTICS_BASE}/pbxes/${encodeURIComponent(cfg.pbxId)}/calls/${encodeURIComponent(cleanCallId)}`;
-  const res = await fetch(url, {
-    method: 'GET',
-    headers: build8x8Headers(cfg.apiKey, token),
-  });
+  const res = await fetch8x8Analytics(url, cfg);
 
   if (res.status === 404) return null;
   if (!res.ok) {
