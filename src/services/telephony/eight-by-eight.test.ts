@@ -48,6 +48,14 @@ describe('matchIntentWithinWindow', () => {
     const matched = matchIntentWithinWindow(intents, '+61412345678', '2026-12-17T08:05:00.000Z');
     expect(matched).toBeNull();
   });
+
+  it('parses offset-less 8x8 YYYY-MM-DD HH:mm:ss timestamps as UTC', () => {
+    const intents = [
+      { id: 'intent-utc', customerPhone: '+61401838750', clickedAt: '2026-12-17T03:08:00.000Z' },
+    ];
+    const matched = matchIntentWithinWindow(intents, '0401838750', '2026-12-17 03:08:30');
+    expect(matched).toBe('intent-utc');
+  });
 });
 
 describe('8x8 OAuth token handling', () => {

@@ -35,10 +35,19 @@ function formatDuration(seconds: number | undefined | null): string {
 
 function parseTimestampMs(ts?: string): number {
   if (!ts) return NaN;
-  const parsed = Date.parse(ts);
+  const trimmed = String(ts).trim();
+  if (!trimmed) return NaN;
+
+  // 8x8 Work Analytics returns "YYYY-MM-DD HH:mm:ss" in the requested timeZone (UTC)
+  // without an offset suffix. Parse offset-less timestamps explicitly as UTC.
+  const hasExplicitTz = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed);
+  if (!hasExplicitTz && /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(trimmed)) {
+    return Date.parse(`${trimmed.replace(' ', 'T')}Z`);
+  }
+
+  const parsed = Date.parse(trimmed);
   if (!Number.isNaN(parsed)) return parsed;
-  // Handle "YYYY-MM-DD HH:mm:ss" format returned in Australia/Sydney
-  const isoLike = ts.includes(' ') && !ts.includes('T') ? ts.replace(' ', 'T') : ts;
+  const isoLike = trimmed.includes(' ') && !trimmed.includes('T') ? trimmed.replace(' ', 'T') : trimmed;
   return Date.parse(isoLike);
 }
 
@@ -362,6 +371,29 @@ export async function pollAndCorrelate8x8Cdrs(options?: {
           }
         }
 
+        // Fallback: match by normalized customer phone + timestamp window even if
+        // agentExtension is missing on the rep's user doc or omitted in the 8x8 CDR.
+        if (!matchedIntentDoc && cdr.callee) {
+          const fallbackSnap = await db
+            .collection('call_intents')
+            .where('status', '==', 'intent_logged')
+            .limit(50)
+            .get();
+
+          const matchedId = matchIntentWithinWindow(
+            fallbackSnap.docs.map((d) => ({
+              id: d.id,
+              customerPhone: d.data().customerPhone,
+              clickedAt: d.data().clickedAt,
+            })),
+            cdr.callee,
+            cdr.startTime
+          );
+          if (matchedId) {
+            matchedIntentDoc = fallbackSnap.docs.find((d) => d.id === matchedId) || null;
+          }
+        }
+
         if (matchedIntentDoc) {
           const intentData = matchedIntentDoc.data() || {};
           const durationSeconds = cdr.duration || 0;
@@ -429,4 +461,106 @@ export async function pollAndCorrelate8x8Cdrs(options?: {
   }
 
   return result;
+}
+
+const MANUAL_SYNC_WINDOW_MS = 15 * 60 * 1000;
+
+/**
+ * Fallback matcher for manual "Sync Call ID" clicks: scans 8x8 CDRs in the activity's
+ * time window regardless of whether the CDR was previously recorded as unassigned,
+ * and links the closest phone + timestamp match directly to the target activity.
+ */
+export async function syncSpecific8x8Activity(options: {
+  activityDocPath: string;
+  recordCollection: 'companies' | 'leads' | 'franchisees';
+  recordId: string;
+  phoneNumber: string;
+  referenceTime: Date;
+  author?: string;
+}): Promise<{ callId: string; enriched: boolean } | null> {
+  const targetE164 = normalizeToE164AU(options.phoneNumber);
+  if (!targetE164) return null;
+
+  const settings = await getTelephonySettingsServer();
+  const cfg = {
+    pbxId: settings.eightByEight?.pbxId || process.env.EIGHT_BY_EIGHT_PBX_ID || 'arrowvoiceanddata791',
+    apiKey: settings.eightByEight?.apiKey || process.env.EIGHT_BY_EIGHT_API_KEY || '',
+    apiSecret: settings.eightByEight?.apiSecret || process.env.EIGHT_BY_EIGHT_API_SECRET || '',
+  };
+
+  const refMs = options.referenceTime.getTime();
+  const startTime = new Date(refMs - MANUAL_SYNC_WINDOW_MS);
+  const endTime = new Date(Math.min(Date.now(), refMs + 60 * 60 * 1000));
+
+  const cdrs = await fetch8x8CdrsInRange(startTime, endTime, {
+    pageSize: 100,
+    pbxId: cfg.pbxId,
+    apiKey: cfg.apiKey,
+    apiSecret: cfg.apiSecret,
+  });
+
+  let bestCdr: EightByEightCdrRecord | null = null;
+  let bestDelta = Infinity;
+
+  for (const cdr of cdrs) {
+    const calleeE164 = normalizeToE164AU(cdr.callee);
+    const callerE164 = normalizeToE164AU(cdr.caller);
+    if (calleeE164 !== targetE164 && callerE164 !== targetE164) continue;
+
+    const cdrMs = parseTimestampMs(cdr.startTime);
+    if (!Number.isNaN(cdrMs)) {
+      const delta = Math.abs(cdrMs - refMs);
+      if (delta <= MANUAL_SYNC_WINDOW_MS && delta < bestDelta) {
+        bestDelta = delta;
+        bestCdr = cdr;
+      }
+    } else if (!bestCdr) {
+      bestCdr = cdr;
+    }
+  }
+
+  if (!bestCdr) return null;
+
+  const durationSeconds = bestCdr.duration || 0;
+  await db.doc(options.activityDocPath).set(
+    {
+      callId: bestCdr.callId,
+      durationSeconds,
+      durationLabel: formatDuration(durationSeconds),
+      telephonyStatus: 'cdr_matched',
+      ...(bestCdr.recordingUrl ? { recordingUrl: bestCdr.recordingUrl } : {}),
+    },
+    { merge: true }
+  );
+
+  const intentSnap = await db
+    .collection('call_intents')
+    .where('activityDocPath', '==', options.activityDocPath)
+    .limit(1)
+    .get();
+  const intentRef = intentSnap.empty ? undefined : intentSnap.docs[0].ref;
+  if (intentRef) {
+    await intentRef.set(
+      {
+        eightByEightCallId: bestCdr.callId,
+        durationSeconds,
+        status: 'cdr_matched',
+        matchedAt: new Date().toISOString(),
+      },
+      { merge: true }
+    );
+  }
+
+  const enriched = await enrichCallFromDetails(bestCdr.callId, {
+    intentRef,
+    activityDocPath: options.activityDocPath,
+    recordCollection: options.recordCollection,
+    recordId: options.recordId,
+    author: options.author || '8x8 Work',
+    pbxId: cfg.pbxId,
+    apiKey: cfg.apiKey,
+    apiSecret: cfg.apiSecret,
+  }).catch(() => false);
+
+  return { callId: bestCdr.callId, enriched };
 }

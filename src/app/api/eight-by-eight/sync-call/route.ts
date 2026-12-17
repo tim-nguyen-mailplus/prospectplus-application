@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getFirestore } from 'firebase-admin/firestore';
 import { adminApp } from '@/lib/firebase-admin';
 import { requireUser } from '@/lib/api-auth';
-import { pollAndCorrelate8x8Cdrs } from '@/services/telephony/eight-by-eight-sync';
+import { pollAndCorrelate8x8Cdrs, syncSpecific8x8Activity } from '@/services/telephony/eight-by-eight-sync';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,10 +24,16 @@ export async function POST(req: NextRequest) {
     const leadId = typeof body.leadId === 'string' ? body.leadId.trim() : '';
     const activityId = typeof body.activityId === 'string' ? body.activityId.trim() : '';
     const collectionTypeRaw = typeof body.collectionType === 'string' ? body.collectionType.trim() : '';
-    const collectionType = VALID_COLLECTIONS.has(collectionTypeRaw) ? collectionTypeRaw : 'leads';
+    const collectionType = (VALID_COLLECTIONS.has(collectionTypeRaw) ? collectionTypeRaw : 'leads') as
+      | 'leads'
+      | 'companies'
+      | 'franchisees';
+    const bodyPhone = typeof body.phoneNumber === 'string' ? body.phoneNumber.trim() : '';
 
     let windowStart: Date | undefined;
     let windowEnd: Date | undefined;
+    let preData: FirebaseFirestore.DocumentData | null = null;
+    let parsedMs = NaN;
 
     if (leadId && activityId) {
       const preSnap = await db
@@ -36,7 +42,7 @@ export async function POST(req: NextRequest) {
         .collection('activity')
         .doc(activityId)
         .get();
-      const preData = preSnap.exists ? preSnap.data() : null;
+      preData = preSnap.exists ? preSnap.data() || null : null;
       if (preData?.callId) {
         return NextResponse.json({
           success: true,
@@ -45,7 +51,7 @@ export async function POST(req: NextRequest) {
         });
       }
       const rawDate = preData?.clickedAt || preData?.date;
-      const parsedMs = rawDate ? Date.parse(String(rawDate)) : NaN;
+      parsedMs = rawDate ? Date.parse(String(rawDate)) : NaN;
       if (!Number.isNaN(parsedMs)) {
         windowStart = new Date(parsedMs - 5 * 60 * 1000);
         windowEnd = new Date(Math.min(Date.now(), parsedMs + 60 * 60 * 1000));
@@ -81,6 +87,28 @@ export async function POST(req: NextRequest) {
           upstreamInfo,
           pollResult,
         });
+      }
+
+      const targetPhone = bodyPhone || String(actData?.phoneNumber || preData?.phoneNumber || '').trim();
+      const refTime = !Number.isNaN(parsedMs) ? new Date(parsedMs) : new Date();
+      if (targetPhone) {
+        const directMatch = await syncSpecific8x8Activity({
+          activityDocPath: `${collectionType}/${leadId}/activity/${activityId}`,
+          recordCollection: collectionType,
+          recordId: leadId,
+          phoneNumber: targetPhone,
+          referenceTime: refTime,
+          author: actData?.author || preData?.author || '8x8 Work',
+        });
+        if (directMatch?.callId) {
+          return NextResponse.json({
+            success: true,
+            callId: directMatch.callId,
+            message: `8x8 call synced (ID: ${directMatch.callId}).`,
+            upstreamInfo,
+            pollResult,
+          });
+        }
       }
     }
 

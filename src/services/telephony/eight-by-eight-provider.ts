@@ -50,6 +50,10 @@ export function get8x8Config(overrides?: Partial<EightByEightConfig>): EightByEi
   };
 }
 
+export function format8x8UtcTimestamp(date: Date): string {
+  return date.toISOString().slice(0, 19).replace('T', ' ');
+}
+
 export function format8x8SydneyTimestamp(date: Date): string {
   return date.toLocaleString('sv-SE', { timeZone: 'Australia/Sydney' });
 }
@@ -166,6 +170,19 @@ function looksLikeExtension(val: string | undefined): boolean {
   return /^\d{2,6}$/.test(s);
 }
 
+function extractPartyValue(val: unknown): string | undefined {
+  if (typeof val === 'string') return val.trim() || undefined;
+  if (typeof val === 'number') return String(val);
+  if (val && typeof val === 'object') {
+    const obj = val as Record<string, unknown>;
+    const candidate = obj.address ?? obj.phoneNumber ?? obj.number ?? obj.extension ?? obj.id;
+    if (typeof candidate === 'string' || typeof candidate === 'number') {
+      return String(candidate).trim() || undefined;
+    }
+  }
+  return undefined;
+}
+
 function normalizeCdrItem(item: Record<string, any>): EightByEightCdrRecord | null {
   const callId = String(item.callId || item.call_id || item.id || '').trim();
   if (!callId) return null;
@@ -175,24 +192,18 @@ function normalizeCdrItem(item: Record<string, any>): EightByEightCdrRecord | nu
   const isOut = dirLower.includes('out');
   const isIn = dirLower.includes('in');
 
-  const caller = item.caller ? String(item.caller) : item.callerNumber ? String(item.callerNumber) : undefined;
-  const callee = item.callee ? String(item.callee) : item.calleeNumber ? String(item.calleeNumber) : undefined;
+  const caller = extractPartyValue(item.caller) || extractPartyValue(item.callerNumber);
+  const callee = extractPartyValue(item.callee) || extractPartyValue(item.calleeNumber);
 
-  const callerExtension = item.callerExtension
-    ? String(item.callerExtension)
-    : item.callerExt
-      ? String(item.callerExt)
-      : isOut && looksLikeExtension(caller)
-        ? caller
-        : undefined;
+  const callerExtension =
+    extractPartyValue(item.callerExtension) ||
+    extractPartyValue(item.callerExt) ||
+    (isOut && looksLikeExtension(caller) ? caller : undefined);
 
-  const calleeExtension = item.calleeExtension
-    ? String(item.calleeExtension)
-    : item.calleeExt
-      ? String(item.calleeExt)
-      : isIn && looksLikeExtension(callee)
-        ? callee
-        : undefined;
+  const calleeExtension =
+    extractPartyValue(item.calleeExtension) ||
+    extractPartyValue(item.calleeExt) ||
+    (isIn && looksLikeExtension(callee) ? callee : undefined);
 
   const duration = parseDurationSeconds(item);
   const isMissedFlag = item.missed === true || item.missed === 'Missed' || item.abandoned === true;
@@ -229,7 +240,7 @@ function normalizeCdrItem(item: Record<string, any>): EightByEightCdrRecord | nu
 }
 
 /**
- * Queries 8x8 Work Analytics v2 CDRs for a time range in Australia/Sydney timezone.
+ * Queries 8x8 Work Analytics v2 CDRs for a time range in UTC.
  */
 export async function fetch8x8CdrsInRange(
   startTime: Date,
@@ -243,9 +254,9 @@ export async function fetch8x8CdrsInRange(
 
   const params = new URLSearchParams({
     pbxId: cfg.pbxId,
-    startTime: format8x8SydneyTimestamp(startTime),
-    endTime: format8x8SydneyTimestamp(endTime),
-    timeZone: 'Australia/Sydney',
+    startTime: format8x8UtcTimestamp(startTime),
+    endTime: format8x8UtcTimestamp(endTime),
+    timeZone: 'UTC',
     pageSize: String(options?.pageSize ?? 100),
   });
 
