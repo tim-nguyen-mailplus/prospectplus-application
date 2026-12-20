@@ -186,6 +186,7 @@ async function enrichCallFromDetails(
   options: {
     intentRef?: FirebaseFirestore.DocumentReference;
     activityDocPath?: string | null;
+    secondaryActivityDocPaths?: string[] | null;
     unassignedDocPath?: string | null;
     recordCollection?: 'companies' | 'leads' | 'franchisees' | null;
     recordId?: string | null;
@@ -296,6 +297,22 @@ async function enrichCallFromDetails(
       },
       { merge: true }
     );
+  }
+
+  if (Array.isArray(options.secondaryActivityDocPaths)) {
+    for (const secPath of options.secondaryActivityDocPaths) {
+      if (!secPath || secPath === options.activityDocPath) continue;
+      await db
+        .doc(secPath)
+        .set(
+          {
+            ...patch,
+            telephonyStatus: finalStatus,
+          },
+          { merge: true }
+        )
+        .catch(() => {});
+    }
   }
 
   if (options.unassignedDocPath) {
@@ -554,10 +571,30 @@ export async function pollAndCorrelate8x8Cdrs(options?: {
             );
           }
 
+          if (Array.isArray(intentData.secondaryActivityDocPaths)) {
+            for (const secPath of intentData.secondaryActivityDocPaths) {
+              if (!secPath || secPath === intentData.activityDocPath) continue;
+              await db
+                .doc(secPath)
+                .set(
+                  {
+                    callId: cdr.callId,
+                    ...metricsPatch,
+                    telephonyStatus: 'cdr_matched',
+                  },
+                  { merge: true }
+                )
+                .catch(() => {});
+            }
+          }
+
           result.matchedIntents++;
           const enriched = await enrichCallFromDetails(cdr.callId, {
             intentRef: matchedIntentDoc.ref,
             activityDocPath: intentData.activityDocPath,
+            secondaryActivityDocPaths: Array.isArray(intentData.secondaryActivityDocPaths)
+              ? intentData.secondaryActivityDocPaths
+              : undefined,
             recordCollection: intentData.entityCollection,
             recordId: intentData.crmRecordId,
             author: intentData.agentName || '8x8 Work',

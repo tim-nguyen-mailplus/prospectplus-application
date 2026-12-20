@@ -26,6 +26,10 @@ function MobileCallBridgeContent() {
   const csRequestId = (searchParams.get('csRequestId') || '').trim();
   const enquiryId = (searchParams.get('enquiryId') || '').trim();
   const ticketId = (searchParams.get('ticketId') || '').trim();
+  const linkedCompanyId = (searchParams.get('linkedCompanyId') || '').trim();
+  const callTargetType = (searchParams.get('callTargetType') || '').trim();
+  const franchiseeId = (searchParams.get('franchiseeId') || '').trim();
+  const franchiseeName = (searchParams.get('franchiseeName') || '').trim();
 
   const [status, setStatus] = useState<'idle' | 'calling' | 'ringing' | 'error'>('idle');
   const [errorMessage, setErrorMessage] = useState<string>('');
@@ -54,6 +58,12 @@ function MobileCallBridgeContent() {
           ...(csRequestId ? { csRequestId } : {}),
           ...(enquiryId ? { enquiryId } : {}),
           ...(ticketId ? { ticketId } : {}),
+          ...(linkedCompanyId ? { linkedCompanyId } : {}),
+          ...(recipientName ? { contactName: recipientName } : {}),
+          ...(contactType ? { contactType } : {}),
+          ...(callTargetType ? { callTargetType } : {}),
+          ...(franchiseeId ? { franchiseeId } : {}),
+          ...(franchiseeName ? { franchiseeName } : {}),
         }),
       });
       const data = await res.json().catch(() => ({}));

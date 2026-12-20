@@ -67,6 +67,7 @@ import {
 import { replaceTemplatePlaceholders, extractUserName, extractUserAircallNumber } from "@/lib/template-replacer";
 import { initiateOutboundCall, buildInitiatedCallActivity, resolveUserTelephonyProvider } from "@/lib/telephony";
 import { MobileCallQrButton } from "@/components/telephony/mobile-call-qr-button";
+import { CallRecordingActions } from "@/components/call-recording-actions";
 import { logActivity, logFranchiseeActivity } from "@/services/firebase";
 import Link from "next/link";
 import {
@@ -299,6 +300,118 @@ export default function TicketDetailsPage() {
   const [actions, setActions] = useState<any[]>([]);
   const [communications, setCommunications] = useState<any[]>([]);
   const [staffNotes, setStaffNotes] = useState<any[]>([]);
+  const [callLogs, setCallLogs] = useState<any[]>([]);
+
+  const linkedCompanyId = String(
+    ticket?.companyId || ticket?.leadId || packageDetails?.customerDetails?.companyId || ""
+  ).trim();
+
+  const logTicketAndCompanyCall = (
+    phoneNumber: string,
+    options: {
+      recipientName?: string;
+      contactType?: "contact" | "operator" | "franchisee" | "company";
+      callTargetType?: string;
+      entityCollection?: "companies" | "leads" | "franchisees" | "operators";
+      entityId?: string;
+      franchiseeId?: string;
+      franchiseeName?: string;
+      sourceLabel?: string;
+    } = {}
+  ) => {
+    const cleanPhone = String(phoneNumber || "").trim();
+    if (!cleanPhone || cleanPhone === "N/A") return;
+
+    const payload = buildInitiatedCallActivity(cleanPhone, userProfile, {
+      author: userProfile?.displayName || userProfile?.email || "Staff",
+      email: userProfile?.email || undefined,
+      callTargetType: options.callTargetType,
+      franchiseeId: options.franchiseeId,
+      franchiseeName: options.franchiseeName,
+      relatedCompanyId: linkedCompanyId || undefined,
+      relatedCompanyName: ticket?.customerName || undefined,
+      sourceLabel: options.sourceLabel || (ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber}` : "Ticket"),
+    });
+
+    if (linkedCompanyId) {
+      logActivity(linkedCompanyId, payload, "companies").catch(console.error);
+    }
+
+    if (options.entityCollection === "franchisees" && options.entityId) {
+      logFranchiseeActivity(options.entityId, payload).catch(console.error);
+    } else if (
+      options.entityCollection === "operators" &&
+      options.entityId
+    ) {
+      logActivity(options.entityId, payload, "operators" as any).catch(console.error);
+    }
+
+    if (ticketId) {
+      addDoc(collection(db, "tickets", ticketId, "callLogs"), {
+        ...payload,
+        ticketId: String(ticketId),
+        linkedCompanyId: linkedCompanyId || null,
+        contactName: options.recipientName || null,
+        contactType: options.contactType || null,
+      }).catch(console.error);
+    }
+  };
+
+  const handleTicketClickToDial = (
+    phoneNumber: string,
+    options: {
+      recipientName?: string;
+      contactType?: "contact" | "operator" | "franchisee" | "company";
+      callTargetType?: string;
+      entityCollection?: "companies" | "leads" | "franchisees" | "operators";
+      entityId?: string;
+      franchiseeId?: string;
+      franchiseeName?: string;
+      contextLabel?: string;
+    } = {}
+  ) => {
+    const cleanPhone = String(phoneNumber || "").trim();
+    if (!cleanPhone || cleanPhone === "N/A") return;
+
+    const ticketLabel = ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber}` : "Ticket";
+    const sourceLabel = options.contextLabel ? `${ticketLabel} · ${options.contextLabel}` : ticketLabel;
+    const activeProvider = resolveUserTelephonyProvider(userProfile);
+
+    const targetEntityCollection =
+      options.entityCollection && options.entityId
+        ? options.entityCollection
+        : linkedCompanyId
+          ? "companies"
+          : undefined;
+    const targetEntityId =
+      options.entityCollection && options.entityId
+        ? options.entityId
+        : linkedCompanyId || undefined;
+
+    initiateOutboundCall(cleanPhone, userProfile, undefined, {
+      contactName: options.recipientName,
+      contactType: options.contactType,
+      description: options.contextLabel || ticketLabel,
+      ...(targetEntityCollection ? { entityCollection: targetEntityCollection } : {}),
+      ...(targetEntityId ? { entityId: targetEntityId } : {}),
+      ...(linkedCompanyId ? { linkedCompanyId } : {}),
+      ...(options.callTargetType ? { callTargetType: options.callTargetType } : {}),
+      ...(options.franchiseeId ? { franchiseeId: options.franchiseeId } : {}),
+      ...(options.franchiseeName ? { franchiseeName: options.franchiseeName } : {}),
+      ticketId: String(ticket?.id || ticketId),
+      sourceLabel,
+    });
+
+    // 8x8 intents are persisted server-side via /api/calls/intent to company + ticket callLogs
+    if (activeProvider !== "8x8") {
+      logTicketAndCompanyCall(cleanPhone, {
+        ...options,
+        sourceLabel,
+      });
+    }
+
+    toast.success(`Dialing ${options.recipientName ? `${options.recipientName} (${cleanPhone})` : cleanPhone}`);
+  };
 
   // Combined Investigation Actions & Staff Notes Feed
   const combinedLogs = useMemo(() => {
@@ -1225,10 +1338,20 @@ export default function TicketDetailsPage() {
       setStaffNotes(list);
     });
 
+    // Call Logs
+    const callLogsRef = collection(db, "tickets", ticketId, "callLogs");
+    const qCallLogs = query(callLogsRef, orderBy("date", "desc"));
+    const unsubCallLogs = onSnapshot(qCallLogs, (snap) => {
+      const list: any[] = [];
+      snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
+      setCallLogs(list);
+    });
+
     return () => {
       unsubActions();
       unsubComms();
       unsubNotes();
+      unsubCallLogs();
     };
   }, [ticketId]);
 
@@ -2633,6 +2756,130 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
               </CardContent>
             </Card>
 
+            {/* Call Logs Section (Ticket & Linked Company) */}
+            <Card className="border border-slate-100 shadow-sm rounded-2xl overflow-hidden bg-white">
+              <CardHeader className="border-b border-slate-50 bg-slate-50/50 py-3.5 px-6 flex flex-row justify-between items-center gap-4">
+                <div className="flex items-center gap-2">
+                  <div className="p-2 bg-[#095c7b]/10 text-[#095c7b] rounded-xl">
+                    <PhoneCall className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <CardTitle className="text-base font-bold text-slate-800">
+                      Call Logs ({callLogs.length})
+                    </CardTitle>
+                    <p className="text-[11px] text-slate-450">
+                      Calls logged on this ticket{linkedCompanyId ? " and synced to the linked company record" : ""}
+                    </p>
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent className="p-6">
+                {callLogs.length > 0 ? (
+                  <div className="space-y-3 max-h-[360px] overflow-y-auto pr-1">
+                    {callLogs.map((call) => {
+                      const statusLabel =
+                        call.telephonyStatus === "completed"
+                          ? "Completed"
+                          : call.telephonyStatus === "cdr_matched"
+                            ? "Matched"
+                            : "Initiated";
+                      const statusBadgeClass =
+                        call.telephonyStatus === "completed"
+                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                          : call.telephonyStatus === "cdr_matched"
+                            ? "bg-sky-50 text-sky-700 border-sky-200"
+                            : "bg-slate-100 text-slate-700 border-slate-200";
+                      return (
+                        <div
+                          key={call.id}
+                          className="p-3.5 bg-slate-50/70 rounded-xl border border-slate-100 space-y-1.5 text-xs"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <Badge className="bg-[#095c7b]/10 text-[#095c7b] border border-[#095c7b]/20 text-[10px] font-bold px-2 py-0.5 rounded-full">
+                                {call.direction === "inbound" ? "INBOUND CALL" : "OUTBOUND CALL"}
+                              </Badge>
+                              <Badge className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${statusBadgeClass}`}>
+                                {statusLabel}
+                              </Badge>
+                              {call.callTargetType && (
+                                <Badge variant="outline" className="text-[10px] font-semibold capitalize px-2 py-0.5 rounded-full">
+                                  {call.callTargetType}
+                                </Badge>
+                              )}
+                              {call.duration && (
+                                <span className="text-[10px] font-mono font-semibold text-slate-600 bg-white border border-slate-200 px-1.5 py-0.5 rounded">
+                                  {call.duration}
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[10px] text-slate-400 font-semibold">
+                              {call.date
+                                ? new Date(call.date).toLocaleString("en-AU", { timeZone: "Australia/Sydney" })
+                                : ""}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              {call.contactName && (
+                                <span className="font-bold text-slate-800">{call.contactName}</span>
+                              )}
+                              {call.phoneNumber && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleTicketClickToDial(call.phoneNumber, {
+                                      recipientName: call.contactName || undefined,
+                                      contactType: call.contactType || undefined,
+                                      callTargetType: call.callTargetType || undefined,
+                                      franchiseeId: call.franchiseeId || undefined,
+                                      franchiseeName: call.franchiseeName || undefined,
+                                      contextLabel: call.callTargetType ? `${call.callTargetType} (Redial)` : "Redial",
+                                    })
+                                  }
+                                  className="font-mono font-bold text-[#095c7b] hover:text-[#053647] hover:underline inline-flex items-center gap-1"
+                                  title={`Click to dial ${call.phoneNumber}`}
+                                >
+                                  <Phone className="h-3 w-3 shrink-0" />
+                                  {call.phoneNumber}
+                                </button>
+                              )}
+                            </div>
+                            <span className="text-[10px] text-slate-500">
+                              By: <span className="font-semibold text-slate-700">{call.author || "Staff"}</span>
+                            </span>
+                          </div>
+                          {call.notes && (
+                            <p className="text-[11px] text-slate-600 leading-relaxed">{call.notes}</p>
+                          )}
+                          {(call.recordingUrl || call.eightByEightRecordingObjectId || call.transcriptSummary) && (
+                            <div className="pt-1">
+                              <CallRecordingActions
+                                callId={call.callId}
+                                recordingUrl={call.recordingUrl}
+                                objectId={call.eightByEightRecordingObjectId}
+                                region={call.eightByEightStorageRegion}
+                                recordId={linkedCompanyId || undefined}
+                                collectionType={linkedCompanyId ? "companies" : undefined}
+                                author={call.author}
+                                callDate={call.date}
+                                existingTranscript={call.transcriptSummary}
+                                compact
+                              />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="text-center py-6 text-xs text-slate-400 italic">
+                    No calls logged on this ticket yet. Click any phone number below to dial.
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
             {/* 1. Customer Details Box (Placed directly at the top) */}
             <Card className="border border-slate-100 shadow-sm rounded-2xl overflow-hidden bg-white">
               <CardHeader className="border-b border-slate-50 bg-slate-50/50 py-3.5 px-6 flex flex-row justify-between items-center gap-4">
@@ -2691,31 +2938,47 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                 <div>
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Phone</span>
                   <div className="flex items-center gap-1.5">
-                    <span className="font-semibold text-slate-700 text-sm block">{ticket.customerPhone || "N/A"}</span>
-                    {ticket.customerPhone && ticket.customerPhone !== "N/A" && (
-                      <MobileCallQrButton
-                        phoneNumber={ticket.customerPhone}
-                        recipientName={ticket.customerName || "Customer"}
-                        userProfile={userProfile}
-                        entityCollection={ticket?.leadId ? "companies" : undefined}
-                        entityId={ticket?.leadId ? String(ticket.leadId) : undefined}
-                        contactType="company"
-                        ticketId={String(ticket.id)}
-                        sourceLabel={ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber}` : "Ticket"}
-                        onInitiateMobileCall={() => {
-                          if (ticket?.leadId) {
-                            logActivity(
-                              String(ticket.leadId),
-                              buildInitiatedCallActivity(ticket.customerPhone, userProfile, {
-                                author: userProfile?.displayName || userProfile?.email || "Staff",
-                                email: userProfile?.email || undefined,
-                                sourceLabel: ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} (Mobile QR)` : "Ticket (Mobile QR)",
-                              }),
-                              "companies"
-                            ).catch(console.error);
+                    {ticket.customerPhone && ticket.customerPhone !== "N/A" ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleTicketClickToDial(ticket.customerPhone, {
+                              recipientName: ticket.customerName || "Customer",
+                              contactType: "company",
+                              callTargetType: "customer",
+                              contextLabel: "Customer",
+                            })
                           }
-                        }}
-                      />
+                          className="font-bold text-[#095c7b] hover:text-[#053647] hover:underline text-left text-sm inline-flex items-center gap-1.5"
+                          title={`Click to dial ${ticket.customerPhone}`}
+                        >
+                          <Phone className="h-3.5 w-3.5 shrink-0" />
+                          <span>{ticket.customerPhone}</span>
+                        </button>
+                        <MobileCallQrButton
+                          phoneNumber={ticket.customerPhone}
+                          recipientName={ticket.customerName || "Customer"}
+                          userProfile={userProfile}
+                          entityCollection={linkedCompanyId ? "companies" : undefined}
+                          entityId={linkedCompanyId || undefined}
+                          linkedCompanyId={linkedCompanyId || undefined}
+                          contactType="company"
+                          callTargetType="customer"
+                          ticketId={String(ticket.id)}
+                          sourceLabel={ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} · Customer` : "Ticket · Customer"}
+                          onInitiateMobileCall={() =>
+                            logTicketAndCompanyCall(ticket.customerPhone, {
+                              recipientName: ticket.customerName || "Customer",
+                              contactType: "company",
+                              callTargetType: "customer",
+                              sourceLabel: ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} · Customer (Mobile QR)` : "Ticket · Customer (Mobile QR)",
+                            })
+                          }
+                        />
+                      </>
+                    ) : (
+                      <span className="font-semibold text-slate-700 text-sm block">N/A</span>
                     )}
                   </div>
                   {ticket.customerPhone && ticket.customerPhone !== "N/A" && (
@@ -2815,33 +3078,47 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                     <div>
                       <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Enquirer Phone</span>
                       <div className="flex items-center gap-1.5">
-                        <span className="font-semibold text-slate-700 text-sm block">
-                          {ticket.enquirerPhone || "N/A"}
-                        </span>
-                        {ticket.enquirerPhone && ticket.enquirerPhone !== "N/A" && (
-                          <MobileCallQrButton
-                            phoneNumber={ticket.enquirerPhone}
-                            recipientName={ticket.enquirerName || "Enquirer"}
-                            userProfile={userProfile}
-                            entityCollection={ticket?.leadId ? "companies" : undefined}
-                            entityId={ticket?.leadId ? String(ticket.leadId) : undefined}
-                            contactType="contact"
-                            ticketId={String(ticket.id)}
-                            sourceLabel={ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber}` : "Ticket"}
-                            onInitiateMobileCall={() => {
-                              if (ticket?.leadId) {
-                                logActivity(
-                                  String(ticket.leadId),
-                                  buildInitiatedCallActivity(ticket.enquirerPhone, userProfile, {
-                                    author: userProfile?.displayName || userProfile?.email || "Staff",
-                                    email: userProfile?.email || undefined,
-                                    sourceLabel: ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} (Mobile QR)` : "Ticket (Mobile QR)",
-                                  }),
-                                  "companies"
-                                ).catch(console.error);
+                        {ticket.enquirerPhone && ticket.enquirerPhone !== "N/A" ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleTicketClickToDial(ticket.enquirerPhone, {
+                                  recipientName: ticket.enquirerName || "Enquirer",
+                                  contactType: "contact",
+                                  callTargetType: "enquirer",
+                                  contextLabel: "Enquirer",
+                                })
                               }
-                            }}
-                          />
+                              className="font-bold text-[#095c7b] hover:text-[#053647] hover:underline text-left text-sm inline-flex items-center gap-1.5"
+                              title={`Click to dial ${ticket.enquirerPhone}`}
+                            >
+                              <Phone className="h-3.5 w-3.5 shrink-0" />
+                              <span>{ticket.enquirerPhone}</span>
+                            </button>
+                            <MobileCallQrButton
+                              phoneNumber={ticket.enquirerPhone}
+                              recipientName={ticket.enquirerName || "Enquirer"}
+                              userProfile={userProfile}
+                              entityCollection={linkedCompanyId ? "companies" : undefined}
+                              entityId={linkedCompanyId || undefined}
+                              linkedCompanyId={linkedCompanyId || undefined}
+                              contactType="contact"
+                              callTargetType="enquirer"
+                              ticketId={String(ticket.id)}
+                              sourceLabel={ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} · Enquirer` : "Ticket · Enquirer"}
+                              onInitiateMobileCall={() =>
+                                logTicketAndCompanyCall(ticket.enquirerPhone, {
+                                  recipientName: ticket.enquirerName || "Enquirer",
+                                  contactType: "contact",
+                                  callTargetType: "enquirer",
+                                  sourceLabel: ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} · Enquirer (Mobile QR)` : "Ticket · Enquirer (Mobile QR)",
+                                })
+                              }
+                            />
+                          </>
+                        ) : (
+                          <span className="font-semibold text-slate-700 text-sm block">N/A</span>
                         )}
                       </div>
                     </div>
@@ -2924,30 +3201,41 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                             {contact.phone && (
                               <div className="flex flex-col gap-1 mt-1">
                                 <div className="flex items-center gap-1.5">
-                                  <Phone className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-                                  <span className="text-slate-700 font-semibold">{contact.phone}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleTicketClickToDial(contact.phone, {
+                                        recipientName: contact.name || ticket.customerName,
+                                        contactType: "contact",
+                                        callTargetType: "contact",
+                                        contextLabel: contact.name ? `Contact (${contact.name})` : "Company Contact",
+                                      })
+                                    }
+                                    className="font-bold text-[#095c7b] hover:text-[#053647] hover:underline text-left inline-flex items-center gap-1.5"
+                                    title={`Click to dial ${contact.phone}`}
+                                  >
+                                    <Phone className="h-3.5 w-3.5 shrink-0" />
+                                    <span>{contact.phone}</span>
+                                  </button>
                                   <MobileCallQrButton
                                     phoneNumber={contact.phone}
                                     recipientName={contact.name || ticket.customerName}
                                     userProfile={userProfile}
-                                    entityCollection={ticket?.leadId ? "companies" : undefined}
-                                    entityId={ticket?.leadId ? String(ticket.leadId) : undefined}
+                                    entityCollection={linkedCompanyId ? "companies" : undefined}
+                                    entityId={linkedCompanyId || undefined}
+                                    linkedCompanyId={linkedCompanyId || undefined}
                                     contactType="contact"
+                                    callTargetType="contact"
                                     ticketId={String(ticket.id)}
-                                    sourceLabel={ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber}` : "Ticket"}
-                                    onInitiateMobileCall={() => {
-                                      if (ticket?.leadId) {
-                                        logActivity(
-                                          String(ticket.leadId),
-                                          buildInitiatedCallActivity(contact.phone, userProfile, {
-                                            author: userProfile?.displayName || userProfile?.email || "Staff",
-                                            email: userProfile?.email || undefined,
-                                            sourceLabel: ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} (Mobile QR)` : "Ticket (Mobile QR)",
-                                          }),
-                                          "companies"
-                                        ).catch(console.error);
-                                      }
-                                    }}
+                                    sourceLabel={ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} · Contact` : "Ticket · Contact"}
+                                    onInitiateMobileCall={() =>
+                                      logTicketAndCompanyCall(contact.phone, {
+                                        recipientName: contact.name || ticket.customerName,
+                                        contactType: "contact",
+                                        callTargetType: "contact",
+                                        sourceLabel: ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} · Contact (Mobile QR)` : "Ticket · Contact (Mobile QR)",
+                                      })
+                                    }
                                   />
                                 </div>
                                 {(() => {
@@ -3017,48 +3305,58 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                             <div>
                               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Phone Number</span>
                               <div className="flex items-center gap-1.5">
-                                <span className="font-semibold text-slate-700">{franchiseeInfo.mobile}</span>
-                                <Button
+                                <button
                                   type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-6 w-6 rounded-md text-[#095c7b] hover:bg-[#095c7b]/10"
+                                  className="font-bold text-[#095c7b] hover:text-[#053647] hover:underline text-left inline-flex items-center gap-1.5"
                                   title={`Call Franchisee (${franchiseeInfo.mobile})`}
                                   onClick={() => {
                                     const phone = franchiseeInfo.mobile;
                                     if (!phone) return;
                                     const franId = String(franchiseeInfo.id || franchiseeInfo.internalId || "").trim();
                                     const franName = franchiseeInfo.name || franchiseeInfo.mainContact || "Franchisee";
-                                    const activeProvider = resolveUserTelephonyProvider(userProfile);
-                                    initiateOutboundCall(phone, userProfile, undefined, {
-                                      contactName: franName,
-                                      contactType: 'franchisee',
-                                      description: 'Franchisee',
-                                      ...(franId ? { entityCollection: 'franchisees', entityId: franId } : {}),
-                                      ticketId: String(ticket.id),
-                                      sourceLabel: ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber}` : "Ticket",
+                                    handleTicketClickToDial(phone, {
+                                      recipientName: franName,
+                                      contactType: "franchisee",
+                                      callTargetType: "franchisee",
+                                      entityCollection: franId ? "franchisees" : undefined,
+                                      entityId: franId || undefined,
+                                      franchiseeId: franId || undefined,
+                                      franchiseeName: franName,
+                                      contextLabel: `Franchisee (${franName})`,
                                     });
-                                    if (activeProvider !== '8x8') {
-                                      const payload = buildInitiatedCallActivity(phone, userProfile, {
-                                        author: userProfile?.displayName || userProfile?.email || "Unknown",
-                                        email: userProfile?.email || undefined,
-                                        callTargetType: "franchisee",
-                                        franchiseeId: franId || undefined,
-                                        franchiseeName: franName,
-                                        relatedCompanyId: ticket?.leadId ? String(ticket.leadId) : undefined,
-                                        relatedCompanyName: ticket?.customerName || undefined,
-                                        sourceLabel: ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber}` : "Ticket",
-                                      });
-                                      if (ticket?.leadId) {
-                                        logActivity(String(ticket.leadId), payload, "companies").catch(console.error);
-                                      } else if (franId) {
-                                        logFranchiseeActivity(franId, payload).catch(console.error);
-                                      }
-                                    }
                                   }}
                                 >
-                                  <PhoneCall className="h-3.5 w-3.5" />
-                                </Button>
+                                  <PhoneCall className="h-3.5 w-3.5 shrink-0" />
+                                  <span>{franchiseeInfo.mobile}</span>
+                                </button>
+                                <MobileCallQrButton
+                                  phoneNumber={franchiseeInfo.mobile}
+                                  recipientName={franchiseeInfo.name || franchiseeInfo.mainContact || "Franchisee"}
+                                  userProfile={userProfile}
+                                  entityCollection={String(franchiseeInfo.id || franchiseeInfo.internalId || "").trim() ? "franchisees" : undefined}
+                                  entityId={String(franchiseeInfo.id || franchiseeInfo.internalId || "").trim() || undefined}
+                                  linkedCompanyId={linkedCompanyId || undefined}
+                                  contactType="franchisee"
+                                  callTargetType="franchisee"
+                                  franchiseeId={String(franchiseeInfo.id || franchiseeInfo.internalId || "").trim() || undefined}
+                                  franchiseeName={franchiseeInfo.name || franchiseeInfo.mainContact || "Franchisee"}
+                                  ticketId={String(ticket.id)}
+                                  sourceLabel={ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} · Franchisee` : "Ticket · Franchisee"}
+                                  onInitiateMobileCall={() => {
+                                    const franId = String(franchiseeInfo.id || franchiseeInfo.internalId || "").trim();
+                                    const franName = franchiseeInfo.name || franchiseeInfo.mainContact || "Franchisee";
+                                    logTicketAndCompanyCall(franchiseeInfo.mobile, {
+                                      recipientName: franName,
+                                      contactType: "franchisee",
+                                      callTargetType: "franchisee",
+                                      entityCollection: franId ? "franchisees" : undefined,
+                                      entityId: franId || undefined,
+                                      franchiseeId: franId || undefined,
+                                      franchiseeName: franName,
+                                      sourceLabel: ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} · Franchisee (Mobile QR)` : "Ticket · Franchisee (Mobile QR)",
+                                    });
+                                  }}
+                                />
                               </div>
                             </div>
                           )}
@@ -3096,28 +3394,48 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                             <div>
                               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Phone Number</span>
                               <div className="flex items-center gap-1.5">
-                                <span className="font-semibold text-slate-700">{operatorInfo.contactPhone}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const opId = String(operatorInfo.id || operatorInfo.internalId || "").trim();
+                                    const opName = `${operatorInfo.givenNames || ""} ${operatorInfo.surname || ""}`.trim() || "Operator";
+                                    handleTicketClickToDial(operatorInfo.contactPhone, {
+                                      recipientName: opName,
+                                      contactType: "operator",
+                                      callTargetType: "operator",
+                                      entityCollection: opId ? "operators" : undefined,
+                                      entityId: opId || undefined,
+                                      contextLabel: `Operator (${opName})`,
+                                    });
+                                  }}
+                                  className="font-bold text-[#095c7b] hover:text-[#053647] hover:underline text-left inline-flex items-center gap-1.5"
+                                  title={`Click to dial ${operatorInfo.contactPhone}`}
+                                >
+                                  <Phone className="h-3.5 w-3.5 shrink-0" />
+                                  <span>{operatorInfo.contactPhone}</span>
+                                </button>
                                 <MobileCallQrButton
                                   phoneNumber={operatorInfo.contactPhone}
                                   recipientName={`${operatorInfo.givenNames || ""} ${operatorInfo.surname || ""}`.trim() || "Operator"}
                                   userProfile={userProfile}
                                   entityCollection="operators"
                                   entityId={String(operatorInfo.id || operatorInfo.internalId || "") || undefined}
+                                  linkedCompanyId={linkedCompanyId || undefined}
                                   contactType="operator"
+                                  callTargetType="operator"
+                                  ticketId={String(ticket.id)}
+                                  sourceLabel={ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} · Operator` : "Ticket · Operator"}
                                   onInitiateMobileCall={() => {
                                     const opId = String(operatorInfo.id || operatorInfo.internalId || "").trim();
-                                    if (opId) {
-                                      logActivity(
-                                        opId,
-                                        buildInitiatedCallActivity(operatorInfo.contactPhone, userProfile, {
-                                          author: userProfile?.displayName || userProfile?.email || "Staff",
-                                          email: userProfile?.email || undefined,
-                                          callTargetType: "operator",
-                                          sourceLabel: ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} (Mobile QR)` : "Ticket (Mobile QR)",
-                                        }),
-                                        "operators" as any
-                                      ).catch(console.error);
-                                    }
+                                    const opName = `${operatorInfo.givenNames || ""} ${operatorInfo.surname || ""}`.trim() || "Operator";
+                                    logTicketAndCompanyCall(operatorInfo.contactPhone, {
+                                      recipientName: opName,
+                                      contactType: "operator",
+                                      callTargetType: "operator",
+                                      entityCollection: opId ? "operators" : undefined,
+                                      entityId: opId || undefined,
+                                      sourceLabel: ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} · Operator (Mobile QR)` : "Ticket · Operator (Mobile QR)",
+                                    });
                                   }}
                                 />
                               </div>
@@ -3238,33 +3556,47 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                       <div>
                         <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Phone</span>
                         <div className="flex items-center gap-1.5">
-                          <span className="font-semibold text-slate-700 text-sm block">
-                            {ticket.receiverPhone || "N/A"}
-                          </span>
-                          {ticket.receiverPhone && ticket.receiverPhone !== "N/A" && (
-                            <MobileCallQrButton
-                              phoneNumber={ticket.receiverPhone}
-                              recipientName={ticket.receiverName || "Receiver"}
-                              userProfile={userProfile}
-                              entityCollection={ticket?.leadId ? "companies" : undefined}
-                              entityId={ticket?.leadId ? String(ticket.leadId) : undefined}
-                              contactType="contact"
-                              ticketId={String(ticket.id)}
-                              sourceLabel={ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber}` : "Ticket"}
-                              onInitiateMobileCall={() => {
-                                if (ticket?.leadId) {
-                                  logActivity(
-                                    String(ticket.leadId),
-                                    buildInitiatedCallActivity(ticket.receiverPhone, userProfile, {
-                                      author: userProfile?.displayName || userProfile?.email || "Staff",
-                                      email: userProfile?.email || undefined,
-                                      sourceLabel: ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} (Mobile QR)` : "Ticket (Mobile QR)",
-                                    }),
-                                    "companies"
-                                  ).catch(console.error);
+                          {ticket.receiverPhone && ticket.receiverPhone !== "N/A" ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleTicketClickToDial(ticket.receiverPhone, {
+                                    recipientName: ticket.receiverName || "Receiver",
+                                    contactType: "contact",
+                                    callTargetType: "receiver",
+                                    contextLabel: "Receiver",
+                                  })
                                 }
-                              }}
-                            />
+                                className="font-bold text-[#095c7b] hover:text-[#053647] hover:underline text-left text-sm inline-flex items-center gap-1.5"
+                                title={`Click to dial ${ticket.receiverPhone}`}
+                              >
+                                <Phone className="h-3.5 w-3.5 shrink-0" />
+                                <span>{ticket.receiverPhone}</span>
+                              </button>
+                              <MobileCallQrButton
+                                phoneNumber={ticket.receiverPhone}
+                                recipientName={ticket.receiverName || "Receiver"}
+                                userProfile={userProfile}
+                                entityCollection={linkedCompanyId ? "companies" : undefined}
+                                entityId={linkedCompanyId || undefined}
+                                linkedCompanyId={linkedCompanyId || undefined}
+                                contactType="contact"
+                                callTargetType="receiver"
+                                ticketId={String(ticket.id)}
+                                sourceLabel={ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} · Receiver` : "Ticket · Receiver"}
+                                onInitiateMobileCall={() =>
+                                  logTicketAndCompanyCall(ticket.receiverPhone, {
+                                    recipientName: ticket.receiverName || "Receiver",
+                                    contactType: "contact",
+                                    callTargetType: "receiver",
+                                    sourceLabel: ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} · Receiver (Mobile QR)` : "Ticket · Receiver (Mobile QR)",
+                                  })
+                                }
+                              />
+                            </>
+                          ) : (
+                            <span className="font-semibold text-slate-700 text-sm block">N/A</span>
                           )}
                         </div>
                         {ticket.receiverPhone && ticket.receiverPhone !== "N/A" && (
@@ -3321,20 +3653,53 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                       <div>
                         <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Phone</span>
                         <div className="flex items-center gap-1.5">
-                          <span className="font-semibold text-slate-700 text-sm block">
-                            {packageDetails?.receiverFullDetails?.phone || packageDetails?.receiverDetails?.phone || "N/A"}
-                          </span>
-                          {(packageDetails?.receiverFullDetails?.phone || packageDetails?.receiverDetails?.phone) && (
-                            <MobileCallQrButton
-                              phoneNumber={packageDetails?.receiverFullDetails?.phone || packageDetails?.receiverDetails?.phone}
-                              recipientName={packageDetails?.receiverFullDetails?.name || packageDetails?.receiverDetails?.name || "Receiver"}
-                              userProfile={userProfile}
-                              entityCollection={ticket?.leadId ? "companies" : undefined}
-                              entityId={ticket?.leadId ? String(ticket.leadId) : undefined}
-                              contactType="contact"
-                              ticketId={String(ticket.id)}
-                              sourceLabel={ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber}` : "Ticket"}
-                            />
+                          {(packageDetails?.receiverFullDetails?.phone || packageDetails?.receiverDetails?.phone) ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleTicketClickToDial(
+                                    packageDetails?.receiverFullDetails?.phone || packageDetails?.receiverDetails?.phone,
+                                    {
+                                      recipientName: packageDetails?.receiverFullDetails?.name || packageDetails?.receiverDetails?.name || "Receiver",
+                                      contactType: "contact",
+                                      callTargetType: "receiver",
+                                      contextLabel: "Barcode Receiver",
+                                    }
+                                  )
+                                }
+                                className="font-bold text-[#095c7b] hover:text-[#053647] hover:underline text-left text-sm inline-flex items-center gap-1.5"
+                                title={`Click to dial ${packageDetails?.receiverFullDetails?.phone || packageDetails?.receiverDetails?.phone}`}
+                              >
+                                <Phone className="h-3.5 w-3.5 shrink-0" />
+                                <span>{packageDetails?.receiverFullDetails?.phone || packageDetails?.receiverDetails?.phone}</span>
+                              </button>
+                              <MobileCallQrButton
+                                phoneNumber={packageDetails?.receiverFullDetails?.phone || packageDetails?.receiverDetails?.phone}
+                                recipientName={packageDetails?.receiverFullDetails?.name || packageDetails?.receiverDetails?.name || "Receiver"}
+                                userProfile={userProfile}
+                                entityCollection={linkedCompanyId ? "companies" : undefined}
+                                entityId={linkedCompanyId || undefined}
+                                linkedCompanyId={linkedCompanyId || undefined}
+                                contactType="contact"
+                                callTargetType="receiver"
+                                ticketId={String(ticket.id)}
+                                sourceLabel={ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} · Barcode Receiver` : "Ticket · Barcode Receiver"}
+                                onInitiateMobileCall={() =>
+                                  logTicketAndCompanyCall(
+                                    packageDetails?.receiverFullDetails?.phone || packageDetails?.receiverDetails?.phone,
+                                    {
+                                      recipientName: packageDetails?.receiverFullDetails?.name || packageDetails?.receiverDetails?.name || "Receiver",
+                                      contactType: "contact",
+                                      callTargetType: "receiver",
+                                      sourceLabel: ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} · Barcode Receiver (Mobile QR)` : "Ticket · Barcode Receiver (Mobile QR)",
+                                    }
+                                  )
+                                }
+                              />
+                            </>
+                          ) : (
+                            <span className="font-semibold text-slate-700 text-sm block">N/A</span>
                           )}
                         </div>
                         {(packageDetails?.receiverFullDetails?.phone || packageDetails?.receiverDetails?.phone) && (
@@ -3395,20 +3760,47 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                         <div>
                           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Phone</span>
                           <div className="flex items-center gap-1.5">
-                            <span className="font-semibold text-slate-700 text-sm block">
-                              {ticket.newReceiverPhone || "N/A"}
-                            </span>
-                            {ticket.newReceiverPhone && ticket.newReceiverPhone !== "N/A" && (
-                              <MobileCallQrButton
-                                phoneNumber={ticket.newReceiverPhone}
-                                recipientName={ticket.newReceiverName || "Receiver"}
-                                userProfile={userProfile}
-                                entityCollection={ticket?.leadId ? "companies" : undefined}
-                                entityId={ticket?.leadId ? String(ticket.leadId) : undefined}
-                                contactType="contact"
-                                ticketId={String(ticket.id)}
-                                sourceLabel={ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber}` : "Ticket"}
-                              />
+                            {ticket.newReceiverPhone && ticket.newReceiverPhone !== "N/A" ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleTicketClickToDial(ticket.newReceiverPhone, {
+                                      recipientName: ticket.newReceiverName || "Receiver",
+                                      contactType: "contact",
+                                      callTargetType: "receiver",
+                                      contextLabel: "Corrected Receiver",
+                                    })
+                                  }
+                                  className="font-bold text-[#095c7b] hover:text-[#053647] hover:underline text-left text-sm inline-flex items-center gap-1.5"
+                                  title={`Click to dial ${ticket.newReceiverPhone}`}
+                                >
+                                  <Phone className="h-3.5 w-3.5 shrink-0" />
+                                  <span>{ticket.newReceiverPhone}</span>
+                                </button>
+                                <MobileCallQrButton
+                                  phoneNumber={ticket.newReceiverPhone}
+                                  recipientName={ticket.newReceiverName || "Receiver"}
+                                  userProfile={userProfile}
+                                  entityCollection={linkedCompanyId ? "companies" : undefined}
+                                  entityId={linkedCompanyId || undefined}
+                                  linkedCompanyId={linkedCompanyId || undefined}
+                                  contactType="contact"
+                                  callTargetType="receiver"
+                                  ticketId={String(ticket.id)}
+                                  sourceLabel={ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} · Corrected Receiver` : "Ticket · Corrected Receiver"}
+                                  onInitiateMobileCall={() =>
+                                    logTicketAndCompanyCall(ticket.newReceiverPhone, {
+                                      recipientName: ticket.newReceiverName || "Receiver",
+                                      contactType: "contact",
+                                      callTargetType: "receiver",
+                                      sourceLabel: ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} · Corrected Receiver (Mobile QR)` : "Ticket · Corrected Receiver (Mobile QR)",
+                                    })
+                                  }
+                                />
+                              </>
+                            ) : (
+                              <span className="font-semibold text-slate-700 text-sm block">N/A</span>
                             )}
                           </div>
                           {ticket.newReceiverPhone && ticket.newReceiverPhone !== "N/A" && (

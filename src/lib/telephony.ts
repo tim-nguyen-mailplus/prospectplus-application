@@ -164,6 +164,10 @@ export function getMobileCallBridgeUrl(params: {
   csRequestId?: string;
   enquiryId?: string;
   ticketId?: string;
+  linkedCompanyId?: string;
+  callTargetType?: string;
+  franchiseeId?: string;
+  franchiseeName?: string;
 }): string {
   const cleanDigits = params.phoneNumber.trim().replace(/[^\d+]/g, '');
   if (!cleanDigits || cleanDigits === '+') return '';
@@ -198,6 +202,18 @@ export function getMobileCallBridgeUrl(params: {
   }
   if (params.ticketId?.trim()) {
     url.searchParams.set('ticketId', params.ticketId.trim());
+  }
+  if (params.linkedCompanyId?.trim()) {
+    url.searchParams.set('linkedCompanyId', params.linkedCompanyId.trim());
+  }
+  if (params.callTargetType?.trim()) {
+    url.searchParams.set('callTargetType', params.callTargetType.trim());
+  }
+  if (params.franchiseeId?.trim()) {
+    url.searchParams.set('franchiseeId', params.franchiseeId.trim());
+  }
+  if (params.franchiseeName?.trim()) {
+    url.searchParams.set('franchiseeName', params.franchiseeName.trim());
   }
   return url.toString();
 }
@@ -257,6 +273,10 @@ export interface OutboundCallTargetMetadata {
   csRequestId?: string;
   enquiryId?: string;
   ticketId?: string;
+  linkedCompanyId?: string;
+  callTargetType?: string;
+  franchiseeId?: string;
+  franchiseeName?: string;
 }
 
 /**
@@ -297,6 +317,12 @@ export function initiateOutboundCall(
             ...(target?.csRequestId ? { csRequestId: target.csRequestId } : {}),
             ...(target?.enquiryId ? { enquiryId: target.enquiryId } : {}),
             ...(target?.ticketId ? { ticketId: target.ticketId } : {}),
+            ...(target?.linkedCompanyId ? { linkedCompanyId: target.linkedCompanyId } : {}),
+            ...(target?.contactName ? { contactName: target.contactName } : {}),
+            ...(target?.contactType ? { contactType: target.contactType } : {}),
+            ...(target?.callTargetType ? { callTargetType: target.callTargetType } : {}),
+            ...(target?.franchiseeId ? { franchiseeId: target.franchiseeId } : {}),
+            ...(target?.franchiseeName ? { franchiseeName: target.franchiseeName } : {}),
           }),
         })
       )

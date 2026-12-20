@@ -33,6 +33,10 @@ interface MobileCallQrButtonProps {
   csRequestId?: string;
   enquiryId?: string;
   ticketId?: string;
+  linkedCompanyId?: string;
+  callTargetType?: string;
+  franchiseeId?: string;
+  franchiseeName?: string;
   className?: string;
   iconClassName?: string;
   buttonLabel?: string;
@@ -51,6 +55,10 @@ export function MobileCallQrButton({
   csRequestId,
   enquiryId,
   ticketId,
+  linkedCompanyId,
+  callTargetType,
+  franchiseeId,
+  franchiseeName,
   className,
   iconClassName,
   buttonLabel,
@@ -86,6 +94,10 @@ export function MobileCallQrButton({
           csRequestId,
           enquiryId,
           ticketId,
+          linkedCompanyId,
+          callTargetType,
+          franchiseeId,
+          franchiseeName,
         }) || mobileUri
       : mobileUri;
 
@@ -144,6 +156,10 @@ export function MobileCallQrButton({
         csRequestId,
         enquiryId,
         ticketId,
+        linkedCompanyId,
+        callTargetType,
+        franchiseeId,
+        franchiseeName,
       });
       setPulseTriggered(true);
       setTimeout(() => setPulseTriggered(false), 4000);

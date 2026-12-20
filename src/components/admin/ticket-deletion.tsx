@@ -155,7 +155,7 @@ export function TicketDeletion() {
         batch.delete(doc(firestore, 'tickets', ticketId));
 
         // Subcollections to clean up
-        const subcollections = ['actions', 'communications', 'staffNotes', 'escalations'];
+        const subcollections = ['actions', 'communications', 'staffNotes', 'escalations', 'callLogs'];
         for (const sub of subcollections) {
           const subSnap = await getDocs(collection(firestore, 'tickets', ticketId, sub));
           subSnap.forEach((subDoc) => {
