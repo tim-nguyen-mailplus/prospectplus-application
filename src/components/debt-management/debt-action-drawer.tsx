@@ -15,6 +15,7 @@ import { DatePicker } from '@/components/ui/date-picker';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
+import { CallRecordingActions } from '@/components/call-recording-actions';
 import { LeadStatusBadge } from '@/components/lead-status-badge';
 import type { LeadStatus } from '@/lib/types';
 import {
@@ -1028,6 +1029,10 @@ export function DebtActionDrawer({
                       phoneNumber={resolvedPhone || account.phone || account.customerPhone || ''}
                       recipientName={account.companyName}
                       userProfile={userProfile}
+                      entityCollection="companies"
+                      entityId={account.companyId}
+                      contactType="company"
+                      sourceLabel="Debt Management"
                       onInitiateMobileCall={() => logMobileCallInitiated(resolvedPhone || account.phone || account.customerPhone)}
                       className="h-8 px-2.5 rounded-xl bg-white/95 hover:bg-white text-[#095c7b]"
                       buttonLabel="Mobile QR"
@@ -1320,6 +1325,10 @@ export function DebtActionDrawer({
                                     phoneNumber={contact.phone}
                                     recipientName={contact.name || account.companyName}
                                     userProfile={userProfile}
+                                    entityCollection="companies"
+                                    entityId={account.companyId}
+                                    contactType="contact"
+                                    sourceLabel="Debt Management"
                                     onInitiateMobileCall={() => logMobileCallInitiated(contact.phone, contact.name)}
                                   />
                                 </div>
@@ -1339,6 +1348,10 @@ export function DebtActionDrawer({
                                     phoneNumber={contact.mobile}
                                     recipientName={contact.name || account.companyName}
                                     userProfile={userProfile}
+                                    entityCollection="companies"
+                                    entityId={account.companyId}
+                                    contactType="contact"
+                                    sourceLabel="Debt Management"
                                     onInitiateMobileCall={() => logMobileCallInitiated(contact.mobile, contact.name)}
                                   />
                                 </div>
@@ -2184,18 +2197,18 @@ ${refText}` : refText));
                                 </p>
                               )}
 
-                              {/* Audio Player if recording URL exists */}
+                              {/* Audio Player & AI Recording Actions if recording URL exists */}
                               {call.recordingUrl ? (
-                                <div className="p-2.5 rounded-xl bg-slate-50/80 border border-slate-200/90 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                                  <div className="flex items-center gap-2 text-slate-700 text-[11px] font-semibold">
-                                    <Volume2 className="w-3.5 h-3.5 text-[#095c7b] shrink-0" />
-                                    <span>Call Recording Audio</span>
-                                  </div>
-                                  <audio
-                                    controls
-                                    preload="none"
-                                    className="w-full sm:w-72 h-8"
-                                    src={call.recordingUrl}
+                                <div className="p-2.5 rounded-xl bg-slate-50/80 border border-slate-200/90 flex flex-col gap-2">
+                                  <CallRecordingActions
+                                    callId={call.callId}
+                                    recordingUrl={call.recordingUrl}
+                                    objectId={(call as any).eightByEightRecordingObjectId}
+                                    region={(call as any).eightByEightStorageRegion}
+                                    recordId={call.crmRecordId || call.leadId}
+                                    collectionType={call.entityCollection === 'companies' ? 'companies' : call.entityCollection === 'leads' ? 'leads' : undefined}
+                                    author={call.author}
+                                    callDate={call.date}
                                   />
                                 </div>
                               ) : (

@@ -85,7 +85,16 @@ function toUtterancesJson(rawTranscript: unknown, authorName: string, fallbackSu
   return '[]';
 }
 
+const TELCODE_DISABLED = true;
+
 export async function GET(req: NextRequest) {
+  if (TELCODE_DISABLED) {
+    return NextResponse.json(
+      { disabled: true, message: 'Telcode integration has been disabled.', transcripts: [] },
+      { status: 410 }
+    );
+  }
+
   const { errorResponse } = await requireUser(req);
   if (errorResponse) return errorResponse;
 

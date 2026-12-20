@@ -9,8 +9,13 @@ vi.mock('firebase-admin/firestore', () => ({
 import { matchIntentWithinWindow } from '@/services/telephony/eight-by-eight-sync';
 import {
   clear8x8TokenCache,
+  extract8x8CallRouting,
   fetch8x8CdrsInRange,
+  find8x8RecordingForCall,
   get8x8AccessToken,
+  get8x8StorageAccessToken,
+  sign8x8AudioToken,
+  verify8x8AudioToken,
 } from '@/services/telephony/eight-by-eight-provider';
 
 describe('normalizeToE164AU', () => {
@@ -166,5 +171,87 @@ describe('8x8 OAuth token handling', () => {
       if (prevPass !== undefined) process.env.EIGHT_BY_EIGHT_PASSWORD = prevPass;
       else delete process.env.EIGHT_BY_EIGHT_PASSWORD;
     }
+  });
+});
+
+describe('8x8 Cloud Storage v3 recordings', () => {
+  it('fetches storage OAuth token via Basic client_credentials and matches recording by callId', async () => {
+    clear8x8TokenCache();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ access_token: 'storage-tok-1', expires_in: 1800 }), { status: 200 })
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            content: [
+              { id: 'obj-999', callId: 'call-abc-123', createdTime: '2026-12-21T01:00:00Z', mimeType: 'audio/mpeg' },
+            ],
+          }),
+          { status: 200 }
+        )
+      );
+
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const token = await get8x8StorageAccessToken({ apiKey: 'key-1', apiSecret: 'sec-1' });
+      expect(token).toBe('storage-tok-1');
+
+      const match = await find8x8RecordingForCall(
+        { callId: 'call-abc-123' },
+        { apiKey: 'key-1', apiSecret: 'sec-1', storageRegion: 'ap' }
+      );
+      expect(match).toMatchObject({ objectId: 'obj-999', region: 'ap', mimeType: 'audio/mpeg' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('signs and verifies HMAC audio proxy tokens', () => {
+    const prevSecret = process.env.EIGHT_BY_EIGHT_WEBHOOK_SECRET;
+    process.env.EIGHT_BY_EIGHT_WEBHOOK_SECRET = 'test-hmac-secret';
+    try {
+      const token = sign8x8AudioToken('obj-123', 'ap');
+      expect(token.length).toBe(32);
+      expect(verify8x8AudioToken('obj-123', 'ap', token)).toBe(true);
+      expect(verify8x8AudioToken('obj-123', 'us-east', token)).toBe(false);
+    } finally {
+      if (prevSecret !== undefined) process.env.EIGHT_BY_EIGHT_WEBHOOK_SECRET = prevSecret;
+      else delete process.env.EIGHT_BY_EIGHT_WEBHOOK_SECRET;
+    }
+  });
+});
+
+describe('8x8 Call Routing (pickup & transfer legs)', () => {
+  it('extracts answeredByExtension and transferredToExtension from multi-leg inbound call', () => {
+    const routing = extract8x8CallRouting({
+      callId: 'call-in-1',
+      legs: [
+        { calleeExtension: '100', calleeName: 'Main Reception', answered: false, talkTimeMS: 0, disposition: 'missed' },
+        { calleeExtension: '301', calleeName: 'Sarah', answered: true, talkTimeMS: 12000, disposition: 'answered' },
+        { calleeExtension: '305', calleeName: 'James', answered: true, talkTimeMS: 45000, isTransfer: true, disposition: 'transferred' },
+      ],
+    });
+
+    expect(routing.answeredByExtension).toBe('301');
+    expect(routing.answeredByName).toBe('Sarah');
+    expect(routing.transferredToExtension).toBe('305');
+    expect(routing.transferredToName).toBe('James');
+  });
+
+  it('extracts answeredByExtension without transfer when only one extension answers', () => {
+    const routing = extract8x8CallRouting({
+      callId: 'call-in-2',
+      legs: [
+        { calleeExtension: '100', calleeName: 'Main Reception', answered: false, talkTimeMS: 0 },
+        { calleeExtension: '302', calleeName: 'Alex', answered: true, talkTimeMS: 30000 },
+      ],
+    });
+
+    expect(routing.answeredByExtension).toBe('302');
+    expect(routing.answeredByName).toBe('Alex');
+    expect(routing.transferredToExtension).toBeUndefined();
+    expect(routing.transferredToName).toBeUndefined();
   });
 });

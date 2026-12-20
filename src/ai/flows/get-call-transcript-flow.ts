@@ -8,6 +8,7 @@ import { logTranscriptActivityServer } from '@/services/firebase-server';
 import { fetchDialpadTranscript } from '@/services/telephony/dialpad-provider';
 import { fetchTelcodeTranscript } from '@/services/telephony/telcode-provider';
 import { fetch8x8CallDetails } from '@/services/telephony/eight-by-eight-provider';
+import { transcribe8x8Recording } from '@/ai/flows/transcribe-8x8-recording-flow';
 import { getTelephonySettingsServer } from '@/services/telephony-server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
@@ -69,7 +70,55 @@ const getCallTranscriptByCallIdFlow = ai.defineFlow(
         }
         return { transcriptFound: true, content };
       }
-      return { transcriptFound: false, statusCode: 404, error: 'Transcript not available in 8x8 call details yet.' };
+
+      // Fallback: transcribe the 8x8 Cloud Storage recording via Gemini AI
+      let objectIdHint: string | undefined;
+      let regionHint: string | undefined;
+      let callDateHint: string | undefined = details?.startTime;
+      let recordingUrlHint: string | undefined = details?.recordingUrl;
+
+      if (leadId) {
+        try {
+          const db = getFirestore(adminApp);
+          const actSnap = await db
+            .collection(targetCollection)
+            .doc(leadId)
+            .collection('activity')
+            .where('callId', '==', callId)
+            .limit(1)
+            .get();
+          if (!actSnap.empty) {
+            const act = actSnap.docs[0].data() || {};
+            objectIdHint = act.eightByEightRecordingObjectId || undefined;
+            regionHint = act.eightByEightStorageRegion || undefined;
+            callDateHint = callDateHint || act.date || undefined;
+            recordingUrlHint = recordingUrlHint || act.recordingUrl || undefined;
+          }
+        } catch (err) {
+          console.warn('[getCallTranscriptFlow] Failed to read 8x8 activity hints:', err);
+        }
+      }
+
+      const transcribed = await transcribe8x8Recording({
+        callId,
+        objectId: objectIdHint,
+        region: regionHint,
+        recordId: leadId || undefined,
+        collectionType: targetCollection,
+        author: leadAuthor,
+        callDate: callDateHint,
+        recordingUrl: recordingUrlHint,
+      });
+
+      if (transcribed.success && transcribed.content) {
+        return { transcriptFound: true, content: transcribed.content };
+      }
+
+      return {
+        transcriptFound: false,
+        statusCode: 404,
+        error: transcribed.error || 'Transcript not available for this 8x8 call yet.',
+      };
     }
 
     // If provider is explicitly Telcode, fetch directly from Telcode API

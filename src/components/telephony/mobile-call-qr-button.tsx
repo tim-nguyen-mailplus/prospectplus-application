@@ -29,6 +29,10 @@ interface MobileCallQrButtonProps {
   entityCollection?: 'companies' | 'leads' | 'franchisees' | 'operators';
   entityId?: string;
   contactType?: 'contact' | 'operator' | 'franchisee' | 'company';
+  sourceLabel?: string;
+  csRequestId?: string;
+  enquiryId?: string;
+  ticketId?: string;
   className?: string;
   iconClassName?: string;
   buttonLabel?: string;
@@ -43,6 +47,10 @@ export function MobileCallQrButton({
   entityCollection,
   entityId,
   contactType,
+  sourceLabel,
+  csRequestId,
+  enquiryId,
+  ticketId,
   className,
   iconClassName,
   buttonLabel,
@@ -53,18 +61,20 @@ export function MobileCallQrButton({
   const [copied, setCopied] = useState(false);
   const [pulseTriggered, setPulseTriggered] = useState(false);
 
-  const mobileUri = getMobileDialerUri(phoneNumber, userProfile);
-  const provider = resolveUserTelephonyProvider(userProfile);
+  const mobileUri = getMobileDialerUri(phoneNumber, userProfile, '8x8');
+  const provider = resolveUserTelephonyProvider(userProfile, '8x8');
   const appLabel =
     typeof getMobileAppLabel === 'function'
       ? getMobileAppLabel(provider)
       : provider === 'dialpad'
         ? 'Dialpad'
-        : 'Pulse';
+        : '8x8 Work';
   const hasTelcodeExtension = provider === 'telcode' && Boolean(String(userProfile?.telcodeUserId || '').trim());
 
   const qrTarget =
-    provider === 'telcode' && typeof window !== 'undefined' && typeof getMobileCallBridgeUrl === 'function'
+    (provider === '8x8' || provider === 'telcode') &&
+    typeof window !== 'undefined' &&
+    typeof getMobileCallBridgeUrl === 'function'
       ? getMobileCallBridgeUrl({
           phoneNumber,
           origin: window.location.origin,
@@ -72,6 +82,10 @@ export function MobileCallQrButton({
           entityCollection,
           entityId,
           contactType,
+          sourceLabel,
+          csRequestId,
+          enquiryId,
+          ticketId,
         }) || mobileUri
       : mobileUri;
 
@@ -103,7 +117,9 @@ export function MobileCallQrButton({
     e.stopPropagation();
     setPulseTriggered(false);
     setOpen(true);
-    onInitiateMobileCall?.();
+    if (provider !== '8x8') {
+      onInitiateMobileCall?.();
+    }
   };
 
   const handleCopyUri = async () => {
@@ -117,13 +133,17 @@ export function MobileCallQrButton({
   };
 
   const handleOpenAppClick = (e: React.MouseEvent) => {
-    if (hasTelcodeExtension) {
+    if (hasTelcodeExtension || provider === '8x8') {
       e.preventDefault();
-      initiateOutboundCall(phoneNumber, userProfile, undefined, {
+      initiateOutboundCall(phoneNumber, userProfile, '8x8', {
         contactName: recipientName,
         contactType,
         entityCollection,
         entityId,
+        sourceLabel,
+        csRequestId,
+        enquiryId,
+        ticketId,
       });
       setPulseTriggered(true);
       setTimeout(() => setPulseTriggered(false), 4000);
@@ -198,7 +218,9 @@ export function MobileCallQrButton({
 
             {pulseTriggered && (
               <div className="w-full rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-medium text-emerald-900 text-center">
-                Ringing your {appLabel} app now... Answer on your phone or desktop to connect.
+                {provider === '8x8'
+                  ? `Opening ${appLabel}... Call intent logged for automatic CRM tracking.`
+                  : `Ringing your ${appLabel} app now... Answer on your phone or desktop to connect.`}
               </div>
             )}
 
@@ -212,7 +234,11 @@ export function MobileCallQrButton({
               >
                 <a href={mobileUri} onClick={handleOpenAppClick}>
                   <ExternalLink className="mr-1.5 h-3.5 w-3.5" />
-                  {pulseTriggered ? `Ringing ${appLabel} App...` : `Open ${appLabel} App`}
+                  {pulseTriggered
+                    ? provider === '8x8'
+                      ? `Opening ${appLabel}...`
+                      : `Ringing ${appLabel} App...`
+                    : `Open ${appLabel} App`}
                 </a>
               </Button>
               <Button

@@ -3,7 +3,16 @@ import { requireUser } from '@/lib/api-auth';
 import { fetchTelcodeCall } from '@/services/telephony/telcode-provider';
 import { syncRecentTelcodeCallForLead, syncTelcodeWebhookPayload } from '@/services/telephony/telcode-sync';
 
+const TELCODE_DISABLED = true;
+
 export async function POST(req: NextRequest) {
+  if (TELCODE_DISABLED) {
+    return NextResponse.json(
+      { disabled: true, message: 'Telcode integration has been disabled.' },
+      { status: 410 }
+    );
+  }
+
   const { errorResponse } = await requireUser(req);
   if (errorResponse) return errorResponse;
 

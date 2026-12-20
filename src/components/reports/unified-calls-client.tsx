@@ -35,6 +35,7 @@ import {
   Moon,
   ChevronDown,
 } from 'lucide-react';
+import { CallRecordingActions } from '@/components/call-recording-actions';
 import {
   ResponsiveContainer,
   BarChart,
@@ -139,9 +140,9 @@ const DIRECTION_OPTIONS = [
 ];
 
 const PROVIDER_OPTIONS = [
-  { value: 'all', label: 'All Providers (8x8, Telcode & DialPad)' },
+  { value: 'all', label: 'All Providers (8x8 Work & DialPad)' },
   { value: '8x8', label: '8x8 Work Only' },
-  { value: 'telcode', label: 'Telcode Only' },
+  // { value: 'telcode', label: 'Telcode Only' }, // Telcode disabled for now
   // { value: 'aircall', label: 'AirCall Only' }, // AirCall suspended
   { value: 'dialpad', label: 'DialPad Only' },
 ];
@@ -220,7 +221,7 @@ export default function UnifiedCallsClient({
   defaultStatus = 'all',
   defaultTab = 'users',
   pageTitle = 'Call Intelligence & Reporting',
-  pageDescription = 'Unified Telcode and DialPad inbound, outbound, and missed call activity across users and phone lines.',
+  pageDescription = 'Unified 8x8 Work and DialPad inbound, outbound, and missed call activity across users and phone lines.',
 }: UnifiedCallsClientProps) {
   const { toast } = useToast();
   const { user, userProfile } = useAuth();
@@ -318,7 +319,7 @@ export default function UnifiedCallsClient({
         toast({
           variant: 'destructive',
           title: 'Failed to Load Call Report',
-          description: err.message || 'Could not retrieve call data from Telcode or DialPad.',
+          description: err.message || 'Could not retrieve call data from 8x8 Work or DialPad.',
         });
       } finally {
         setLoading(false);
@@ -893,11 +894,7 @@ export default function UnifiedCallsClient({
           description={pageDescription}
           actions={
             <div className="flex flex-wrap items-center gap-2">
-              <Button variant="outline" size="sm" asChild className="bg-white/95">
-                <Link href="/reports/telcode-calls">
-                  Virtual Assistant / Telcode Report
-                </Link>
-              </Button>
+              {/* Telcode report hidden — integration disabled for now */}
               {reportData && (
                 <div className="flex items-center gap-1.5 mr-1">
                   {reportData.providerStatus.eightByEight && (
@@ -925,31 +922,7 @@ export default function UnifiedCallsClient({
                       8x8 {reportData.providerStatus.eightByEight.ok ? `(${reportData.providerStatus.eightByEight.callCount})` : reportData.providerStatus.eightByEight.configured ? 'Error' : 'Off'}
                     </Badge>
                   )}
-                  {reportData.providerStatus.telcode && (
-                    <Badge
-                      variant="outline"
-                      className={cn(
-                        'bg-white/90 text-xs font-medium',
-                        reportData.providerStatus.telcode.ok
-                          ? 'border-emerald-300 text-emerald-800'
-                          : reportData.providerStatus.telcode.configured
-                          ? 'border-rose-300 text-rose-700'
-                          : 'border-slate-300 text-slate-600'
-                      )}
-                    >
-                      <span
-                        className={cn(
-                          'w-1.5 h-1.5 rounded-full mr-1.5',
-                          reportData.providerStatus.telcode.ok
-                            ? 'bg-emerald-500'
-                            : reportData.providerStatus.telcode.configured
-                            ? 'bg-rose-500'
-                            : 'bg-slate-400'
-                        )}
-                      />
-                      Telcode {reportData.providerStatus.telcode.ok ? `(${reportData.providerStatus.telcode.callCount})` : reportData.providerStatus.telcode.configured ? 'Error' : 'Off'}
-                    </Badge>
-                  )}
+                  {/* Telcode status badge hidden — integration disabled for now */}
                   {/* AirCall status badge hidden — licenses suspended */}
                   <Badge
                     variant="outline"
@@ -1592,7 +1565,7 @@ export default function UnifiedCallsClient({
                     )}
                   </div>
                   <p className="text-xs text-slate-600">
-                    Inbound &amp; outbound calls across Telcode and DialPad, with CRM lead matching and missed-call resolution.
+                    Inbound &amp; outbound calls across 8x8 Work and DialPad, with CRM lead matching and missed-call resolution.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 tabular-nums">
@@ -2011,17 +1984,17 @@ export default function UnifiedCallsClient({
                                   </Button>
                                 )}
                                 {call.recordingUrl && (
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    asChild
-                                    className="h-7 px-2 text-xs text-slate-700"
-                                    title="Listen to recording"
-                                  >
-                                    <a href={call.recordingUrl} target="_blank" rel="noopener noreferrer">
-                                      <Volume2 className="h-3.5 w-3.5" />
-                                    </a>
-                                  </Button>
+                                  <CallRecordingActions
+                                    compact
+                                    callId={(call as any).callId || call.id}
+                                    recordingUrl={call.recordingUrl}
+                                    objectId={(call as any).eightByEightRecordingObjectId}
+                                    region={(call as any).eightByEightStorageRegion}
+                                    recordId={(call as any).entityId}
+                                    collectionType={(call as any).entityType === 'company' ? 'companies' : (call as any).entityType === 'lead' ? 'leads' : undefined}
+                                    author={call.userName}
+                                    callDate={call.startedAt}
+                                  />
                                 )}
                                 {isUnaddressed && (
                                   <Button
@@ -2061,7 +2034,7 @@ export default function UnifiedCallsClient({
           <TabsContent value="lines" className="space-y-4 mt-0">
             <div className={cn(CARD_CLASS, 'overflow-hidden')}>
               <div className="p-4 border-b border-slate-100">
-                <h2 className="text-base font-bold text-slate-900">Phone Line Performance (Telcode &amp; DialPad)</h2>
+                <h2 className="text-base font-bold text-slate-900">Phone Line Performance (8x8 Work &amp; DialPad)</h2>
                 <p className="text-xs text-slate-600">
                   Inbound, outbound, missed rate, and follow-up rate per phone line. Click any line to filter the call log.
                 </p>

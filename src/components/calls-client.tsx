@@ -28,6 +28,7 @@ import { Loader, FullScreenLoader } from '@/components/ui/loader'
 import { Button } from '@/components/ui/button'
 import { Phone, Calendar, Clock, Filter, SlidersHorizontal, User, Hash, X, Voicemail, Download, FileText, MessageSquare, Edit, Users, ArrowUpDown, ChevronUp, ChevronDown, MoreVertical, Layers, Loader2, Building2, ArrowRightLeft, Search, RotateCcw, CheckCircle2 } from 'lucide-react'
 import { ReassignCallDialog } from '@/components/reassign-call-dialog'
+import { CallRecordingActions } from '@/components/call-recording-actions'
 import { canManageCallLink, resolveActivityCallProvider } from '@/lib/telephony'
 import { useToast } from '@/hooks/use-toast'
 import { ToastAction } from '@/components/ui/toast'
@@ -875,11 +876,13 @@ export default function CallsClientPage() {
       exportAccess.openExportRequest('Calls CSV', `${sortedCalls.length} calls`);
       return;
     }
-    const headers = ['Lead Name', 'Prospect+ ID', 'User', 'Account Manager', 'Status', 'Bucket', 'Call ID', 'Date', 'Time', 'Duration', 'Notes', 'Reviewed By', 'Review Notes', 'Review Category'];
+    const headers = ['Lead Name', 'Prospect+ ID', 'User', 'Picked Up By', 'Transferred To', 'Account Manager', 'Status', 'Bucket', 'Call ID', 'Date', 'Time', 'Duration', 'Notes', 'Reviewed By', 'Review Notes', 'Review Category'];
     const rows = sortedCalls.map(call => [
       escapeCsvCell(call.leadName),
       escapeCsvCell((call as any).prospectPlusId || call.leadId || ''),
       escapeCsvCell(call.author || call.dialerAssigned || 'Unassigned'),
+      escapeCsvCell((call as any).answeredByName || ''),
+      escapeCsvCell((call as any).transferredToName || ''),
       escapeCsvCell(call.accountManagerAssigned || 'Unassigned'),
       escapeCsvCell(call.leadStatus),
       escapeCsvCell(bucketNames[call.leadBucket || ''] || call.leadBucket || 'N/A'),
@@ -1053,7 +1056,7 @@ export default function CallsClientPage() {
                   <span>View Transcript</span>
                 </DropdownMenuItem>
               )}
-              {call.callId && !transcript && resolveActivityCallProvider(call) !== '8x8' && (
+              {call.callId && !transcript && (
                 <DropdownMenuItem
                   onClick={() => handleGetTranscriptForCall(call)}
                   disabled={fetchingTranscriptId === call.callId}
@@ -1131,11 +1134,23 @@ export default function CallsClientPage() {
           </div>
         </TableCell>
         <TableCell className="text-sm">
-          {callerName ? (
-            <span className="font-medium text-[#1A3D33]">{callerName}</span>
-          ) : (
-            <span className="text-[#2A4E43]/45 italic">Unassigned</span>
-          )}
+          <div className="flex flex-col gap-1">
+            {callerName ? (
+              <span className="font-medium text-[#1A3D33]">{callerName}</span>
+            ) : (
+              <span className="text-[#2A4E43]/45 italic">Unassigned</span>
+            )}
+            {(call as any).answeredByName && (call as any).answeredByName !== callerName && (
+              <Badge variant="outline" className="w-fit text-[10px] bg-emerald-50 text-emerald-800 border-emerald-200 font-medium">
+                Picked up: {(call as any).answeredByName}
+              </Badge>
+            )}
+            {(call as any).transferredToName && (
+              <Badge variant="outline" className="w-fit text-[10px] bg-sky-50 text-[#095c7b] border-sky-200 font-medium">
+                Transferred → {(call as any).transferredToName}
+              </Badge>
+            )}
+          </div>
         </TableCell>
         <TableCell className="text-sm">
           {amName ? (
@@ -1194,6 +1209,21 @@ export default function CallsClientPage() {
                 <FileText className="h-3 w-3" />
                 <span>Transcript</span>
               </button>
+            )}
+            {((call as any).recordingUrl || (call as any).recordingAssetUrl || (call as any).eightByEightRecordingObjectId) && (
+              <CallRecordingActions
+                compact
+                callId={call.callId}
+                recordingUrl={(call as any).recordingUrl || (call as any).recordingAssetUrl}
+                objectId={(call as any).eightByEightRecordingObjectId}
+                region={(call as any).eightByEightStorageRegion}
+                recordId={call.leadId}
+                collectionType={call.entityType === 'company' ? 'companies' : call.entityType === 'lead' ? 'leads' : undefined}
+                author={call.author}
+                callDate={call.date}
+                existingTranscript={transcript?.content}
+                existingAnalysis={transcript?.analysis}
+              />
             )}
           </div>
         </TableCell>

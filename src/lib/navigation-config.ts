@@ -296,7 +296,7 @@ export const APP_FEATURES: FeatureDefinition[] = [
   { id: 'runSchedules', label: 'Customer Run Schedules', category: 'Operations & History', route: '/operations/run-schedules' },
   { id: 'historyAppointments', label: 'All Appointments', category: 'Operations & History', route: '/appointments' },
   { id: 'historyCallsTranscripts', label: 'All Calls', category: 'Operations & History', route: '/calls' },
-  { id: 'telcodeCalls', label: 'Telcode Calls', category: 'Operations & History', route: '/reports/telcode-calls', parentFeatureId: 'historyCallsTranscripts' },
+  // { id: 'telcodeCalls', label: 'Telcode Calls', category: 'Operations & History', route: '/reports/telcode-calls', parentFeatureId: 'historyCallsTranscripts' }, // Telcode disabled
   { id: 'unassignedCalls', label: 'Unassigned Calls', category: 'Operations & History', route: '/unassigned-calls', parentFeatureId: 'historyCallsTranscripts' },
   { id: 'transcripts', label: 'All Transcripts', category: 'Operations & History', route: '/transcripts', parentFeatureId: 'historyCallsTranscripts' },
   { id: 'checkIns', label: 'Check-ins', category: 'Operations & History', route: '/check-ins' },
@@ -449,7 +449,7 @@ export const DEFAULT_MENU_CATALOG: DefaultMenuCatalogItem[] = [
   { id: '/operations/training-appointments', defaultLabel: 'Franchisee Training', defaultHref: '/operations/training-appointments', defaultGroup: 'ops-history', iconName: 'CalendarCheck' },
   { id: '/appointments', defaultLabel: 'All Appointments', defaultHref: '/appointments', defaultGroup: 'ops-history', iconName: 'Calendar', featureId: 'historyAppointments' },
   { id: '/calls', defaultLabel: 'All Calls', defaultHref: '/calls', defaultGroup: 'ops-history', iconName: 'Phone', featureId: 'historyCallsTranscripts' },
-  { id: '/reports/telcode-calls', defaultLabel: 'Telcode Calls', defaultHref: '/reports/telcode-calls', defaultGroup: 'ops-history', iconName: 'PhoneCall', featureId: 'telcodeCalls' },
+  // { id: '/reports/telcode-calls', defaultLabel: 'Telcode Calls', defaultHref: '/reports/telcode-calls', defaultGroup: 'ops-history', iconName: 'PhoneCall', featureId: 'telcodeCalls' }, // Telcode disabled
   { id: '/unassigned-calls', defaultLabel: 'Unassigned Calls', defaultHref: '/unassigned-calls', defaultGroup: 'ops-history', iconName: 'HelpCircle', featureId: 'unassignedCalls' },
   { id: '/transcripts', defaultLabel: 'All Transcripts', defaultHref: '/transcripts', defaultGroup: 'ops-history', iconName: 'FileText', featureId: 'transcripts' },
   { id: '/check-ins', defaultLabel: 'Check-ins', defaultHref: '/check-ins', defaultGroup: 'ops-history', iconName: 'CheckSquare', featureId: 'checkIns' },
@@ -951,7 +951,7 @@ export const APP_BUTTONS: ButtonFeatureDefinition[] = [
   // Communications
   {
     id: 'btnCallAircall',
-    label: 'Initiate Call (Telcode / Dialpad)',
+    label: 'Initiate Call (8x8 Work / Dialpad)',
     category: 'Communications',
     page: 'Lead & Company Profile',
     description: 'Click-to-call button next to phone numbers',

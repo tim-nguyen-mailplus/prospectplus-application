@@ -9,6 +9,7 @@ import {
   resolveUserTelephonyProvider,
 } from '@/lib/telephony';
 import { TelcodeAudioPlayer } from '@/components/telephony/telcode-audio-player';
+import { CallRecordingActions } from '@/components/call-recording-actions';
 import { startOfDay, endOfDay } from 'date-fns';
 import {
   Activity as ActivityIcon,
@@ -997,7 +998,7 @@ export function LeadHistoryTab({
                               onClick={() => {
                                 const phone = pCall.phoneNumber || lead.customerPhone || (lead as any).phone;
                                 if (is8x8) return handleSyncProviderCall('8x8', pCall.id, phone);
-                                if (isTelcode) return handleSyncProviderCall('telcode', pCall.id, phone);
+                                if (isTelcode) return; // Telcode sync disabled for now
                                 return onSyncDialpadCall(pCall.id, phone);
                               }}
                               disabled={isSyncing}
@@ -1152,18 +1153,23 @@ export function LeadHistoryTab({
                               compact
                             />
                           ) : (
-                            recordingAssetUrl && (
-                              <Button
-                                asChild
-                                variant="outline"
-                                size="sm"
-                                className="h-7 px-2.5 text-xs border-blue-200 text-blue-700 hover:bg-blue-50/50 hover:text-blue-800 font-semibold"
-                              >
-                                <a href={recordingAssetUrl} target="_blank" rel="noopener noreferrer">
-                                  <ExternalLink className="mr-1.5 h-3 w-3" />
-                                  Recording Link
-                                </a>
-                              </Button>
+                            (recordingAssetUrl || (call as any).eightByEightRecordingObjectId) && (
+                              <CallRecordingActions
+                                compact
+                                callId={call.callId}
+                                recordingUrl={recordingAssetUrl || undefined}
+                                objectId={(call as any).eightByEightRecordingObjectId}
+                                region={(call as any).eightByEightStorageRegion}
+                                recordId={lead?.id}
+                                collectionType={isSignedOrWonCompany(lead) ? 'companies' : 'leads'}
+                                author={call.author}
+                                callDate={call.date}
+                                existingTranscript={transcripts.find((t) => t.callId === call.callId)?.content}
+                                existingAnalysis={transcripts.find((t) => t.callId === call.callId)?.analysis}
+                                onSuccess={async () => {
+                                  await onCallSynced?.();
+                                }}
+                              />
                             )
                           )}
                           {call.callId &&
@@ -1179,7 +1185,7 @@ export function LeadHistoryTab({
                                   <FileText className="mr-1.5 h-3 w-3" />
                                   View Transcript
                                 </Button>
-                              ) : provider !== '8x8' ? (
+                              ) : (
                                 <Button
                                   variant="outline"
                                   size="sm"
@@ -1194,7 +1200,7 @@ export function LeadHistoryTab({
                                   )}
                                   Fetch Transcript
                                 </Button>
-                              ) : null;
+                              );
                             })()}
                           {canManageCallLink(userProfile, call, {
                             isSuperAdmin,

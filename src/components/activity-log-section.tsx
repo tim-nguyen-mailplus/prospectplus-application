@@ -28,6 +28,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { CallRecordingActions } from '@/components/call-recording-actions';
 import { cn, formatInTimezone, safeFormatDate } from '@/lib/utils';
 import {
   getTelephonyProviderLabel,
@@ -720,6 +721,19 @@ export function ActivityLogSection({
                               <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
                               Recording
                             </a>
+                          )}
+                          {(recordingAssetUrl || (a as any).eightByEightRecordingObjectId) && (
+                            <CallRecordingActions
+                              compact
+                              callId={a.callId}
+                              recordingUrl={recordingAssetUrl || undefined}
+                              objectId={(a as any).eightByEightRecordingObjectId}
+                              region={(a as any).eightByEightStorageRegion}
+                              recordId={a.crmRecordId || a.leadId}
+                              collectionType={a.entityCollection === 'companies' ? 'companies' : a.entityCollection === 'leads' ? 'leads' : undefined}
+                              author={a.author}
+                              callDate={a.date}
+                            />
                           )}
                         </>
                       )}

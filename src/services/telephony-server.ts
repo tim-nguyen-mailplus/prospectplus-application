@@ -25,9 +25,9 @@ export async function getTelephonySettingsServer(forceFresh = false): Promise<Te
     if (snap.exists) {
       const data = snap.data() as TelephonySettings;
       const resolvedActive: TelephonyProviderType =
-        data.activeProvider && data.activeProvider !== 'aircall'
+        data.activeProvider && data.activeProvider !== 'aircall' && data.activeProvider !== 'telcode'
           ? data.activeProvider
-          : 'telcode';
+          : '8x8';
       cachedSettings = {
         activeProvider: resolvedActive,
         // AirCall licenses suspended: force disabled
@@ -44,18 +44,17 @@ export async function getTelephonySettingsServer(forceFresh = false): Promise<Te
           webhookId: data.dialpad?.webhookId || '',
           officeId: data.dialpad?.officeId || '',
         },
+        // Telcode disabled/hidden for now: force disabled
         telcode: {
-          enabled: data.telcode?.enabled !== false,
-          apiKey: data.telcode?.apiKey || process.env.TELCODE_API_KEY || '',
-          apiSecret: data.telcode?.apiSecret || process.env.TELCODE_API_SECRET || '',
-          baseUrl: data.telcode?.baseUrl || process.env.TELCODE_API_BASE_URL || '',
-          webhookSecret: data.telcode?.webhookSecret || process.env.TELCODE_WEBHOOK_SECRET || process.env.WEBHOOK_SECRET || '',
-          webhookId: data.telcode?.webhookId || '',
-          dialerScheme: data.telcode?.dialerScheme || 'telcode',
-          outboundMode: data.telcode?.outboundMode || 'api',
-          allowedIps: Array.isArray(data.telcode?.allowedIps)
-            ? data.telcode.allowedIps
-            : (process.env.TELCODE_ALLOWED_IPS || '').split(',').map((s) => s.trim()).filter(Boolean),
+          enabled: false,
+          apiKey: '',
+          apiSecret: '',
+          baseUrl: '',
+          webhookSecret: '',
+          webhookId: '',
+          dialerScheme: 'telcode',
+          outboundMode: 'api',
+          allowedIps: [],
         },
         eightByEight: {
           enabled: data.eightByEight?.enabled !== false && Boolean(data.eightByEight?.apiKey || process.env.EIGHT_BY_EIGHT_API_KEY),
@@ -73,7 +72,7 @@ export async function getTelephonySettingsServer(forceFresh = false): Promise<Te
     } else {
       // Default initial state
       cachedSettings = {
-        activeProvider: 'telcode',
+        activeProvider: '8x8',
         // AirCall licenses suspended:
         aircall: {
           enabled: false,
@@ -87,15 +86,16 @@ export async function getTelephonySettingsServer(forceFresh = false): Promise<Te
           webhookSecret: process.env.WEBHOOK_SECRET || '',
           webhookId: '',
         },
+        // Telcode disabled/hidden for now:
         telcode: {
-          enabled: Boolean(process.env.TELCODE_API_KEY),
-          apiKey: process.env.TELCODE_API_KEY || '',
-          apiSecret: process.env.TELCODE_API_SECRET || '',
-          baseUrl: process.env.TELCODE_API_BASE_URL || '',
-          webhookSecret: process.env.TELCODE_WEBHOOK_SECRET || process.env.WEBHOOK_SECRET || '',
+          enabled: false,
+          apiKey: '',
+          apiSecret: '',
+          baseUrl: '',
+          webhookSecret: '',
           dialerScheme: 'telcode',
           outboundMode: 'api',
-          allowedIps: (process.env.TELCODE_ALLOWED_IPS || '').split(',').map((s) => s.trim()).filter(Boolean),
+          allowedIps: [],
         },
         eightByEight: {
           enabled: Boolean(process.env.EIGHT_BY_EIGHT_API_KEY),
@@ -112,7 +112,7 @@ export async function getTelephonySettingsServer(forceFresh = false): Promise<Te
   } catch (err) {
     console.warn('[Telephony Server] Failed to fetch settings from Firestore, fallback to env:', err);
     cachedSettings = {
-      activeProvider: 'telcode',
+      activeProvider: '8x8',
       // AirCall licenses suspended:
       aircall: {
         enabled: false,
@@ -125,15 +125,16 @@ export async function getTelephonySettingsServer(forceFresh = false): Promise<Te
         apiKey: process.env.DIALPAD_API_KEY || '',
         webhookSecret: process.env.WEBHOOK_SECRET || '',
       },
+      // Telcode disabled/hidden for now:
       telcode: {
-        enabled: Boolean(process.env.TELCODE_API_KEY),
-        apiKey: process.env.TELCODE_API_KEY || '',
-        apiSecret: process.env.TELCODE_API_SECRET || '',
-        baseUrl: process.env.TELCODE_API_BASE_URL || '',
-        webhookSecret: process.env.TELCODE_WEBHOOK_SECRET || process.env.WEBHOOK_SECRET || '',
+        enabled: false,
+        apiKey: '',
+        apiSecret: '',
+        baseUrl: '',
+        webhookSecret: '',
         dialerScheme: 'telcode',
         outboundMode: 'api',
-        allowedIps: (process.env.TELCODE_ALLOWED_IPS || '').split(',').map((s) => s.trim()).filter(Boolean),
+        allowedIps: [],
       },
       eightByEight: {
         enabled: Boolean(process.env.EIGHT_BY_EIGHT_API_KEY),
@@ -197,19 +198,11 @@ export async function testProviderConnectionServer(
   customApiKey?: string
 ): Promise<{ success: boolean; message: string; details?: any }> {
   if (provider === 'telcode') {
-    const settings = await getTelephonySettingsServer();
-    const res = await testTelcodeConnection(customApiKey, settings.telcode?.baseUrl);
-    if (res.success) {
-      return {
-        success: true,
-        message: `Successfully connected to Telcode API!${typeof res.userCount === 'number' ? ` (Found ${res.userCount} items)` : ''}`,
-        details: res,
-      };
-    }
+    // Telcode disabled/hidden for now:
+    void testTelcodeConnection;
     return {
       success: false,
-      message: res.error || 'Failed to connect to Telcode API',
-      details: res,
+      message: 'Telcode integration has been disabled.',
     };
   } else if (provider === 'dialpad') {
     const res = await testDialpadConnection(customApiKey);

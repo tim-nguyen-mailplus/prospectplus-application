@@ -8,26 +8,55 @@ import { firestore } from "@/lib/firebase";
 import {
   collection,
   query,
-  where,
   onSnapshot,
   doc,
-  setDoc,
-  deleteDoc,
-  getDocs,
-  limit
+  deleteDoc
 } from "firebase/firestore";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Phone, Search, Link as LinkIcon, Building2, User, Loader2, Trash2, ChevronDown, ChevronUp } from "lucide-react";
+import { Phone, Search, Link as LinkIcon, Building2, User, Store, UserCheck, Loader2, Trash2, ChevronDown, ChevronUp } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { Badge } from "@/components/ui/badge";
+import { CallRecordingActions } from "@/components/call-recording-actions";
+
+type LinkTargetType = "leads" | "companies" | "franchisees" | "operators";
+
+function TargetTypeIcon({ type }: { type: LinkTargetType }) {
+  switch (type) {
+    case "companies":
+      return <Building2 className="h-3.5 w-3.5 text-[#095c7b] shrink-0" />;
+    case "franchisees":
+      return <Store className="h-3.5 w-3.5 text-emerald-600 shrink-0" />;
+    case "operators":
+      return <UserCheck className="h-3.5 w-3.5 text-indigo-600 shrink-0" />;
+    case "leads":
+    default:
+      return <User className="h-3.5 w-3.5 text-amber-600 shrink-0" />;
+  }
+}
+
+function getTargetTypeLabel(type: LinkTargetType): string {
+  switch (type) {
+    case "companies":
+      return "Company";
+    case "franchisees":
+      return "Franchisee";
+    case "operators":
+      return "Operator";
+    case "leads":
+    default:
+      return "Lead";
+  }
+}
 
 interface UnassignedCall {
   callId: string;
   phoneNumber: string;
   direction: string;
+  recordingUrl?: string;
+  recordingAssetUrl?: string;
   duration: string;
   notes: string;
   author: string;
@@ -35,7 +64,7 @@ interface UnassignedCall {
   date: string;
   matches: Array<{
     id: string;
-    type: "leads" | "companies";
+    type: LinkTargetType;
     name: string;
     status: string;
   }>;
@@ -47,8 +76,8 @@ function SuggestedMatchesCell({
   linkingCallId,
   callId
 }: {
-  matches: Array<{ id: string; type: "leads" | "companies"; name: string; status: string }>;
-  onLink: (targetId: string, targetType: "leads" | "companies", targetName: string) => void;
+  matches: Array<{ id: string; type: LinkTargetType; name: string; status: string }>;
+  onLink: (targetId: string, targetType: LinkTargetType, targetName: string) => void;
   linkingCallId: string | null;
   callId: string;
 }) {
@@ -88,15 +117,11 @@ function SuggestedMatchesCell({
           >
             <div className="space-y-0.5 max-w-[160px]">
               <p className="font-semibold text-slate-800 flex items-center gap-1.5 truncate" title={m.name}>
-                {m.type === "companies" ? (
-                  <Building2 className="h-3.5 w-3.5 text-[#095c7b] shrink-0" />
-                ) : (
-                  <User className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-                )}
+                <TargetTypeIcon type={m.type} />
                 <span className="truncate">{m.name}</span>
               </p>
               <p className="text-[10px] text-slate-400 capitalize truncate">
-                {m.type.slice(0, -1)} • {m.status || 'Active'}
+                {getTargetTypeLabel(m.type)} • {m.status || 'Active'}
               </p>
             </div>
             <Button
@@ -142,7 +167,7 @@ export default function UnassignedCallsPage() {
   
   // Search state per callId
   const [searchQueries, setSearchQueries] = useState<Record<string, string>>({});
-  const [searchResults, setSearchResults] = useState<Record<string, Array<{ id: string; type: "leads" | "companies"; name: string; status: string }>>>({});
+  const [searchResults, setSearchResults] = useState<Record<string, Array<{ id: string; type: LinkTargetType; name: string; status: string }>>>({});
   const [searchingIds, setSearchingIds] = useState<Record<string, boolean>>({});
   const [linkingCallId, setLinkingCallId] = useState<string | null>(null);
 
@@ -199,16 +224,27 @@ export default function UnassignedCallsPage() {
         const token = await (user as any).getIdToken().catch(() => null);
         if (token) headers["Authorization"] = `Bearer ${token}`;
       }
-      const res = await fetch(`/api/search?q=${encodeURIComponent(queryText.trim())}`, { headers });
+      const res = await fetch(
+        `/api/search?q=${encodeURIComponent(queryText.trim())}&includeFranchiseesAndOperators=true`,
+        { headers }
+      );
       if (!res.ok) throw new Error("Search request failed");
       const data = await res.json();
-      const results = (data.results || []).map((item: any) => ({
-        id: item.id,
-        type: item.type === 'lead' ? 'leads' : 'companies',
-        name: item.title,
-        status: item.description,
-        matchedInvoiceNumber: item.matchedInvoiceNumber,
-      }));
+      const typeMap: Record<string, LinkTargetType> = {
+        lead: "leads",
+        company: "companies",
+        franchisee: "franchisees",
+        operator: "operators",
+      };
+      const results = (data.results || [])
+        .filter((item: any) => Boolean(typeMap[item.type]))
+        .map((item: any) => ({
+          id: item.id,
+          type: typeMap[item.type],
+          name: item.title,
+          status: item.description,
+          matchedInvoiceNumber: item.matchedInvoiceNumber,
+        }));
       setSearchResults(prev => ({ ...prev, [callId]: results.slice(0, 10) }));
     } catch (err) {
       console.error("Search failed:", err);
@@ -217,40 +253,44 @@ export default function UnassignedCallsPage() {
     }
   };
 
-  const handleLink = async (call: UnassignedCall, targetId: string, targetType: "leads" | "companies", targetName: string) => {
+  const handleLink = async (call: UnassignedCall, targetId: string, targetType: LinkTargetType, targetName: string) => {
     setLinkingCallId(call.callId);
     try {
-      // 1. Write activity to selected lead/company
-      const activityRef = doc(firestore, targetType, targetId, "activity", call.callId);
-      const telephonyProvider = (call as any).telephonyProvider;
-      await setDoc(activityRef, {
-        type: "Call",
-        date: call.date,
-        duration: call.duration,
-        notes: call.notes,
-        callId: call.callId,
-        author: call.author,
-        ...(telephonyProvider ? { telephonyProvider } : {}),
-        telephonyStatus: "done",
-        ...(!telephonyProvider || telephonyProvider === "aircall" ? { aircallStatus: "done" } : {}),
-        recordingUrl: (call as any).recordingUrl || "",
-        recordingAssetUrl: (call as any).recordingAssetUrl || "",
-        event: "call.linked"
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      if (user && typeof (user as any).getIdToken === "function") {
+        const token = await (user as any).getIdToken().catch(() => null);
+        if (token) headers["Authorization"] = `Bearer ${token}`;
+      }
+
+      const res = await fetch("/api/calls/link", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          callId: call.callId,
+          targetCollection: targetType,
+          targetId,
+          targetName,
+          callData: call,
+        }),
       });
 
-      // 2. Remove from unassigned_calls
-      await deleteDoc(doc(firestore, "unassigned_calls", call.callId));
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || "Failed to link call.");
+      }
 
       toast({
         title: "Call Linked Successfully",
         description: `Associated call with ${targetName}`,
       });
-    } catch (err) {
+    } catch (err: any) {
       console.error("Failed to link call:", err);
       toast({
         variant: "destructive",
         title: "Linking Failed",
-        description: "An error occurred while linking the call.",
+        description: err?.message || "An error occurred while linking the call.",
       });
     } finally {
       setLinkingCallId(null);
@@ -340,6 +380,21 @@ export default function UnassignedCallsPage() {
                           <p>Date: <span className="font-medium text-slate-700">{new Date(call.date).toLocaleString()}</span></p>
                           <p>Agent: <span className="font-medium text-slate-700">{call.author}</span></p>
                         </div>
+                        {(call.recordingUrl || call.recordingAssetUrl || (call as any).eightByEightRecordingObjectId) && (
+                          <div className="pt-1">
+                            <CallRecordingActions
+                              compact
+                              callId={call.callId}
+                              recordingUrl={call.recordingUrl || call.recordingAssetUrl}
+                              objectId={(call as any).eightByEightRecordingObjectId}
+                              region={(call as any).eightByEightStorageRegion}
+                              author={call.author}
+                              callDate={call.date}
+                              existingTranscript={(call as any).transcriptContent || (call as any).transcriptText}
+                              existingAnalysis={(call as any).transcriptAnalysis}
+                            />
+                          </div>
+                        )}
                       </TableCell>
 
                       <TableCell className="py-4">
@@ -356,7 +411,7 @@ export default function UnassignedCallsPage() {
                           <div className="relative">
                             <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
                             <Input
-                              placeholder="Search company, lead, or invoice #..."
+                              placeholder="Search lead, company, franchisee, operator, or inv #..."
                               className="pl-8 h-8 text-xs"
                               value={searchQueries[call.callId] || ""}
                               onChange={(e) => handleSearch(call.callId, e.target.value)}
@@ -375,18 +430,21 @@ export default function UnassignedCallsPage() {
                               ) : (
                                 searchResults[call.callId].map(res => (
                                   <div key={`${res.type}-${res.id}`} className="flex items-center justify-between gap-2 p-2 text-[11px] hover:bg-slate-50 transition-colors">
-                                    <div className="min-w-0">
-                                      <div className="flex items-center gap-1">
-                                        <span className="font-medium text-slate-700 truncate max-w-[140px]" title={res.name}>{res.name}</span>
-                                        {(res as any).matchedInvoiceNumber && (
-                                          <span className="px-1 py-0.5 rounded bg-sky-50 text-[#095c7b] border border-sky-200 text-[9px] font-semibold shrink-0">
-                                            Inv {(res as any).matchedInvoiceNumber}
-                                          </span>
-                                        )}
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <TargetTypeIcon type={res.type} />
+                                      <div className="min-w-0">
+                                        <div className="flex items-center gap-1">
+                                          <span className="font-medium text-slate-700 truncate max-w-[130px]" title={res.name}>{res.name}</span>
+                                          {(res as any).matchedInvoiceNumber && (
+                                            <span className="px-1 py-0.5 rounded bg-sky-50 text-[#095c7b] border border-sky-200 text-[9px] font-semibold shrink-0">
+                                              Inv {(res as any).matchedInvoiceNumber}
+                                            </span>
+                                          )}
+                                        </div>
+                                        <p className="text-[10px] text-slate-400 truncate max-w-[165px]" title={res.status}>
+                                          {res.status || getTargetTypeLabel(res.type)}
+                                        </p>
                                       </div>
-                                      <p className="text-[10px] text-slate-400 truncate max-w-[180px]" title={res.status}>
-                                        {res.status}
-                                      </p>
                                     </div>
                                     <Button
                                       size="sm"

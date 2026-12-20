@@ -18,7 +18,16 @@ const ADDRESS_BOOK_CONTACT_TYPES = new Set<TelcodeAddressBookContactType>([
 
 const LOGGABLE_COLLECTIONS = new Set(['companies', 'leads', 'franchisees', 'operators']);
 
+const TELCODE_DISABLED = true;
+
 export async function POST(req: NextRequest) {
+  if (TELCODE_DISABLED) {
+    return NextResponse.json(
+      { disabled: true, message: 'Telcode integration has been disabled.' },
+      { status: 410 }
+    );
+  }
+
   const { user, errorResponse } = await requireUser(req);
   if (errorResponse) return errorResponse;
 

@@ -42,7 +42,16 @@ function getClientIp(req: NextRequest): string {
   return req.headers.get('x-real-ip')?.trim() || '';
 }
 
+const TELCODE_DISABLED = true;
+
 export async function handleTelcodeWebhook(req: NextRequest, pathSecret?: string) {
+  if (TELCODE_DISABLED) {
+    return NextResponse.json(
+      { disabled: true, message: 'Telcode integration has been disabled.' },
+      { status: 410 }
+    );
+  }
+
   const settings = await getTelephonySettingsServer();
   const validSecrets = [
     settings.telcode?.webhookSecret,

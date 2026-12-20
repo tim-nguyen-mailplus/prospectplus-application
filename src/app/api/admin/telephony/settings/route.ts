@@ -48,8 +48,8 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const { activeProvider, aircall, dialpad, telcode, eightByEight } = body;
 
-    if (activeProvider && !['dialpad', 'telcode', '8x8'].includes(activeProvider)) {
-      return NextResponse.json({ success: false, error: 'Invalid provider. Must be "dialpad", "telcode", or "8x8"' }, { status: 400 });
+    if (activeProvider && !['dialpad', '8x8'].includes(activeProvider)) {
+      return NextResponse.json({ success: false, error: 'Invalid provider. Must be "8x8" or "dialpad"' }, { status: 400 });
     }
 
     const updated = await updateTelephonySettingsServer(

@@ -3,7 +3,16 @@ import { generateTelcodeCallsReport } from '@/services/telcode-reporting-server'
 
 export const dynamic = 'force-dynamic';
 
+const TELCODE_DISABLED = true;
+
 export async function GET(req: NextRequest) {
+  if (TELCODE_DISABLED) {
+    return NextResponse.json(
+      { disabled: true, message: 'Telcode integration has been disabled.' },
+      { status: 410 }
+    );
+  }
+
   try {
     const { searchParams } = new URL(req.url);
     const now = new Date();

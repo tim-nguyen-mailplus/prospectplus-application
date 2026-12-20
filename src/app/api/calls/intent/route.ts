@@ -30,6 +30,8 @@ export async function POST(req: NextRequest) {
     const csRequestId = typeof body.csRequestId === 'string' ? body.csRequestId.trim() : '';
     const enquiryId = typeof body.enquiryId === 'string' ? body.enquiryId.trim() : '';
     const ticketId = typeof body.ticketId === 'string' ? body.ticketId.trim() : '';
+    const viaMobile = Boolean(body.viaMobile);
+    const appSurfaceLabel = viaMobile ? '8x8 Work Mobile App' : '8x8 Work Desktop App';
 
     if (!customerPhone) {
       return NextResponse.json(
@@ -65,8 +67,8 @@ export async function POST(req: NextRequest) {
           crmRecordId,
           entityCollection,
           notes: sourceLabel
-            ? `Initiated call to ${customerPhone} via 8x8 Work Desktop App (${sourceLabel}).`
-            : `Initiated call to ${customerPhone} via 8x8 Work Desktop App.`,
+            ? `Initiated call to ${customerPhone} via ${appSurfaceLabel} (${sourceLabel}).`
+            : `Initiated call to ${customerPhone} via ${appSurfaceLabel}.`,
           author,
           ...(user.email ? { email: user.email } : {}),
           telephonyProvider: '8x8',

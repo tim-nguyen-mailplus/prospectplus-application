@@ -961,6 +961,11 @@ export function CsRequestCommsPanel({
                       phoneNumber={selectedPhone.trim()}
                       recipientName={contactName || companyName}
                       userProfile={userProfile}
+                      entityCollection={leadId ? 'companies' : undefined}
+                      entityId={leadId || undefined}
+                      contactType="contact"
+                      csRequestId={csRequestId}
+                      sourceLabel={requestType === 'cancellation' ? 'CS Cancellation' : 'CS Change of Service'}
                       className="h-9 w-9 shrink-0"
                     />
                   )}

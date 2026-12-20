@@ -134,6 +134,12 @@ export interface Activity {
   recording?: string;
   telcodeRecordingId?: string | number;
   telcodeAnalysis?: Record<string, any>;
+  eightByEightRecordingObjectId?: string;
+  eightByEightStorageRegion?: string;
+  answeredByExtension?: string;
+  answeredByName?: string;
+  transferredToExtension?: string;
+  transferredToName?: string;
   transcriptSummary?: string;
   disposition?: string;
   durationSeconds?: number;
@@ -243,6 +249,8 @@ export interface Transcript {
   recordingUrl?: string;
   telephonyProvider?: string;
   telcodeRecordingId?: string | number;
+  eightByEightRecordingObjectId?: string;
+  eightByEightStorageRegion?: string;
 }
 
 export type EmailVerificationStatus = 'deliverable' | 'risky' | 'undeliverable' | 'unknown';
@@ -2483,6 +2491,7 @@ export interface TelephonySettings {
     apiKey?: string;
     apiSecret?: string;
     webhookSecret?: string;
+    storageRegion?: string;
     allowedIps?: string[];
   };
   updatedAt?: string;

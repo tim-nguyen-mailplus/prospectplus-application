@@ -7,6 +7,8 @@ import { getTelephonySettingsServer } from '@/services/telephony-server';
 import {
   fetch8x8CallDetails,
   fetch8x8CdrsInRange,
+  find8x8RecordingForCall,
+  get8x8AudioProxyUrl,
   type EightByEightCdrRecord,
 } from '@/services/telephony/eight-by-eight-provider';
 
@@ -184,6 +186,7 @@ async function enrichCallFromDetails(
   options: {
     intentRef?: FirebaseFirestore.DocumentReference;
     activityDocPath?: string | null;
+    unassignedDocPath?: string | null;
     recordCollection?: 'companies' | 'leads' | 'franchisees' | null;
     recordId?: string | null;
     author?: string;
@@ -197,28 +200,87 @@ async function enrichCallFromDetails(
     apiKey: options.apiKey,
     apiSecret: options.apiSecret,
   });
-  if (!details) return false;
 
-  const hasRecordingOrTranscript = Boolean(details.recordingUrl || details.transcriptText);
+  let recordingUrl = details?.recordingUrl;
+  let recordingObjectId: string | undefined;
+  let storageRegion: string | undefined;
+
+  if (!recordingUrl) {
+    const matchedRecording = await find8x8RecordingForCall(
+      {
+        callId,
+        startTime: details?.startTime,
+        caller: details?.caller,
+        callee: details?.callee,
+      },
+      {
+        pbxId: options.pbxId,
+        apiKey: options.apiKey,
+        apiSecret: options.apiSecret,
+      }
+    ).catch((err) => {
+      console.warn('[8x8 Sync] Recording lookup failed:', err);
+      return null;
+    });
+
+    if (matchedRecording?.objectId) {
+      recordingObjectId = matchedRecording.objectId;
+      storageRegion = matchedRecording.region;
+      recordingUrl = get8x8AudioProxyUrl(matchedRecording.objectId, matchedRecording.region);
+    }
+  }
+
+  if (!details && !recordingUrl) return false;
+
+  const answeredRep = details?.answeredByExtension
+    ? await resolve8x8RepByExtension(details.answeredByExtension)
+    : null;
+  const transferredRep = details?.transferredToExtension
+    ? await resolve8x8RepByExtension(details.transferredToExtension)
+    : null;
+
+  const answeredByName =
+    answeredRep?.displayName ||
+    details?.answeredByName ||
+    (details?.answeredByExtension ? `Ext ${details.answeredByExtension}` : undefined);
+  const transferredToName =
+    transferredRep?.displayName ||
+    details?.transferredToName ||
+    (details?.transferredToExtension ? `Ext ${details.transferredToExtension}` : undefined);
+
+  const handlingRep = transferredRep || answeredRep;
+  const handlingExt = details?.transferredToExtension || details?.answeredByExtension;
+  const handlingName = transferredToName || answeredByName;
+
+  const hasRecordingOrTranscript = Boolean(recordingUrl || details?.transcriptText);
   const finalStatus = hasRecordingOrTranscript ? 'completed' : 'cdr_matched';
 
   const patch: Record<string, any> = {
-    ...(typeof details.durationSeconds === 'number'
+    ...(typeof details?.durationSeconds === 'number'
       ? {
           duration: formatDuration(details.durationSeconds),
           durationSeconds: details.durationSeconds,
           durationLabel: formatDuration(details.durationSeconds),
         }
       : {}),
-    ...(details.recordingUrl ? { recordingUrl: details.recordingUrl } : {}),
-    ...(details.transcriptText ? { transcriptSummary: details.transcriptText.slice(0, 500) } : {}),
+    ...(recordingUrl ? { recordingUrl } : {}),
+    ...(recordingObjectId ? { eightByEightRecordingObjectId: recordingObjectId } : {}),
+    ...(storageRegion ? { eightByEightStorageRegion: storageRegion } : {}),
+    ...(details?.answeredByExtension ? { answeredByExtension: details.answeredByExtension } : {}),
+    ...(answeredByName ? { answeredByName } : {}),
+    ...(details?.transferredToExtension ? { transferredToExtension: details.transferredToExtension } : {}),
+    ...(transferredToName ? { transferredToName } : {}),
+    ...(handlingName ? { author: handlingName } : {}),
+    ...(handlingExt ? { agentExtension: handlingExt } : {}),
+    ...(handlingRep?.email ? { email: handlingRep.email } : {}),
+    ...(details?.transcriptText ? { transcriptSummary: details.transcriptText.slice(0, 500) } : {}),
   };
 
   if (options.intentRef) {
     await options.intentRef.set(
       {
         ...patch,
-        ...(details.transcriptText ? { transcriptText: details.transcriptText } : {}),
+        ...(details?.transcriptText ? { transcriptText: details.transcriptText } : {}),
         status: finalStatus,
         enrichedAt: new Date().toISOString(),
       },
@@ -236,8 +298,18 @@ async function enrichCallFromDetails(
     );
   }
 
+  if (options.unassignedDocPath) {
+    await db.doc(options.unassignedDocPath).set(
+      {
+        ...patch,
+        telephonyStatus: finalStatus,
+      },
+      { merge: true }
+    );
+  }
+
   if (
-    details.transcriptText &&
+    details?.transcriptText &&
     options.recordId &&
     (options.recordCollection === 'leads' || options.recordCollection === 'companies')
   ) {
@@ -253,7 +325,7 @@ async function enrichCallFromDetails(
         date: details.startTime || new Date().toISOString(),
         author: options.author || '8x8 Work',
         content,
-        recordingUrl: details.recordingUrl,
+        recordingUrl,
       }
     );
   }
@@ -285,6 +357,7 @@ async function createMatchedOrUnassignedCall(
   const targetId = targetCollection && lookup?.recordId ? lookup.recordId : null;
 
   let activityDocPath: string | null = null;
+  let unassignedDocPath: string | null = null;
   if (targetCollection && targetId) {
     const actRef = await db
       .collection(targetCollection)
@@ -308,7 +381,7 @@ async function createMatchedOrUnassignedCall(
       });
     activityDocPath = actRef.path;
   } else {
-    await db.collection('unassigned_calls').add({
+    const unassignedRef = await db.collection('unassigned_calls').add({
       callId: cdr.callId,
       direction,
       phoneNumber: customerPhone,
@@ -321,6 +394,7 @@ async function createMatchedOrUnassignedCall(
       telephonyStatus: 'cdr_matched',
       createdAt: new Date().toISOString(),
     });
+    unassignedDocPath = unassignedRef.path;
   }
 
   const intentRef = await db.collection('call_intents').add({
@@ -344,6 +418,7 @@ async function createMatchedOrUnassignedCall(
   const enriched = await enrichCallFromDetails(cdr.callId, {
     intentRef,
     activityDocPath,
+    unassignedDocPath,
     recordCollection: targetCollection,
     recordId: targetId,
     author,

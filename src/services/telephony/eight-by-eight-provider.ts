@@ -1,4 +1,5 @@
 const EIGHT_BY_EIGHT_ANALYTICS_BASE = 'https://api.8x8.com/analytics/work/v2';
+const EIGHT_BY_EIGHT_STORAGE_BASE = 'https://api.8x8.com/storage';
 
 export interface EightByEightConfig {
   pbxId: string;
@@ -6,6 +7,7 @@ export interface EightByEightConfig {
   apiSecret: string;
   username?: string;
   password?: string;
+  storageRegion?: string;
 }
 
 export interface EightByEightCdrRecord {
@@ -33,6 +35,15 @@ export interface EightByEightCdrRecord {
   raw?: Record<string, any>;
 }
 
+export interface EightByEightCallLeg {
+  extension?: string;
+  name?: string;
+  answered?: boolean;
+  talkTimeSeconds?: number;
+  disposition?: string;
+  isTransfer?: boolean;
+}
+
 export interface EightByEightCallDetails {
   callId: string;
   direction?: string;
@@ -45,6 +56,11 @@ export interface EightByEightCallDetails {
   recordingUrl?: string;
   transcriptText?: string;
   utterances?: Array<{ speaker: string; text: string; participant_type: 'internal' | 'external' }>;
+  answeredByExtension?: string;
+  answeredByName?: string;
+  transferredToExtension?: string;
+  transferredToName?: string;
+  legs?: EightByEightCallLeg[];
   raw: Record<string, any>;
 }
 
@@ -55,6 +71,7 @@ export function get8x8Config(overrides?: Partial<EightByEightConfig>): EightByEi
     apiSecret: (overrides?.apiSecret || process.env.EIGHT_BY_EIGHT_API_SECRET || '').trim(),
     username: (overrides?.username || process.env.EIGHT_BY_EIGHT_USERNAME || '').trim(),
     password: (overrides?.password || process.env.EIGHT_BY_EIGHT_PASSWORD || '').trim(),
+    storageRegion: (overrides?.storageRegion || process.env.EIGHT_BY_EIGHT_STORAGE_REGION || 'ap').trim() || 'ap',
   };
 }
 
@@ -67,9 +84,11 @@ export function format8x8SydneyTimestamp(date: Date): string {
 }
 
 let cachedOAuthToken: { cacheKey: string; token: string; expiresAt: number } | null = null;
+let cachedStorageOAuthToken: { cacheKey: string; token: string; expiresAt: number } | null = null;
 
 export function clear8x8TokenCache(): void {
   cachedOAuthToken = null;
+  cachedStorageOAuthToken = null;
 }
 
 /**
@@ -359,8 +378,143 @@ export async function fetch8x8CdrsInRange(
   return rows.map(normalizeCdrItem).filter((r): r is EightByEightCdrRecord => r !== null);
 }
 
+function extractLegExtensionAndName(leg: Record<string, any>): {
+  extension?: string;
+  name?: string;
+} {
+  const calleeObj = leg.callee && typeof leg.callee === 'object' ? leg.callee : undefined;
+  const targetObj = leg.target && typeof leg.target === 'object' ? leg.target : undefined;
+  const destObj = leg.destination && typeof leg.destination === 'object' ? leg.destination : undefined;
+
+  const rawExt =
+    extractPartyValue(leg.calleeExtension) ||
+    extractPartyValue(leg.calleeExt) ||
+    extractPartyValue(leg.targetExtension) ||
+    extractPartyValue(leg.extension) ||
+    extractPartyValue(calleeObj?.extension) ||
+    extractPartyValue(targetObj?.extension) ||
+    extractPartyValue(destObj?.extension) ||
+    extractPartyValue(leg.callee);
+
+  const extension = looksLikeExtension(rawExt) ? rawExt : undefined;
+  const name =
+    extractPartyValue(leg.calleeName) ||
+    extractPartyValue(leg.targetName) ||
+    extractPartyValue(leg.userName) ||
+    (calleeObj ? extractPartyValue(calleeObj.name) : undefined) ||
+    (targetObj ? extractPartyValue(targetObj.name) : undefined) ||
+    (destObj ? extractPartyValue(destObj.name) : undefined);
+
+  return { extension, name };
+}
+
 /**
- * Fetches full call details (including recording URL and transcript when available)
+ * Extracts answering extension and transfer target extension from 8x8 call details / legs.
+ */
+export function extract8x8CallRouting(data: Record<string, any>): {
+  answeredByExtension?: string;
+  answeredByName?: string;
+  transferredToExtension?: string;
+  transferredToName?: string;
+  legs?: EightByEightCallLeg[];
+} {
+  const rawLegs: any[] = Array.isArray(data?.legs)
+    ? data.legs
+    : Array.isArray(data?.callLegs)
+      ? data.callLegs
+      : Array.isArray(data?.segments)
+        ? data.segments
+        : Array.isArray(data?.data?.legs)
+          ? data.data.legs
+          : [];
+
+  const legs: EightByEightCallLeg[] = rawLegs
+    .filter((l) => l && typeof l === 'object')
+    .map((leg) => {
+      const { extension, name } = extractLegExtensionAndName(leg);
+      const talkTimeSeconds =
+        typeof leg.talkTimeMS === 'number' && leg.talkTimeMS >= 0
+          ? Math.round(leg.talkTimeMS / 1000)
+          : parseDurationMsToSeconds(leg.talkTime);
+      const disp = String(leg.disposition || leg.status || leg.lastLegDisposition || '').toLowerCase();
+      const legType = String(leg.legType || leg.type || leg.event || '').toLowerCase();
+      const answered =
+        parseBoolFlag(leg.answered, ['answered']) ??
+        (Boolean(leg.answeredTime || leg.answered_time) ||
+          (typeof talkTimeSeconds === 'number' && talkTimeSeconds > 0) ||
+          disp === 'answered');
+      const isTransfer =
+        Boolean(leg.isTransfer || leg.transferredFrom || leg.transferType) ||
+        legType.includes('transfer') ||
+        disp.includes('transfer');
+
+      return {
+        extension,
+        name,
+        answered,
+        talkTimeSeconds,
+        disposition: disp || undefined,
+        isTransfer,
+      };
+    });
+
+  // Find answered internal extension legs (in chronological order)
+  const answeredLegs = legs.filter(
+    (l) => l.answered && (l.extension || l.name)
+  );
+
+  let answeredByExtension =
+    answeredLegs[0]?.extension ||
+    (looksLikeExtension(extractPartyValue(data?.answeredExtension))
+      ? extractPartyValue(data?.answeredExtension)
+      : undefined);
+  let answeredByName =
+    answeredLegs[0]?.name ||
+    extractPartyValue(data?.answeredByName) ||
+    extractPartyValue(data?.answeredBy);
+
+  // If there is a transfer leg or a second distinct answered extension leg, capture the transfer target
+  const transferLeg =
+    legs.find((l) => l.isTransfer && (l.extension || l.name)) ||
+    answeredLegs.find(
+      (l, idx) =>
+        idx > 0 &&
+        ((l.extension && l.extension !== answeredByExtension) ||
+          (l.name && l.name !== answeredByName))
+    );
+
+  let transferredToExtension =
+    transferLeg?.extension ||
+    (looksLikeExtension(extractPartyValue(data?.transferredToExtension))
+      ? extractPartyValue(data?.transferredToExtension)
+      : undefined);
+  let transferredToName =
+    transferLeg?.name ||
+    extractPartyValue(data?.transferredToName) ||
+    extractPartyValue(data?.transferredTo);
+
+  // Avoid reporting transfer to the exact same extension if no distinct target exists
+  if (
+    transferredToExtension &&
+    answeredByExtension &&
+    transferredToExtension === answeredByExtension &&
+    !transferLeg?.isTransfer
+  ) {
+    transferredToExtension = undefined;
+    transferredToName = undefined;
+  }
+
+  return {
+    answeredByExtension,
+    answeredByName,
+    transferredToExtension,
+    transferredToName,
+    ...(legs.length > 0 ? { legs } : {}),
+  };
+}
+
+/**
+ * Fetches full call details (including recording URL, transcript, and call legs when available)
  * via GET /analytics/work/v2/pbxes/{pbxId}/calls/{callId}.
  */
 export async function fetch8x8CallDetails(
@@ -427,6 +581,8 @@ export async function fetch8x8CallDetails(
     }
   }
 
+  const routing = extract8x8CallRouting(data ?? {});
+
   return {
     callId: String(data?.callId || cleanCallId),
     direction: data?.direction ? String(data.direction) : undefined,
@@ -439,6 +595,11 @@ export async function fetch8x8CallDetails(
     recordingUrl: recordingUrl ? String(recordingUrl) : undefined,
     transcriptText,
     utterances,
+    answeredByExtension: routing.answeredByExtension,
+    answeredByName: routing.answeredByName,
+    transferredToExtension: routing.transferredToExtension,
+    transferredToName: routing.transferredToName,
+    legs: routing.legs,
     raw: data,
   };
 }
@@ -467,4 +628,294 @@ export async function test8x8Connection(
   } catch (err: any) {
     return { success: false, pbxId: cfg.pbxId, error: err?.message || 'Failed to connect to 8x8 API' };
   }
+}
+
+// ---------------------------------------------------------------------------
+// 8x8 Cloud Storage Service (CSS) v3 — Call Recordings
+// ---------------------------------------------------------------------------
+
+import crypto from 'crypto';
+
+export interface EightByEightRecordingMatch {
+  objectId: string;
+  region: string;
+  mimeType?: string;
+  createdTime?: string;
+  raw?: Record<string, any>;
+}
+
+function getAudioSigningSecret(): string {
+  return (
+    process.env.EIGHT_BY_EIGHT_WEBHOOK_SECRET ||
+    process.env.CRON_SECRET ||
+    process.env.EIGHT_BY_EIGHT_API_SECRET ||
+    ''
+  ).trim();
+}
+
+export function sign8x8AudioToken(objectId: string, region: string): string {
+  const secret = getAudioSigningSecret();
+  if (!secret) return '';
+  return crypto
+    .createHmac('sha256', secret)
+    .update(`${objectId}:${region}`)
+    .digest('hex')
+    .slice(0, 32);
+}
+
+export function verify8x8AudioToken(objectId: string, region: string, token: string): boolean {
+  const expected = sign8x8AudioToken(objectId, region);
+  if (!expected || !token || expected.length !== token.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(token));
+}
+
+export function get8x8AudioProxyUrl(objectId: string, region = 'ap'): string {
+  const params = new URLSearchParams({ region });
+  const token = sign8x8AudioToken(objectId, region);
+  if (token) params.set('token', token);
+  return `/api/8x8/recordings/${encodeURIComponent(objectId)}/audio?${params.toString()}`;
+}
+
+/**
+ * Authenticates with 8x8 Cloud Storage Service via OAuth 2.0 client_credentials
+ * using Basic base64(apiKey:apiSecret) at POST https://api.8x8.com/oauth/v2/token.
+ */
+export async function get8x8StorageAccessToken(
+  overrides?: Partial<EightByEightConfig> & { forceRefresh?: boolean }
+): Promise<string> {
+  const { apiKey, apiSecret } = get8x8Config(overrides);
+  if (!apiKey || !apiSecret) {
+    throw new Error(
+      '8x8 Cloud Storage credentials missing: set EIGHT_BY_EIGHT_API_KEY and EIGHT_BY_EIGHT_API_SECRET.'
+    );
+  }
+
+  const cacheKey = `${apiKey}:${apiSecret.slice(0, 8)}`;
+  if (
+    !overrides?.forceRefresh &&
+    cachedStorageOAuthToken &&
+    cachedStorageOAuthToken.cacheKey === cacheKey &&
+    Date.now() < cachedStorageOAuthToken.expiresAt
+  ) {
+    return cachedStorageOAuthToken.token;
+  }
+
+  const basicAuth = Buffer.from(`${apiKey}:${apiSecret}`).toString('base64');
+  const res = await fetch('https://api.8x8.com/oauth/v2/token', {
+    method: 'POST',
+    headers: {
+      Authorization: `Basic ${basicAuth}`,
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Accept: 'application/json',
+    },
+    body: new URLSearchParams({ grant_type: 'client_credentials' }).toString(),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`8x8 Storage OAuth token request failed (${res.status}): ${errText.slice(0, 200)}`);
+  }
+
+  const data = await res.json().catch(() => ({}));
+  const accessToken = String(data?.access_token || '').trim();
+  const expiresIn = Number(data?.expires_in || 1800);
+  if (!accessToken) {
+    throw new Error('8x8 Storage OAuth response did not include access_token.');
+  }
+
+  cachedStorageOAuthToken = {
+    cacheKey,
+    token: accessToken,
+    expiresAt: Date.now() + Math.max(60, expiresIn - 60) * 1000,
+  };
+  return accessToken;
+}
+
+async function fetch8x8Storage(
+  url: string,
+  cfg: EightByEightConfig,
+  accept = 'application/json'
+): Promise<Response> {
+  const token = await get8x8StorageAccessToken(cfg);
+  const res = await fetch(url, {
+    method: 'GET',
+    headers: {
+      Accept: accept,
+      Authorization: `Bearer ${token}`,
+    },
+  });
+
+  if (res.status !== 401) {
+    return res;
+  }
+
+  cachedStorageOAuthToken = null;
+  const freshToken = await get8x8StorageAccessToken({ ...cfg, forceRefresh: true });
+  return fetch(url, {
+    method: 'GET',
+    headers: {
+      Accept: accept,
+      Authorization: `Bearer ${freshToken}`,
+    },
+  });
+}
+
+/**
+ * Resolves the tenant's 8x8 Cloud Storage region (defaults to configured `storageRegion` / 'ap').
+ */
+export async function resolve8x8StorageRegion(
+  overrides?: Partial<EightByEightConfig>
+): Promise<string> {
+  const cfg = get8x8Config(overrides);
+  const preferred = (cfg.storageRegion || 'ap').trim() || 'ap';
+  try {
+    const res = await fetch8x8Storage(`${EIGHT_BY_EIGHT_STORAGE_BASE}/${encodeURIComponent(preferred)}/v3/regions`, cfg);
+    if (!res.ok) return preferred;
+    const json = await res.json().catch(() => null);
+    const list: any[] = Array.isArray(json)
+      ? json
+      : Array.isArray(json?.regions)
+        ? json.regions
+        : Array.isArray(json?.data)
+          ? json.data
+          : [];
+    const firstRegion = list.find((r) => typeof r === 'string' || typeof r?.id === 'string' || typeof r?.name === 'string');
+    if (typeof firstRegion === 'string' && firstRegion.trim()) return firstRegion.trim();
+    if (firstRegion?.id) return String(firstRegion.id).trim();
+    return preferred;
+  } catch {
+    return preferred;
+  }
+}
+
+function normalizePhoneTail(phone?: string): string {
+  const digits = String(phone || '').replace(/\D/g, '');
+  return digits.length >= 8 ? digits.slice(-8) : digits;
+}
+
+/**
+ * Searches 8x8 Cloud Storage v3 for a call recording matching the given callId or
+ * timestamp + phone number window.
+ */
+export async function find8x8RecordingForCall(
+  params: {
+    callId: string;
+    startTime?: string;
+    caller?: string;
+    callee?: string;
+  },
+  overrides?: Partial<EightByEightConfig>
+): Promise<EightByEightRecordingMatch | null> {
+  const cfg = get8x8Config(overrides);
+  if (!cfg.apiKey || !cfg.apiSecret) return null;
+
+  const region = (cfg.storageRegion || 'ap').trim() || 'ap';
+  const cleanCallId = String(params.callId || '').trim();
+
+  const queryParams = new URLSearchParams({
+    filter: 'type==callrecording;sourceObjectType==work',
+    sortField: 'createdTime',
+    sortDirection: 'DESC',
+    limit: '50',
+  });
+
+  const url = `${EIGHT_BY_EIGHT_STORAGE_BASE}/${encodeURIComponent(region)}/v3/objects?${queryParams.toString()}`;
+  const res = await fetch8x8Storage(url, cfg);
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    console.warn(`[8x8 Storage] Objects query failed (${res.status}): ${errText.slice(0, 200)}`);
+    return null;
+  }
+
+  const json = await res.json().catch(() => ({}));
+  const items: any[] = Array.isArray(json?.content)
+    ? json.content
+    : Array.isArray(json?.data)
+      ? json.data
+      : Array.isArray(json?.objects)
+        ? json.objects
+        : Array.isArray(json)
+          ? json
+          : [];
+
+  if (items.length === 0) return null;
+
+  // 1. Direct match on callId in object metadata / correlation fields
+  if (cleanCallId) {
+    const direct = items.find((item) => {
+      const serialized = JSON.stringify(item).toLowerCase();
+      return serialized.includes(cleanCallId.toLowerCase());
+    });
+    if (direct?.id || direct?.objectId) {
+      return {
+        objectId: String(direct.id || direct.objectId),
+        region,
+        mimeType: direct.mimeType || direct.contentType || undefined,
+        createdTime: direct.createdTime || undefined,
+        raw: direct,
+      };
+    }
+  }
+
+  // 2. Fallback: match by phone tail + closest createdTime within +/- 180s of call startTime
+  const targetMs = params.startTime ? Date.parse(params.startTime.includes(' ') && !params.startTime.includes('T') ? `${params.startTime.replace(' ', 'T')}Z` : params.startTime) : NaN;
+  const callerTail = normalizePhoneTail(params.caller);
+  const calleeTail = normalizePhoneTail(params.callee);
+
+  let bestMatch: { item: any; delta: number } | null = null;
+  for (const item of items) {
+    const createdMs = item.createdTime ? Date.parse(String(item.createdTime)) : NaN;
+    if (!Number.isNaN(targetMs) && !Number.isNaN(createdMs)) {
+      const delta = Math.abs(createdMs - targetMs);
+      if (delta > 180 * 1000) continue;
+
+      const serialized = JSON.stringify(item).replace(/\D/g, '');
+      const phoneMatch =
+        (callerTail && serialized.includes(callerTail)) ||
+        (calleeTail && serialized.includes(calleeTail));
+      if (!phoneMatch && (callerTail || calleeTail)) continue;
+
+      if (!bestMatch || delta < bestMatch.delta) {
+        bestMatch = { item, delta };
+      }
+    }
+  }
+
+  if (bestMatch?.item?.id || bestMatch?.item?.objectId) {
+    const hit = bestMatch.item;
+    return {
+      objectId: String(hit.id || hit.objectId),
+      region,
+      mimeType: hit.mimeType || hit.contentType || undefined,
+      createdTime: hit.createdTime || undefined,
+      raw: hit,
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Fetches the raw audio content response for a recording object from 8x8 Cloud Storage v3.
+ */
+export async function fetch8x8RecordingContent(
+  objectId: string,
+  region?: string,
+  overrides?: Partial<EightByEightConfig>
+): Promise<{ response: Response; contentType: string; contentLength?: string }> {
+  const cfg = get8x8Config(overrides);
+  const targetRegion = (region || cfg.storageRegion || 'ap').trim() || 'ap';
+  const url = `${EIGHT_BY_EIGHT_STORAGE_BASE}/${encodeURIComponent(targetRegion)}/v3/objects/${encodeURIComponent(objectId)}/content`;
+
+  const response = await fetch8x8Storage(url, cfg, '*/*');
+  if (!response.ok) {
+    const errText = await response.text().catch(() => '');
+    throw new Error(`8x8 Recording content fetch failed (${response.status}): ${errText.slice(0, 200)}`);
+  }
+
+  return {
+    response,
+    contentType: response.headers.get('content-type') || 'audio/mpeg',
+    contentLength: response.headers.get('content-length') || undefined,
+  };
 }

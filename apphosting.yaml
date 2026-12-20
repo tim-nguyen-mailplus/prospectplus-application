@@ -14,10 +14,11 @@ public:
     method: POST
   - path: /api/dialpad/webhook/**
     method: POST
-  - path: /api/telcode/webhook
-    method: POST
-  - path: /api/telcode/webhook/**
-    method: POST
+  # Telcode disabled/hidden for now:
+  # - path: /api/telcode/webhook
+  #   method: POST
+  # - path: /api/telcode/webhook/**
+  #   method: POST
   - path: /api/eight-by-eight/caller-lookup
     method: GET
   - path: /api/eight-by-eight/caller-lookup

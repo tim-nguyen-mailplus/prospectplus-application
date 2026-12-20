@@ -151,7 +151,16 @@ async function handleLookup(req: NextRequest, phone: string, requestBody: unknow
   }
 }
 
+const TELCODE_DISABLED = true;
+
 export async function GET(req: NextRequest) {
+  if (TELCODE_DISABLED) {
+    return NextResponse.json(
+      { disabled: true, message: 'Telcode integration has been disabled.' },
+      { status: 410 }
+    );
+  }
+
   const auth = await authorizeRequest(req);
   if (!auth.authorized) {
     void logExternalApiRequest({
@@ -168,6 +177,13 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  if (TELCODE_DISABLED) {
+    return NextResponse.json(
+      { disabled: true, message: 'Telcode integration has been disabled.' },
+      { status: 410 }
+    );
+  }
+
   const auth = await authorizeRequest(req);
   if (!auth.authorized) {
     void logExternalApiRequest({

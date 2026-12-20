@@ -689,12 +689,14 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
                               <span>System Default (Follows Global Switch)</span>
                             </span>
                           </SelectItem>
+                          {/* Telcode hidden — integration disabled
                           <SelectItem value="telcode">
                             <span className="inline-flex items-center gap-2">
                               <span className="h-2 w-2 rounded-full bg-blue-600" aria-hidden="true" />
                               <span>Telcode (User Override)</span>
                             </span>
                           </SelectItem>
+                          */}
                           <SelectItem value="dialpad">
                             <span className="inline-flex items-center gap-2">
                               <span className="h-2 w-2 rounded-full bg-purple-600" aria-hidden="true" />
@@ -718,7 +720,7 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
                         </SelectContent>
                       </Select>
                       <FormDescription className="text-xs">
-                        Choose whether this user inherits the global telephony switch or is directly routed to Telcode or Dialpad.
+                        Choose whether this user inherits the global telephony switch (8x8 Work) or is directly routed to 8x8 Work or Dialpad.
                       </FormDescription>
                       <FormMessage />
                     </FormItem>
@@ -738,12 +740,14 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
                     <FormField control={form.control} name="dialpadUserId" render={({ field }) => (
                       <FormItem><FormLabel className="text-xs">Dialpad User ID / Email</FormLabel><FormControl><Input className="bg-white dark:bg-slate-950" {...field} placeholder="Optional ID / Email" /></FormControl><FormMessage /></FormItem>
                     )} />
+                    {/* Telcode fields hidden — integration disabled
                     <FormField control={form.control} name="telcodePhoneNumber" render={({ field }) => (
                       <FormItem><FormLabel className="text-xs">Telcode Number</FormLabel><FormControl><Input className="bg-white dark:bg-slate-950" {...field} placeholder="e.g. +61298765432" /></FormControl><FormMessage /></FormItem>
                     )} />
                     <FormField control={form.control} name="telcodeUserId" render={({ field }) => (
                       <FormItem><FormLabel className="text-xs">Telcode User ID / Extension</FormLabel><FormControl><Input className="bg-white dark:bg-slate-950" {...field} placeholder="Optional ID / Extension" /></FormControl><FormMessage /></FormItem>
                     )} />
+                    */}
                     <FormField control={form.control} name="eightByEightExtension" render={({ field }) => (
                       <FormItem><FormLabel className="text-xs">8x8 Extension</FormLabel><FormControl><Input className="bg-white dark:bg-slate-950" {...field} placeholder="e.g. 301" /></FormControl><FormMessage /></FormItem>
                     )} />

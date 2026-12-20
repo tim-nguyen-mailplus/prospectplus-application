@@ -1922,10 +1922,16 @@ export function UserManagementTable({
                 <DropdownMenuContent align="end" className="w-52">
                   <DropdownMenuLabel className="text-xs text-muted-foreground">Set Telephony Provider</DropdownMenuLabel>
                   <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => handleBulkSetTelephonyProvider('8x8')} className="cursor-pointer text-xs">
+                    <span className="w-2 h-2 rounded-full bg-emerald-600 mr-2" aria-hidden="true"></span>
+                    Route to 8x8 Work
+                  </DropdownMenuItem>
+                  {/* Telcode disabled for now
                   <DropdownMenuItem onClick={() => handleBulkSetTelephonyProvider('telcode')} className="cursor-pointer text-xs">
                     <span className="w-2 h-2 rounded-full bg-blue-600 mr-2" aria-hidden="true"></span>
                     Route to Telcode
                   </DropdownMenuItem>
+                  */}
                   <DropdownMenuItem onClick={() => handleBulkSetTelephonyProvider('dialpad')} className="cursor-pointer text-xs">
                     <span className="w-2 h-2 rounded-full bg-purple-600 mr-2" aria-hidden="true"></span>
                     Route to Dialpad
@@ -3926,12 +3932,14 @@ export function UserManagementTable({
                           <span>System Default (Follows Global Switch)</span>
                         </span>
                       </SelectItem>
+                      {/* Telcode hidden — integration disabled
                       <SelectItem value="telcode">
                         <span className="inline-flex items-center gap-2">
                           <span className="h-2 w-2 rounded-full bg-blue-600" aria-hidden="true" />
                           <span>Telcode (User Override)</span>
                         </span>
                       </SelectItem>
+                      */}
                       <SelectItem value="dialpad">
                         <span className="inline-flex items-center gap-2">
                           <span className="h-2 w-2 rounded-full bg-purple-600" aria-hidden="true" />
@@ -3955,7 +3963,7 @@ export function UserManagementTable({
                     </SelectContent>
                   </Select>
                   <p className="text-[11px] text-muted-foreground">
-                    Controls whether this user inherits the global switch or is directly routed to Telcode or Dialpad.
+                    Controls whether this user inherits the global switch (8x8 Work) or is directly routed to Dialpad or 8x8 Work.
                   </p>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -3973,6 +3981,7 @@ export function UserManagementTable({
                     <Label htmlFor="dialpad-user-id" className="text-xs">Dialpad User ID / Email</Label>
                     <Input id="dialpad-user-id" className="bg-white dark:bg-slate-950" value={newDialpadUserId} onChange={(e) => setNewDialpadUserId(e.target.value)} placeholder="e.g. rep@mailplus.com.au or Dialpad ID" />
                   </div>
+                  {/* Telcode fields hidden — integration disabled
                   <div className="space-y-1.5">
                     <Label htmlFor="telcode-number" className="text-xs">Telcode Number</Label>
                     <Input id="telcode-number" className="bg-white dark:bg-slate-950" value={newTelcodePhoneNumber} onChange={(e) => setNewTelcodePhoneNumber(e.target.value)} placeholder="e.g. +61298765432" />
@@ -3981,6 +3990,7 @@ export function UserManagementTable({
                     <Label htmlFor="telcode-user-id" className="text-xs">Telcode User ID / Extension</Label>
                     <Input id="telcode-user-id" className="bg-white dark:bg-slate-950" value={newTelcodeUserId} onChange={(e) => setNewTelcodeUserId(e.target.value)} placeholder="e.g. ext 101 or Telcode ID" />
                   </div>
+                  */}
                   <div className="space-y-1.5">
                     <Label htmlFor="eight-by-eight-extension" className="text-xs">8x8 Extension</Label>
                     <Input id="eight-by-eight-extension" className="bg-white dark:bg-slate-950" value={newEightByEightExtension} onChange={(e) => setNewEightByEightExtension(e.target.value)} placeholder="e.g. 301" />

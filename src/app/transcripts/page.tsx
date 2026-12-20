@@ -92,46 +92,8 @@ export default function TranscriptsPage() {
     if (!user || !hasAccess) return;
     try {
       setLoading(true);
-      const token = await user.getIdToken().catch(() => null);
-      const [fetchedTranscripts, telcodeResp] = await Promise.all([
-        getAllTranscripts(),
-        token
-          ? fetch('/api/telcode/transcripts', {
-              headers: { Authorization: `Bearer ${token}` },
-              cache: 'no-store',
-            })
-              .then((r) => (r.ok ? r.json() : null))
-              .catch(() => null)
-          : Promise.resolve(null),
-      ]);
-
-      const telcodeTranscripts: Transcript[] = Array.isArray(telcodeResp?.transcripts)
-        ? telcodeResp.transcripts
-        : [];
-
-      const byCallId = new Map<string, Transcript>();
-      for (const t of fetchedTranscripts) {
-        const key = String(t.callId || t.id);
-        byCallId.set(key, t);
-      }
-      for (const tc of telcodeTranscripts) {
-        const key = String(tc.callId || tc.id);
-        const existing = byCallId.get(key);
-        if (!existing) {
-          byCallId.set(key, tc);
-        } else {
-          byCallId.set(key, {
-            ...tc,
-            ...existing,
-            content: existing.content && existing.content !== '[]' ? existing.content : tc.content,
-            recordingUrl: existing.recordingUrl || tc.recordingUrl,
-            telephonyProvider: existing.telephonyProvider || tc.telephonyProvider,
-            analysis: existing.analysis || tc.analysis,
-          });
-        }
-      }
-
-      const merged = Array.from(byCallId.values()).sort(
+      const fetchedTranscripts = await getAllTranscripts();
+      const merged = [...fetchedTranscripts].sort(
         (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
       );
       setAllTranscripts(merged);

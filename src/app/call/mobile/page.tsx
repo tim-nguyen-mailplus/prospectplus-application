@@ -7,7 +7,11 @@ import { PhoneCall, ExternalLink, Smartphone, CheckCircle2, AlertCircle, Loader2
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/hooks/use-auth';
 import { authFetch } from '@/lib/auth-fetch';
-import { getMobileDialerUri } from '@/lib/telephony';
+import {
+  getMobileAppLabel,
+  getMobileDialerUri,
+  resolveUserTelephonyProvider,
+} from '@/lib/telephony';
 
 function MobileCallBridgeContent() {
   const searchParams = useSearchParams();
@@ -18,14 +22,53 @@ function MobileCallBridgeContent() {
   const entityCollection = (searchParams.get('entityCollection') || '').trim();
   const entityId = (searchParams.get('entityId') || '').trim();
   const contactType = (searchParams.get('contactType') || '').trim();
+  const sourceLabel = (searchParams.get('sourceLabel') || '').trim();
+  const csRequestId = (searchParams.get('csRequestId') || '').trim();
+  const enquiryId = (searchParams.get('enquiryId') || '').trim();
+  const ticketId = (searchParams.get('ticketId') || '').trim();
 
   const [status, setStatus] = useState<'idle' | 'calling' | 'ringing' | 'error'>('idle');
   const [errorMessage, setErrorMessage] = useState<string>('');
 
-  const pulseUri = getMobileDialerUri(phoneNumber, userProfile || 'telcode');
+  const provider = resolveUserTelephonyProvider(userProfile, '8x8');
+  const appLabel = getMobileAppLabel(provider);
+  const dialerUri = getMobileDialerUri(phoneNumber, userProfile, '8x8');
   const cleanDigits = phoneNumber.replace(/[^\d+]/g, '');
   const telUri = cleanDigits ? `tel:${cleanDigits}` : '';
   const extension = String(userProfile?.telcodeUserId || '').trim();
+
+  const handleCallVia8x8 = async () => {
+    if (!phoneNumber || !dialerUri) return;
+    setStatus('calling');
+    setErrorMessage('');
+    try {
+      const res = await authFetch('/api/calls/intent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          crmRecordId: entityId,
+          entityCollection: entityCollection || 'leads',
+          customerPhone: cleanDigits,
+          viaMobile: true,
+          ...(sourceLabel ? { sourceLabel } : {}),
+          ...(csRequestId ? { csRequestId } : {}),
+          ...(enquiryId ? { enquiryId } : {}),
+          ...(ticketId ? { ticketId } : {}),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setStatus('error');
+        setErrorMessage(data?.error || 'Could not log call intent before opening 8x8 Work.');
+        return;
+      }
+      setStatus('ringing');
+      window.location.href = dialerUri;
+    } catch (err: any) {
+      setStatus('error');
+      setErrorMessage(err?.message || 'Network error while logging call intent.');
+    }
+  };
 
   const handleRingPulse = async () => {
     if (!phoneNumber || !extension) return;
@@ -70,6 +113,10 @@ function MobileCallBridgeContent() {
     );
   }
 
+  const hasRecordContext = Boolean(
+    (entityCollection && entityId) || sourceLabel || csRequestId || enquiryId || ticketId
+  );
+
   return (
     <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-5">
       <div className="flex items-center gap-3">
@@ -78,19 +125,34 @@ function MobileCallBridgeContent() {
         </div>
         <div className="min-w-0">
           <h1 className="text-lg font-semibold text-slate-900 truncate">
-            {recipientName || 'Call via Pulse'}
+            {recipientName || `Call via ${appLabel}`}
           </h1>
           <p className="font-mono text-sm font-semibold text-[#095c7b]">{phoneNumber}</p>
         </div>
       </div>
 
-      {entityCollection && entityId && (
-        <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
-          Call activity will be logged to{' '}
-          <span className="font-semibold text-slate-800 capitalize">
-            {entityCollection.replace(/s$/, '')}
-          </span>{' '}
-          record.
+      {hasRecordContext && (
+        <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600 space-y-0.5">
+          <p>
+            Call activity will be logged
+            {entityCollection && entityId ? (
+              <>
+                {' '}to{' '}
+                <span className="font-semibold text-slate-800 capitalize">
+                  {entityCollection.replace(/s$/, '')}
+                </span>{' '}
+                record
+              </>
+            ) : (
+              ' automatically'
+            )}
+            {sourceLabel ? (
+              <>
+                {' '}({<span className="font-medium text-slate-800">{sourceLabel}</span>})
+              </>
+            ) : null}
+            .
+          </p>
         </div>
       )}
 
@@ -98,9 +160,13 @@ function MobileCallBridgeContent() {
         <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
           <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 mt-0.5" />
           <div>
-            <p className="font-semibold">Ringing your Pulse app now</p>
+            <p className="font-semibold">
+              {provider === '8x8' ? 'Opening 8x8 Work now' : 'Ringing your Pulse app now'}
+            </p>
             <p className="mt-0.5 text-emerald-800">
-              Answer the incoming call in Pulse to connect to {recipientName || phoneNumber}.
+              {provider === '8x8'
+                ? `Call intent logged. Place the call in 8x8 Work to ${recipientName || phoneNumber} and it will sync to the CRM record.`
+                : `Answer the incoming call in Pulse to connect to ${recipientName || phoneNumber}.`}
             </p>
           </div>
         </div>
@@ -110,14 +176,35 @@ function MobileCallBridgeContent() {
         <div className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
           <AlertCircle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
           <div>
-            <p className="font-semibold">Could not ring Pulse automatically</p>
+            <p className="font-semibold">
+              {provider === '8x8' ? 'Could not log call intent' : 'Could not ring Pulse automatically'}
+            </p>
             <p className="mt-0.5">{errorMessage}</p>
           </div>
         </div>
       )}
 
       <div className="space-y-2.5">
-        {!loading && user && extension ? (
+        {!loading && user && provider === '8x8' ? (
+          <Button
+            type="button"
+            onClick={handleCallVia8x8}
+            disabled={status === 'calling'}
+            className="w-full h-11 bg-[#095c7b] hover:bg-[#074760] text-white font-semibold"
+          >
+            {status === 'calling' ? (
+              <>
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Logging Intent &amp; Opening 8x8 Work...
+              </>
+            ) : (
+              <>
+                <PhoneCall className="mr-2 h-4 w-4" />
+                Call via 8x8 Work
+              </>
+            )}
+          </Button>
+        ) : !loading && user && provider === 'telcode' && extension ? (
           <Button
             type="button"
             onClick={handleRingPulse}
@@ -139,25 +226,25 @@ function MobileCallBridgeContent() {
         ) : !loading && !user ? (
           <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 space-y-2">
             <p>
-              Sign in to ProspectPlus on your phone to trigger one-tap Pulse click-to-dial and
-              automatic call logging.
+              Sign in to ProspectPlus on your phone to place this call via{' '}
+              <strong>{appLabel}</strong> with automatic CRM call history logging.
             </p>
             <Button asChild size="sm" variant="outline" className="w-full bg-white">
               <Link href="/signin">Sign In to ProspectPlus</Link>
             </Button>
           </div>
-        ) : !loading && user && !extension ? (
+        ) : !loading && user && provider === 'telcode' && !extension ? (
           <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
             Your user profile does not have a Pulse / Telcode extension (<code>telcodeUserId</code>)
             configured yet.
           </div>
         ) : null}
 
-        {pulseUri && (
+        {dialerUri && (
           <Button asChild variant="outline" className="w-full h-10 text-xs font-semibold">
-            <a href={pulseUri}>
+            <a href={dialerUri}>
               <ExternalLink className="mr-2 h-3.5 w-3.5" />
-              Open Pulse App Directly
+              Open {appLabel} Directly
             </a>
           </Button>
         )}

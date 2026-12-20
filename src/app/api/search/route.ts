@@ -14,6 +14,7 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const q = searchParams.get('q')?.trim() || '';
     const includeDuplicates = searchParams.get('includeDuplicates') === 'true';
+    const includeFranchiseesAndOperators = searchParams.get('includeFranchiseesAndOperators') === 'true';
 
     if (q.length < 2) {
       return NextResponse.json({ results: [] });
@@ -512,7 +513,7 @@ export async function GET(req: NextRequest) {
     }
 
     // Resolve all queries in parallel
-    const [leadSnapshots, companySnapshots, contactSnapshots, invoiceSnapshots, creditMemoSnapshots, callSnapshots] = await Promise.all([
+    const [leadSnapshots, companySnapshots, contactSnapshots, invoiceSnapshots, creditMemoSnapshots, callSnapshots, franchiseeSnap, operatorSnap] = await Promise.all([
       Promise.all(leadPromises),
       Promise.all(companyPromises),
       Promise.all(contactPromises),
@@ -528,6 +529,12 @@ export async function GET(req: NextRequest) {
             })
         )
       ),
+      includeFranchiseesAndOperators
+        ? db.collection('franchisees').get().catch(() => null)
+        : Promise.resolve(null),
+      includeFranchiseesAndOperators
+        ? db.collection('operators').get().catch(() => null)
+        : Promise.resolve(null),
     ]);
 
     const resultsMap = new Map<string, any>();
@@ -574,6 +581,109 @@ export async function GET(req: NextRequest) {
           title: data.companyName || 'Unknown Company',
           description: `Company • ${actualStatus}${entityId ? ` (${entityId})` : ''}${prospectPlusId}`,
           entityId,
+        });
+      }
+    }
+
+    // Process franchisees & operators when requested
+    if (includeFranchiseesAndOperators) {
+      const qLower = q.toLowerCase().trim();
+      const matchesQueryText = (fields: Array<unknown>) => {
+        const combined = fields
+          .map((v) => String(v || '').trim().toLowerCase())
+          .filter(Boolean)
+          .join(' ');
+        if (!combined) return false;
+        if (combined.includes(qLower)) return true;
+        return queryWords.length > 0 && queryWords.every((w) => combined.includes(w));
+      };
+
+      if (franchiseeSnap && !franchiseeSnap.empty) {
+        franchiseeSnap.docs.forEach((doc) => {
+          const data = doc.data() || {};
+          const internalId = String(data.internalId || doc.id).trim();
+          const name = String(data.name || data.franchiseeName || '').trim();
+          const mainContact = String(data.mainContact || '').trim();
+          const email = String(data.email || '').trim();
+          const mobile = String(data.mobile || '').trim();
+          const state = String(data.state || '').trim();
+
+          if (isFranchisee) {
+            const matchesOwnFranchisee =
+              userFranchiseeIds.has(doc.id.toLowerCase()) ||
+              userFranchiseeIds.has(internalId.toLowerCase()) ||
+              (name && userFranchiseeNames.has(name.toLowerCase()));
+            if (!matchesOwnFranchisee) return;
+          }
+
+          if (!matchesQueryText([doc.id, internalId, data.prospectPlusId, name, mainContact, email, mobile, state])) {
+            return;
+          }
+
+          const contactPart = mainContact ? ` • Contact: ${mainContact}` : '';
+          const statePart = state ? ` • ${state}` : '';
+          resultsMap.set(`franchisee-${doc.id}`, {
+            type: 'franchisee',
+            id: doc.id,
+            title: name || mainContact || `Franchisee ${internalId}`,
+            description: `Franchisee • ID: ${internalId}${statePart}${contactPart}`,
+            entityId: internalId,
+          });
+        });
+      }
+
+      if (operatorSnap && !operatorSnap.empty) {
+        operatorSnap.docs.forEach((doc) => {
+          const data = doc.data() || {};
+          const internalId = String(data.internalId || doc.id).trim();
+          const mainFranchiseeId = String(data.mainFranchiseeId || '').trim();
+          const linkedFranchiseeIds = Array.isArray(data.linkedFranchiseeIds)
+            ? data.linkedFranchiseeIds.map((id: unknown) => String(id).trim())
+            : [];
+
+          if (isFranchisee) {
+            const matchesOwnOperator =
+              (mainFranchiseeId && userFranchiseeIds.has(mainFranchiseeId.toLowerCase())) ||
+              linkedFranchiseeIds.some((id) => userFranchiseeIds.has(id.toLowerCase()));
+            if (!matchesOwnOperator) return;
+          }
+
+          const fullName =
+            String(data.operatorName || '').trim() ||
+            [data.givenNames, data.surname].filter(Boolean).join(' ').trim() ||
+            [data.firstName, data.lastName].filter(Boolean).join(' ').trim() ||
+            'Unknown Operator';
+          const contactPhone = String(data.contactPhone || data.phone || data.mobile || data.phoneNumber || '').trim();
+          const contactEmail = String(data.contactEmail || data.email || '').trim();
+          const franchiseeName = String(data.franchiseeName || '').trim();
+          const status = String(data.operatorStatus || 'Active').trim();
+
+          if (
+            !matchesQueryText([
+              doc.id,
+              internalId,
+              fullName,
+              contactPhone,
+              contactEmail,
+              franchiseeName,
+              mainFranchiseeId,
+            ])
+          ) {
+            return;
+          }
+
+          const franPart = franchiseeName
+            ? ` • ${franchiseeName}`
+            : mainFranchiseeId
+              ? ` • Franchisee #${mainFranchiseeId}`
+              : '';
+          resultsMap.set(`operator-${doc.id}`, {
+            type: 'operator',
+            id: doc.id,
+            title: fullName,
+            description: `Operator • ${status}${franPart} • ID: ${internalId}`,
+            entityId: internalId,
+          });
         });
       }
     }

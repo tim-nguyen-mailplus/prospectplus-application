@@ -3634,6 +3634,11 @@ export default function CSRequestsDashboard() {
                                     phoneNumber={req.contactPhone}
                                     recipientName={req.contactName || req.companyName}
                                     userProfile={userProfile}
+                                    entityCollection={req.leadId ? 'companies' : undefined}
+                                    entityId={req.leadId ? String(req.leadId) : undefined}
+                                    contactType="contact"
+                                    csRequestId={String(req.id)}
+                                    sourceLabel={req.requestType === 'cancellation' ? 'CS Cancellation' : 'CS Change of Service'}
                                     onInitiateMobileCall={() => logMobileCallInitiated(req, req.contactPhone!)}
                                   />
                                 </div>
@@ -3716,6 +3721,11 @@ export default function CSRequestsDashboard() {
                                     phoneNumber={req.contactPhone}
                                     recipientName={req.contactName || req.companyName}
                                     userProfile={userProfile}
+                                    entityCollection={req.leadId ? 'companies' : undefined}
+                                    entityId={req.leadId ? String(req.leadId) : undefined}
+                                    contactType="contact"
+                                    csRequestId={String(req.id)}
+                                    sourceLabel={req.requestType === 'cancellation' ? 'CS Cancellation' : 'CS Change of Service'}
                                     onInitiateMobileCall={() => logMobileCallInitiated(req, req.contactPhone!)}
                                     className="h-8 w-8"
                                     iconClassName="h-3.5 w-3.5"
@@ -3921,6 +3931,11 @@ export default function CSRequestsDashboard() {
                             phoneNumber={selectedRequest.contactPhone}
                             recipientName={selectedRequest.contactName || selectedRequest.companyName}
                             userProfile={userProfile}
+                            entityCollection={selectedRequest.leadId ? 'companies' : undefined}
+                            entityId={selectedRequest.leadId ? String(selectedRequest.leadId) : undefined}
+                            contactType="contact"
+                            csRequestId={String(selectedRequest.id)}
+                            sourceLabel={selectedRequest.requestType === 'cancellation' ? 'CS Cancellation' : 'CS Change of Service'}
                             onInitiateMobileCall={() => logMobileCallInitiated(selectedRequest, selectedRequest.contactPhone!)}
                           />
                         </div>

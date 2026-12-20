@@ -10,7 +10,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const { provider, apiKey } = body;
 
-    if (!provider || !['dialpad', 'telcode', '8x8'].includes(provider)) {
+    if (!provider || !['dialpad', '8x8'].includes(provider)) {
       return NextResponse.json({ success: false, message: 'Invalid provider specified' }, { status: 400 });
     }
 

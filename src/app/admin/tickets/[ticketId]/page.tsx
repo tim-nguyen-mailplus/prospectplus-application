@@ -2697,6 +2697,11 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                         phoneNumber={ticket.customerPhone}
                         recipientName={ticket.customerName || "Customer"}
                         userProfile={userProfile}
+                        entityCollection={ticket?.leadId ? "companies" : undefined}
+                        entityId={ticket?.leadId ? String(ticket.leadId) : undefined}
+                        contactType="company"
+                        ticketId={String(ticket.id)}
+                        sourceLabel={ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber}` : "Ticket"}
                         onInitiateMobileCall={() => {
                           if (ticket?.leadId) {
                             logActivity(
@@ -2818,6 +2823,11 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                             phoneNumber={ticket.enquirerPhone}
                             recipientName={ticket.enquirerName || "Enquirer"}
                             userProfile={userProfile}
+                            entityCollection={ticket?.leadId ? "companies" : undefined}
+                            entityId={ticket?.leadId ? String(ticket.leadId) : undefined}
+                            contactType="contact"
+                            ticketId={String(ticket.id)}
+                            sourceLabel={ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber}` : "Ticket"}
                             onInitiateMobileCall={() => {
                               if (ticket?.leadId) {
                                 logActivity(
@@ -2920,6 +2930,11 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                                     phoneNumber={contact.phone}
                                     recipientName={contact.name || ticket.customerName}
                                     userProfile={userProfile}
+                                    entityCollection={ticket?.leadId ? "companies" : undefined}
+                                    entityId={ticket?.leadId ? String(ticket.leadId) : undefined}
+                                    contactType="contact"
+                                    ticketId={String(ticket.id)}
+                                    sourceLabel={ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber}` : "Ticket"}
                                     onInitiateMobileCall={() => {
                                       if (ticket?.leadId) {
                                         logActivity(
@@ -3231,6 +3246,11 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                               phoneNumber={ticket.receiverPhone}
                               recipientName={ticket.receiverName || "Receiver"}
                               userProfile={userProfile}
+                              entityCollection={ticket?.leadId ? "companies" : undefined}
+                              entityId={ticket?.leadId ? String(ticket.leadId) : undefined}
+                              contactType="contact"
+                              ticketId={String(ticket.id)}
+                              sourceLabel={ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber}` : "Ticket"}
                               onInitiateMobileCall={() => {
                                 if (ticket?.leadId) {
                                   logActivity(
@@ -3309,6 +3329,11 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                               phoneNumber={packageDetails?.receiverFullDetails?.phone || packageDetails?.receiverDetails?.phone}
                               recipientName={packageDetails?.receiverFullDetails?.name || packageDetails?.receiverDetails?.name || "Receiver"}
                               userProfile={userProfile}
+                              entityCollection={ticket?.leadId ? "companies" : undefined}
+                              entityId={ticket?.leadId ? String(ticket.leadId) : undefined}
+                              contactType="contact"
+                              ticketId={String(ticket.id)}
+                              sourceLabel={ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber}` : "Ticket"}
                             />
                           )}
                         </div>
@@ -3378,6 +3403,11 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                                 phoneNumber={ticket.newReceiverPhone}
                                 recipientName={ticket.newReceiverName || "Receiver"}
                                 userProfile={userProfile}
+                                entityCollection={ticket?.leadId ? "companies" : undefined}
+                                entityId={ticket?.leadId ? String(ticket.leadId) : undefined}
+                                contactType="contact"
+                                ticketId={String(ticket.id)}
+                                sourceLabel={ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber}` : "Ticket"}
                               />
                             )}
                           </div>

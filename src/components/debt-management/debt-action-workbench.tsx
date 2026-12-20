@@ -8,6 +8,7 @@ import { DatePicker } from '@/components/ui/date-picker';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
+import { CallRecordingActions } from '@/components/call-recording-actions';
 import {
   Select,
   SelectContent,
@@ -1833,6 +1834,10 @@ export function DebtActionWorkbench({
                   phoneNumber={resolvedPhone || account.phone || account.customerPhone || ''}
                   recipientName={account.companyName}
                   userProfile={userProfile}
+                  entityCollection="companies"
+                  entityId={account.companyId}
+                  contactType="company"
+                  sourceLabel="Debt Management"
                   onInitiateMobileCall={() => logMobileCallInitiated(resolvedPhone || account.phone || account.customerPhone)}
                   className="h-9 px-2.5 rounded-r-xl rounded-l-none border border-l-0 border-emerald-700/25 bg-emerald-50 hover:bg-emerald-100 text-emerald-800"
                 />
@@ -2183,6 +2188,10 @@ export function DebtActionWorkbench({
                             phoneNumber={cp.number}
                             recipientName={account.companyName}
                             userProfile={userProfile}
+                            entityCollection="companies"
+                            entityId={account.companyId}
+                            contactType="company"
+                            sourceLabel="Debt Management"
                             onInitiateMobileCall={() => logMobileCallInitiated(cp.number)}
                           />
                         </div>
@@ -2304,6 +2313,10 @@ export function DebtActionWorkbench({
                                   phoneNumber={contact.phone}
                                   recipientName={contact.name || account.companyName}
                                   userProfile={userProfile}
+                                  entityCollection="companies"
+                                  entityId={account.companyId}
+                                  contactType="contact"
+                                  sourceLabel="Debt Management"
                                   onInitiateMobileCall={() => logMobileCallInitiated(contact.phone, contact.name)}
                                 />
                               </div>
@@ -2323,6 +2336,10 @@ export function DebtActionWorkbench({
                                   phoneNumber={contact.mobile}
                                   recipientName={contact.name || account.companyName}
                                   userProfile={userProfile}
+                                  entityCollection="companies"
+                                  entityId={account.companyId}
+                                  contactType="contact"
+                                  sourceLabel="Debt Management"
                                   onInitiateMobileCall={() => logMobileCallInitiated(contact.mobile, contact.name)}
                                 />
                               </div>
@@ -4252,18 +4269,18 @@ export function DebtActionWorkbench({
                           </p>
                         )}
 
-                        {/* Audio Player if recording URL exists */}
+                        {/* Audio Player & AI Recording Actions if recording URL exists */}
                         {call.recordingUrl ? (
-                          <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                            <div className="flex items-center gap-2 text-slate-700 text-xs font-semibold">
-                              <Volume2 className="w-4 h-4 text-[#095c7b] shrink-0" />
-                              <span>Call Recording Audio</span>
-                            </div>
-                            <audio
-                              controls
-                              preload="none"
-                              className="w-full sm:w-80 h-9"
-                              src={call.recordingUrl}
+                          <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/90 flex flex-col gap-2">
+                            <CallRecordingActions
+                              callId={call.callId}
+                              recordingUrl={call.recordingUrl}
+                              objectId={(call as any).eightByEightRecordingObjectId}
+                              region={(call as any).eightByEightStorageRegion}
+                              recordId={call.crmRecordId || call.leadId}
+                              collectionType={call.entityCollection === 'companies' ? 'companies' : call.entityCollection === 'leads' ? 'leads' : undefined}
+                              author={call.author}
+                              callDate={call.date}
                             />
                           </div>
                         ) : (

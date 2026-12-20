@@ -178,17 +178,25 @@ export default function TelephonySettingsPage() {
     return <FullScreenLoader />;
   }
 
-  const activeProvider = settings?.activeProvider && settings.activeProvider !== 'aircall' ? settings.activeProvider : 'telcode';
-  const telcodeWebhookUrl = `https://prospectplus.com.au/api/telcode/webhook?token=${process.env.NEXT_PUBLIC_WEBHOOK_SECRET || 'a5882b1fcfcd41a085b624fae1cd2948'}`;
+  const activeProvider =
+    settings?.activeProvider && settings.activeProvider !== 'aircall' && settings.activeProvider !== 'telcode'
+      ? settings.activeProvider
+      : '8x8';
   const dialpadWebhookUrl = `https://prospectplus.com.au/api/dialpad/webhook/${process.env.NEXT_PUBLIC_WEBHOOK_SECRET || 'a5882b1fcfcd41a085b624fae1cd2948'}`;
   const eightByEightCallerLookupUrl = `https://prospectplus.com.au/api/eight-by-eight/caller-lookup?phone=%%CallerNumber%%&token=<EIGHT_BY_EIGHT_WEBHOOK_SECRET>&redirect=1`;
   const eightByEightCronUrl = `https://prospectplus.com.au/api/cron/poll-8x8-cdrs`;
 
-  const telcodeUsers = users.filter(u => u.preferredTelephonyProvider === 'telcode');
   const dialpadUsers = users.filter(u => u.preferredTelephonyProvider === 'dialpad');
   const eightByEightUsers = users.filter(u => u.preferredTelephonyProvider === '8x8');
+  // const telcodeUsers = users.filter(u => u.preferredTelephonyProvider === 'telcode'); // Telcode disabled
   // const aircallUsers = users.filter(u => u.preferredTelephonyProvider === 'aircall');
-  const defaultUsers = users.filter(u => !u.preferredTelephonyProvider || u.preferredTelephonyProvider === 'default' || u.preferredTelephonyProvider === 'aircall');
+  const defaultUsers = users.filter(
+    u =>
+      !u.preferredTelephonyProvider ||
+      u.preferredTelephonyProvider === 'default' ||
+      u.preferredTelephonyProvider === 'aircall' ||
+      u.preferredTelephonyProvider === 'telcode'
+  );
 
   return (
     <div className="flex flex-col gap-6 max-w-6xl mx-auto py-4 px-2">
@@ -220,23 +228,19 @@ export default function TelephonySettingsPage() {
               </Badge>
             </div>
             <p className="text-xs text-muted-foreground max-w-2xl leading-relaxed">
-              You can pilot Dialpad with specific team members while keeping the rest of the company on Telcode. Individual user overrides take precedence over the global switch.
+              8x8 Work is the default telephony system. You can also pilot Dialpad with specific team members; individual user overrides take precedence over the global switch.
             </p>
             <div className="flex flex-wrap items-center gap-2 pt-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300 border border-blue-200 dark:border-blue-900">
-                <span className="w-1.5 h-1.5 rounded-full bg-blue-600 animate-pulse"></span>
-                <strong>{telcodeUsers.length}</strong> {telcodeUsers.length === 1 ? 'user' : 'users'} routed to Telcode
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse"></span>
+                <strong>{eightByEightUsers.length}</strong> {eightByEightUsers.length === 1 ? 'user' : 'users'} routed to 8x8 Work
               </span>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-purple-100 dark:bg-purple-950 text-purple-800 dark:text-purple-300 border border-purple-200 dark:border-purple-900">
                 <span className="w-1.5 h-1.5 rounded-full bg-purple-600"></span>
                 <strong>{dialpadUsers.length}</strong> {dialpadUsers.length === 1 ? 'user' : 'users'} routed to Dialpad
               </span>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
-                <strong>{eightByEightUsers.length}</strong> {eightByEightUsers.length === 1 ? 'user' : 'users'} routed to 8x8 Work
-              </span>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-muted text-muted-foreground border">
-                <strong>{defaultUsers.length}</strong> {defaultUsers.length === 1 ? 'user' : 'users'} on Global Default ({activeProvider === '8x8' ? '8x8 Work' : activeProvider === 'telcode' ? 'Telcode' : 'Dialpad'})
+                <strong>{defaultUsers.length}</strong> {defaultUsers.length === 1 ? 'user' : 'users'} on Global Default ({activeProvider === '8x8' ? '8x8 Work' : 'Dialpad'})
               </span>
             </div>
           </div>
@@ -252,80 +256,8 @@ export default function TelephonySettingsPage() {
       </Card>
 
       {/* Active System Switch Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        {/* Telcode Card */}
-        <Card className={`relative transition-all duration-200 border-2 ${activeProvider === 'telcode' ? 'border-[#095c7b] dark:border-[#38bdf8] bg-blue-50/20 dark:bg-blue-950/10 shadow-md' : 'border-border/60 hover:border-border'}`}>
-          <CardHeader>
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-blue-100 dark:bg-blue-900/40 flex items-center justify-center font-bold text-blue-700 dark:text-blue-300">
-                  TC
-                </div>
-                <div>
-                  <CardTitle className="text-xl">Telcode</CardTitle>
-                  <CardDescription>Target Cloud Telephony</CardDescription>
-                </div>
-              </div>
-              {activeProvider === 'telcode' ? (
-                <Badge className="bg-emerald-600 hover:bg-emerald-600 text-white px-3 py-1 text-xs gap-1 shadow-sm">
-                  <CheckCircle2 className="h-3.5 w-3.5" /> ACTIVE SYSTEM
-                </Badge>
-              ) : (
-                <Badge variant="outline" className="text-muted-foreground text-xs">
-                  Ready to Pilot
-                </Badge>
-              )}
-            </div>
-          </CardHeader>
-
-          <CardContent className="space-y-4 text-sm">
-            <div className="p-3 bg-muted/40 rounded-lg space-y-2 text-xs">
-              <div className="flex justify-between items-center">
-                <span className="text-muted-foreground">API Credentials:</span>
-                <span className="font-mono">{settings?.telcode?.apiKey ? 'Configured' : 'Awaiting Env Vars'}</span>
-              </div>
-              <div className="flex justify-between items-center">
-                <span className="text-muted-foreground">Outbound Mode:</span>
-                <span className="font-mono">{settings?.telcode?.outboundMode === 'api' ? 'REST API' : 'URI Scheme'}</span>
-              </div>
-              <div className="flex justify-between items-center">
-                <span className="text-muted-foreground">Dialer URI:</span>
-                <span className="font-mono text-[11px] bg-background px-2 py-0.5 rounded">{settings?.telcode?.dialerScheme || 'telcode'}:&#123;phone&#125;</span>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap gap-2 pt-1">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => handleTestConnection('telcode')}
-                disabled={testingTelcode}
-                className="gap-1.5"
-              >
-                {testingTelcode ? <Loader /> : <Zap className="h-3.5 w-3.5 text-amber-500" />}
-                Test Connection
-              </Button>
-            </div>
-          </CardContent>
-
-          <CardFooter className="border-t pt-4 bg-muted/10 flex justify-between">
-            {activeProvider === 'telcode' ? (
-              <p className="text-xs text-emerald-700 dark:text-emerald-400 font-medium flex items-center gap-1.5">
-                <Radio className="h-3.5 w-3.5 animate-pulse" /> Routing all calls &amp; reports via Telcode
-              </p>
-            ) : (
-              <Button
-                size="sm"
-                onClick={() => handleSwitchProvider('telcode')}
-                disabled={switchingProvider}
-                className="w-full bg-[#095c7b] hover:bg-[#07475f] text-white"
-              >
-                {switchingProvider ? <Loader /> : 'Switch to Telcode'}
-              </Button>
-            )}
-          </CardFooter>
-        </Card>
-
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        {/* Telcode Card hidden — integration disabled for now */}
         {/* AirCall Card hidden — licenses suspended */}
 
         {/* Dialpad Card */}
@@ -498,33 +430,7 @@ export default function TelephonySettingsPage() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {/* Telcode Webhook Row */}
-          <div className="p-4 rounded-xl border bg-card space-y-2">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 font-medium text-sm">
-                <span className="w-2 h-2 rounded-full bg-blue-600"></span> Telcode Webhook Endpoint (Inbound &amp; Outbound)
-              </div>
-              <Badge variant="outline" className="text-xs font-mono">POST</Badge>
-            </div>
-            <div className="flex items-center gap-2">
-              <input
-                readOnly
-                value={telcodeWebhookUrl}
-                className="flex-1 text-xs font-mono bg-muted px-3 py-2 rounded-md border text-muted-foreground select-all"
-              />
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => copyToClipboard(telcodeWebhookUrl, 'Telcode Webhook URL')}
-                className="gap-1.5 shrink-0"
-              >
-                <Copy className="h-3.5 w-3.5" /> Copy URL
-              </Button>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              Configure this URL in Telcode Connector Studio to push inbound/outbound call events, recordings, and transcripts into ProspectPlus.
-            </p>
-          </div>
+          {/* Telcode Webhook Row hidden — integration disabled for now */}
 
           {/* 8x8 Caller Lookup Webhook Row */}
           <div className="p-4 rounded-xl border bg-card space-y-2">

@@ -105,7 +105,16 @@ function mapTelcodeAnalysis(rawAnalysis: any, fallbackSummary?: string): Transcr
   };
 }
 
+const TELCODE_DISABLED = true;
+
 export async function POST(req: NextRequest) {
+  if (TELCODE_DISABLED) {
+    return NextResponse.json(
+      { disabled: true, message: 'Telcode integration has been disabled.' },
+      { status: 410 }
+    );
+  }
+
   const { user, errorResponse } = await requireUser(req);
   if (errorResponse) return errorResponse;
 

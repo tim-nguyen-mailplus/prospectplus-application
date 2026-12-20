@@ -5,10 +5,20 @@ import { fetchTelcodeRecordingDownloadUrl } from '@/services/telephony/telcode-p
 
 export const dynamic = 'force-dynamic';
 
+const TELCODE_DISABLED = true;
+
 export async function GET(
   req: NextRequest,
   context: { params: Promise<{ recordingId: string }> }
 ) {
+  if (TELCODE_DISABLED) {
+    await context.params;
+    return NextResponse.json(
+      { disabled: true, message: 'Telcode integration has been disabled.' },
+      { status: 410 }
+    );
+  }
+
   const { errorResponse } = await requireUser(req);
   if (errorResponse) return errorResponse;
 

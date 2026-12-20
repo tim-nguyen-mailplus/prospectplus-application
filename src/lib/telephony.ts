@@ -29,7 +29,7 @@ export function getTelephonyProviderLabel(
  */
 export function resolveActivityCallProvider(
   item: { telephonyProvider?: string | null; notes?: string | null },
-  fallbackProvider: TelephonyProviderType = 'telcode'
+  fallbackProvider: TelephonyProviderType = '8x8'
 ): TelephonyProviderType {
   const raw = String(item.telephonyProvider || '').trim().toLowerCase();
   if (raw === '8x8') return '8x8';
@@ -42,7 +42,7 @@ export function resolveActivityCallProvider(
   if (notes.includes('dialpad')) return 'dialpad';
   if (notes.includes('telcode')) return 'telcode';
 
-  return fallbackProvider === 'aircall' ? 'telcode' : fallbackProvider;
+  return fallbackProvider === 'aircall' || fallbackProvider === 'telcode' ? '8x8' : fallbackProvider;
 }
 
 /**
@@ -52,13 +52,15 @@ export function resolveActivityCallProvider(
  */
 export function resolveUserTelephonyProvider(
   user?: Partial<UserProfile> | null,
-  globalDefault: TelephonyProviderType = 'telcode'
+  globalDefault: TelephonyProviderType = '8x8'
 ): TelephonyProviderType {
-  const safeDefault: TelephonyProviderType = globalDefault === 'aircall' ? 'telcode' : globalDefault;
+  const safeDefault: TelephonyProviderType =
+    globalDefault === 'aircall' || globalDefault === 'telcode' ? '8x8' : globalDefault;
   if (
     user?.preferredTelephonyProvider &&
     user.preferredTelephonyProvider !== 'default' &&
-    user.preferredTelephonyProvider !== 'aircall'
+    user.preferredTelephonyProvider !== 'aircall' &&
+    user.preferredTelephonyProvider !== 'telcode'
   ) {
     return user.preferredTelephonyProvider;
   }
@@ -67,20 +69,19 @@ export function resolveUserTelephonyProvider(
 
 /**
  * Returns the human-readable mobile app name for a telephony provider.
- * Telcode's mobile & desktop softphone app is CallPlatform Pulse.
  */
 export function getMobileAppLabel(
   provider?: TelephonyProviderType | string | null
 ): string {
   switch (provider) {
-    case '8x8':
-      return '8x8 Work';
     case 'dialpad':
       return 'Dialpad';
     case 'telcode':
+      return 'Pulse';
+    case '8x8':
     case 'aircall':
     default:
-      return 'Pulse';
+      return '8x8 Work';
   }
 }
 
@@ -91,72 +92,66 @@ export function getMobileAppLabel(
 export function getDialerUri(
   phoneNumber: string,
   providerOrUser?: TelephonyProviderType | Partial<UserProfile> | null,
-  globalDefault: TelephonyProviderType = 'telcode'
+  globalDefault: TelephonyProviderType = '8x8'
 ): string {
   if (!phoneNumber) return '';
   const cleanDigits = phoneNumber.trim().replace(/[^\d+]/g, '');
 
-  const safeDefault: TelephonyProviderType = globalDefault === 'aircall' ? 'telcode' : globalDefault;
+  const safeDefault: TelephonyProviderType =
+    globalDefault === 'aircall' || globalDefault === 'telcode' ? '8x8' : globalDefault;
   let provider: TelephonyProviderType = safeDefault;
   if (typeof providerOrUser === 'string') {
-    provider = providerOrUser === 'aircall' ? safeDefault : providerOrUser;
+    provider =
+      providerOrUser === 'aircall' || providerOrUser === 'telcode' ? safeDefault : providerOrUser;
   } else if (providerOrUser && typeof providerOrUser === 'object') {
     provider = resolveUserTelephonyProvider(providerOrUser, safeDefault);
   }
 
-  if (provider === '8x8') {
-    const e164 = normalizeToE164AU(phoneNumber) || cleanDigits;
-    return `callto://${e164}`;
-  }
   if (provider === 'dialpad') {
     return `dialpad:${cleanDigits}`;
   }
-  // AirCall licenses suspended:
+  // AirCall licenses suspended / Telcode hidden for now:
   // if (provider === 'aircall') return `aircall:${cleanDigits}`;
-  return `telcode:${cleanDigits}`;
+  // if (provider === 'telcode') return `telcode:${cleanDigits}`;
+  const e164 = normalizeToE164AU(phoneNumber) || cleanDigits;
+  return `callto://${e164}`;
 }
 
 /**
  * Returns the mobile deep-link URI so scanning on iOS/Android opens the
- * Pulse (CallPlatform / Telcode) or Dialpad mobile app directly with the number pre-filled.
+ * 8x8 Work or Dialpad mobile app directly with the number pre-filled.
  */
 export function getMobileDialerUri(
   phoneNumber: string,
   providerOrUser?: TelephonyProviderType | Partial<UserProfile> | null,
-  globalDefault: TelephonyProviderType = 'telcode'
+  globalDefault: TelephonyProviderType = '8x8'
 ): string {
   if (!phoneNumber) return '';
   const cleanDigits = phoneNumber.trim().replace(/[^\d+]/g, '');
   if (!cleanDigits || cleanDigits === '+') return '';
 
-  const safeDefault: TelephonyProviderType = globalDefault === 'aircall' ? 'telcode' : globalDefault;
+  const safeDefault: TelephonyProviderType =
+    globalDefault === 'aircall' || globalDefault === 'telcode' ? '8x8' : globalDefault;
   let provider: TelephonyProviderType = safeDefault;
   if (typeof providerOrUser === 'string') {
-    provider = providerOrUser === 'aircall' ? safeDefault : providerOrUser;
+    provider =
+      providerOrUser === 'aircall' || providerOrUser === 'telcode' ? safeDefault : providerOrUser;
   } else if (providerOrUser && typeof providerOrUser === 'object') {
     provider = resolveUserTelephonyProvider(providerOrUser, safeDefault);
   }
 
-  if (provider === '8x8') {
-    const e164 = normalizeToE164AU(phoneNumber) || cleanDigits;
-    return `callto://${e164}`;
-  }
   if (provider === 'dialpad') {
     return `dialpad:${cleanDigits}`;
   }
-  const configuredScheme =
-    (typeof process !== 'undefined' ? process.env.NEXT_PUBLIC_PULSE_DEEP_LINK_SCHEME : '')?.trim() ||
-    'pulse://';
-  const normalizedPrefix = configuredScheme.endsWith(':') || configuredScheme.endsWith('://')
-    ? configuredScheme
-    : `${configuredScheme}://`;
-  return `${normalizedPrefix}${cleanDigits}`;
+  const e164 = normalizeToE164AU(phoneNumber) || cleanDigits;
+  return `callto://${e164}`;
 }
 
 /**
  * Builds an HTTPS bridge URL for QR codes so scanning with any phone camera
- * opens the mobile call page, triggers Pulse click-to-dial / deep-link, and
- * preserves entity context (company, lead, franchisee, or operator) for call logging.
+ * opens the mobile call page, logs call intent / triggers click-to-dial, and
+ * preserves entity & source context (company, lead, franchisee, CS request,
+ * account enquiry, or ticket) for call logging and 8x8 CDR correlation.
  */
 export function getMobileCallBridgeUrl(params: {
   phoneNumber: string;
@@ -165,6 +160,10 @@ export function getMobileCallBridgeUrl(params: {
   entityCollection?: 'companies' | 'leads' | 'franchisees' | 'operators';
   entityId?: string;
   contactType?: 'contact' | 'operator' | 'franchisee' | 'company';
+  sourceLabel?: string;
+  csRequestId?: string;
+  enquiryId?: string;
+  ticketId?: string;
 }): string {
   const cleanDigits = params.phoneNumber.trim().replace(/[^\d+]/g, '');
   if (!cleanDigits || cleanDigits === '+') return '';
@@ -188,6 +187,18 @@ export function getMobileCallBridgeUrl(params: {
   if (params.contactType) {
     url.searchParams.set('contactType', params.contactType);
   }
+  if (params.sourceLabel?.trim()) {
+    url.searchParams.set('sourceLabel', params.sourceLabel.trim());
+  }
+  if (params.csRequestId?.trim()) {
+    url.searchParams.set('csRequestId', params.csRequestId.trim());
+  }
+  if (params.enquiryId?.trim()) {
+    url.searchParams.set('enquiryId', params.enquiryId.trim());
+  }
+  if (params.ticketId?.trim()) {
+    url.searchParams.set('ticketId', params.ticketId.trim());
+  }
   return url.toString();
 }
 
@@ -198,7 +209,7 @@ export function getMobileCallBridgeUrl(params: {
  */
 export function getRepresentativePhoneNumber(
   user: Partial<UserProfile> | null | undefined,
-  globalDefault: TelephonyProviderType = 'telcode'
+  globalDefault: TelephonyProviderType = '8x8'
 ): string {
   if (!user) return '';
 
@@ -257,21 +268,17 @@ export interface OutboundCallTargetMetadata {
 export function initiateOutboundCall(
   phoneNumber: string,
   providerOrUser?: TelephonyProviderType | Partial<UserProfile> | null,
-  globalDefault: TelephonyProviderType = 'telcode',
+  globalDefault: TelephonyProviderType = '8x8',
   target?: OutboundCallTargetMetadata
 ): void {
   if (typeof window === 'undefined' || !phoneNumber) return;
 
-  const safeDefault: TelephonyProviderType = globalDefault === 'aircall' ? 'telcode' : globalDefault;
+  const safeDefault: TelephonyProviderType =
+    globalDefault === 'aircall' || globalDefault === 'telcode' ? '8x8' : globalDefault;
   const provider =
     typeof providerOrUser === 'string'
-      ? (providerOrUser === 'aircall' ? safeDefault : providerOrUser)
+      ? (providerOrUser === 'aircall' || providerOrUser === 'telcode' ? safeDefault : providerOrUser)
       : resolveUserTelephonyProvider(providerOrUser, safeDefault);
-
-  const extension =
-    providerOrUser && typeof providerOrUser === 'object'
-      ? String(providerOrUser.telcodeUserId || '').trim()
-      : '';
 
   if (provider === '8x8') {
     const e164 = normalizeToE164AU(phoneNumber);
@@ -301,53 +308,17 @@ export function initiateOutboundCall(
     return;
   }
 
+  /* Telcode hidden for now:
+  const extension =
+    providerOrUser && typeof providerOrUser === 'object'
+      ? String(providerOrUser.telcodeUserId || '').trim()
+      : '';
   if (provider === 'telcode' && extension) {
-    const cleanDigits = phoneNumber.trim().replace(/[^\d+]/g, '');
-    if (!cleanDigits || cleanDigits === '+') return;
-
-    const payload: Record<string, string> = {
-      extension,
-      number: cleanDigits,
-    };
-    if (target?.contactName?.trim()) {
-      payload.contactName = target.contactName.trim();
-    }
-    if (target?.contactType) {
-      payload.contactType = target.contactType;
-    }
-    if (target?.description?.trim()) {
-      payload.description = target.description.trim();
-    }
-    if (target?.entityCollection?.trim()) {
-      payload.entityCollection = target.entityCollection.trim();
-    }
-    if (target?.entityId?.trim()) {
-      payload.entityId = target.entityId.trim();
-    }
-
-    console.log('[Telcode Click-to-Dial] Calling /api/telcode/outbound-call with:', payload);
-
-    void import('@/lib/auth-fetch')
-      .then(({ authFetch }) =>
-        authFetch('/api/telcode/outbound-call', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        })
-      )
-      .then(async (res) => {
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          console.error('[Telcode Click-to-Dial] Failed:', err?.message || err?.error || res.status);
-        }
-      })
-      .catch((err) => {
-        console.error('[Telcode Click-to-Dial] Network error:', err);
-      });
-    return;
+    ...
   }
+  */
 
-  const uri = getDialerUri(phoneNumber, providerOrUser, globalDefault);
+  const uri = getDialerUri(phoneNumber, providerOrUser, safeDefault);
   if (uri) {
     window.open(uri, '_self');
   }
@@ -376,7 +347,7 @@ export function buildInitiatedCallActivity(
 ) {
   const provider = resolveUserTelephonyProvider(
     user as Partial<UserProfile> | null | undefined,
-    options?.globalDefault || 'telcode'
+    options?.globalDefault || '8x8'
   );
   const providerLabel = getTelephonyProviderLabel(provider);
   const author =

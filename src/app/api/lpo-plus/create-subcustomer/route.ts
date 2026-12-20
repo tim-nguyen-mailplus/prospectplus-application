@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
@@ -375,81 +376,219 @@ export async function POST(request: NextRequest) {
         ? `LPO - ${unprefixedCompany}`
         : rawCompany;
 
-    // 3. Call NetSuite API 2527 unless existingNumericId was already obtained from 2527
+    // 3. Deduplicate & guard against concurrent/duplicate NetSuite API 2527 calls
     let newNumericId = String(body.existingNumericId || '').trim();
     let salesRecordInternalId = body.existingSalesRecordInternalId || undefined;
     let resolvedCustomerEntityId = body.customerEntityId || undefined;
 
+    const normalizeText = (val: unknown) => String(val || '').trim().toLowerCase();
+    const normalizeCompany = (val: unknown) =>
+      normalizeText(val).replace(/^lpo\s*-\s*/i, '').trim();
+
     if (!newNumericId) {
-      const NETSUITE_2527_URL =
-        'https://1048144.extforms.netsuite.com/app/site/hosting/scriptlet.nl?script=2527&deploy=1&compid=1048144&ns-at=AAEJ7tMQJX8dMLsjS5TGMacB9-M8pUB6q50I_ptxbLYqKZ_HR3c';
-      const nsParams = new URLSearchParams({
-        lpo_id: lpoId,
-        company: unprefixedCompany,
-        firstName: customer.firstName || '',
-        lastName: customer.lastName || '',
-        email: customer.email || '',
-        phone: customer.phone || '',
-        address: customer.address || '',
-        street: customer.address || '',
-        suburb: customer.suburb || '',
-        state: customer.state || '',
-        postcode: customer.postcode || '',
-        lat: (customer.coordinates?.lat ?? '').toString(),
-        lng: (customer.coordinates?.lng ?? '').toString(),
-        service_name: body.service || 'null',
-        service_internal_id: body.serviceInternalId || 'null',
-        billing,
-        jobType,
-        startDate: body.date || new Date().toISOString().split('T')[0],
-        frequency: getShorthandFrequency(body.frequency),
-        preferredTime: body.preferredTime || '',
-        timeConstraintType: body.timeConstraintType || 'AFTER',
-      });
-      if (matchedFranchiseeId) {
-        nsParams.append('franchisee_id', matchedFranchiseeId);
-        nsParams.append('franchisee', matchedFranchiseeId);
-      }
-      if (matchedFranchiseeName) {
-        nsParams.append('franchisee_name', matchedFranchiseeName);
-      }
+      const targetCompanyNorm = normalizeCompany(unprefixedCompany);
+      const targetEmailNorm = normalizeText(customer.email);
+      const targetAddressNorm = normalizeText(customer.address);
+      const targetPostcodeNorm = normalizeText(customer.postcode);
 
-      const nsResp = await fetch(`${NETSUITE_2527_URL}&${nsParams.toString()}`);
-      const nsText = await nsResp.text();
-      let nsResult: any = {};
+      // 3a. Check existing sub-customers in lpoconnect (lpo/{lpoId}/customers)
       try {
-        nsResult = JSON.parse(nsText);
-      } catch {
-        return NextResponse.json(
-          {
-            success: false,
-            message: `Invalid JSON response from NetSuite 2527: ${nsText}`,
-          },
-          { status: 502, headers: CORS_HEADERS }
-        );
+        const existingCustomersSnap = await lpoConnectDb
+          .collection('lpo')
+          .doc(lpoId)
+          .collection('customers')
+          .get();
+
+        for (const cDoc of existingCustomersSnap.docs) {
+          const cData = cDoc.data() || {};
+          const cCompanyNorm = normalizeCompany(cData.companyName || cData.company_name || cData.company);
+          const cEmailNorm = normalizeText(cData.customerEmail || cData.email);
+          const cAddressNorm = normalizeText(cData.address1 || cData.street || cData.address);
+          const cPostcodeNorm = normalizeText(cData.postcode || cData.zip);
+
+          const sameCompany = Boolean(targetCompanyNorm && cCompanyNorm === targetCompanyNorm);
+          const sameEmail = Boolean(targetEmailNorm && cEmailNorm === targetEmailNorm);
+          const sameAddress = Boolean(
+            targetAddressNorm &&
+              targetPostcodeNorm &&
+              cAddressNorm === targetAddressNorm &&
+              cPostcodeNorm === targetPostcodeNorm
+          );
+
+          if (sameCompany && (sameEmail || sameAddress)) {
+            newNumericId = cDoc.id;
+            salesRecordInternalId =
+              cData.salesRecordInternalID || cData.salesRecordInternalId || salesRecordInternalId;
+            resolvedCustomerEntityId =
+              cData.customerEntityId || cData.entityId || resolvedCustomerEntityId;
+            console.log(
+              `[create-subcustomer] Reusing existing sub-customer lpo/${lpoId}/customers/${newNumericId} (skipped NetSuite 2527)`
+            );
+            break;
+          }
+        }
+      } catch (dedupErr) {
+        console.warn(`[create-subcustomer] Existing sub-customer check failed for LPO ${lpoId}:`, dedupErr);
       }
 
-      const returnedId =
-        nsResult.customerInternalId || nsResult.leadID || nsResult.leadId || nsResult.internalid || nsResult.id;
-      if (!nsResult.success || !returnedId) {
-        return NextResponse.json(
-          {
-            success: false,
-            message: nsResult.message || 'Failed to create sub-customer in NetSuite (API 2527).',
-          },
-          { status: 502, headers: CORS_HEADERS }
-        );
+      // 3b. Acquire short-lived idempotency lock to prevent concurrent double-submits
+      const lockKey = createHash('sha256')
+        .update(`${lpoId}|${targetCompanyNorm}|${targetEmailNorm}|${targetAddressNorm}|${targetPostcodeNorm}`)
+        .digest('hex')
+        .slice(0, 32);
+      const lockRef = lpoConnectDb
+        .collection('lpo')
+        .doc(lpoId)
+        .collection('subcustomer_locks')
+        .doc(lockKey);
+
+      let lockAcquired = false;
+      if (!newNumericId) {
+        const lockOutcome = await lpoConnectDb.runTransaction(async (tx) => {
+          const lockSnap = await tx.get(lockRef);
+          if (lockSnap.exists) {
+            const d = lockSnap.data() || {};
+            if (d.status === 'completed' && d.customerInternalId) {
+              return {
+                action: 'reuse' as const,
+                customerInternalId: String(d.customerInternalId),
+                salesRecordInternalId: d.salesRecordInternalId || undefined,
+                customerEntityId: d.customerEntityId || undefined,
+              };
+            }
+            if (d.status === 'in_progress' && Date.now() - Number(d.updatedAtMs || 0) < 120_000) {
+              return { action: 'conflict' as const };
+            }
+          }
+          tx.set(lockRef, {
+            status: 'in_progress',
+            updatedAtMs: Date.now(),
+            company: unprefixedCompany,
+            email: targetEmailNorm,
+          });
+          return { action: 'acquired' as const };
+        });
+
+        if (lockOutcome.action === 'conflict') {
+          return NextResponse.json(
+            {
+              success: false,
+              message: 'Sub-customer creation is already in progress. Please wait a moment and try again.',
+            },
+            { status: 409, headers: CORS_HEADERS }
+          );
+        }
+        if (lockOutcome.action === 'reuse') {
+          newNumericId = lockOutcome.customerInternalId;
+          salesRecordInternalId = lockOutcome.salesRecordInternalId || salesRecordInternalId;
+          resolvedCustomerEntityId = lockOutcome.customerEntityId || resolvedCustomerEntityId;
+          console.log(
+            `[create-subcustomer] Reusing completed lock sub-customer ${newNumericId} for LPO ${lpoId}`
+          );
+        } else {
+          lockAcquired = true;
+        }
       }
 
-      newNumericId = String(returnedId).trim();
-      salesRecordInternalId =
-        nsResult.salesRecordInternalID ||
-        nsResult.salesRecordInternalId ||
-        salesRecordInternalId;
-      resolvedCustomerEntityId =
-        nsResult.customerEntityId ||
-        nsResult.entityId ||
-        resolvedCustomerEntityId;
+      if (!newNumericId) {
+        const NETSUITE_2527_URL =
+          'https://1048144.extforms.netsuite.com/app/site/hosting/scriptlet.nl?script=2527&deploy=1&compid=1048144&ns-at=AAEJ7tMQJX8dMLsjS5TGMacB9-M8pUB6q50I_ptxbLYqKZ_HR3c';
+        const nsParams = new URLSearchParams({
+          lpo_id: lpoId,
+          company: unprefixedCompany,
+          firstName: customer.firstName || '',
+          lastName: customer.lastName || '',
+          email: customer.email || '',
+          phone: customer.phone || '',
+          address: customer.address || '',
+          street: customer.address || '',
+          suburb: customer.suburb || '',
+          state: customer.state || '',
+          postcode: customer.postcode || '',
+          lat: (customer.coordinates?.lat ?? '').toString(),
+          lng: (customer.coordinates?.lng ?? '').toString(),
+          service_name: body.service || 'null',
+          service_internal_id: body.serviceInternalId || 'null',
+          billing,
+          jobType,
+          startDate: body.date || new Date().toISOString().split('T')[0],
+          frequency: getShorthandFrequency(body.frequency),
+          preferredTime: body.preferredTime || '',
+          timeConstraintType: body.timeConstraintType || 'AFTER',
+        });
+        if (matchedFranchiseeId) {
+          nsParams.append('franchisee_id', matchedFranchiseeId);
+          nsParams.append('franchisee', matchedFranchiseeId);
+        }
+        if (matchedFranchiseeName) {
+          nsParams.append('franchisee_name', matchedFranchiseeName);
+        }
+
+        try {
+          const nsResp = await fetch(`${NETSUITE_2527_URL}&${nsParams.toString()}`);
+          const nsText = await nsResp.text();
+          let nsResult: any = {};
+          try {
+            nsResult = JSON.parse(nsText);
+          } catch {
+            if (lockAcquired) {
+              await lockRef.set({ status: 'failed', updatedAtMs: Date.now() }, { merge: true }).catch(() => {});
+            }
+            return NextResponse.json(
+              {
+                success: false,
+                message: `Invalid JSON response from NetSuite 2527: ${nsText}`,
+              },
+              { status: 502, headers: CORS_HEADERS }
+            );
+          }
+
+          const returnedId =
+            nsResult.customerInternalId || nsResult.leadID || nsResult.leadId || nsResult.internalid || nsResult.id;
+          if (!nsResult.success || !returnedId) {
+            if (lockAcquired) {
+              await lockRef.set({ status: 'failed', updatedAtMs: Date.now() }, { merge: true }).catch(() => {});
+            }
+            return NextResponse.json(
+              {
+                success: false,
+                message: nsResult.message || 'Failed to create sub-customer in NetSuite (API 2527).',
+              },
+              { status: 502, headers: CORS_HEADERS }
+            );
+          }
+
+          newNumericId = String(returnedId).trim();
+          salesRecordInternalId =
+            nsResult.salesRecordInternalID ||
+            nsResult.salesRecordInternalId ||
+            salesRecordInternalId;
+          resolvedCustomerEntityId =
+            nsResult.customerEntityId ||
+            nsResult.entityId ||
+            resolvedCustomerEntityId;
+
+          if (lockAcquired) {
+            await lockRef
+              .set(
+                {
+                  status: 'completed',
+                  customerInternalId: newNumericId,
+                  salesRecordInternalId: salesRecordInternalId || null,
+                  customerEntityId: resolvedCustomerEntityId || null,
+                  updatedAtMs: Date.now(),
+                },
+                { merge: true }
+              )
+              .catch(() => {});
+          }
+        } catch (nsErr) {
+          if (lockAcquired) {
+            await lockRef.set({ status: 'failed', updatedAtMs: Date.now() }, { merge: true }).catch(() => {});
+          }
+          throw nsErr;
+        }
+      }
     }
 
     // Read lpo/{lpoId}/customers/{newNumericId} if written by NetSuite 2527 to enrich service IDs & entityId
