@@ -49,6 +49,9 @@ const getCallTranscriptByCallIdFlow = ai.defineFlow(
         pbxId: settings?.eightByEight?.pbxId,
         apiKey: settings?.eightByEight?.apiKey,
         apiSecret: settings?.eightByEight?.apiSecret,
+      }).catch((err) => {
+        console.warn('[getCallTranscriptFlow] fetch8x8CallDetails failed, falling back to Cloud Storage:', err?.message || err);
+        return null;
       });
       if (details?.transcriptText) {
         const content = details.utterances?.length

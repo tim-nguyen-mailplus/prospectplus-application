@@ -533,6 +533,11 @@ export async function fetch8x8CallDetails(
   const res = await fetch8x8Analytics(url, cfg);
 
   if (res.status === 404) return null;
+  if (res.status === 403) {
+    const bodyText = await res.text().catch(() => '');
+    console.warn(`[8x8 Provider] Get Call Details 403 (missing PBX scope on ${cfg.pbxId}): ${bodyText.slice(0, 200)}`);
+    return null;
+  }
   if (!res.ok) {
     const bodyText = await res.text().catch(() => '');
     throw new Error(`8x8 Get Call Details failed (${res.status}): ${bodyText.slice(0, 200)}`);
