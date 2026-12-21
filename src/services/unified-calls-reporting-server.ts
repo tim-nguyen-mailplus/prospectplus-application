@@ -469,14 +469,26 @@ async function batchResolvePartnerProfiles(): Promise<Map<string, MatchedPartner
       }
     };
 
+    const franchiseeNameById = new Map<string, string>();
+
     franSnap.forEach((doc) => {
       const d = doc.data() || {};
+      const franchiseeName = String(
+        d.name || d.franchiseeName || d.companyName || d.mainContact || 'Franchisee'
+      ).trim();
+      franchiseeNameById.set(doc.id, franchiseeName);
+      if (d.internalId) franchiseeNameById.set(String(d.internalId), franchiseeName);
+
       const info: MatchedPartnerInfo = {
         id: doc.id,
         kind: 'franchisee',
-        name: d.franchiseeName || d.companyName || 'Franchisee',
-        franchiseeName: d.franchiseeName,
-        contactName: d.contactName || `${d.firstName || ''} ${d.lastName || ''}`.trim() || undefined,
+        name: franchiseeName,
+        franchiseeName,
+        contactName:
+          d.mainContact ||
+          d.contactName ||
+          `${d.firstName || ''} ${d.lastName || ''}`.trim() ||
+          undefined,
         email: d.email,
         phone: d.phone || d.mobile,
         status: d.status,
@@ -485,20 +497,44 @@ async function batchResolvePartnerProfiles(): Promise<Map<string, MatchedPartner
       register(d.phone, info);
       register(d.mobile, info);
       register(d.phoneNumber, info);
-      if (typeof d.mainContact === 'string') register(d.mainContact, info);
+
+      const subLists = [
+        ...(Array.isArray(d.owners) ? d.owners : []),
+        ...(Array.isArray(d.linkedUsers) ? d.linkedUsers : []),
+        ...(Array.isArray(d.investors) ? d.investors : []),
+      ];
+      for (const person of subLists) {
+        if (person?.mobile || person?.phone) {
+          register(person.mobile || person.phone, {
+            ...info,
+            contactName: person.name || info.contactName,
+            email: person.email || info.email,
+            phone: person.mobile || person.phone,
+          });
+        }
+      }
     });
 
     opSnap.forEach((doc) => {
       const d = doc.data() || {};
+      const fullName =
+        d.operatorName ||
+        [d.givenNames, d.surname].filter(Boolean).join(' ').trim() ||
+        `${d.firstName || ''} ${d.lastName || ''}`.trim() ||
+        'Operator';
+      const franchiseeName =
+        d.franchiseeName ||
+        (d.mainFranchiseeId ? franchiseeNameById.get(String(d.mainFranchiseeId)) : undefined);
+
       const info: MatchedPartnerInfo = {
         id: doc.id,
         kind: 'operator',
-        name: d.operatorName || `${d.firstName || ''} ${d.lastName || ''}`.trim() || 'Operator',
-        franchiseeName: d.franchiseeName,
-        contactName: d.operatorName,
-        email: d.email,
-        phone: d.phone || d.mobile,
-        status: d.status,
+        name: fullName,
+        franchiseeName,
+        contactName: fullName !== 'Operator' ? fullName : undefined,
+        email: d.contactEmail || d.email,
+        phone: d.contactPhone || d.phone || d.mobile,
+        status: d.operatorStatus || d.status,
         url: `/admin/franchisees/operators`,
       };
       register(d.contactPhone, info);
