@@ -28,7 +28,7 @@ import { Loader } from '../ui/loader';
 import { getAllUsers, updateUser, getAllFranchisees, deleteUserCompletely, unlinkUserFromFranchiseeCompletely } from '@/services/firebase';
 import { Lock, Mail, MailCheck, UserX, UserCheck, Edit, Search, ArrowUpDown, ArrowUp, ArrowDown, LogOut, LogIn, CheckSquare, X, BellRing, Clock, ShieldAlert, ShieldCheck, CheckCircle2, AlertTriangle, Trash2, Unlink, Key, RefreshCw, Plus, Building2, Store, Smartphone, Filter, User, RotateCcw, ChevronsUpDown, Check, Phone, Copy, ExternalLink, Send, Eye, EyeOff, Receipt, MoreHorizontal, Globe, Sparkles, Ban, ChevronLeft, ChevronRight, SlidersHorizontal, Download } from 'lucide-react';
 import { useAuth } from '@/hooks/use-auth';
-import { SUPER_ADMIN_UIDS } from '@/lib/constants';
+import { SUPER_ADMIN_UIDS, isFranchiseeImpersonationAllowedUid } from '@/lib/constants';
 import { hasFranchiseeCustomerInvoicingAccess } from '@/lib/lead-permissions';
 import { CreateUserDialog } from './create-user-dialog';
 import { SendNotificationDialog } from './send-notification-dialog';
@@ -213,6 +213,7 @@ export function UserManagementTable({
 
   const { toast } = useToast();
   const { sendPasswordReset, userProfile, isSuperAdmin, isRealAdmin, impersonateFranchisee, impersonateUser, user } = useAuth();
+  const canImpersonateFranchisees = isSuperAdmin || isRealAdmin || isFranchiseeImpersonationAllowedUid(userProfile?.uid);
 
   useEffect(() => {
     if (typeof propFranchisee2FAEnabled !== 'boolean' && user) {
@@ -2840,7 +2841,7 @@ export function UserManagementTable({
                       {/* Consolidated & Accessible Actions Cell */}
                       <TableCell className="text-right whitespace-nowrap pr-3.5 py-3">
                         <div className="flex items-center justify-end gap-1.5">
-                          {isFranchiseeUser(user) && (isSuperAdmin || isRealAdmin) && (
+                          {isFranchiseeUser(user) && canImpersonateFranchisees && (
                             <Button
                               variant="outline"
                               size="sm"
@@ -2983,7 +2984,7 @@ export function UserManagementTable({
                                     <DropdownMenuLabel className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-2 py-1">
                                       Franchisee Actions
                                     </DropdownMenuLabel>
-                                    {(isSuperAdmin || isRealAdmin) && (
+                                    {canImpersonateFranchisees && (
                                       <DropdownMenuItem
                                         onClick={() => handleLoginAsFranchisee(user)}
                                         disabled={impersonatingUid === user.uid}

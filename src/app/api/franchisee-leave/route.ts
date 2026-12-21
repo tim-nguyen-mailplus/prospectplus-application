@@ -5,7 +5,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { Lead, Operator, UserProfile } from '@/lib/types';
 import { fetchOperatorsForFranchiseesAdmin } from '@/lib/operator-server-utils';
 import { canFranchiseeAccessLead, isFranchiseeRole, resolveEffectiveUserRole } from '@/lib/lead-permissions';
-import { SUPER_ADMIN_UIDS } from '@/lib/constants';
+import { SUPER_ADMIN_UIDS, FRANCHISEE_IMPERSONATION_ALLOWED_UIDS } from '@/lib/constants';
 import {
   calculateLeaveDuration,
   CoveringOperatorDetail,
@@ -321,16 +321,35 @@ async function resolveAuthenticatedUser(
     const callerAssigned = (callerProfile.assignedRoles || []).map((r) =>
       String(r).toLowerCase().trim()
     );
-    const canImpersonate =
+    const isCallerAdminOrSuper =
       callerIsSuperAdmin ||
       ['admin', 'superadmin', 'super admin', 'super user'].some(
         (r) => callerRoleLower === r || callerAssigned.includes(r)
       );
+    const isFranchiseeImpersonatorOnly =
+      !isCallerAdminOrSuper && FRANCHISEE_IMPERSONATION_ALLOWED_UIDS.includes(uid);
+    const canImpersonate = isCallerAdminOrSuper || isFranchiseeImpersonatorOnly;
 
     if (canImpersonate) {
       const targetDoc = await db.collection('users').doc(impersonateUid).get();
       if (targetDoc.exists) {
         const targetData = targetDoc.data() || {};
+        const targetRoleLower = String(
+          targetData.activeRole || targetData.role || ''
+        )
+          .toLowerCase()
+          .trim();
+        const targetIsFranchisee =
+          targetRoleLower === 'franchisee' ||
+          Boolean(targetData.franchiseeId) ||
+          (Array.isArray(targetData.linkedFranchisees) && targetData.linkedFranchisees.length > 0);
+        if (isFranchiseeImpersonatorOnly && !targetIsFranchisee) {
+          return {
+            userProfile: callerProfile,
+            isSuperAdmin: callerIsSuperAdmin,
+            isTokenAuth: false,
+          };
+        }
         const targetProfile: UserProfile = {
           uid: targetDoc.id,
           email: targetData.email || '',

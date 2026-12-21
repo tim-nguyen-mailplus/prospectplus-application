@@ -27,7 +27,7 @@ import { useRouter, usePathname } from 'next/navigation';
 import { doc, setDoc, getDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import type { UserProfile, SavedRoute, UserRole } from '@/lib/types';
 import { getUserRoutes } from '@/services/firebase';
-import { SUPER_ADMIN_UIDS } from '@/lib/constants';
+import { SUPER_ADMIN_UIDS, isFranchiseeImpersonationAllowedUid } from '@/lib/constants';
 
 const getSydneyDateString = () => {
     const options = { timeZone: 'Australia/Sydney', year: 'numeric', month: '2-digit', day: '2-digit' } as const;
@@ -177,6 +177,9 @@ const isProfileAdminOrSuperAdmin = (profile?: UserProfile | null): boolean => {
     if (Array.isArray(profile.assignedRoles) && profile.assignedRoles.some(check)) return true;
     return false;
 };
+
+const canProfileRestoreImpersonation = (profile?: UserProfile | null): boolean =>
+    isProfileAdminOrSuperAdmin(profile) || isFranchiseeImpersonationAllowedUid(profile?.uid);
 
 interface AuthContextType {
     user: User | null;
@@ -361,8 +364,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                         setUser(user);
                         setUserProfile(fullProfile);
 
-                        // Restore active franchisee impersonation session if the real user is an Admin or SuperAdmin
-                        if (typeof window !== 'undefined' && isProfileAdminOrSuperAdmin(fullProfile)) {
+                        // Restore active franchisee impersonation session if the real user is authorized
+                        if (typeof window !== 'undefined' && canProfileRestoreImpersonation(fullProfile)) {
                             try {
                                 const storedImpersonation =
                                     localStorage.getItem(`impersonated_franchisee_${user.uid}`) ||
@@ -438,7 +441,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                 setIs2FAVerified(check2FAVerified(user.uid));
             }
             if (user && e.key === `impersonated_franchisee_${user.uid}`) {
-                if (e.newValue && isProfileAdminOrSuperAdmin(userProfile)) {
+                if (e.newValue && canProfileRestoreImpersonation(userProfile)) {
                     try {
                         const parsedImp = JSON.parse(e.newValue) as UserProfile;
                         if (parsedImp && parsedImp.uid) {

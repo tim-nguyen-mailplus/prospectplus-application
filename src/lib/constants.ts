@@ -89,6 +89,15 @@ export const SUPER_ADMIN_UIDS = [
   'L3hjsZYldoVjVr8MAFRJt0bSGL12'
 ];
 
+export const FRANCHISEE_IMPERSONATION_ALLOWED_UIDS = [
+  'a543AEr3TcaHyj4c1Gh0fJoQ6UB2',
+];
+
+export function isFranchiseeImpersonationAllowedUid(uid?: string | null): boolean {
+  if (!uid) return false;
+  return SUPER_ADMIN_UIDS.includes(uid) || FRANCHISEE_IMPERSONATION_ALLOWED_UIDS.includes(uid);
+}
+
 export const EXCLUDED_LOGIN_ACTIVITY_UIDS = [
   'a543AEr3TcaHyj4c1Gh0fJoQ6UB2',
   'xmvOICErk9WvpS8Psc9Geys2QQ62',

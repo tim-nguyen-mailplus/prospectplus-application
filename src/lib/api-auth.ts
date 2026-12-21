@@ -3,7 +3,7 @@ import { adminApp } from '@/lib/firebase-admin';
 import { getAuth, DecodedIdToken } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { UserRole } from '@/lib/types';
-import { SUPER_ADMIN_UIDS } from '@/lib/constants';
+import { SUPER_ADMIN_UIDS, FRANCHISEE_IMPERSONATION_ALLOWED_UIDS } from '@/lib/constants';
 
 const db = getFirestore(adminApp);
 
@@ -26,19 +26,24 @@ export async function resolveImpersonatedUid(
       return targetDoc.exists ? impersonateUid : callerUid;
     }
 
-    const callerDoc = await db.collection('users').doc(callerUid).get();
-    if (!callerDoc.exists) return callerUid;
-    const callerData = callerDoc.data() || {};
-    const checkRole = (r?: unknown) => {
-      const norm = String(r || '').trim().toLowerCase();
-      return norm === 'admin' || norm === 'superadmin' || norm === 'super user';
-    };
-    const isCallerAdmin =
-      checkRole(callerData.role) ||
-      checkRole(callerData.activeRole) ||
-      (Array.isArray(callerData.assignedRoles) && callerData.assignedRoles.some(checkRole));
+    let isCallerAuthorizedForFranchiseeImpersonation =
+      FRANCHISEE_IMPERSONATION_ALLOWED_UIDS.includes(callerUid);
 
-    if (!isCallerAdmin) return callerUid;
+    if (!isCallerAuthorizedForFranchiseeImpersonation) {
+      const callerDoc = await db.collection('users').doc(callerUid).get();
+      if (!callerDoc.exists) return callerUid;
+      const callerData = callerDoc.data() || {};
+      const checkRole = (r?: unknown) => {
+        const norm = String(r || '').trim().toLowerCase();
+        return norm === 'admin' || norm === 'superadmin' || norm === 'super user';
+      };
+      isCallerAuthorizedForFranchiseeImpersonation =
+        checkRole(callerData.role) ||
+        checkRole(callerData.activeRole) ||
+        (Array.isArray(callerData.assignedRoles) && callerData.assignedRoles.some(checkRole));
+    }
+
+    if (!isCallerAuthorizedForFranchiseeImpersonation) return callerUid;
 
     const targetDoc = await db.collection('users').doc(impersonateUid).get();
     if (!targetDoc.exists) return callerUid;

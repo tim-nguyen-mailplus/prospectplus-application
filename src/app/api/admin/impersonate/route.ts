@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import { requireUser } from '@/lib/api-auth';
-import { SUPER_ADMIN_UIDS } from '@/lib/constants';
+import { SUPER_ADMIN_UIDS, FRANCHISEE_IMPERSONATION_ALLOWED_UIDS } from '@/lib/constants';
 import type { UserProfile } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -73,7 +73,11 @@ export async function POST(request: NextRequest) {
     }
 
     const caller = authResult.user;
-    if (!isCallerAdminOrSuperAdmin(caller)) {
+    const isAdminOrSuperAdmin = isCallerAdminOrSuperAdmin(caller);
+    const isFranchiseeImpersonatorOnly =
+      !isAdminOrSuperAdmin && FRANCHISEE_IMPERSONATION_ALLOWED_UIDS.includes(caller.uid);
+
+    if (!isAdminOrSuperAdmin && !isFranchiseeImpersonatorOnly) {
       return NextResponse.json(
         {
           success: false,
@@ -127,6 +131,30 @@ export async function POST(request: NextRequest) {
         { success: false, error: 'Not Found', message: 'Target franchisee user not found.' },
         { status: 404 }
       );
+    }
+
+    if (isFranchiseeImpersonatorOnly) {
+      const rawTarget = targetSnap.data() || {};
+      const targetRoles = [
+        rawTarget.role,
+        rawTarget.activeRole,
+        rawTarget.defaultRole,
+        ...(Array.isArray(rawTarget.assignedRoles) ? rawTarget.assignedRoles : []),
+      ].map((r) => String(r || '').trim().toLowerCase());
+      const targetIsFranchisee =
+        targetRoles.includes('franchisee') ||
+        Boolean(rawTarget.franchiseeId) ||
+        (Array.isArray(rawTarget.linkedFranchisees) && rawTarget.linkedFranchisees.length > 0);
+      if (!targetIsFranchisee) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: 'Forbidden',
+            message: 'You are only authorized to impersonate franchisee accounts.',
+          },
+          { status: 403 }
+        );
+      }
     }
 
     if (action === 'update_profile') {
