@@ -34,6 +34,10 @@ import {
   Loader2,
   Moon,
   ChevronDown,
+  Maximize2,
+  Minimize2,
+  X,
+  ArrowDown,
 } from 'lucide-react';
 import { CallRecordingActions } from '@/components/call-recording-actions';
 import {
@@ -81,7 +85,6 @@ import {
 import { ToastAction } from '@/components/ui/toast';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Calendar } from '@/components/ui/calendar';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import {
   Table,
   TableBody,
@@ -122,6 +125,27 @@ import { cn } from '@/lib/utils';
 
 const CARD_CLASS =
   'bg-white rounded-2xl border border-[#1A3D33]/10 shadow-[0_1px_2px_rgba(26,61,51,0.04),0_10px_28px_-14px_rgba(26,61,51,0.12)]';
+
+const CHART_TOOLTIP_PROPS = {
+  cursor: { fill: 'rgba(9, 92, 123, 0.06)' },
+  contentStyle: {
+    backgroundColor: '#ffffff',
+    borderColor: '#e2e8f0',
+    borderRadius: '10px',
+    boxShadow: '0 8px 20px -6px rgba(15, 23, 42, 0.14)',
+    padding: '8px 11px',
+    fontSize: '12px',
+  },
+  labelStyle: {
+    fontWeight: 600,
+    color: '#0f172a',
+    marginBottom: '4px',
+  },
+  itemStyle: {
+    padding: '1px 0',
+    fontSize: '12px',
+  },
+};
 
 const PAGE_SIZE = 50;
 
@@ -218,6 +242,7 @@ export interface UnifiedCallsClientProps {
   defaultDirection?: 'all' | 'inbound' | 'outbound';
   defaultStatus?: 'all' | 'answered' | 'missed' | 'unaddressed';
   defaultTab?: 'users' | 'calls' | 'analytics';
+  defaultViewMode?: 'reporting' | 'logs';
   defaultDatePreset?: string;
   pageTitle?: string;
   pageDescription?: string;
@@ -227,6 +252,7 @@ export default function UnifiedCallsClient({
   defaultDirection = 'all',
   defaultStatus = 'all',
   defaultTab = 'calls',
+  defaultViewMode,
   defaultDatePreset = 'today_yesterday',
   pageTitle = 'Call Intelligence & Reporting',
   pageDescription = 'Unified 8x8 Work and DialPad inbound, outbound, and missed call activity across users and phone lines.',
@@ -266,7 +292,11 @@ export default function UnifiedCallsClient({
   const [reportData, setReportData] = useState<UnifiedCallsReportResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
-  const [activeTab, setActiveTab] = useState<'users' | 'calls' | 'analytics'>(defaultTab);
+  const [viewMode, setViewMode] = useState<'reporting' | 'logs'>(
+    defaultViewMode ?? (defaultTab === 'calls' ? 'logs' : 'reporting')
+  );
+  const [userView, setUserView] = useState<'table' | 'chart'>('table');
+  const callLogsRef = useRef<HTMLDivElement | null>(null);
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [copiedPhone, setCopiedPhone] = useState<string | null>(null);
   const [resolvingCall, setResolvingCall] = useState<UnifiedCallRecord | null>(null);
@@ -889,11 +919,40 @@ export default function UnifiedCallsClient({
       outboundCount: 0,
     }));
 
-    const dayOrder = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
     const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    const byDay: Record<string, { day: string; totalCalls: number; inboundCount: number; outboundCount: number; missedCount: number }> = {};
-    for (const d of dayOrder) {
-      byDay[d] = { day: d, totalCalls: 0, inboundCount: 0, outboundCount: 0, missedCount: 0 };
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const byDate = new Map<
+      string,
+      { dateKey: string; day: string; totalCalls: number; inboundCount: number; outboundCount: number; missedCount: number }
+    >();
+
+    // Pre-populate calendar days in the selected range (up to 45 days) in chronological order (oldest -> latest)
+    if (appliedFilters.dateRange?.from && appliedFilters.dateRange?.to) {
+      const start = startOfDay(appliedFilters.dateRange.from);
+      const end = startOfDay(appliedFilters.dateRange.to);
+      const diffDays = Math.round((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24));
+      if (diffDays >= 0 && diffDays <= 45) {
+        const cursor = new Date(start);
+        while (cursor <= end) {
+          const yyyy = cursor.getFullYear();
+          const mm = String(cursor.getMonth() + 1).padStart(2, '0');
+          const dd = String(cursor.getDate()).padStart(2, '0');
+          const dateKey = `${yyyy}-${mm}-${dd}`;
+          const label =
+            diffDays <= 10
+              ? `${dayNames[cursor.getDay()]} ${cursor.getDate()} ${monthNames[cursor.getMonth()]}`
+              : `${cursor.getDate()} ${monthNames[cursor.getMonth()]}`;
+          byDate.set(dateKey, {
+            dateKey,
+            day: label,
+            totalCalls: 0,
+            inboundCount: 0,
+            outboundCount: 0,
+            missedCount: 0,
+          });
+          cursor.setDate(cursor.getDate() + 1);
+        }
+      }
     }
 
     const ivrMap = new Map<string, { option: string; label: string; count: number; answered: number; missed: number }>();
@@ -1030,16 +1089,26 @@ export default function UnifiedCallsClient({
             hourly[h].outboundCount++;
           }
         }
-        const dayKey = dayNames[sydney.getDay()];
-        if (dayKey && byDay[dayKey]) {
-          byDay[dayKey].totalCalls++;
-          if (isIn) {
-            byDay[dayKey].inboundCount++;
-            if (isMissed) byDay[dayKey].missedCount++;
-          } else {
-            byDay[dayKey].outboundCount++;
-          }
+        const yyyy = sydney.getFullYear();
+        const mm = String(sydney.getMonth() + 1).padStart(2, '0');
+        const dd = String(sydney.getDate()).padStart(2, '0');
+        const dateKey = `${yyyy}-${mm}-${dd}`;
+        const existingDate = byDate.get(dateKey) || {
+          dateKey,
+          day: `${sydney.getDate()} ${monthNames[sydney.getMonth()]}`,
+          totalCalls: 0,
+          inboundCount: 0,
+          outboundCount: 0,
+          missedCount: 0,
+        };
+        existingDate.totalCalls++;
+        if (isIn) {
+          existingDate.inboundCount++;
+          if (isMissed) existingDate.missedCount++;
+        } else {
+          existingDate.outboundCount++;
         }
+        byDate.set(dateKey, existingDate);
       } catch {
         // ignore invalid timestamps
       }
@@ -1141,12 +1210,12 @@ export default function UnifiedCallsClient({
       topTalkTime,
       roleBreakdown,
       hourly,
-      dayOfWeek: dayOrder.map((d) => byDay[d]),
+      dayOfWeek: Array.from(byDate.values()).sort((a, b) => a.dateKey.localeCompare(b.dateKey)),
       ivrBreakdown,
       callSourceBreakdown,
       extensionSummary,
     };
-  }, [filteredCalls, userRoleById]);
+  }, [filteredCalls, userRoleById, appliedFilters.dateRange]);
 
   const handleCopyPhone = (phone: string) => {
     navigator.clipboard.writeText(phone);
@@ -1154,18 +1223,69 @@ export default function UnifiedCallsClient({
     setTimeout(() => setCopiedPhone(null), 1500);
   };
 
+  const scrollToCallLogs = useCallback(() => {
+    setTimeout(() => {
+      callLogsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  }, []);
+
   const handleDrillToUser = (uid: string) => {
     const next = { ...draftFilters, userIds: [uid] };
     applyFilters(next);
-    setActiveTab('calls');
     setCurrentPage(1);
+    if (viewMode === 'reporting') {
+      scrollToCallLogs();
+    }
   };
 
   const handleDrillToLine = (lineKey: string) => {
     const next = { ...draftFilters, lineKeys: [lineKey] };
     applyFilters(next);
-    setActiveTab('calls');
     setCurrentPage(1);
+    if (viewMode === 'reporting') {
+      scrollToCallLogs();
+    }
+  };
+
+  const handleDrillToSource = (source: string) => {
+    applyFilters((prev) => ({ ...prev, callSource: source }));
+    setCurrentPage(1);
+    if (viewMode === 'reporting') {
+      scrollToCallLogs();
+    }
+  };
+
+  const handleDrillToIvr = (option: string) => {
+    applyFilters((prev) => ({ ...prev, ivrOption: option }));
+    setCurrentPage(1);
+    if (viewMode === 'reporting') {
+      scrollToCallLogs();
+    }
+  };
+
+  const handleDrillToKpi = (preset: 'all' | 'answered' | 'outbound' | 'unaddressed' | 'duration') => {
+    if (preset === 'all') {
+      updateDraftFilter('direction', 'all');
+      updateDraftFilter('callStatus', 'all');
+      applyFilters((prev) => ({ ...prev, direction: 'all', callStatus: 'all' }));
+    } else if (preset === 'answered') {
+      updateDraftFilter('direction', 'inbound');
+      updateDraftFilter('callStatus', 'answered');
+      applyFilters((prev) => ({ ...prev, direction: 'inbound', callStatus: 'answered' }));
+    } else if (preset === 'outbound') {
+      updateDraftFilter('direction', 'outbound');
+      updateDraftFilter('callStatus', 'all');
+      applyFilters((prev) => ({ ...prev, direction: 'outbound', callStatus: 'all' }));
+    } else if (preset === 'unaddressed') {
+      updateDraftFilter('direction', 'inbound');
+      updateDraftFilter('callStatus', 'unaddressed');
+      applyFilters((prev) => ({ ...prev, direction: 'inbound', callStatus: 'unaddressed' }));
+    } else if (preset === 'duration') {
+      setSortBy('duration');
+      setSortDir('desc');
+    }
+    setCurrentPage(1);
+    scrollToCallLogs();
   };
 
   const handleInitiateCallback = async (call: UnifiedCallRecord) => {
@@ -1605,365 +1725,783 @@ export default function UnifiedCallsClient({
           </div>
         </section>
 
-        {/* KPI Strip */}
-        {loading ? (
-          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3.5">
-            {Array.from({ length: 5 }).map((_, i) => (
-              <div key={i} className={cn(CARD_CLASS, 'p-4 space-y-2')}>
-                <Skeleton className="h-3.5 w-24" />
-                <Skeleton className="h-7 w-16" />
-                <Skeleton className="h-3 w-32" />
-              </div>
-            ))}
-          </div>
-        ) : summary ? (
-          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3.5">
-            <div className={cn(CARD_CLASS, 'p-4')}>
-              <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
-                <span>Total Calls</span>
-                <PhoneCall className="h-4 w-4 text-[#095c7b]" />
-              </div>
-              <div className="mt-1.5 text-2xl font-bold text-slate-900 tabular-nums">
-                {summary.totalCalls.toLocaleString()}
-              </div>
-              <div className="mt-1 text-xs text-slate-600 tabular-nums">
-                {summary.totalInbound} inbound · {summary.totalOutbound} outbound
-              </div>
-            </div>
-
-            <div className={cn(CARD_CLASS, 'p-4')}>
-              <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
-                <span>Inbound Answer Rate</span>
-                <PhoneIncoming className="h-4 w-4 text-emerald-600" />
-              </div>
-              <div className="mt-1.5 text-2xl font-bold text-emerald-700 tabular-nums">
-                {summary.answerRate}%
-              </div>
-              <div className="mt-1 text-xs text-slate-600 tabular-nums">
-                {summary.inboundAnswered} answered · {summary.inboundMissed} missed
-              </div>
-            </div>
-
-            <div className={cn(CARD_CLASS, 'p-4')}>
-              <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
-                <span>Outbound Activity</span>
-                <PhoneOutgoing className="h-4 w-4 text-[#095c7b]" />
-              </div>
-              <div className="mt-1.5 text-2xl font-bold text-slate-900 tabular-nums">
-                {summary.totalOutbound.toLocaleString()}
-              </div>
-              <div className="mt-1 text-xs text-slate-600 tabular-nums">
-                {summary.outboundConnected} connected · {summary.outboundUnanswered} unanswered
-              </div>
-            </div>
-
-            <div className={cn(CARD_CLASS, 'p-4')}>
-              <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
-                <span>Unaddressed Missed</span>
-                <PhoneMissed className="h-4 w-4 text-rose-600" />
-              </div>
-              <div
-                className={cn(
-                  'mt-1.5 text-2xl font-bold tabular-nums',
-                  summary.unreturnedCount > 0 ? 'text-rose-600' : 'text-emerald-700'
-                )}
-              >
-                {summary.unreturnedCount.toLocaleString()}
-              </div>
-              <div className="mt-1 text-xs text-slate-600 tabular-nums">
-                {summary.followupRate}% follow-up rate ({summary.resolvedCount} resolved)
-              </div>
-            </div>
-
-            <div className={cn(CARD_CLASS, 'p-4 col-span-2 lg:col-span-1')}>
-              <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
-                <span>Total Talk Time</span>
-                <Clock className="h-4 w-4 text-[#095c7b]" />
-              </div>
-              <div className="mt-1.5 text-2xl font-bold text-slate-900 tabular-nums">
-                {formatDuration(summary.totalDurationSeconds)}
-              </div>
-              <div className="mt-1 text-xs text-slate-600 tabular-nums">
-                Avg {formatDuration(summary.avgDurationSeconds)} / call
-              </div>
-            </div>
-          </div>
-        ) : null}
-
-        {/* Main 4-Tab Workspace */}
-        <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)} className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <TabsList className="bg-white border border-[#1A3D33]/10 p-1 rounded-xl shadow-sm">
-              <TabsTrigger
-                value="users"
-                className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white rounded-lg text-xs font-semibold px-3.5 py-1.5"
-              >
-                <Users className="h-3.5 w-3.5 mr-1.5" />
-                Per User ({reportData?.userBreakdown.length || 0})
-              </TabsTrigger>
-              <TabsTrigger
-                value="calls"
-                className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white rounded-lg text-xs font-semibold px-3.5 py-1.5"
-              >
-                <List className="h-3.5 w-3.5 mr-1.5" />
-                Call Log ({filteredCalls.length})
-              </TabsTrigger>
-              <TabsTrigger
-                value="analytics"
-                className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white rounded-lg text-xs font-semibold px-3.5 py-1.5"
-              >
-                <BarChart2 className="h-3.5 w-3.5 mr-1.5" />
-                Analytics
-              </TabsTrigger>
-            </TabsList>
-
-            {/* Quick View Presets (All Calls / Missed Calls / After Office Hours) */}
-            <div className="flex flex-wrap items-center gap-1.5 bg-white border border-[#1A3D33]/10 p-1 rounded-xl shadow-sm">
-              <Button
-                type="button"
-                size="sm"
-                variant={appliedFilters.callStatus === 'all' && appliedFilters.officeHours === 'all' ? 'default' : 'ghost'}
-                onClick={() => {
-                  updateDraftFilter('callStatus', 'all');
-                  updateDraftFilter('officeHours', 'all');
-                  applyFilters((prev) => ({ ...prev, callStatus: 'all', officeHours: 'all' }));
-                }}
-                className={cn(
-                  'h-7 px-2.5 text-xs font-semibold rounded-lg',
-                  appliedFilters.callStatus === 'all' && appliedFilters.officeHours === 'all'
-                    ? 'bg-[#095c7b] text-white hover:bg-[#07475f]'
-                    : 'text-slate-600'
-                )}
-              >
-                All Calls
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant={appliedFilters.callStatus === 'missed' ? 'default' : 'ghost'}
-                onClick={() => {
-                  updateDraftFilter('callStatus', 'missed');
-                  applyFilters((prev) => ({ ...prev, callStatus: 'missed' }));
-                  setActiveTab('calls');
-                }}
-                className={cn(
-                  'h-7 px-2.5 text-xs font-semibold rounded-lg',
-                  appliedFilters.callStatus === 'missed'
-                    ? 'bg-rose-600 text-white hover:bg-rose-700'
-                    : 'text-slate-600'
-                )}
-              >
-                <PhoneMissed className="h-3.5 w-3.5 mr-1" />
-                Missed Calls
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant={appliedFilters.officeHours === 'after_hours' ? 'default' : 'ghost'}
-                onClick={() => {
-                  const next = appliedFilters.officeHours === 'after_hours' ? 'all' : 'after_hours';
-                  updateDraftFilter('officeHours', next);
-                  applyFilters((prev) => ({ ...prev, officeHours: next }));
-                  setActiveTab('calls');
-                }}
-                className={cn(
-                  'h-7 px-2.5 text-xs font-semibold rounded-lg',
-                  appliedFilters.officeHours === 'after_hours'
-                    ? 'bg-indigo-600 text-white hover:bg-indigo-700'
-                    : 'text-slate-600'
-                )}
-              >
-                <Moon className="h-3.5 w-3.5 mr-1" />
-                After Office Hours
-              </Button>
-            </div>
+        {/* Mode Switcher & Quick View Presets */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex items-center bg-white border border-[#1A3D33]/10 p-1 rounded-xl shadow-sm" role="tablist" aria-label="View mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'reporting'}
+              onClick={() => setViewMode('reporting')}
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-lg text-xs font-semibold px-3.5 py-1.5 transition-colors cursor-pointer',
+                viewMode === 'reporting'
+                  ? 'bg-[#095c7b] text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+              )}
+            >
+              <BarChart2 className="h-3.5 w-3.5" />
+              Reporting
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'logs'}
+              onClick={() => setViewMode('logs')}
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-lg text-xs font-semibold px-3.5 py-1.5 transition-colors cursor-pointer tabular-nums',
+                viewMode === 'logs'
+                  ? 'bg-[#095c7b] text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+              )}
+            >
+              <Maximize2 className="h-3.5 w-3.5" />
+              Full-Screen Call Logs ({filteredCalls.length.toLocaleString()})
+            </button>
           </div>
 
-          {/* TAB 1: PER USER (AIRCALL & DIALPAD) */}
-          <TabsContent value="users" className="space-y-4 mt-0">
-            {userChartData.length > 0 && (
-              <div className={cn(CARD_CLASS, 'p-5')}>
-                <div className="flex items-center justify-between mb-3">
-                  <div>
-                    <h2 className="text-base font-bold text-slate-900">Inbound vs Outbound Calls by User</h2>
-                    <p className="text-xs text-slate-600">
-                      Top active users across Telcode and DialPad in the selected date range
-                    </p>
+          {/* Quick View Presets (All Calls / Missed Calls / After Office Hours) */}
+          <div className="flex flex-wrap items-center gap-1.5 bg-white border border-[#1A3D33]/10 p-1 rounded-xl shadow-sm">
+            <Button
+              type="button"
+              size="sm"
+              variant={appliedFilters.callStatus === 'all' && appliedFilters.officeHours === 'all' ? 'default' : 'ghost'}
+              onClick={() => {
+                updateDraftFilter('callStatus', 'all');
+                updateDraftFilter('officeHours', 'all');
+                applyFilters((prev) => ({ ...prev, callStatus: 'all', officeHours: 'all' }));
+                setCurrentPage(1);
+              }}
+              className={cn(
+                'h-7 px-2.5 text-xs font-semibold rounded-lg',
+                appliedFilters.callStatus === 'all' && appliedFilters.officeHours === 'all'
+                  ? 'bg-[#095c7b] text-white hover:bg-[#07475f]'
+                  : 'text-slate-600'
+              )}
+            >
+              All Calls
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={appliedFilters.callStatus === 'missed' ? 'default' : 'ghost'}
+              onClick={() => {
+                updateDraftFilter('callStatus', 'missed');
+                applyFilters((prev) => ({ ...prev, callStatus: 'missed' }));
+                setCurrentPage(1);
+              }}
+              className={cn(
+                'h-7 px-2.5 text-xs font-semibold rounded-lg',
+                appliedFilters.callStatus === 'missed'
+                  ? 'bg-rose-600 text-white hover:bg-rose-700'
+                  : 'text-slate-600'
+              )}
+            >
+              <PhoneMissed className="h-3.5 w-3.5 mr-1" />
+              Missed Calls
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={appliedFilters.officeHours === 'after_hours' ? 'default' : 'ghost'}
+              onClick={() => {
+                const next = appliedFilters.officeHours === 'after_hours' ? 'all' : 'after_hours';
+                updateDraftFilter('officeHours', next);
+                applyFilters((prev) => ({ ...prev, officeHours: next }));
+                setCurrentPage(1);
+              }}
+              className={cn(
+                'h-7 px-2.5 text-xs font-semibold rounded-lg',
+                appliedFilters.officeHours === 'after_hours'
+                  ? 'bg-indigo-600 text-white hover:bg-indigo-700'
+                  : 'text-slate-600'
+              )}
+            >
+              <Moon className="h-3.5 w-3.5 mr-1" />
+              After Office Hours
+            </Button>
+          </div>
+        </div>
+
+        {/* FULL-SCREEN LOGS MODE: Slim Summary Bar */}
+        {viewMode === 'logs' && summary && (
+          <div className={cn(CARD_CLASS, 'px-4 py-2.5 flex flex-wrap items-center justify-between gap-3')}>
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs tabular-nums">
+              <span className="text-slate-600">
+                Total: <strong className="text-slate-900">{summary.totalCalls.toLocaleString()}</strong>
+              </span>
+              <span className="text-slate-600">
+                Answer Rate: <strong className="text-emerald-700">{summary.answerRate}%</strong>
+              </span>
+              <span className="text-slate-600">
+                Outbound: <strong className="text-[#095c7b]">{summary.totalOutbound.toLocaleString()}</strong>
+              </span>
+              <span className="text-slate-600">
+                Unaddressed Missed:{' '}
+                <strong className={summary.unreturnedCount > 0 ? 'text-rose-600' : 'text-emerald-700'}>
+                  {summary.unreturnedCount.toLocaleString()}
+                </strong>
+              </span>
+              <span className="text-slate-600">
+                Talk Time: <strong className="text-slate-900">{formatDuration(summary.totalDurationSeconds)}</strong>
+              </span>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setViewMode('reporting')}
+              className="h-7 px-2.5 text-xs font-semibold text-[#095c7b] hover:bg-[#095c7b]/10"
+            >
+              <Minimize2 className="h-3.5 w-3.5 mr-1.5" />
+              Back to Reporting
+            </Button>
+          </div>
+        )}
+
+        {/* REPORTING MODE */}
+        {viewMode === 'reporting' && (
+          <div className="space-y-5">
+            {/* Executive KPI Strip (Interactive: click to scope & scroll to Call Logs) */}
+            {loading ? (
+              <div className="grid grid-cols-2 lg:grid-cols-5 gap-3.5">
+                {Array.from({ length: 5 }).map((_, i) => (
+                  <div key={i} className={cn(CARD_CLASS, 'p-4 space-y-2')}>
+                    <Skeleton className="h-3.5 w-24" />
+                    <Skeleton className="h-7 w-16" />
+                    <Skeleton className="h-3 w-32" />
                   </div>
+                ))}
+              </div>
+            ) : summary ? (
+              <div className="grid grid-cols-2 lg:grid-cols-5 gap-3.5">
+                <button
+                  type="button"
+                  onClick={() => handleDrillToKpi('all')}
+                  className={cn(CARD_CLASS, 'p-4 text-left group hover:border-[#095c7b]/40 transition-colors cursor-pointer')}
+                >
+                  <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
+                    <span>Total Calls</span>
+                    <PhoneCall className="h-4 w-4 text-[#095c7b]" />
+                  </div>
+                  <div className="mt-1.5 text-2xl font-bold text-slate-900 tabular-nums">
+                    {summary.totalCalls.toLocaleString()}
+                  </div>
+                  <div className="mt-1 flex items-center justify-between text-xs text-slate-600 tabular-nums">
+                    <span>{summary.totalInbound} in · {summary.totalOutbound} out</span>
+                    <ArrowDown className="h-3 w-3 text-[#095c7b] opacity-0 group-hover:opacity-100 transition-opacity" />
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleDrillToKpi('answered')}
+                  className={cn(CARD_CLASS, 'p-4 text-left group hover:border-emerald-500/40 transition-colors cursor-pointer')}
+                >
+                  <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
+                    <span>Inbound Answer Rate</span>
+                    <PhoneIncoming className="h-4 w-4 text-emerald-600" />
+                  </div>
+                  <div className="mt-1.5 text-2xl font-bold text-emerald-700 tabular-nums">
+                    {summary.answerRate}%
+                  </div>
+                  <div className="mt-1 flex items-center justify-between text-xs text-slate-600 tabular-nums">
+                    <span>{summary.inboundAnswered} ans · {summary.inboundMissed} missed</span>
+                    <ArrowDown className="h-3 w-3 text-emerald-600 opacity-0 group-hover:opacity-100 transition-opacity" />
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleDrillToKpi('outbound')}
+                  className={cn(CARD_CLASS, 'p-4 text-left group hover:border-[#095c7b]/40 transition-colors cursor-pointer')}
+                >
+                  <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
+                    <span>Outbound Activity</span>
+                    <PhoneOutgoing className="h-4 w-4 text-[#095c7b]" />
+                  </div>
+                  <div className="mt-1.5 text-2xl font-bold text-slate-900 tabular-nums">
+                    {summary.totalOutbound.toLocaleString()}
+                  </div>
+                  <div className="mt-1 flex items-center justify-between text-xs text-slate-600 tabular-nums">
+                    <span>{summary.outboundConnected} conn · {summary.outboundUnanswered} unans</span>
+                    <ArrowDown className="h-3 w-3 text-[#095c7b] opacity-0 group-hover:opacity-100 transition-opacity" />
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleDrillToKpi('unaddressed')}
+                  className={cn(CARD_CLASS, 'p-4 text-left group hover:border-rose-500/40 transition-colors cursor-pointer')}
+                >
+                  <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
+                    <span>Unaddressed Missed</span>
+                    <PhoneMissed className="h-4 w-4 text-rose-600" />
+                  </div>
+                  <div
+                    className={cn(
+                      'mt-1.5 text-2xl font-bold tabular-nums',
+                      summary.unreturnedCount > 0 ? 'text-rose-600' : 'text-emerald-700'
+                    )}
+                  >
+                    {summary.unreturnedCount.toLocaleString()}
+                  </div>
+                  <div className="mt-1 flex items-center justify-between text-xs text-slate-600 tabular-nums">
+                    <span>{summary.followupRate}% follow-up ({summary.resolvedCount} resolved)</span>
+                    <ArrowDown className="h-3 w-3 text-rose-600 opacity-0 group-hover:opacity-100 transition-opacity" />
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleDrillToKpi('duration')}
+                  className={cn(CARD_CLASS, 'p-4 col-span-2 lg:col-span-1 text-left group hover:border-[#095c7b]/40 transition-colors cursor-pointer')}
+                >
+                  <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
+                    <span>Total Talk Time</span>
+                    <Clock className="h-4 w-4 text-[#095c7b]" />
+                  </div>
+                  <div className="mt-1.5 text-2xl font-bold text-slate-900 tabular-nums">
+                    {formatDuration(summary.totalDurationSeconds)}
+                  </div>
+                  <div className="mt-1 flex items-center justify-between text-xs text-slate-600 tabular-nums">
+                    <span>Avg {formatDuration(summary.avgDurationSeconds)} / call</span>
+                    <ArrowDown className="h-3 w-3 text-[#095c7b] opacity-0 group-hover:opacity-100 transition-opacity" />
+                  </div>
+                </button>
+              </div>
+            ) : null}
+
+            {/* Reporting Bento Row 1: Hourly & Daily Trends (Side-by-Side) */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className={cn(CARD_CLASS, 'p-5')}>
+                <div className="mb-3">
+                  <h2 className="text-sm font-bold text-slate-900">Hourly Call Distribution (Sydney Time)</h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Inbound answered, inbound missed, and outbound volume by hour
+                  </p>
                 </div>
-                <div className="h-[260px] w-full">
+                <div className="h-[250px] w-full">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={userChartData} margin={{ top: 8, right: 16, left: 0, bottom: 4 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                      <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#334155' }} />
-                      <YAxis tick={{ fontSize: 11, fill: '#334155' }} />
-                      <ChartTooltip />
+                    <BarChart data={analyticsData.hourly}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
+                      <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#475569' }} axisLine={false} tickLine={false} interval={1} />
+                      <YAxis tick={{ fontSize: 11, fill: '#475569' }} axisLine={false} tickLine={false} />
+                      <ChartTooltip {...CHART_TOOLTIP_PROPS} />
                       <Legend wrapperStyle={{ fontSize: 12 }} />
-                      <Bar dataKey="Inbound Answered" stackId="in" fill="#10b981" radius={[0, 0, 0, 0]} />
-                      <Bar dataKey="Inbound Missed" stackId="in" fill="#ef4444" radius={[4, 4, 0, 0]} />
-                      <Bar dataKey="Outbound" fill="#095c7b" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="inboundAnswered" name="Inbound Answered" stackId="a" fill="#10b981" />
+                      <Bar dataKey="inboundMissed" name="Inbound Missed" stackId="a" fill="#ef4444" />
+                      <Bar dataKey="outboundCount" name="Outbound" fill="#095c7b" radius={[4, 4, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
               </div>
-            )}
 
-            <div className={cn(CARD_CLASS, 'overflow-hidden')}>
-              <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-base font-bold text-slate-900">
-                    Calls per User (Telcode &amp; DialPad)
-                  </h2>
-                  <p className="text-xs text-slate-600">
-                    Every active user with a Telcode or DialPad account configured in ProspectPlus. Click a row to view their calls.
+              <div className={cn(CARD_CLASS, 'p-5')}>
+                <div className="mb-3">
+                  <h2 className="text-sm font-bold text-slate-900">Daily Call Volume (Oldest to Latest)</h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Inbound, outbound, and missed calls by date
                   </p>
                 </div>
-                <div className="relative w-full sm:w-64">
-                  <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <Input
-                    value={userSearch}
-                    onChange={(e) => setUserSearch(e.target.value)}
-                    placeholder="Filter users by name or phone..."
-                    className="pl-8 h-8 text-xs bg-white"
-                  />
+                <div className="h-[250px] w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={analyticsData.dayOfWeek}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
+                      <XAxis
+                        dataKey="day"
+                        tick={{ fontSize: 11, fill: '#475569' }}
+                        axisLine={false}
+                        tickLine={false}
+                        interval={analyticsData.dayOfWeek.length <= 14 ? 0 : 'preserveStartEnd'}
+                        angle={analyticsData.dayOfWeek.length > 8 ? -25 : 0}
+                        textAnchor={analyticsData.dayOfWeek.length > 8 ? 'end' : 'middle'}
+                        height={analyticsData.dayOfWeek.length > 8 ? 44 : 28}
+                      />
+                      <YAxis tick={{ fontSize: 11, fill: '#475569' }} axisLine={false} tickLine={false} />
+                      <ChartTooltip {...CHART_TOOLTIP_PROPS} />
+                      <Legend wrapperStyle={{ fontSize: 12 }} />
+                      <Bar dataKey="inboundCount" name="Inbound" fill="#10b981" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="outboundCount" name="Outbound" fill="#095c7b" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="missedCount" name="Missed" fill="#ef4444" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
                 </div>
-              </div>
-
-              <div className="overflow-x-auto">
-                <Table>
-                  <TableHeader className="bg-slate-50/80">
-                    <TableRow>
-                      <TableHead className="text-xs font-semibold text-slate-700">User</TableHead>
-                      <TableHead className="text-xs font-semibold text-slate-700">Telephony Account(s)</TableHead>
-                      <TableHead className="text-xs font-semibold text-slate-700 text-right">Total Calls</TableHead>
-                      <TableHead className="text-xs font-semibold text-slate-700 text-right">Inbound</TableHead>
-                      <TableHead className="text-xs font-semibold text-slate-700 text-right">Inbound Answered</TableHead>
-                      <TableHead className="text-xs font-semibold text-slate-700 text-right">Inbound Missed</TableHead>
-                      <TableHead className="text-xs font-semibold text-slate-700 text-right">Outbound</TableHead>
-                      <TableHead className="text-xs font-semibold text-slate-700 text-right">Outbound Connected</TableHead>
-                      <TableHead className="text-xs font-semibold text-slate-700 text-right">Talk Time</TableHead>
-                      <TableHead className="text-xs font-semibold text-slate-700 text-right">Answer Rate</TableHead>
-                      <TableHead className="text-xs font-semibold text-slate-700 text-right">Action</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {loading ? (
-                      Array.from({ length: 6 }).map((_, i) => (
-                        <TableRow key={i}>
-                          <TableCell colSpan={11}>
-                            <Skeleton className="h-8 w-full" />
-                          </TableCell>
-                        </TableRow>
-                      ))
-                    ) : filteredUsersBreakdown.length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={11} className="text-center py-10 text-sm text-slate-500">
-                          No users found with telephony accounts matching your filter.
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      filteredUsersBreakdown.map((u: UserCallMetric) => (
-                        <TableRow
-                          key={u.uid}
-                          onClick={() => handleDrillToUser(u.uid)}
-                          className="hover:bg-slate-50/90 cursor-pointer transition-colors"
-                        >
-                          <TableCell>
-                            <div className="font-semibold text-slate-900 text-sm">{u.displayName}</div>
-                            <div className="text-xs text-slate-500">{u.role}</div>
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              {u.providers.includes('8x8') && (
-                                <Badge variant="outline" className="bg-emerald-50 text-emerald-800 border-emerald-200 text-[11px]">
-                                  8x8 Work {u.eightByEightPhoneNumber ? `· ${u.eightByEightPhoneNumber}` : ''}
-                                </Badge>
-                              )}
-                              {u.providers.includes('telcode') && (
-                                <Badge variant="outline" className="bg-violet-50 text-violet-800 border-violet-200 text-[11px]">
-                                  Telcode {u.telcodePhoneNumber ? `· ${u.telcodePhoneNumber}` : ''}
-                                </Badge>
-                              )}
-                              {u.providers.includes('aircall') && (
-                                <Badge variant="outline" className="bg-emerald-50 text-emerald-800 border-emerald-200 text-[11px]">
-                                  AirCall {u.aircallPhoneNumber ? `· ${u.aircallPhoneNumber}` : ''}
-                                </Badge>
-                              )}
-                              {u.providers.includes('dialpad') && (
-                                <Badge variant="outline" className="bg-sky-50 text-sky-800 border-sky-200 text-[11px]">
-                                  DialPad {u.dialpadPhoneNumber ? `· ${u.dialpadPhoneNumber}` : ''}
-                                </Badge>
-                              )}
-                            </div>
-                          </TableCell>
-                          <TableCell className="text-right font-bold text-slate-900 tabular-nums">
-                            {u.totalCalls}
-                          </TableCell>
-                          <TableCell className="text-right font-medium text-slate-800 tabular-nums">
-                            {u.inboundTotal}
-                          </TableCell>
-                          <TableCell className="text-right font-medium text-emerald-700 tabular-nums">
-                            {u.inboundAnswered}
-                          </TableCell>
-                          <TableCell className="text-right font-medium tabular-nums">
-                            <span className={u.inboundMissed > 0 ? 'text-rose-600 font-semibold' : 'text-slate-500'}>
-                              {u.inboundMissed}
-                            </span>
-                          </TableCell>
-                          <TableCell className="text-right font-medium text-[#095c7b] tabular-nums">
-                            {u.outboundTotal}
-                          </TableCell>
-                          <TableCell className="text-right text-slate-700 tabular-nums">
-                            {u.outboundConnected}
-                          </TableCell>
-                          <TableCell className="text-right text-slate-700 tabular-nums">
-                            {formatDuration(u.totalDurationSeconds)}
-                          </TableCell>
-                          <TableCell className="text-right tabular-nums">
-                            <Badge
-                              variant="outline"
-                              className={cn(
-                                'text-[11px] font-semibold',
-                                u.inboundTotal === 0
-                                  ? 'border-slate-200 text-slate-500'
-                                  : u.answerRate >= 80
-                                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                                  : u.answerRate >= 50
-                                  ? 'border-amber-200 bg-amber-50 text-amber-800'
-                                  : 'border-rose-200 bg-rose-50 text-rose-800'
-                              )}
-                            >
-                              {u.inboundTotal > 0 ? `${u.answerRate}%` : '—'}
-                            </Badge>
-                          </TableCell>
-                          <TableCell className="text-right">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleDrillToUser(u.uid);
-                              }}
-                              className="text-xs text-[#095c7b] hover:text-[#07475f]"
-                            >
-                              View Calls
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      ))
-                    )}
-                  </TableBody>
-                </Table>
               </div>
             </div>
 
-            {/* Row 5: Call Source / Origin Report */}
+            {/* Reporting Bento Row 2: Direction & Health Mix + Call Volume by Role + Top Talk Time */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              <div className={cn(CARD_CLASS, 'p-5 flex flex-col justify-between')}>
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">Inbound vs. Outbound Calls</h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {analyticsData.totalInbound} inbound vs. {analyticsData.totalOutbound} outbound across active filters
+                  </p>
+                </div>
+                {analyticsData.directionPie.length === 0 ? (
+                  <p className="text-xs text-slate-500 py-14 text-center">No calls in this selection.</p>
+                ) : (
+                  <div className="h-[195px] w-full my-1">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={analyticsData.directionPie}
+                          dataKey="value"
+                          nameKey="name"
+                          cx="50%"
+                          cy="50%"
+                          innerRadius={50}
+                          outerRadius={76}
+                          paddingAngle={2}
+                        >
+                          {analyticsData.directionPie.map((entry) => (
+                            <Cell key={entry.name} fill={entry.color} />
+                          ))}
+                        </Pie>
+                        <ChartTooltip />
+                        <Legend wrapperStyle={{ fontSize: 11 }} />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+                <div className="grid grid-cols-2 gap-2 pt-3 border-t border-slate-100 text-xs tabular-nums">
+                  <div>
+                    <div className="text-slate-500 text-[11px]">Main AA Drop-Offs</div>
+                    <div className="font-bold text-slate-900">
+                      {analyticsData.aaDropOffCount}{' '}
+                      <span className="font-normal text-slate-500">
+                        ({analyticsData.aaTotalCount > 0 ? `${Math.round((analyticsData.aaDropOffCount / analyticsData.aaTotalCount) * 1000) / 10}%` : '0%'})
+                      </span>
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500 text-[11px]">After-Hours Calls</div>
+                    <div className="font-bold text-slate-900">
+                      {summary?.outOfHoursTotal ?? 0}{' '}
+                      <span className="font-normal text-slate-500">
+                        ({summary && summary.totalCalls > 0 ? `${Math.round((summary.outOfHoursTotal / summary.totalCalls) * 100)}%` : '0%'})
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className={cn(CARD_CLASS, 'p-5')}>
+                <div className="mb-3">
+                  <h2 className="text-sm font-bold text-slate-900">Call Volume by Role</h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Inbound answered, inbound missed, and outbound grouped by role
+                  </p>
+                </div>
+                {analyticsData.roleBreakdown.length === 0 ? (
+                  <p className="text-xs text-slate-500 py-14 text-center">No role data in this selection.</p>
+                ) : (
+                  <div className="h-[250px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={analyticsData.roleBreakdown}
+                        layout="vertical"
+                        margin={{ top: 4, right: 16, left: 4, bottom: 4 }}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" horizontal={false} />
+                        <XAxis type="number" tick={{ fontSize: 11, fill: '#475569' }} axisLine={false} tickLine={false} />
+                        <YAxis
+                          type="category"
+                          dataKey="name"
+                          width={132}
+                          interval={0}
+                          tick={{ fontSize: 11, fill: '#334155' }}
+                          axisLine={false}
+                          tickLine={false}
+                        />
+                        <ChartTooltip {...CHART_TOOLTIP_PROPS} />
+                        <Legend wrapperStyle={{ fontSize: 11 }} />
+                        <Bar dataKey="Inbound Answered" stackId="in" fill="#10b981" />
+                        <Bar dataKey="Inbound Missed" stackId="in" fill="#ef4444" radius={[0, 4, 4, 0]} />
+                        <Bar dataKey="Outbound" fill="#095c7b" radius={[0, 4, 4, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+              </div>
+
+              <div className={cn(CARD_CLASS, 'p-5')}>
+                <div className="mb-3">
+                  <h2 className="text-sm font-bold text-slate-900">Top Talk Time by User (Minutes)</h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Total call duration across inbound and outbound calls
+                  </p>
+                </div>
+                {analyticsData.topTalkTime.length === 0 ? (
+                  <p className="text-xs text-slate-500 py-14 text-center">No talk time recorded in this selection.</p>
+                ) : (
+                  <div className="h-[250px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={analyticsData.topTalkTime} layout="vertical" margin={{ left: 8, right: 16 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" horizontal={false} />
+                        <XAxis type="number" tick={{ fontSize: 11, fill: '#475569' }} axisLine={false} tickLine={false} />
+                        <YAxis type="category" dataKey="name" width={100} tick={{ fontSize: 11, fill: '#334155' }} axisLine={false} tickLine={false} />
+                        <ChartTooltip />
+                        <Bar dataKey="Minutes" fill="#095c7b" radius={[0, 4, 4, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Reporting Bento Row 3: Top Inbound Answerers & Top Outbound Callers */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className={cn(CARD_CLASS, 'p-5')}>
+                <div className="mb-3">
+                  <h2 className="text-sm font-bold text-slate-900">Top Inbound Call Answerers</h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Users ranked by inbound calls answered (including missed calls)
+                  </p>
+                </div>
+                {analyticsData.topInboundAnswerers.length === 0 ? (
+                  <p className="text-xs text-slate-500 py-14 text-center">No inbound calls in this selection.</p>
+                ) : (
+                  <div className="h-[270px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={analyticsData.topInboundAnswerers} layout="vertical" margin={{ left: 8, right: 16 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" horizontal={false} />
+                        <XAxis type="number" tick={{ fontSize: 11, fill: '#475569' }} axisLine={false} tickLine={false} />
+                        <YAxis type="category" dataKey="name" width={100} tick={{ fontSize: 11, fill: '#334155' }} axisLine={false} tickLine={false} />
+                        <ChartTooltip />
+                        <Legend wrapperStyle={{ fontSize: 12 }} />
+                        <Bar dataKey="Answered" stackId="a" fill="#10b981" />
+                        <Bar dataKey="Missed" stackId="a" fill="#ef4444" radius={[0, 4, 4, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+              </div>
+
+              <div className={cn(CARD_CLASS, 'p-5')}>
+                <div className="mb-3">
+                  <h2 className="text-sm font-bold text-slate-900">Top Outbound Callers</h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Users ranked by total outbound calls made (connected vs. unanswered)
+                  </p>
+                </div>
+                {analyticsData.topOutboundCallers.length === 0 ? (
+                  <p className="text-xs text-slate-500 py-14 text-center">No outbound calls in this selection.</p>
+                ) : (
+                  <div className="h-[270px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={analyticsData.topOutboundCallers} layout="vertical" margin={{ left: 8, right: 16 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" horizontal={false} />
+                        <XAxis type="number" tick={{ fontSize: 11, fill: '#475569' }} axisLine={false} tickLine={false} />
+                        <YAxis type="category" dataKey="name" width={100} tick={{ fontSize: 11, fill: '#334155' }} axisLine={false} tickLine={false} />
+                        <ChartTooltip />
+                        <Legend wrapperStyle={{ fontSize: 12 }} />
+                        <Bar dataKey="Connected" stackId="a" fill="#095c7b" />
+                        <Bar dataKey="Unanswered" stackId="a" fill="#94a3b8" radius={[0, 4, 4, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Reporting Bento Row 2: Per-User Performance Leaderboard */}
+            <div className={cn(CARD_CLASS, 'overflow-hidden')}>
+              <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">
+                    Team Performance ({filteredUsersBreakdown.length})
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Click any team member row to scope the Individual Call Logs below.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="relative w-56">
+                    <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Input
+                      value={userSearch}
+                      onChange={(e) => setUserSearch(e.target.value)}
+                      placeholder="Filter team members..."
+                      className="pl-8 h-8 text-xs bg-white"
+                    />
+                  </div>
+                  <div className="inline-flex items-center bg-slate-100 p-0.5 rounded-lg">
+                    <button
+                      type="button"
+                      onClick={() => setUserView('table')}
+                      className={cn(
+                        'px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer',
+                        userView === 'table' ? 'bg-white text-[#095c7b] shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                      )}
+                    >
+                      Table
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setUserView('chart')}
+                      className={cn(
+                        'px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer',
+                        userView === 'chart' ? 'bg-white text-[#095c7b] shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                      )}
+                    >
+                      Chart
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {userView === 'chart' ? (
+                <div className="p-5">
+                  {userChartData.length === 0 ? (
+                    <p className="text-xs text-slate-500 py-10 text-center">No user activity in this selection.</p>
+                  ) : (
+                    <div className="h-[280px] w-full">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={userChartData} margin={{ top: 8, right: 16, left: 0, bottom: 4 }}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
+                          <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#334155' }} axisLine={false} tickLine={false} />
+                          <YAxis tick={{ fontSize: 11, fill: '#334155' }} axisLine={false} tickLine={false} />
+                          <ChartTooltip />
+                          <Legend wrapperStyle={{ fontSize: 12 }} />
+                          <Bar dataKey="Inbound Answered" stackId="in" fill="#10b981" />
+                          <Bar dataKey="Inbound Missed" stackId="in" fill="#ef4444" radius={[4, 4, 0, 0]} />
+                          <Bar dataKey="Outbound" fill="#095c7b" radius={[4, 4, 0, 0]} />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <Table>
+                    <TableHeader className="bg-slate-50/80">
+                      <TableRow>
+                        <TableHead className="text-xs font-semibold text-slate-700">User</TableHead>
+                        <TableHead className="text-xs font-semibold text-slate-700">Telephony Account(s)</TableHead>
+                        <TableHead className="text-xs font-semibold text-slate-700 text-right">Total Calls</TableHead>
+                        <TableHead className="text-xs font-semibold text-slate-700 text-right">Inbound</TableHead>
+                        <TableHead className="text-xs font-semibold text-slate-700 text-right">Inbound Ans</TableHead>
+                        <TableHead className="text-xs font-semibold text-slate-700 text-right">Inbound Missed</TableHead>
+                        <TableHead className="text-xs font-semibold text-slate-700 text-right">Outbound</TableHead>
+                        <TableHead className="text-xs font-semibold text-slate-700 text-right">Outbound Conn</TableHead>
+                        <TableHead className="text-xs font-semibold text-slate-700 text-right">Talk Time</TableHead>
+                        <TableHead className="text-xs font-semibold text-slate-700 text-right">Answer Rate</TableHead>
+                        <TableHead className="text-xs font-semibold text-slate-700 text-right">Logs</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {loading ? (
+                        Array.from({ length: 5 }).map((_, i) => (
+                          <TableRow key={i}>
+                            <TableCell colSpan={11}>
+                              <Skeleton className="h-8 w-full" />
+                            </TableCell>
+                          </TableRow>
+                        ))
+                      ) : filteredUsersBreakdown.length === 0 ? (
+                        <TableRow>
+                          <TableCell colSpan={11} className="text-center py-10 text-sm text-slate-500">
+                            No users found with telephony accounts matching your filter.
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        filteredUsersBreakdown.map((u: UserCallMetric) => (
+                          <TableRow
+                            key={u.uid}
+                            onClick={() => handleDrillToUser(u.uid)}
+                            className="hover:bg-slate-50/90 cursor-pointer transition-colors"
+                          >
+                            <TableCell>
+                              <div className="font-semibold text-slate-900 text-sm">{u.displayName}</div>
+                              <div className="text-xs text-slate-500">{u.role}</div>
+                            </TableCell>
+                            <TableCell>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {u.providers.includes('8x8') && (
+                                  <Badge variant="outline" className="bg-emerald-50 text-emerald-800 border-emerald-200 text-[11px]">
+                                    8x8 Work {u.eightByEightPhoneNumber ? `· ${u.eightByEightPhoneNumber}` : ''}
+                                  </Badge>
+                                )}
+                                {u.providers.includes('dialpad') && (
+                                  <Badge variant="outline" className="bg-sky-50 text-sky-800 border-sky-200 text-[11px]">
+                                    DialPad {u.dialpadPhoneNumber ? `· ${u.dialpadPhoneNumber}` : ''}
+                                  </Badge>
+                                )}
+                              </div>
+                            </TableCell>
+                            <TableCell className="text-right font-bold text-slate-900 tabular-nums">
+                              {u.totalCalls}
+                            </TableCell>
+                            <TableCell className="text-right font-medium text-slate-800 tabular-nums">
+                              {u.inboundTotal}
+                            </TableCell>
+                            <TableCell className="text-right font-medium text-emerald-700 tabular-nums">
+                              {u.inboundAnswered}
+                            </TableCell>
+                            <TableCell className="text-right font-medium tabular-nums">
+                              <span className={u.inboundMissed > 0 ? 'text-rose-600 font-semibold' : 'text-slate-500'}>
+                                {u.inboundMissed}
+                              </span>
+                            </TableCell>
+                            <TableCell className="text-right font-medium text-[#095c7b] tabular-nums">
+                              {u.outboundTotal}
+                            </TableCell>
+                            <TableCell className="text-right text-slate-700 tabular-nums">
+                              {u.outboundConnected}
+                            </TableCell>
+                            <TableCell className="text-right text-slate-700 tabular-nums">
+                              {formatDuration(u.totalDurationSeconds)}
+                            </TableCell>
+                            <TableCell className="text-right tabular-nums">
+                              <Badge
+                                variant="outline"
+                                className={cn(
+                                  'text-[11px] font-semibold',
+                                  u.inboundTotal === 0
+                                    ? 'border-slate-200 text-slate-500'
+                                    : u.answerRate >= 80
+                                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                    : u.answerRate >= 50
+                                    ? 'border-amber-200 bg-amber-50 text-amber-800'
+                                    : 'border-rose-200 bg-rose-50 text-rose-800'
+                                )}
+                              >
+                                {u.inboundTotal > 0 ? `${u.answerRate}%` : '—'}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="text-right">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleDrillToUser(u.uid);
+                                }}
+                                className="text-xs text-[#095c7b] hover:text-[#07475f] h-7 px-2"
+                              >
+                                Inspect Logs
+                              </Button>
+                            </TableCell>
+                          </TableRow>
+                        ))
+                      )}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+            </div>
+
+            {/* Reporting Bento Row 5: Inbound IVR / Auto Attendant Options */}
             <div className={cn(CARD_CLASS, 'p-5')}>
               <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                 <div>
-                  <h2 className="text-base font-bold text-slate-900">Calls by Source / Workspace</h2>
-                  <p className="text-xs text-slate-600">
-                    Calls initiated from or matched to Company Profiles, Lead Profiles, Franchisees / Operators, Ticketing, CS Requests, and Accounts Enquiries (click a row to filter Call Log)
+                  <h2 className="text-sm font-bold text-slate-900">Inbound IVR / Auto Attendant Options</h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Menu selections on 8×8 Main AA vs. menu drop-offs (click any row to filter Individual Call Logs)
+                  </p>
+                </div>
+                {appliedFilters.ivrOption !== 'all' && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => applyFilters((prev) => ({ ...prev, ivrOption: 'all' }))}
+                    className="h-7 px-2.5 text-xs"
+                  >
+                    Clear IVR Filter ({appliedFilters.ivrOption})
+                  </Button>
+                )}
+              </div>
+              {analyticsData.ivrBreakdown.length === 0 ? (
+                <p className="text-xs text-slate-500 py-8 text-center">
+                  No Auto Attendant calls recorded in this selection.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+                  <div className="h-[240px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={analyticsData.ivrBreakdown}
+                        layout="vertical"
+                        margin={{ left: 12, right: 16 }}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" horizontal={false} />
+                        <XAxis type="number" tick={{ fontSize: 11, fill: '#475569' }} axisLine={false} tickLine={false} />
+                        <YAxis
+                          type="category"
+                          dataKey="label"
+                          width={135}
+                          tick={{ fontSize: 11, fill: '#334155' }}
+                          axisLine={false}
+                          tickLine={false}
+                        />
+                        <ChartTooltip />
+                        <Legend wrapperStyle={{ fontSize: 12 }} />
+                        <Bar dataKey="answered" name="Answered" stackId="a" fill="#10b981" />
+                        <Bar dataKey="missed" name="Missed / Abandoned" stackId="a" fill="#ef4444" radius={[0, 4, 4, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                  <div className="overflow-x-auto border border-slate-100 rounded-xl">
+                    <Table>
+                      <TableHeader className="bg-slate-50/80">
+                        <TableRow>
+                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">IVR Option</TableHead>
+                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Calls</TableHead>
+                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Answered</TableHead>
+                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Missed</TableHead>
+                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Share</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody className="divide-y divide-slate-100">
+                        {analyticsData.ivrBreakdown.map((item) => (
+                          <TableRow
+                            key={item.option}
+                            className="cursor-pointer hover:bg-slate-50"
+                            onClick={() => handleDrillToIvr(item.option)}
+                          >
+                            <TableCell className="text-xs font-semibold text-slate-900 py-2.5">
+                              <Badge
+                                variant="outline"
+                                className={cn(
+                                  'text-[11px] whitespace-nowrap',
+                                  item.label.endsWith('No Option')
+                                    ? 'bg-slate-100 text-slate-700 border-slate-200'
+                                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                                )}
+                              >
+                                {item.label}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="text-right font-bold text-slate-900 tabular-nums text-xs py-2.5">
+                              {item.count}
+                            </TableCell>
+                            <TableCell className="text-right text-emerald-700 font-medium tabular-nums text-xs py-2.5">
+                              {item.answered}
+                            </TableCell>
+                            <TableCell className="text-right text-rose-600 font-medium tabular-nums text-xs py-2.5">
+                              {item.missed}
+                            </TableCell>
+                            <TableCell className="text-right text-slate-600 tabular-nums text-xs py-2.5">
+                              {item.percentage}%
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Reporting Bento Row 6: Calls by Source / Workspace */}
+            <div className={cn(CARD_CLASS, 'p-5')}>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">Calls by Source / Workspace</h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Calls initiated from or matched to Company Profiles, Lead Profiles, Franchisees / Operators, Ticketing, CS Requests, and Accounts Enquiries (click a row to filter Individual Call Logs)
                   </p>
                 </div>
                 {appliedFilters.callSource !== 'all' && (
@@ -1981,20 +2519,22 @@ export default function UnifiedCallsClient({
                 <p className="text-xs text-slate-500 py-8 text-center">No call source data in this selection.</p>
               ) : (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-                  <div className="h-[260px] w-full">
+                  <div className="h-[250px] w-full">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart
                         data={analyticsData.callSourceBreakdown}
                         layout="vertical"
                         margin={{ left: 20, right: 16 }}
                       >
-                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                        <XAxis type="number" tick={{ fontSize: 11, fill: '#334155' }} />
+                        <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" horizontal={false} />
+                        <XAxis type="number" tick={{ fontSize: 11, fill: '#475569' }} axisLine={false} tickLine={false} />
                         <YAxis
                           type="category"
                           dataKey="source"
                           width={145}
                           tick={{ fontSize: 11, fill: '#334155' }}
+                          axisLine={false}
+                          tickLine={false}
                         />
                         <ChartTooltip />
                         <Legend wrapperStyle={{ fontSize: 12 }} />
@@ -2004,42 +2544,39 @@ export default function UnifiedCallsClient({
                     </ResponsiveContainer>
                   </div>
 
-                  <div className="overflow-x-auto">
+                  <div className="overflow-x-auto border border-slate-100 rounded-xl">
                     <Table>
                       <TableHeader className="bg-slate-50/80">
                         <TableRow>
-                          <TableHead className="text-xs font-semibold text-slate-700">Source / Workspace</TableHead>
-                          <TableHead className="text-xs font-semibold text-slate-700 text-right">Total</TableHead>
-                          <TableHead className="text-xs font-semibold text-slate-700 text-right">Outbound</TableHead>
-                          <TableHead className="text-xs font-semibold text-slate-700 text-right">Inbound</TableHead>
-                          <TableHead className="text-xs font-semibold text-slate-700 text-right">Share</TableHead>
+                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Source / Workspace</TableHead>
+                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Total</TableHead>
+                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Outbound</TableHead>
+                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Inbound</TableHead>
+                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Share</TableHead>
                         </TableRow>
                       </TableHeader>
-                      <TableBody>
+                      <TableBody className="divide-y divide-slate-100">
                         {analyticsData.callSourceBreakdown.map((item) => (
                           <TableRow
                             key={item.source}
                             className="cursor-pointer hover:bg-slate-50"
-                            onClick={() => {
-                              applyFilters((prev) => ({ ...prev, callSource: item.source }));
-                              setActiveTab('calls');
-                            }}
+                            onClick={() => handleDrillToSource(item.source)}
                           >
-                            <TableCell className="text-xs font-semibold text-slate-900">
+                            <TableCell className="text-xs font-semibold text-slate-900 py-2.5">
                               <Badge variant="outline" className="bg-slate-50 text-slate-800 border-slate-200 text-xs">
                                 {item.source}
                               </Badge>
                             </TableCell>
-                            <TableCell className="text-right font-bold text-slate-900 tabular-nums text-xs">
+                            <TableCell className="text-right font-bold text-slate-900 tabular-nums text-xs py-2.5">
                               {item.total}
                             </TableCell>
-                            <TableCell className="text-right text-[#095c7b] font-medium tabular-nums text-xs">
+                            <TableCell className="text-right text-[#095c7b] font-medium tabular-nums text-xs py-2.5">
                               {item.outbound}
                             </TableCell>
-                            <TableCell className="text-right text-emerald-700 font-medium tabular-nums text-xs">
+                            <TableCell className="text-right text-emerald-700 font-medium tabular-nums text-xs py-2.5">
                               {item.inbound}
                             </TableCell>
-                            <TableCell className="text-right text-slate-600 tabular-nums text-xs">
+                            <TableCell className="text-right text-slate-600 tabular-nums text-xs py-2.5">
                               {item.percentage}%
                             </TableCell>
                           </TableRow>
@@ -2051,13 +2588,13 @@ export default function UnifiedCallsClient({
               )}
             </div>
 
-            {/* Row 6: Extension Summary */}
+            {/* Reporting Bento Row 7: Extension Summary */}
             <div className={cn(CARD_CLASS, 'p-5')}>
               <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                 <div>
-                  <h2 className="text-base font-bold text-slate-900">Extension Summary</h2>
-                  <p className="text-xs text-slate-600">
-                    Inbound, outbound, talk time, and answer rate per extension / phone line (click a row to filter Call Log)
+                  <h2 className="text-sm font-bold text-slate-900">Extension Summary</h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Inbound, outbound, talk time, and answer rate per extension / phone line (click a row to filter Individual Call Logs)
                   </p>
                 </div>
               </div>
@@ -2065,20 +2602,22 @@ export default function UnifiedCallsClient({
                 <p className="text-xs text-slate-500 py-8 text-center">No extension activity in this selection.</p>
               ) : (
                 <div className="space-y-5">
-                  <div className="h-[260px] w-full">
+                  <div className="h-[250px] w-full">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart
                         data={analyticsData.extensionSummary.slice(0, 12)}
                         layout="vertical"
                         margin={{ left: 16, right: 16 }}
                       >
-                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                        <XAxis type="number" tick={{ fontSize: 11, fill: '#334155' }} />
+                        <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" horizontal={false} />
+                        <XAxis type="number" tick={{ fontSize: 11, fill: '#475569' }} axisLine={false} tickLine={false} />
                         <YAxis
                           type="category"
                           dataKey="lineName"
-                          width={120}
+                          width={145}
                           tick={{ fontSize: 11, fill: '#334155' }}
+                          axisLine={false}
+                          tickLine={false}
                         />
                         <ChartTooltip />
                         <Legend wrapperStyle={{ fontSize: 12 }} />
@@ -2089,50 +2628,50 @@ export default function UnifiedCallsClient({
                     </ResponsiveContainer>
                   </div>
 
-                  <div className="overflow-x-auto">
+                  <div className="overflow-x-auto border border-slate-100 rounded-xl">
                     <Table>
                       <TableHeader className="bg-slate-50/80">
                         <TableRow>
-                          <TableHead className="text-xs font-semibold text-slate-700">Extension / Line</TableHead>
-                          <TableHead className="text-xs font-semibold text-slate-700">Owner</TableHead>
-                          <TableHead className="text-xs font-semibold text-slate-700 text-right">Total</TableHead>
-                          <TableHead className="text-xs font-semibold text-slate-700 text-right">Inbound Ans</TableHead>
-                          <TableHead className="text-xs font-semibold text-slate-700 text-right">Inbound Missed</TableHead>
-                          <TableHead className="text-xs font-semibold text-slate-700 text-right">Outbound</TableHead>
-                          <TableHead className="text-xs font-semibold text-slate-700 text-right">Talk Time</TableHead>
-                          <TableHead className="text-xs font-semibold text-slate-700 text-right">Answer Rate</TableHead>
+                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Extension / Line</TableHead>
+                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Owner</TableHead>
+                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Total</TableHead>
+                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Inbound Ans</TableHead>
+                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Inbound Missed</TableHead>
+                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Outbound</TableHead>
+                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Talk Time</TableHead>
+                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Answer Rate</TableHead>
                         </TableRow>
                       </TableHeader>
-                      <TableBody>
+                      <TableBody className="divide-y divide-slate-100">
                         {analyticsData.extensionSummary.map((ext) => (
                           <TableRow
                             key={ext.lineKey}
                             className="cursor-pointer hover:bg-slate-50"
                             onClick={() => handleDrillToLine(ext.lineKey)}
                           >
-                            <TableCell className="text-xs font-semibold text-slate-900">
+                            <TableCell className="text-xs font-semibold text-slate-900 py-2.5">
                               <div>{ext.lineName}</div>
                               {ext.lineDigits && (
                                 <div className="text-[11px] font-normal text-slate-500 tabular-nums">{ext.lineDigits}</div>
                               )}
                             </TableCell>
-                            <TableCell className="text-xs text-slate-700">{ext.owner}</TableCell>
-                            <TableCell className="text-right font-bold text-slate-900 tabular-nums text-xs">
+                            <TableCell className="text-xs text-slate-700 py-2.5">{ext.owner}</TableCell>
+                            <TableCell className="text-right font-bold text-slate-900 tabular-nums text-xs py-2.5">
                               {ext.total}
                             </TableCell>
-                            <TableCell className="text-right text-emerald-700 font-medium tabular-nums text-xs">
+                            <TableCell className="text-right text-emerald-700 font-medium tabular-nums text-xs py-2.5">
                               {ext.inboundAnswered}
                             </TableCell>
-                            <TableCell className="text-right text-rose-600 font-medium tabular-nums text-xs">
+                            <TableCell className="text-right text-rose-600 font-medium tabular-nums text-xs py-2.5">
                               {ext.inboundMissed}
                             </TableCell>
-                            <TableCell className="text-right text-[#095c7b] font-medium tabular-nums text-xs">
+                            <TableCell className="text-right text-[#095c7b] font-medium tabular-nums text-xs py-2.5">
                               {ext.outboundTotal}
                             </TableCell>
-                            <TableCell className="text-right text-slate-700 tabular-nums text-xs">
+                            <TableCell className="text-right text-slate-700 tabular-nums text-xs py-2.5">
                               {formatDuration(ext.durationSeconds)}
                             </TableCell>
-                            <TableCell className="text-right text-slate-700 tabular-nums text-xs">
+                            <TableCell className="text-right text-slate-700 tabular-nums text-xs py-2.5">
                               {ext.inboundTotal > 0 ? `${ext.answerRate}%` : '—'}
                             </TableCell>
                           </TableRow>
@@ -2143,29 +2682,80 @@ export default function UnifiedCallsClient({
                 </div>
               )}
             </div>
-          </TabsContent>
+          </div>
+        )}
 
-          {/* TAB 2: UNIFIED CALL LOG (ALL + MISSED) */}
-          <TabsContent value="calls" className="space-y-4 mt-0">
-            <div className={cn(CARD_CLASS, 'overflow-hidden')}>
-              <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-base font-bold text-slate-900">Unified Call Log</h2>
-                    {selectedCallsList.length > 0 && (
-                      <Badge
-                        variant="outline"
-                        className="bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/25 font-semibold tabular-nums"
-                      >
-                        {selectedCallsList.length} selected
-                      </Badge>
-                    )}
-                  </div>
-                  <p className="text-xs text-slate-600">
-                    Inbound &amp; outbound calls across 8x8 Work and DialPad, with CRM lead matching and missed-call resolution.
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 tabular-nums">
+        {/* INDIVIDUAL CALL LOGS (Shared in both Reporting drill-down & Full-Screen Logs mode) */}
+        <div ref={callLogsRef} id="individual-call-logs" className={cn(CARD_CLASS, 'overflow-hidden scroll-mt-4')}>
+          <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-bold text-slate-900">
+                  Individual Call Logs ({filteredCalls.length.toLocaleString()})
+                </h2>
+                {selectedCallsList.length > 0 && (
+                  <Badge
+                    variant="outline"
+                    className="bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/25 font-semibold tabular-nums"
+                  >
+                    {selectedCallsList.length} selected
+                  </Badge>
+                )}
+                {appliedFilters.callSource !== 'all' && (
+                  <Badge variant="outline" className="bg-slate-50 text-slate-700 border-slate-200 text-xs gap-1">
+                    Source: {appliedFilters.callSource}
+                    <button
+                      type="button"
+                      onClick={() => applyFilters((prev) => ({ ...prev, callSource: 'all' }))}
+                      className="hover:text-slate-950 cursor-pointer"
+                      aria-label="Clear source filter"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </Badge>
+                )}
+                {appliedFilters.ivrOption !== 'all' && (
+                  <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-200 text-xs gap-1">
+                    IVR: {appliedFilters.ivrOption}
+                    <button
+                      type="button"
+                      onClick={() => applyFilters((prev) => ({ ...prev, ivrOption: 'all' }))}
+                      className="hover:text-amber-950 cursor-pointer"
+                      aria-label="Clear IVR filter"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </Badge>
+                )}
+              </div>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Inbound &amp; outbound calls across 8x8 Work and DialPad, with CRM lead matching and missed-call resolution.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-600 tabular-nums">
+              {viewMode === 'reporting' ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setViewMode('logs')}
+                  className="border-[#095c7b]/25 text-[#095c7b] hover:bg-[#095c7b]/5 h-8 text-xs font-semibold"
+                >
+                  <Maximize2 className="h-3.5 w-3.5 mr-1.5" />
+                  Full-Screen Logs
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setViewMode('reporting')}
+                  className="border-[#1A3D33]/15 text-[#1A3D33] hover:bg-[#f6faf6] h-8 text-xs font-semibold"
+                >
+                  <Minimize2 className="h-3.5 w-3.5 mr-1.5" />
+                  Back to Reporting
+                </Button>
+              )}
                   {bulkFetchProgress?.isRunning && (
                     <div className="flex items-center gap-2 rounded-lg border border-violet-200 bg-violet-50 px-3 py-1.5 text-xs font-medium text-violet-700">
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -2662,728 +3252,6 @@ export default function UnifiedCallsClient({
               </div>
             </div>
 
-            {/* Row 5: Call Source / Origin Report */}
-            <div className={cn(CARD_CLASS, 'p-5')}>
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                <div>
-                  <h2 className="text-base font-bold text-slate-900">Calls by Source / Workspace</h2>
-                  <p className="text-xs text-slate-600">
-                    Calls initiated from or matched to Company Profiles, Lead Profiles, Franchisees / Operators, Ticketing, CS Requests, and Accounts Enquiries (click a row to filter Call Log)
-                  </p>
-                </div>
-                {appliedFilters.callSource !== 'all' && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => applyFilters((prev) => ({ ...prev, callSource: 'all' }))}
-                    className="h-7 px-2.5 text-xs"
-                  >
-                    Clear Source Filter ({appliedFilters.callSource})
-                  </Button>
-                )}
-              </div>
-              {analyticsData.callSourceBreakdown.length === 0 ? (
-                <p className="text-xs text-slate-500 py-8 text-center">No call source data in this selection.</p>
-              ) : (
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-                  <div className="h-[260px] w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart
-                        data={analyticsData.callSourceBreakdown}
-                        layout="vertical"
-                        margin={{ left: 20, right: 16 }}
-                      >
-                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                        <XAxis type="number" tick={{ fontSize: 11, fill: '#334155' }} />
-                        <YAxis
-                          type="category"
-                          dataKey="source"
-                          width={145}
-                          tick={{ fontSize: 11, fill: '#334155' }}
-                        />
-                        <ChartTooltip />
-                        <Legend wrapperStyle={{ fontSize: 12 }} />
-                        <Bar dataKey="outbound" name="Outbound" stackId="a" fill="#095c7b" />
-                        <Bar dataKey="inbound" name="Inbound" stackId="a" fill="#10b981" radius={[0, 4, 4, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-
-                  <div className="overflow-x-auto">
-                    <Table>
-                      <TableHeader className="bg-slate-50/80">
-                        <TableRow>
-                          <TableHead className="text-xs font-semibold text-slate-700">Source / Workspace</TableHead>
-                          <TableHead className="text-xs font-semibold text-slate-700 text-right">Total</TableHead>
-                          <TableHead className="text-xs font-semibold text-slate-700 text-right">Outbound</TableHead>
-                          <TableHead className="text-xs font-semibold text-slate-700 text-right">Inbound</TableHead>
-                          <TableHead className="text-xs font-semibold text-slate-700 text-right">Share</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {analyticsData.callSourceBreakdown.map((item) => (
-                          <TableRow
-                            key={item.source}
-                            className="cursor-pointer hover:bg-slate-50"
-                            onClick={() => {
-                              applyFilters((prev) => ({ ...prev, callSource: item.source }));
-                              setActiveTab('calls');
-                            }}
-                          >
-                            <TableCell className="text-xs font-semibold text-slate-900">
-                              <Badge variant="outline" className="bg-slate-50 text-slate-800 border-slate-200 text-xs">
-                                {item.source}
-                              </Badge>
-                            </TableCell>
-                            <TableCell className="text-right font-bold text-slate-900 tabular-nums text-xs">
-                              {item.total}
-                            </TableCell>
-                            <TableCell className="text-right text-[#095c7b] font-medium tabular-nums text-xs">
-                              {item.outbound}
-                            </TableCell>
-                            <TableCell className="text-right text-emerald-700 font-medium tabular-nums text-xs">
-                              {item.inbound}
-                            </TableCell>
-                            <TableCell className="text-right text-slate-600 tabular-nums text-xs">
-                              {item.percentage}%
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Row 6: Extension Summary */}
-            <div className={cn(CARD_CLASS, 'p-5')}>
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                <div>
-                  <h2 className="text-base font-bold text-slate-900">Extension Summary</h2>
-                  <p className="text-xs text-slate-600">
-                    Inbound, outbound, talk time, and answer rate per extension / phone line (click a row to filter Call Log)
-                  </p>
-                </div>
-              </div>
-              {analyticsData.extensionSummary.length === 0 ? (
-                <p className="text-xs text-slate-500 py-8 text-center">No extension activity in this selection.</p>
-              ) : (
-                <div className="space-y-5">
-                  <div className="h-[260px] w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart
-                        data={analyticsData.extensionSummary.slice(0, 12)}
-                        layout="vertical"
-                        margin={{ left: 16, right: 16 }}
-                      >
-                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                        <XAxis type="number" tick={{ fontSize: 11, fill: '#334155' }} />
-                        <YAxis
-                          type="category"
-                          dataKey="lineName"
-                          width={120}
-                          tick={{ fontSize: 11, fill: '#334155' }}
-                        />
-                        <ChartTooltip />
-                        <Legend wrapperStyle={{ fontSize: 12 }} />
-                        <Bar dataKey="inboundAnswered" name="Inbound Answered" stackId="a" fill="#10b981" />
-                        <Bar dataKey="inboundMissed" name="Inbound Missed" stackId="a" fill="#ef4444" />
-                        <Bar dataKey="outboundTotal" name="Outbound" stackId="a" fill="#095c7b" radius={[0, 4, 4, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-
-                  <div className="overflow-x-auto">
-                    <Table>
-                      <TableHeader className="bg-slate-50/80">
-                        <TableRow>
-                          <TableHead className="text-xs font-semibold text-slate-700">Extension / Line</TableHead>
-                          <TableHead className="text-xs font-semibold text-slate-700">Owner</TableHead>
-                          <TableHead className="text-xs font-semibold text-slate-700 text-right">Total</TableHead>
-                          <TableHead className="text-xs font-semibold text-slate-700 text-right">Inbound Ans</TableHead>
-                          <TableHead className="text-xs font-semibold text-slate-700 text-right">Inbound Missed</TableHead>
-                          <TableHead className="text-xs font-semibold text-slate-700 text-right">Outbound</TableHead>
-                          <TableHead className="text-xs font-semibold text-slate-700 text-right">Talk Time</TableHead>
-                          <TableHead className="text-xs font-semibold text-slate-700 text-right">Answer Rate</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {analyticsData.extensionSummary.map((ext) => (
-                          <TableRow
-                            key={ext.lineKey}
-                            className="cursor-pointer hover:bg-slate-50"
-                            onClick={() => handleDrillToLine(ext.lineKey)}
-                          >
-                            <TableCell className="text-xs font-semibold text-slate-900">
-                              <div>{ext.lineName}</div>
-                              {ext.lineDigits && (
-                                <div className="text-[11px] font-normal text-slate-500 tabular-nums">{ext.lineDigits}</div>
-                              )}
-                            </TableCell>
-                            <TableCell className="text-xs text-slate-700">{ext.owner}</TableCell>
-                            <TableCell className="text-right font-bold text-slate-900 tabular-nums text-xs">
-                              {ext.total}
-                            </TableCell>
-                            <TableCell className="text-right text-emerald-700 font-medium tabular-nums text-xs">
-                              {ext.inboundAnswered}
-                            </TableCell>
-                            <TableCell className="text-right text-rose-600 font-medium tabular-nums text-xs">
-                              {ext.inboundMissed}
-                            </TableCell>
-                            <TableCell className="text-right text-[#095c7b] font-medium tabular-nums text-xs">
-                              {ext.outboundTotal}
-                            </TableCell>
-                            <TableCell className="text-right text-slate-700 tabular-nums text-xs">
-                              {formatDuration(ext.durationSeconds)}
-                            </TableCell>
-                            <TableCell className="text-right text-slate-700 tabular-nums text-xs">
-                              {ext.inboundTotal > 0 ? `${ext.answerRate}%` : '—'}
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </div>
-                </div>
-              )}
-            </div>
-          </TabsContent>
-
-          {/* TAB 4: ANALYTICS */}
-          <TabsContent value="analytics" className="space-y-5 mt-0">
-            {/* Compact Executive Strip */}
-            <div className={cn(CARD_CLASS, 'grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-slate-100')}>
-              <div className="p-4">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  Filtered Volume
-                </div>
-                <div className="mt-1 flex items-baseline gap-2 tabular-nums">
-                  <span className="text-2xl font-bold text-slate-900">{analyticsData.totalCalls}</span>
-                  <span className="text-xs text-slate-500">
-                    {analyticsData.totalInbound} in · {analyticsData.totalOutbound} out
-                  </span>
-                </div>
-              </div>
-              <div className="p-4">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  Inbound Answer Rate
-                </div>
-                <div className="mt-1 flex items-baseline gap-2 tabular-nums">
-                  <span className="text-2xl font-bold text-emerald-700">
-                    {analyticsData.totalInbound > 0
-                      ? `${Math.round((analyticsData.inboundAnswered / analyticsData.totalInbound) * 1000) / 10}%`
-                      : '—'}
-                  </span>
-                  <span className="text-xs text-slate-500">
-                    {analyticsData.inboundAnswered} answered · {analyticsData.inboundMissed} missed
-                  </span>
-                </div>
-              </div>
-              <div className="p-4">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  Talk Time
-                </div>
-                <div className="mt-1 flex items-baseline gap-2 tabular-nums">
-                  <span className="text-2xl font-bold text-[#095c7b]">
-                    {formatDuration(analyticsData.totalDurationSeconds)}
-                  </span>
-                  <span className="text-xs text-slate-500">
-                    avg {formatDuration(analyticsData.avgDurationSeconds)} / call
-                  </span>
-                </div>
-              </div>
-              <div className="p-4">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  Main AA Drop-Offs
-                </div>
-                <div className="mt-1 flex items-baseline gap-2 tabular-nums">
-                  <span className="text-2xl font-bold text-slate-900">{analyticsData.aaDropOffCount}</span>
-                  <span className="text-xs text-slate-500">
-                    {analyticsData.aaTotalCount > 0
-                      ? `${Math.round((analyticsData.aaDropOffCount / analyticsData.aaTotalCount) * 1000) / 10}% of ${analyticsData.aaTotalCount} AA calls`
-                      : 'no AA calls'}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Row 1: Inbound vs Outbound + Calls by Role */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div className={cn(CARD_CLASS, 'p-5')}>
-                <div className="mb-3">
-                  <h2 className="text-sm font-bold text-slate-900">Inbound vs. Outbound Calls</h2>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    {analyticsData.totalInbound} inbound vs. {analyticsData.totalOutbound} outbound across active filters
-                  </p>
-                </div>
-                {analyticsData.directionPie.length === 0 ? (
-                  <p className="text-xs text-slate-500 py-14 text-center">No calls in this selection.</p>
-                ) : (
-                  <div className="h-[270px] w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Pie
-                          data={analyticsData.directionPie}
-                          dataKey="value"
-                          nameKey="name"
-                          cx="50%"
-                          cy="48%"
-                          innerRadius={62}
-                          outerRadius={94}
-                          paddingAngle={2}
-                        >
-                          {analyticsData.directionPie.map((entry) => (
-                            <Cell key={entry.name} fill={entry.color} />
-                          ))}
-                        </Pie>
-                        <ChartTooltip />
-                        <Legend wrapperStyle={{ fontSize: 12 }} />
-                      </PieChart>
-                    </ResponsiveContainer>
-                  </div>
-                )}
-              </div>
-
-              <div className={cn(CARD_CLASS, 'p-5')}>
-                <div className="mb-3">
-                  <h2 className="text-sm font-bold text-slate-900">Call Volume by Role</h2>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Inbound answered, inbound missed, and outbound calls grouped by user role
-                  </p>
-                </div>
-                {analyticsData.roleBreakdown.length === 0 ? (
-                  <p className="text-xs text-slate-500 py-14 text-center">No role data in this selection.</p>
-                ) : (
-                  <div className="h-[270px] w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={analyticsData.roleBreakdown}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
-                        <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#475569' }} axisLine={false} tickLine={false} />
-                        <YAxis tick={{ fontSize: 11, fill: '#475569' }} axisLine={false} tickLine={false} />
-                        <ChartTooltip />
-                        <Legend wrapperStyle={{ fontSize: 12 }} />
-                        <Bar dataKey="Inbound Answered" stackId="in" fill="#10b981" />
-                        <Bar dataKey="Inbound Missed" stackId="in" fill="#ef4444" radius={[4, 4, 0, 0]} />
-                        <Bar dataKey="Outbound" fill="#095c7b" radius={[4, 4, 0, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Row 2: Top Inbound Answerers + Top Outbound Callers */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div className={cn(CARD_CLASS, 'p-5')}>
-                <div className="mb-3">
-                  <h2 className="text-sm font-bold text-slate-900">Top Inbound Call Answerers</h2>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Users ranked by inbound calls answered (including missed calls)
-                  </p>
-                </div>
-                {analyticsData.topInboundAnswerers.length === 0 ? (
-                  <p className="text-xs text-slate-500 py-14 text-center">No inbound calls in this selection.</p>
-                ) : (
-                  <div className="h-[290px] w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={analyticsData.topInboundAnswerers} layout="vertical" margin={{ left: 8, right: 16 }}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" horizontal={false} />
-                        <XAxis type="number" tick={{ fontSize: 11, fill: '#475569' }} axisLine={false} tickLine={false} />
-                        <YAxis type="category" dataKey="name" width={100} tick={{ fontSize: 11, fill: '#334155' }} axisLine={false} tickLine={false} />
-                        <ChartTooltip />
-                        <Legend wrapperStyle={{ fontSize: 12 }} />
-                        <Bar dataKey="Answered" stackId="a" fill="#10b981" />
-                        <Bar dataKey="Missed" stackId="a" fill="#ef4444" radius={[0, 4, 4, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-                )}
-              </div>
-
-              <div className={cn(CARD_CLASS, 'p-5')}>
-                <div className="mb-3">
-                  <h2 className="text-sm font-bold text-slate-900">Top Outbound Callers</h2>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Users ranked by total outbound calls made (connected vs. unanswered)
-                  </p>
-                </div>
-                {analyticsData.topOutboundCallers.length === 0 ? (
-                  <p className="text-xs text-slate-500 py-14 text-center">No outbound calls in this selection.</p>
-                ) : (
-                  <div className="h-[290px] w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={analyticsData.topOutboundCallers} layout="vertical" margin={{ left: 8, right: 16 }}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" horizontal={false} />
-                        <XAxis type="number" tick={{ fontSize: 11, fill: '#475569' }} axisLine={false} tickLine={false} />
-                        <YAxis type="category" dataKey="name" width={100} tick={{ fontSize: 11, fill: '#334155' }} axisLine={false} tickLine={false} />
-                        <ChartTooltip />
-                        <Legend wrapperStyle={{ fontSize: 12 }} />
-                        <Bar dataKey="Connected" stackId="a" fill="#095c7b" />
-                        <Bar dataKey="Unanswered" stackId="a" fill="#94a3b8" radius={[0, 4, 4, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Row 3: Hourly & Day of Week */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div className={cn(CARD_CLASS, 'p-5')}>
-                <div className="mb-3">
-                  <h2 className="text-sm font-bold text-slate-900">Hourly Call Distribution (Sydney Time)</h2>
-                  <p className="text-xs text-slate-500 mt-0.5">Inbound answered, inbound missed, and outbound volume by hour</p>
-                </div>
-                <div className="h-[260px] w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={analyticsData.hourly}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
-                      <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#475569' }} axisLine={false} tickLine={false} />
-                      <YAxis tick={{ fontSize: 11, fill: '#475569' }} axisLine={false} tickLine={false} />
-                      <ChartTooltip />
-                      <Legend wrapperStyle={{ fontSize: 12 }} />
-                      <Bar dataKey="inboundAnswered" name="Inbound Answered" stackId="a" fill="#10b981" />
-                      <Bar dataKey="inboundMissed" name="Inbound Missed" stackId="a" fill="#ef4444" />
-                      <Bar dataKey="outboundCount" name="Outbound" fill="#095c7b" radius={[4, 4, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-
-              <div className={cn(CARD_CLASS, 'p-5')}>
-                <div className="mb-3">
-                  <h2 className="text-sm font-bold text-slate-900">Day of Week Breakdown</h2>
-                  <p className="text-xs text-slate-500 mt-0.5">Inbound, outbound, and missed calls across the week</p>
-                </div>
-                <div className="h-[260px] w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={analyticsData.dayOfWeek}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
-                      <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#475569' }} axisLine={false} tickLine={false} />
-                      <YAxis tick={{ fontSize: 11, fill: '#475569' }} axisLine={false} tickLine={false} />
-                      <ChartTooltip />
-                      <Legend wrapperStyle={{ fontSize: 12 }} />
-                      <Bar dataKey="inboundCount" name="Inbound" fill="#10b981" radius={[4, 4, 0, 0]} />
-                      <Bar dataKey="outboundCount" name="Outbound" fill="#095c7b" radius={[4, 4, 0, 0]} />
-                      <Bar dataKey="missedCount" name="Missed" fill="#ef4444" radius={[4, 4, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-            </div>
-
-            {/* Row 4: IVR Options & Talk Time */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div className={cn(CARD_CLASS, 'p-5')}>
-                <div className="mb-3">
-                  <h2 className="text-sm font-bold text-slate-900">Inbound IVR / Auto Attendant Options</h2>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Menu selections on 8×8 Main AA vs. menu drop-offs (click any row to filter Call Log)
-                  </p>
-                </div>
-                {analyticsData.ivrBreakdown.length === 0 ? (
-                  <p className="text-xs text-slate-500 py-14 text-center">
-                    No Auto Attendant calls recorded in this selection.
-                  </p>
-                ) : (
-                  <div className="space-y-4">
-                    <div className="h-[180px] w-full">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <BarChart
-                          data={analyticsData.ivrBreakdown}
-                          layout="vertical"
-                          margin={{ left: 12, right: 16 }}
-                        >
-                          <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" horizontal={false} />
-                          <XAxis type="number" tick={{ fontSize: 11, fill: '#475569' }} axisLine={false} tickLine={false} />
-                          <YAxis
-                            type="category"
-                            dataKey="label"
-                            width={135}
-                            tick={{ fontSize: 11, fill: '#334155' }}
-                            axisLine={false}
-                            tickLine={false}
-                          />
-                          <ChartTooltip />
-                          <Legend wrapperStyle={{ fontSize: 12 }} />
-                          <Bar dataKey="answered" name="Answered" stackId="a" fill="#10b981" />
-                          <Bar dataKey="missed" name="Missed / Abandoned" stackId="a" fill="#ef4444" radius={[0, 4, 4, 0]} />
-                        </BarChart>
-                      </ResponsiveContainer>
-                    </div>
-                    <div className="overflow-x-auto border border-slate-100 rounded-xl">
-                      <Table>
-                        <TableHeader className="bg-slate-50/80">
-                          <TableRow>
-                            <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">IVR Option</TableHead>
-                            <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Calls</TableHead>
-                            <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Answered</TableHead>
-                            <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Missed</TableHead>
-                            <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Share</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody className="divide-y divide-slate-100">
-                          {analyticsData.ivrBreakdown.map((item) => (
-                            <TableRow
-                              key={item.option}
-                              className="cursor-pointer hover:bg-slate-50"
-                              onClick={() => {
-                                applyFilters((prev) => ({ ...prev, ivrOption: item.option }));
-                                setActiveTab('calls');
-                              }}
-                            >
-                              <TableCell className="text-xs font-semibold text-slate-900 py-2.5">
-                                <Badge
-                                  variant="outline"
-                                  className={cn(
-                                    'text-[11px] whitespace-nowrap',
-                                    item.label.endsWith('No Option')
-                                      ? 'bg-slate-100 text-slate-700 border-slate-200'
-                                      : 'bg-amber-50 text-amber-800 border-amber-200'
-                                  )}
-                                >
-                                  {item.label}
-                                </Badge>
-                              </TableCell>
-                              <TableCell className="text-right font-bold text-slate-900 tabular-nums text-xs py-2.5">
-                                {item.count}
-                              </TableCell>
-                              <TableCell className="text-right text-emerald-700 font-medium tabular-nums text-xs py-2.5">
-                                {item.answered}
-                              </TableCell>
-                              <TableCell className="text-right text-rose-600 font-medium tabular-nums text-xs py-2.5">
-                                {item.missed}
-                              </TableCell>
-                              <TableCell className="text-right text-slate-600 tabular-nums text-xs py-2.5">
-                                {item.percentage}%
-                              </TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div className={cn(CARD_CLASS, 'p-5')}>
-                <div className="mb-3">
-                  <h2 className="text-sm font-bold text-slate-900">Top Talk Time by User (Minutes)</h2>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Total call duration across inbound and outbound calls
-                  </p>
-                </div>
-                {analyticsData.topTalkTime.length === 0 ? (
-                  <p className="text-xs text-slate-500 py-14 text-center">No talk time recorded in this selection.</p>
-                ) : (
-                  <div className="h-[320px] w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={analyticsData.topTalkTime} layout="vertical" margin={{ left: 8, right: 16 }}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" horizontal={false} />
-                        <XAxis type="number" tick={{ fontSize: 11, fill: '#475569' }} axisLine={false} tickLine={false} />
-                        <YAxis type="category" dataKey="name" width={100} tick={{ fontSize: 11, fill: '#334155' }} axisLine={false} tickLine={false} />
-                        <ChartTooltip />
-                        <Bar dataKey="Minutes" fill="#095c7b" radius={[0, 4, 4, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Row 5: Call Source / Workspace Report */}
-            <div className={cn(CARD_CLASS, 'p-5')}>
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                <div>
-                  <h2 className="text-sm font-bold text-slate-900">Calls by Source / Workspace</h2>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Calls initiated from or matched to Company Profiles, Lead Profiles, Franchisees / Operators, Ticketing, CS Requests, and Accounts Enquiries (click a row to filter Call Log)
-                  </p>
-                </div>
-                {appliedFilters.callSource !== 'all' && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => applyFilters((prev) => ({ ...prev, callSource: 'all' }))}
-                    className="h-7 px-2.5 text-xs"
-                  >
-                    Clear Source Filter ({appliedFilters.callSource})
-                  </Button>
-                )}
-              </div>
-              {analyticsData.callSourceBreakdown.length === 0 ? (
-                <p className="text-xs text-slate-500 py-8 text-center">No call source data in this selection.</p>
-              ) : (
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-                  <div className="h-[250px] w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart
-                        data={analyticsData.callSourceBreakdown}
-                        layout="vertical"
-                        margin={{ left: 12, right: 16 }}
-                      >
-                        <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" horizontal={false} />
-                        <XAxis type="number" tick={{ fontSize: 11, fill: '#475569' }} axisLine={false} tickLine={false} />
-                        <YAxis
-                          type="category"
-                          dataKey="source"
-                          width={145}
-                          tick={{ fontSize: 11, fill: '#334155' }}
-                          axisLine={false}
-                          tickLine={false}
-                        />
-                        <ChartTooltip />
-                        <Legend wrapperStyle={{ fontSize: 12 }} />
-                        <Bar dataKey="outbound" name="Outbound" stackId="a" fill="#095c7b" />
-                        <Bar dataKey="inbound" name="Inbound" stackId="a" fill="#10b981" radius={[0, 4, 4, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-
-                  <div className="overflow-x-auto border border-slate-100 rounded-xl">
-                    <Table>
-                      <TableHeader className="bg-slate-50/80">
-                        <TableRow>
-                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Source / Workspace</TableHead>
-                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Total</TableHead>
-                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Outbound</TableHead>
-                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Inbound</TableHead>
-                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Share</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody className="divide-y divide-slate-100">
-                        {analyticsData.callSourceBreakdown.map((item) => (
-                          <TableRow
-                            key={item.source}
-                            className="cursor-pointer hover:bg-slate-50"
-                            onClick={() => {
-                              applyFilters((prev) => ({ ...prev, callSource: item.source }));
-                              setActiveTab('calls');
-                            }}
-                          >
-                            <TableCell className="text-xs font-semibold text-slate-900 py-2.5">
-                              <Badge variant="outline" className="bg-slate-50 text-slate-800 border-slate-200 text-[11px]">
-                                {item.source}
-                              </Badge>
-                            </TableCell>
-                            <TableCell className="text-right font-bold text-slate-900 tabular-nums text-xs py-2.5">
-                              {item.total}
-                            </TableCell>
-                            <TableCell className="text-right text-[#095c7b] font-medium tabular-nums text-xs py-2.5">
-                              {item.outbound}
-                            </TableCell>
-                            <TableCell className="text-right text-emerald-700 font-medium tabular-nums text-xs py-2.5">
-                              {item.inbound}
-                            </TableCell>
-                            <TableCell className="text-right text-slate-600 tabular-nums text-xs py-2.5">
-                              {item.percentage}%
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Row 6: Extension Summary */}
-            <div className={cn(CARD_CLASS, 'p-5')}>
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                <div>
-                  <h2 className="text-sm font-bold text-slate-900">Extension Summary</h2>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    AA calls routed to a menu option are attributed solely to the target or answering extension; Ext 4000 (Main AA) reflects only callers who hung up at the menu.
-                  </p>
-                </div>
-              </div>
-              {analyticsData.extensionSummary.length === 0 ? (
-                <p className="text-xs text-slate-500 py-8 text-center">No extension activity in this selection.</p>
-              ) : (
-                <div className="space-y-5">
-                  <div className="h-[250px] w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart
-                        data={analyticsData.extensionSummary.slice(0, 12)}
-                        layout="vertical"
-                        margin={{ left: 16, right: 16 }}
-                      >
-                        <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" horizontal={false} />
-                        <XAxis type="number" tick={{ fontSize: 11, fill: '#475569' }} axisLine={false} tickLine={false} />
-                        <YAxis
-                          type="category"
-                          dataKey="lineName"
-                          width={145}
-                          tick={{ fontSize: 11, fill: '#334155' }}
-                          axisLine={false}
-                          tickLine={false}
-                        />
-                        <ChartTooltip />
-                        <Legend wrapperStyle={{ fontSize: 12 }} />
-                        <Bar dataKey="inboundAnswered" name="Inbound Answered" stackId="a" fill="#10b981" />
-                        <Bar dataKey="inboundMissed" name="Inbound Missed" stackId="a" fill="#ef4444" />
-                        <Bar dataKey="outboundTotal" name="Outbound" stackId="a" fill="#095c7b" radius={[0, 4, 4, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-
-                  <div className="overflow-x-auto border border-slate-100 rounded-xl">
-                    <Table>
-                      <TableHeader className="bg-slate-50/80">
-                        <TableRow>
-                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Extension / Line</TableHead>
-                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Owner</TableHead>
-                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Total</TableHead>
-                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Inbound Ans</TableHead>
-                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Inbound Missed</TableHead>
-                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Outbound</TableHead>
-                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Talk Time</TableHead>
-                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Answer Rate</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody className="divide-y divide-slate-100">
-                        {analyticsData.extensionSummary.map((ext) => (
-                          <TableRow
-                            key={ext.lineKey}
-                            className="cursor-pointer hover:bg-slate-50"
-                            onClick={() => handleDrillToLine(ext.lineKey)}
-                          >
-                            <TableCell className="text-xs font-semibold text-slate-900 py-2.5">
-                              <div>{ext.lineName}</div>
-                              {ext.lineDigits && (
-                                <div className="text-[11px] font-normal text-slate-500 tabular-nums">{ext.lineDigits}</div>
-                              )}
-                            </TableCell>
-                            <TableCell className="text-xs text-slate-700 py-2.5">{ext.owner}</TableCell>
-                            <TableCell className="text-right font-bold text-slate-900 tabular-nums text-xs py-2.5">
-                              {ext.total}
-                            </TableCell>
-                            <TableCell className="text-right text-emerald-700 font-medium tabular-nums text-xs py-2.5">
-                              {ext.inboundAnswered}
-                            </TableCell>
-                            <TableCell className="text-right text-rose-600 font-medium tabular-nums text-xs py-2.5">
-                              {ext.inboundMissed}
-                            </TableCell>
-                            <TableCell className="text-right text-[#095c7b] font-medium tabular-nums text-xs py-2.5">
-                              {ext.outboundTotal}
-                            </TableCell>
-                            <TableCell className="text-right text-slate-700 tabular-nums text-xs py-2.5">
-                              {formatDuration(ext.durationSeconds)}
-                            </TableCell>
-                            <TableCell className="text-right text-slate-700 tabular-nums text-xs py-2.5">
-                              {ext.inboundTotal > 0 ? `${ext.answerRate}%` : '—'}
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </div>
-                </div>
-              )}
-            </div>
-          </TabsContent>
-        </Tabs>
       </div>
 
       <ResolveMissedCallDialog

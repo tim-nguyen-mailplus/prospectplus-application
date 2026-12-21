@@ -374,39 +374,60 @@ function normalizeCdrItem(item: Record<string, any>): EightByEightCdrRecord | nu
 export async function fetch8x8CdrsInRange(
   startTime: Date,
   endTime: Date,
-  options?: { pageSize?: number; pbxId?: string; apiKey?: string; apiSecret?: string }
+  options?: { pageSize?: number; maxPages?: number; pbxId?: string; apiKey?: string; apiSecret?: string }
 ): Promise<EightByEightCdrRecord[]> {
   const cfg = get8x8Config(options);
   if (!cfg.apiKey || !cfg.pbxId) {
     throw new Error('8x8 credentials (EIGHT_BY_EIGHT_API_KEY / EIGHT_BY_EIGHT_PBX_ID) are missing.');
   }
 
-  const params = new URLSearchParams({
-    pbxId: cfg.pbxId,
-    startTime: format8x8UtcTimestamp(startTime),
-    endTime: format8x8UtcTimestamp(endTime),
-    timeZone: 'UTC',
-    pageSize: String(options?.pageSize ?? 100),
-  });
+  const pageSize = options?.pageSize ?? 200;
+  const maxPages = options?.maxPages ?? 20;
+  const allRows: EightByEightCdrRecord[] = [];
+  let scrollId: string | undefined;
 
-  const url = `${EIGHT_BY_EIGHT_ANALYTICS_BASE}/call-records?${params.toString()}`;
-  const res = await fetch8x8Analytics(url, cfg);
+  for (let page = 0; page < maxPages; page++) {
+    const params = new URLSearchParams({
+      pbxId: cfg.pbxId,
+      startTime: format8x8UtcTimestamp(startTime),
+      endTime: format8x8UtcTimestamp(endTime),
+      timeZone: 'UTC',
+      pageSize: String(pageSize),
+      ...(scrollId ? { scrollId } : {}),
+    });
 
-  if (!res.ok) {
-    const bodyText = await res.text().catch(() => '');
-    throw new Error(`8x8 CDR query failed (${res.status}): ${bodyText.slice(0, 200)}`);
+    const url = `${EIGHT_BY_EIGHT_ANALYTICS_BASE}/call-records?${params.toString()}`;
+    const res = await fetch8x8Analytics(url, cfg);
+
+    if (!res.ok) {
+      if (page > 0) break;
+      const bodyText = await res.text().catch(() => '');
+      throw new Error(`8x8 CDR query failed (${res.status}): ${bodyText.slice(0, 200)}`);
+    }
+
+    const json = await res.json().catch(() => ({}));
+    const rows: any[] = Array.isArray(json?.data)
+      ? json.data
+      : Array.isArray(json?.cdrs)
+        ? json.cdrs
+        : Array.isArray(json)
+          ? json
+          : [];
+
+    for (const item of rows) {
+      const normalized = normalizeCdrItem(item);
+      if (normalized) allRows.push(normalized);
+    }
+
+    const nextScrollId = typeof json?.meta?.scrollId === 'string' ? json.meta.scrollId.trim() : '';
+    const totalCount = typeof json?.meta?.totalRecordCount === 'number' ? json.meta.totalRecordCount : 0;
+    if (!nextScrollId || rows.length < pageSize || (totalCount > 0 && allRows.length >= totalCount)) {
+      break;
+    }
+    scrollId = nextScrollId;
   }
 
-  const json = await res.json().catch(() => ({}));
-  const rows: any[] = Array.isArray(json?.data)
-    ? json.data
-    : Array.isArray(json?.cdrs)
-      ? json.cdrs
-      : Array.isArray(json)
-        ? json
-        : [];
-
-  return rows.map(normalizeCdrItem).filter((r): r is EightByEightCdrRecord => r !== null);
+  return allRows;
 }
 
 /**
@@ -451,7 +472,7 @@ export async function fetch8x8CallLegsInRange(
   }
 
   const pageSize = options?.pageSize ?? 200;
-  const maxPages = options?.maxPages ?? 5;
+  const maxPages = options?.maxPages ?? 20;
   const allRows: EightByEightRawCallLeg[] = [];
   let scrollId: string | undefined;
 

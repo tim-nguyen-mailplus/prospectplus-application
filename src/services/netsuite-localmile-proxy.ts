@@ -277,15 +277,16 @@ async function provisionSignedLocalMileAccessWithoutNetSuite(
 			updatedAt: new Date(),
 		}, { merge: true });
 
-		securityCode = crypto.randomInt(1000, 10000).toString();
+		securityCode = crypto.randomInt(100000, 1000000).toString();
 		const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
 		await localMileDb.collection('verification_tokens').doc(uid).set({
 			uid,
 			code: securityCode,
 			expiresAt,
+			failedAttempts: 0,
 		}, { merge: true });
 
-		localMilePlusAuthLink = `https://localmile.plus/activate/${uid}`;
+		localMilePlusAuthLink = `https://localmile.plus/activate/${uid}?code=${encodeURIComponent(securityCode)}`;
 
 		// Send activation email & SMS asynchronously
 		(async () => {
