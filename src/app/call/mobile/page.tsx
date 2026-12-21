@@ -3,10 +3,11 @@
 import React, { Suspense, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { PhoneCall, ExternalLink, Smartphone, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
+import { PhoneCall, ExternalLink, Smartphone, CheckCircle2, AlertCircle, Loader2, Copy, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/hooks/use-auth';
 import { authFetch } from '@/lib/auth-fetch';
+import { normalizeToE164AU } from '@/lib/phone-utils';
 import {
   getMobileAppLabel,
   getMobileDialerUri,
@@ -33,16 +34,31 @@ function MobileCallBridgeContent() {
 
   const [status, setStatus] = useState<'idle' | 'calling' | 'ringing' | 'error'>('idle');
   const [errorMessage, setErrorMessage] = useState<string>('');
+  const [copied, setCopied] = useState(false);
 
   const provider = resolveUserTelephonyProvider(userProfile, '8x8');
   const appLabel = getMobileAppLabel(provider);
   const dialerUri = getMobileDialerUri(phoneNumber, userProfile, '8x8');
   const cleanDigits = phoneNumber.replace(/[^\d+]/g, '');
-  const telUri = cleanDigits ? `tel:${cleanDigits}` : '';
+  const e164Phone = normalizeToE164AU(phoneNumber) || cleanDigits;
+  // On iOS/Android, 8x8 Work Mobile does not register callto:// (desktop-only).
+  // Mobile OS handoff uses tel: (which opens 8x8 Work when set as the default calling app).
+  const telUri = e164Phone ? `tel:${e164Phone}` : '';
   const extension = String(userProfile?.telcodeUserId || '').trim();
 
+  const handleCopyNumber = async () => {
+    if (!e164Phone) return;
+    try {
+      await navigator.clipboard.writeText(e164Phone);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
   const handleCallVia8x8 = async () => {
-    if (!phoneNumber || !dialerUri) return;
+    if (!phoneNumber || !telUri) return;
     setStatus('calling');
     setErrorMessage('');
     try {
@@ -52,7 +68,7 @@ function MobileCallBridgeContent() {
         body: JSON.stringify({
           crmRecordId: entityId,
           entityCollection: entityCollection || 'leads',
-          customerPhone: cleanDigits,
+          customerPhone: e164Phone,
           viaMobile: true,
           ...(sourceLabel ? { sourceLabel } : {}),
           ...(csRequestId ? { csRequestId } : {}),
@@ -69,11 +85,11 @@ function MobileCallBridgeContent() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setStatus('error');
-        setErrorMessage(data?.error || 'Could not log call intent before opening 8x8 Work.');
+        setErrorMessage(data?.error || 'Could not log call intent before placing the call.');
         return;
       }
       setStatus('ringing');
-      window.location.href = dialerUri;
+      window.location.href = telUri;
     } catch (err: any) {
       setStatus('error');
       setErrorMessage(err?.message || 'Network error while logging call intent.');
@@ -250,22 +266,54 @@ function MobileCallBridgeContent() {
           </div>
         ) : null}
 
-        {dialerUri && (
-          <Button asChild variant="outline" className="w-full h-10 text-xs font-semibold">
-            <a href={dialerUri}>
-              <ExternalLink className="mr-2 h-3.5 w-3.5" />
-              Open {appLabel} Directly
-            </a>
-          </Button>
-        )}
+        {provider === '8x8' ? (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-900">
+            <strong>Tip for 8x8 Work on Mobile:</strong> Set <strong>8x8 Work</strong> as your
+            phone&apos;s default Calling app (iOS: <em>Settings → Apps → Default Apps → Calling</em>;
+            Android: <em>Default Phone app</em>) so tapping Call opens 8x8 Work directly. Or tap{' '}
+            <strong>Copy Number</strong> and paste into 8x8 Work within 90s to sync call history.
+          </div>
+        ) : null}
 
-        {telUri && (
-          <Button asChild variant="ghost" className="w-full h-9 text-xs text-slate-600">
-            <a href={telUri}>
-              <PhoneCall className="mr-2 h-3.5 w-3.5" />
-              Call with Phone Dialer
-            </a>
+        {provider === '8x8' ? (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleCopyNumber}
+            className="w-full h-10 text-xs font-semibold"
+          >
+            {copied ? (
+              <>
+                <Check className="mr-2 h-3.5 w-3.5 text-emerald-600" />
+                Copied {e164Phone}
+              </>
+            ) : (
+              <>
+                <Copy className="mr-2 h-3.5 w-3.5" />
+                Copy Number ({e164Phone})
+              </>
+            )}
           </Button>
+        ) : (
+          <>
+            {dialerUri && (
+              <Button asChild variant="outline" className="w-full h-10 text-xs font-semibold">
+                <a href={dialerUri}>
+                  <ExternalLink className="mr-2 h-3.5 w-3.5" />
+                  Open {appLabel} Directly
+                </a>
+              </Button>
+            )}
+
+            {telUri && (
+              <Button asChild variant="ghost" className="w-full h-9 text-xs text-slate-600">
+                <a href={telUri}>
+                  <PhoneCall className="mr-2 h-3.5 w-3.5" />
+                  Call with Phone Dialer
+                </a>
+              </Button>
+            )}
+          </>
         )}
       </div>
     </div>

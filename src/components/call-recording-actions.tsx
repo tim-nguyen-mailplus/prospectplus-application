@@ -34,6 +34,7 @@ export interface CallRecordingActionsProps {
   callDate?: string;
   existingTranscript?: string;
   existingAnalysis?: TranscriptAnalysis;
+  allowOnDemandLookup?: boolean;
   compact?: boolean;
   onSuccess?: (result: {
     recordingUrl?: string;
@@ -72,6 +73,7 @@ export function CallRecordingActions({
   callDate,
   existingTranscript,
   existingAnalysis,
+  allowOnDemandLookup = false,
   compact = false,
   onSuccess,
 }: CallRecordingActionsProps) {
@@ -83,7 +85,7 @@ export function CallRecordingActions({
   const [dialogOpen, setDialogOpen] = useState(false);
 
   const effectiveRecordingUrl = initialRecordingUrl || recordingUrl;
-  const hasRecording = Boolean(effectiveRecordingUrl || objectId);
+  const hasRecording = Boolean(effectiveRecordingUrl || objectId || allowOnDemandLookup);
 
   if (!hasRecording && !transcriptContent && !analysis) {
     return null;

@@ -1990,6 +1990,7 @@ export default function UnifiedCallsClient({
                                 {(call.recordingUrl || transcript?.recordingUrl || call.provider === '8x8') && (
                                   <CallRecordingActions
                                     compact
+                                    allowOnDemandLookup={call.provider === '8x8'}
                                     callId={(call as any).callId || call.id}
                                     recordingUrl={call.recordingUrl || transcript?.recordingUrl}
                                     objectId={(call as any).eightByEightRecordingObjectId}
