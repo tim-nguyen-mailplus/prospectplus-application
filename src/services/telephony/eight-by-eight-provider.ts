@@ -998,3 +998,114 @@ export async function fetch8x8RecordingContent(
     contentLength: response.headers.get('content-length') || undefined,
   };
 }
+
+/**
+ * Fetches a page of recent call recording objects from 8x8 Cloud Storage v3
+ * so callers can match multiple CDRs in a single API request.
+ */
+export async function list8x8RecordingObjects(
+  overrides?: Partial<EightByEightConfig> & { limit?: number }
+): Promise<{ items: any[]; region: string }> {
+  const cfg = get8x8Config(overrides);
+  const primaryRegion = (cfg.storageRegion || 'ap').trim() || 'ap';
+  if (!cfg.apiKey || !cfg.apiSecret) return { items: [], region: primaryRegion };
+
+  const tryRegion = async (region: string): Promise<any[]> => {
+    const qp = new URLSearchParams({
+      sortField: 'createdTime',
+      sortDirection: 'DESC',
+      limit: String(overrides?.limit ?? 100),
+    });
+    const url = `${EIGHT_BY_EIGHT_STORAGE_BASE}/${encodeURIComponent(region)}/v3/objects?${qp.toString()}`;
+    const res = await fetch8x8Storage(url, cfg);
+    if (!res.ok) return [];
+    const json = await res.json().catch(() => ({}));
+    return Array.isArray(json?.content)
+      ? json.content
+      : Array.isArray(json?.data)
+        ? json.data
+        : Array.isArray(json?.objects)
+          ? json.objects
+          : Array.isArray(json)
+            ? json
+            : [];
+  };
+
+  const primaryItems = await tryRegion(primaryRegion);
+  if (primaryItems.length > 0) return { items: primaryItems, region: primaryRegion };
+
+  if (!overrides?.storageRegion) {
+    for (const region of ['au', 'ap'].filter((r) => r.toLowerCase() !== primaryRegion.toLowerCase())) {
+      const items = await tryRegion(region);
+      if (items.length > 0) return { items, region };
+    }
+  }
+
+  return { items: [], region: primaryRegion };
+}
+
+export function match8x8RecordingFromList(
+  items: any[],
+  region: string,
+  params: { callId: string; startTime?: string; caller?: string; callee?: string }
+): EightByEightRecordingMatch | null {
+  if (items.length === 0) return null;
+  const cleanCallId = String(params.callId || '').trim();
+
+  if (cleanCallId) {
+    const direct = items.find((item) =>
+      JSON.stringify(item).toLowerCase().includes(cleanCallId.toLowerCase())
+    );
+    if (direct?.id || direct?.objectId) {
+      return {
+        objectId: String(direct.id || direct.objectId),
+        region,
+        mimeType: direct.mimeType || direct.contentType || undefined,
+        createdTime: direct.createdTime || undefined,
+        raw: direct,
+      };
+    }
+  }
+
+  const targetMs = params.startTime
+    ? Date.parse(
+        params.startTime.includes(' ') && !params.startTime.includes('T')
+          ? `${params.startTime.replace(' ', 'T')}Z`
+          : params.startTime
+      )
+    : NaN;
+  const callerTail = normalizePhoneTail(params.caller);
+  const calleeTail = normalizePhoneTail(params.callee);
+
+  let bestMatch: { item: any; delta: number } | null = null;
+  for (const item of items) {
+    const createdMs = item.createdTime ? Date.parse(String(item.createdTime)) : NaN;
+    if (!Number.isNaN(targetMs) && !Number.isNaN(createdMs)) {
+      const delta = Math.abs(createdMs - targetMs);
+      if (delta > 180 * 1000) continue;
+
+      const serialized = JSON.stringify(item).replace(/\D/g, '');
+      const phoneMatch =
+        (callerTail && serialized.includes(callerTail)) ||
+        (calleeTail && serialized.includes(calleeTail));
+      if (!phoneMatch && (callerTail || calleeTail)) continue;
+
+      if (!bestMatch || delta < bestMatch.delta) {
+        bestMatch = { item, delta };
+      }
+    }
+  }
+
+  if (bestMatch?.item?.id || bestMatch?.item?.objectId) {
+    const hit = bestMatch.item;
+    return {
+      objectId: String(hit.id || hit.objectId),
+      region,
+      mimeType: hit.mimeType || hit.contentType || undefined,
+      createdTime: hit.createdTime || undefined,
+      raw: hit,
+    };
+  }
+
+  return null;
+}

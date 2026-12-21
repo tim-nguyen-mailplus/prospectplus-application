@@ -32,6 +32,9 @@ import {
 
 import {
   fetch8x8CdrsInRange,
+  get8x8AudioProxyUrl,
+  list8x8RecordingObjects,
+  match8x8RecordingFromList,
   type EightByEightCdrRecord,
 } from './telephony/eight-by-eight-provider';
 
@@ -977,6 +980,36 @@ export async function generateUnifiedCallsReport(
               byId.set(c.callId, prev ? { ...prev, ...c, recordingUrl: c.recordingUrl || prev.recordingUrl } : c);
             }
             const merged = Array.from(byId.values());
+
+            // Hydrate missing recordingUrl for 8x8 calls from Cloud Storage v3 in one batch call
+            const missingRecording = merged.filter((c) => !c.recordingUrl);
+            if (missingRecording.length > 0 && eightByEightConfigured && settings.eightByEight?.apiSecret) {
+              try {
+                const { items, region } = await list8x8RecordingObjects({
+                  pbxId: settings.eightByEight?.pbxId,
+                  apiKey: eightByEightApiKey,
+                  apiSecret: settings.eightByEight?.apiSecret,
+                  storageRegion: settings.eightByEight?.storageRegion,
+                  limit: 100,
+                });
+                if (items.length > 0) {
+                  for (const c of missingRecording) {
+                    const match = match8x8RecordingFromList(items, region, {
+                      callId: c.callId,
+                      startTime: c.startTime,
+                      caller: c.caller,
+                      callee: c.callee,
+                    });
+                    if (match?.objectId) {
+                      c.recordingUrl = get8x8AudioProxyUrl(match.objectId, match.region);
+                    }
+                  }
+                }
+              } catch (recErr) {
+                console.warn('[Unified Calls] Failed to hydrate 8x8 recordings from Cloud Storage:', recErr);
+              }
+            }
+
             eightByEightStatus.configured = eightByEightConfigured || merged.length > 0;
             eightByEightStatus.ok = !eightByEightStatus.error || merged.length > 0;
             eightByEightStatus.callCount = merged.length;
@@ -1914,7 +1947,7 @@ export async function generateUnifiedCallsReport(
       missedReason: call.missedReason,
       isOutOfHours: call.isOutOfHours,
       status: call.status,
-      recordingUrl: call.recordingUrl,
+      recordingUrl: call.recordingUrl || (call.transcript as any)?.recordingUrl,
       summary: call.summary,
       transcript: call.transcript,
       aiAgentName: call.aiAgentName,

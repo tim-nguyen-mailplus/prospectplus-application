@@ -1987,17 +1987,22 @@ export default function UnifiedCallsClient({
                                     Fetch
                                   </Button>
                                 )}
-                                {call.recordingUrl && (
+                                {(call.recordingUrl || transcript?.recordingUrl || call.provider === '8x8') && (
                                   <CallRecordingActions
                                     compact
                                     callId={(call as any).callId || call.id}
-                                    recordingUrl={call.recordingUrl}
+                                    recordingUrl={call.recordingUrl || transcript?.recordingUrl}
                                     objectId={(call as any).eightByEightRecordingObjectId}
                                     region={(call as any).eightByEightStorageRegion}
-                                    recordId={(call as any).entityId}
-                                    collectionType={(call as any).entityType === 'company' ? 'companies' : (call as any).entityType === 'lead' ? 'leads' : undefined}
+                                    recordId={call.matchedLead?.id || (call as any).entityId}
+                                    collectionType={
+                                      (call.matchedLead as any)?.entityCollection ||
+                                      ((call as any).entityType === 'company' ? 'companies' : (call as any).entityType === 'lead' ? 'leads' : undefined)
+                                    }
                                     author={call.userName}
                                     callDate={call.startedAt}
+                                    existingTranscript={transcript?.content}
+                                    existingAnalysis={transcript?.analysis}
                                   />
                                 )}
                                 {isUnaddressed && (
