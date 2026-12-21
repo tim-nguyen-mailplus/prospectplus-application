@@ -152,19 +152,6 @@ export default function UnassignedCallsPage() {
 
   const hasAccess = userProfile?.activeRole && ['admin', 'Marketing Manager', 'user', 'Outbound Admin', 'Lead Gen Admin', 'Sales Manager', 'Account Manager', 'Account Managers', 'account managers', 'Field Sales', 'Field Sales Admin'].includes(userProfile.activeRole);
 
-  if (authLoading || loading) {
-    return <FullScreenLoader message="Loading unassigned calls queue..." />;
-  }
-
-  if (!hasAccess) {
-    return (
-      <div className="flex flex-col items-center justify-center h-[60vh] text-center space-y-4">
-        <h2 className="text-2xl font-bold text-destructive">Access Denied</h2>
-        <p className="text-muted-foreground">You do not have permission to view this page. Please contact Ankith Ravindran if you need access.</p>
-      </div>
-    );
-  }
-  
   // Search state per callId
   const [searchQueries, setSearchQueries] = useState<Record<string, string>>({});
   const [searchResults, setSearchResults] = useState<Record<string, Array<{ id: string; type: LinkTargetType; name: string; status: string }>>>({});
@@ -175,7 +162,11 @@ export default function UnassignedCallsPage() {
 
   // Subscribe to unassigned calls
   useEffect(() => {
-    if (!user) return;
+    if (authLoading) return;
+    if (!user || !hasAccess) {
+      setLoading(false);
+      return;
+    }
 
     const q = query(collection(firestore, "unassigned_calls"));
 
@@ -197,7 +188,20 @@ export default function UnassignedCallsPage() {
     });
 
     return () => unsubscribe();
-  }, [user, toast]);
+  }, [authLoading, user, hasAccess, toast]);
+
+  if (authLoading || loading) {
+    return <FullScreenLoader message="Loading unassigned calls queue..." />;
+  }
+
+  if (!hasAccess) {
+    return (
+      <div className="flex flex-col items-center justify-center h-[60vh] text-center space-y-4">
+        <h2 className="text-2xl font-bold text-destructive">Access Denied</h2>
+        <p className="text-muted-foreground">You do not have permission to view this page. Please contact Ankith Ravindran if you need access.</p>
+      </div>
+    );
+  }
 
   const userEmailLower = user?.email?.toLowerCase();
   const displayedCalls = unassignedCalls.filter(call => {
@@ -308,10 +312,6 @@ export default function UnassignedCallsPage() {
       console.error(err);
     }
   };
-
-  if (loading) {
-    return <FullScreenLoader message="Loading unassigned calls queue..." />;
-  }
 
   return (
     <div className="space-y-6">
