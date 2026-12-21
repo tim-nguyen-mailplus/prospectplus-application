@@ -3,6 +3,7 @@ import { adminApp } from '@/lib/firebase-admin';
 import { requireAdminOrSuperAdmin } from '@/lib/api-auth';
 import { getPreviousYmd } from '@/lib/customer-territory-transfer';
 import { sendCompanyCustomerUpdateToNetSuite } from '@/services/netsuite';
+import { syncLocalMileCompanyFranchisee } from '@/services/localmile-franchisee-sync';
 import type { CustomerTerritoryTransfer } from '@/lib/types';
 
 export async function POST(
@@ -209,6 +210,23 @@ export async function POST(
       console.warn('[transfer-territory] NetSuite update warning:', nsErr);
     }
 
+    // Sync updated franchisee to LocalMile-Plus (if company exists there)
+    let localMileSynced = false;
+    let localMileMessage = '';
+    try {
+      const lmRes = await syncLocalMileCompanyFranchisee({
+        companyId,
+        franchiseeId: toFranchiseeId,
+        franchiseeName: toFranchiseeName,
+        performedByEmail: authResult.user.email || undefined,
+      });
+      localMileSynced = lmRes.synced;
+      localMileMessage = lmRes.message;
+    } catch (lmErr: any) {
+      localMileMessage = lmErr?.message || 'LocalMile sync failed';
+      console.warn('[transfer-territory] LocalMile sync warning:', lmErr);
+    }
+
     return NextResponse.json({
       success: true,
       message: `Transferred ${companyData.companyName || 'customer'} to ${toFranchiseeName} effective ${effectiveDate}.`,
@@ -219,6 +237,8 @@ export async function POST(
       toFranchiseeName,
       netSuiteSynced,
       netSuiteMessage,
+      localMileSynced,
+      localMileMessage,
     });
   } catch (error: any) {
     console.error('[POST /api/companies/[id]/transfer-territory] Error:', error);

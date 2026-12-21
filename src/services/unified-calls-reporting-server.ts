@@ -1573,17 +1573,27 @@ export async function generateUnifiedCallsReport(
     const isOOH = isOutOfBusinessHours(startedSec);
     const externalNum = (dir === 'inbound' ? cdr.caller : cdr.callee) || 'Unknown';
     const rawExt = (dir === 'outbound' ? cdr.callerExtension : cdr.calleeExtension) || '';
+    const choseIvrOptionOn4000 =
+      dir === 'inbound' &&
+      rawExt === '4000' &&
+      Boolean(cdr.ivrOption) &&
+      !String(cdr.ivrLabel || '').endsWith('No Option');
+    const resolved4000Ext =
+      (cdr.answeredByExtension && cdr.answeredByExtension !== '4000' ? cdr.answeredByExtension : undefined) ||
+      (cdr.ivrDestinationExt && cdr.ivrDestinationExt !== '4000' ? cdr.ivrDestinationExt : undefined);
     const ext =
       dir === 'inbound' && rawExt === '4000'
-        ? cdr.answeredByExtension || cdr.ivrDestinationExt || rawExt
+        ? resolved4000Ext || (choseIvrOptionOn4000 ? `ivr:${cdr.ivrOption}` : rawExt)
         : rawExt;
     const lineKey = `8x8:${ext || 'pbx'}`;
     const lineName = ext
       ? ext === '4000'
         ? '8×8 Ext 4000 (Main AA)'
-        : cdr.ivrDestinationExt === ext && cdr.ivrDestinationName
-          ? `8×8 Ext ${ext} (${cdr.ivrDestinationName})`
-          : `8×8 Ext ${ext}`
+        : ext.startsWith('ivr:')
+          ? `8×8 IVR (${cdr.ivrLabel || cdr.ivrDestinationName || cdr.ivrOption})`
+          : cdr.ivrDestinationExt === ext && cdr.ivrDestinationName
+            ? `8×8 Ext ${ext} (${cdr.ivrDestinationName})`
+            : `8×8 Ext ${ext}`
       : '8×8 Work';
     const matchedUser = matchUser({
       provider: '8x8',
@@ -1601,7 +1611,13 @@ export async function generateUnifiedCallsReport(
         lineId: ext || 'pbx',
         name: lineName,
         digits: matchedUser?.eightByEightPhoneNumber || ext || '',
-        assignedUserName: matchedUser?.displayName || (ext ? `Ext ${ext}` : '8x8 Work'),
+        assignedUserName:
+          matchedUser?.displayName ||
+          (ext.startsWith('ivr:')
+            ? cdr.ivrDestinationName || cdr.ivrLabel || cdr.ivrOption || 'IVR Queue'
+            : ext
+              ? `Ext ${ext}`
+              : '8x8 Work'),
         assignedUserId: matchedUser?.uid,
         totalCalls: 0,
         inboundTotal: 0,
@@ -1616,7 +1632,13 @@ export async function generateUnifiedCallsReport(
       });
     }
 
-    const userName = matchedUser?.displayName || (ext ? `Ext ${ext}` : 'Unassigned');
+    const userName =
+      matchedUser?.displayName ||
+      (ext.startsWith('ivr:')
+        ? cdr.ivrDestinationName || cdr.ivrLabel || cdr.ivrOption || 'IVR Queue'
+        : ext
+          ? `Ext ${ext}`
+          : 'Unassigned');
 
     if (dir === 'outbound') {
       const norm = normalizePhoneDigits(externalNum);

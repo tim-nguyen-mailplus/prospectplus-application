@@ -637,6 +637,26 @@ export function canChangeFranchisee(
   return true;
 }
 
+export function canSyncLocalMileFranchisee(
+  userProfile: UserProfile | null | undefined,
+  isSuperAdmin: boolean = false
+): boolean {
+  if (isSuperAdmin) return true;
+  if (!userProfile) return false;
+  if ((userProfile as any).isSuperAdmin) return true;
+
+  const role = userProfile.activeRole || userProfile.role || '';
+  const roleLower = role.toLowerCase().trim();
+  return (
+    roleLower === 'admin' ||
+    roleLower === 'superadmin' ||
+    roleLower === 'super user' ||
+    roleLower === 'outbound admin' ||
+    roleLower === 'data admin' ||
+    roleLower === 'operations'
+  );
+}
+
 export function isDialerRole(
   userProfile?: UserProfile | null,
   isSuperAdmin: boolean = false

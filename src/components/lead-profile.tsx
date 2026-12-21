@@ -115,7 +115,7 @@ import { rekeyLeadToNetSuite } from '@/services/rekey-lead'
 import { OrganiseOnboardingDialog } from '@/components/customer-success/organise-onboarding-dialog'
 import { ActiveServiceChangeDialog } from '@/components/customer-success/active-service-change-dialog'
 import { encryptLeadId } from '@/lib/localmile-security'
-import { isLeadActionableForUser, canReassignLead, canChangeBucket, isSaleDealsVisible, isAccountManagerUser, canFranchiseeAccessLead, canChangeFranchisee, isSignedCustomer, isLostCustomerOrLead, isSignedOrWonCompany, isFranchiseeRole, isAccountOrSalesManager, isDialerRole, isOutboundLead, canManageCompanyInvoicingRules, canAccessDebtManagement, canAccessAccountingAndFinance, canManageInvoiceTemplates, canEditSignedCustomerAddress, canEditOrDeleteSignedCustomerContacts, canEditSignedCustomerIdentity, getContactPortalAccess, canManageRtaCustomerStatus, isMarketingSpecialistRole, isPartnerQuoteRestrictedForUser } from '@/lib/lead-permissions'
+import { isLeadActionableForUser, canReassignLead, canChangeBucket, isSaleDealsVisible, isAccountManagerUser, canFranchiseeAccessLead, canChangeFranchisee, canSyncLocalMileFranchisee, isSignedCustomer, isLostCustomerOrLead, isSignedOrWonCompany, isFranchiseeRole, isAccountOrSalesManager, isDialerRole, isOutboundLead, canManageCompanyInvoicingRules, canAccessDebtManagement, canAccessAccountingAndFinance, canManageInvoiceTemplates, canEditSignedCustomerAddress, canEditOrDeleteSignedCustomerContacts, canEditSignedCustomerIdentity, getContactPortalAccess, canManageRtaCustomerStatus, isMarketingSpecialistRole, isPartnerQuoteRestrictedForUser } from '@/lib/lead-permissions'
 import { isEligibleCustomerForBillingMonth, resolveCompanyCancellationYmd } from '@/lib/service-period-proration'
 import { AccessDenied } from '@/components/access-denied'
 import { checkHasAmpo, checkHasAmStreet, checkHasSofAddress, checkHasStreetAddress, isLpoEntity } from '@/lib/standing-order'
@@ -2965,6 +2965,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [isEmailAleynaOpen, setIsEmailAleynaOpen] = useState(false);
   const [aleynaRequestType, setAleynaRequestType] = useState<AleynaRequestType>('general');
   const [isSyncingLocalMileAddress, setIsSyncingLocalMileAddress] = useState(false);
+  const [isSyncingLocalMileFranchisee, setIsSyncingLocalMileFranchisee] = useState(false);
   const [isPostalAddressDialogOpen, setIsPostalAddressDialogOpen] = useState(false);
   const [isSofDialogOpen, setIsSofDialogOpen] = useState(false);
   const [isManualSofUploadOpen, setIsManualSofUploadOpen] = useState(false);
@@ -3689,7 +3690,33 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         userEmail: user?.email || userProfile?.email || undefined,
       });
 
-      toast({ title: 'Franchisee Updated', description: `Lead mapped to ${franchisee.name} and synced with NetSuite.` });
+      // Sync updated franchisee to LocalMile-Plus (admins/superadmins only)
+      let localMileSyncNote = '';
+      if (canSyncLocalMileFranchisee(userProfile, isSuperAdmin) && user) {
+        try {
+          const token = await user.getIdToken();
+          const lmRes = await fetch('/api/localmile/sync-franchisee', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              companyId: lead.id,
+              franchiseeId,
+              franchiseeName: franchisee.name,
+            }),
+          });
+          const lmData = await lmRes.json().catch(() => null);
+          if (lmRes.ok && lmData?.synced) {
+            localMileSyncNote = ' and LocalMile-Plus';
+          }
+        } catch (lmErr) {
+          console.warn('[LocalMile Franchisee Sync Warning]', lmErr);
+        }
+      }
+
+      toast({ title: 'Franchisee Updated', description: `Lead mapped to ${franchisee.name} and synced with NetSuite${localMileSyncNote}.` });
       setIsFranchiseeLookupOpen(false);
     } catch (error) {
       toast({ variant: 'destructive', title: 'Update Error', description: 'Failed to update lead franchisee.' });
@@ -4069,6 +4096,43 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       });
     } finally {
       setIsSyncingLocalMileAddress(false);
+    }
+  };
+
+  const handleSyncFranchiseeWithLocalMile = async () => {
+    if (!lead?.id || !user || !canSyncLocalMileFranchisee(userProfile, isSuperAdmin)) return;
+    setIsSyncingLocalMileFranchisee(true);
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch('/api/localmile/sync-franchisee', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          companyId: lead.id,
+          franchiseeId: lead.franchisee_id || undefined,
+          franchiseeName: lead.franchisee || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to sync franchisee with LocalMile.');
+      }
+      toast({
+        title: data.synced ? 'LocalMile Franchisee Synced' : 'No LocalMile Account Found',
+        description: data.message || 'Franchisee details synced with the LocalMile database.',
+      });
+      await fetchLocalMileStatus();
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Sync Error',
+        description: err.message || 'Could not sync franchisee with LocalMile database.',
+      });
+    } finally {
+      setIsSyncingLocalMileFranchisee(false);
     }
   };
 
@@ -14015,11 +14079,22 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                           </Button>
                         )}
 
-                        {isLocalMileRelevant && (canBtn('btnTransferLocalMile') || canBtn('btnStopFreeTrial') || canBtn('btnDeactivateLocalMile')) && (
+                        {isLocalMileRelevant && (canBtn('btnTransferLocalMile') || canBtn('btnStopFreeTrial') || canBtn('btnDeactivateLocalMile') || canSyncLocalMileFranchisee(userProfile, isSuperAdmin)) && (
                           <div className="space-y-1.5">
                             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block px-1">
                               LocalMile Controls
                             </span>
+                            {canSyncLocalMileFranchisee(userProfile, isSuperAdmin) && (
+                              <Button
+                                className="w-full justify-start bg-white hover:bg-slate-50 text-slate-700 border-slate-200 font-medium h-8 text-xs"
+                                variant="outline"
+                                disabled={isSyncingLocalMileFranchisee}
+                                onClick={handleSyncFranchiseeWithLocalMile}
+                              >
+                                <RefreshCw className={`mr-2 h-3.5 w-3.5 text-[#095c7b] ${isSyncingLocalMileFranchisee ? 'animate-spin' : ''}`} />
+                                {isSyncingLocalMileFranchisee ? 'Syncing Franchisee...' : 'Sync Franchisee to LocalMile'}
+                              </Button>
+                            )}
                             {canBtn('btnTransferLocalMile') && (
                               <Button
                                 className="w-full justify-start bg-white hover:bg-slate-50 text-slate-700 border-slate-200 font-medium h-8 text-xs"

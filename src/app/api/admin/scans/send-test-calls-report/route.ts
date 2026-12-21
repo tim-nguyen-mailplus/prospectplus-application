@@ -8,6 +8,15 @@ import * as admin from 'firebase-admin';
 
 export const dynamic = 'force-dynamic';
 
+function escapeHtml(value?: string | number | null): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function parseDuration(durationStr?: string): number {
   if (!durationStr) return 0;
   const minutesMatch = durationStr.match(/(\d+)m/);
@@ -91,16 +100,16 @@ export async function POST(request: Request) {
 
     const { startEpoch: fromSeconds, endEpoch: toSeconds, targetStart, targetEnd } = getSydneyDayRange(dateString);
 
-    // 1. Fetch Inbound Calls via Unified Telephony Reporting (Telcode, Dialpad, AirCall)
+    // 1. Fetch Unified Calls via Telephony Reporting (8x8 Work & DialPad, Inbound + Outbound)
     let inboundReport: UnifiedCallsReportResponse | null = null;
     try {
       inboundReport = await generateUnifiedCallsReport({
         fromSeconds,
         toSeconds,
-        direction: 'inbound',
+        direction: 'all',
       });
     } catch (inboundErr) {
-      console.warn('[Calls Report] Failed to fetch live unified inbound report:', inboundErr);
+      console.warn('[Calls Report] Failed to fetch live unified calls report:', inboundErr);
     }
 
     // 2. Query all activities of type "Call" (Outbound / Activity Calls)
@@ -322,6 +331,7 @@ export async function POST(request: Request) {
       missedRate: 0,
       inHoursMissed: 0,
       outOfHoursMissed: 0,
+      outOfHoursTotal: 0,
       unreturnedCount: 0,
       resolvedCount: 0,
       followupRate: 0,
@@ -332,7 +342,12 @@ export async function POST(request: Request) {
       activeTelephonyUsersCount: 0,
     };
 
+    const allUnifiedCalls = inboundReport?.calls || [];
+    const inboundCalls = allUnifiedCalls.filter(c => c.direction === 'inbound');
+
     // Group Inbound Calls by Agent / Recipient ("To Who")
+    // Calls that entered via Ext 4000 (Main AA) and chose an option are already routed to their destination;
+    // only calls that remained on 4000 (no option chosen) stay under Ext 4000.
     const inboundByUser: Record<string, {
       user: string;
       total: number;
@@ -340,9 +355,10 @@ export async function POST(request: Request) {
       missed: number;
       durations: number[];
       lines: Set<string>;
+      ivrOptions: Map<string, number>;
     }> = {};
 
-    (inboundReport?.calls || []).forEach(call => {
+    inboundCalls.forEach(call => {
       const user = call.userName || 'Team Line / Unassigned';
       if (!inboundByUser[user]) {
         inboundByUser[user] = {
@@ -351,7 +367,8 @@ export async function POST(request: Request) {
           answered: 0,
           missed: 0,
           durations: [],
-          lines: new Set()
+          lines: new Set(),
+          ivrOptions: new Map(),
         };
       }
       inboundByUser[user].total++;
@@ -364,6 +381,9 @@ export async function POST(request: Request) {
       if (call.lineName) {
         inboundByUser[user].lines.add(call.lineName);
       }
+      if (call.ivrLabel) {
+        inboundByUser[user].ivrOptions.set(call.ivrLabel, (inboundByUser[user].ivrOptions.get(call.ivrLabel) || 0) + 1);
+      }
     });
 
     const inboundUserBreakdownRowsHtml = Object.keys(inboundByUser)
@@ -374,19 +394,67 @@ export async function POST(request: Request) {
         const avgDur = item.durations.length > 0 
           ? formatDurationSeconds(item.durations.reduce((a, b) => a + b, 0) / item.durations.length)
           : '—';
-        const linesStr = Array.from(item.lines).join(', ') || '—';
+        const linesStr = Array.from(item.lines).map(escapeHtml).join(', ') || '—';
+        const ivrTags = Array.from(item.ivrOptions.entries())
+          .sort((a, b) => b[1] - a[1])
+          .map(([lbl, cnt]) => `${escapeHtml(lbl)} (${cnt})`)
+          .join(' · ');
 
         return `
         <tr style="border-bottom: 1px solid #edf2f7;">
           <td style="padding: 10px 12px; font-size: 13px; color: #2d3748; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
-            <strong>${user}</strong>
+            <strong>${escapeHtml(user)}</strong>
             <div style="font-size: 11px; color: #718096; margin-top: 2px;">${linesStr}</div>
+            ${ivrTags ? `<div style="font-size: 11px; color: #92400e; margin-top: 2px;">IVR: ${ivrTags}</div>` : ''}
           </td>
           <td align="center" style="padding: 10px 12px; font-size: 13px; color: #2d3748; font-weight: 700; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${item.total}</td>
           <td align="center" style="padding: 10px 12px; font-size: 13px; color: #16a34a; font-weight: 700; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${item.answered}</td>
           <td align="center" style="padding: 10px 12px; font-size: 13px; color: ${item.missed > 0 ? '#dc2626' : '#718096'}; font-weight: 700; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${item.missed}</td>
           <td align="center" style="padding: 10px 12px; font-size: 13px; color: ${answeredRate >= 80 ? '#16a34a' : answeredRate >= 50 ? '#d97706' : '#dc2626'}; font-weight: 700; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${answeredRate}%</td>
           <td align="right" style="padding: 10px 12px; font-size: 13px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${avgDur}</td>
+        </tr>`;
+      }).join('');
+
+    // Inbound IVR / Auto Attendant Options Breakdown
+    const ivrBreakdownList = inboundReport?.ivrBreakdown || [];
+    const ivrBreakdownRowsHtml = ivrBreakdownList
+      .map(item => {
+        const isNoOption = item.label.endsWith('No Option');
+        return `
+        <tr style="border-bottom: 1px solid #edf2f7;">
+          <td style="padding: 9px 12px; font-size: 13px; color: #2d3748; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+            <span style="display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; background-color: ${isNoOption ? '#f1f5f9' : '#fffbeb'}; color: ${isNoOption ? '#475569' : '#92400e'}; border: 1px solid ${isNoOption ? '#cbd5e1' : '#fde68a'};">
+              ${escapeHtml(item.label)}
+            </span>
+          </td>
+          <td align="center" style="padding: 9px 12px; font-size: 13px; color: #2d3748; font-weight: 700; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${item.count}</td>
+          <td align="center" style="padding: 9px 12px; font-size: 13px; color: #16a34a; font-weight: 700; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${item.answered}</td>
+          <td align="center" style="padding: 9px 12px; font-size: 13px; color: ${item.missed > 0 ? '#dc2626' : '#718096'}; font-weight: 700; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${item.missed}</td>
+          <td align="right" style="padding: 9px 12px; font-size: 13px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${item.percentage}%</td>
+        </tr>`;
+      }).join('');
+
+    // Calls by Source / Workspace Breakdown (matches Call Intelligence & Reporting)
+    const sourceMap = new Map<string, { source: string; total: number; outbound: number; inbound: number }>();
+    allUnifiedCalls.forEach(c => {
+      const src = c.callSource || 'Direct / Unmatched';
+      const entry = sourceMap.get(src) || { source: src, total: 0, outbound: 0, inbound: 0 };
+      entry.total++;
+      if (c.direction === 'inbound') entry.inbound++;
+      else entry.outbound++;
+      sourceMap.set(src, entry);
+    });
+    const callSourceList = Array.from(sourceMap.values()).sort((a, b) => b.total - a.total);
+    const callSourceRowsHtml = callSourceList
+      .map(s => {
+        const share = allUnifiedCalls.length > 0 ? Math.round((s.total / allUnifiedCalls.length) * 1000) / 10 : 0;
+        return `
+        <tr style="border-bottom: 1px solid #edf2f7;">
+          <td style="padding: 9px 12px; font-size: 13px; color: #2d3748; font-family: 'Inter', system-ui, -apple-system, sans-serif;"><strong>${escapeHtml(s.source)}</strong></td>
+          <td align="center" style="padding: 9px 12px; font-size: 13px; color: #2d3748; font-weight: 700; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${s.total}</td>
+          <td align="center" style="padding: 9px 12px; font-size: 13px; color: #095c7b; font-weight: 700; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${s.outbound}</td>
+          <td align="center" style="padding: 9px 12px; font-size: 13px; color: #16a34a; font-weight: 700; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${s.inbound}</td>
+          <td align="right" style="padding: 9px 12px; font-size: 13px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${share}%</td>
         </tr>`;
       }).join('');
 
@@ -398,10 +466,10 @@ export async function POST(request: Request) {
         return `
         <tr style="border-bottom: 1px solid #edf2f7;">
           <td style="padding: 10px 12px; font-size: 13px; color: #2d3748; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
-            <strong>${n.name}</strong>
-            ${n.digits ? `<div style="font-size: 11px; color: #718096; margin-top: 2px;">${n.digits}</div>` : ''}
+            <strong>${escapeHtml(n.name)}</strong>
+            ${n.digits ? `<div style="font-size: 11px; color: #718096; margin-top: 2px;">${escapeHtml(n.digits)}</div>` : ''}
           </td>
-          <td style="padding: 10px 12px; font-size: 13px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${n.assignedUserName || 'Team Line'}</td>
+          <td style="padding: 10px 12px; font-size: 13px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${escapeHtml(n.assignedUserName || 'Team Line')}</td>
           <td align="center" style="padding: 10px 12px; font-size: 13px; color: #2d3748; font-weight: 700; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${n.inboundTotal}</td>
           <td align="center" style="padding: 10px 12px; font-size: 13px; color: #16a34a; font-weight: 700; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${n.inboundAnswered}</td>
           <td align="center" style="padding: 10px 12px; font-size: 13px; color: ${n.inboundMissed > 0 ? '#dc2626' : '#718096'}; font-weight: 700; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${n.inboundMissed}</td>
@@ -410,7 +478,7 @@ export async function POST(request: Request) {
       }).join('');
 
     // Missed Inbound Calls Log Rows
-    const missedInboundCalls = (inboundReport?.calls || []).filter(c => c.callType === 'missed');
+    const missedInboundCalls = inboundCalls.filter(c => c.callType === 'missed');
     const missedCallsRowsHtml = missedInboundCalls.slice(0, 15).map(c => {
       const callTimeStr = new Intl.DateTimeFormat('en-AU', {
         timeZone: 'Australia/Sydney',
@@ -420,19 +488,28 @@ export async function POST(request: Request) {
       }).format(new Date(c.startedAt));
 
       const contactDisplay = c.matchedLead?.companyName 
-        ? `<strong>${c.matchedLead.companyName}</strong> <span style="color: #718096; font-size: 11px;">(${c.callerOrRecipientNumber})</span>`
-        : `<strong>${c.callerOrRecipientNumber}</strong>`;
+        ? `<strong>${escapeHtml(c.matchedLead.companyName)}</strong> <span style="color: #718096; font-size: 11px;">(${escapeHtml(c.callerOrRecipientNumber)})</span>`
+        : `<strong>${escapeHtml(c.callerOrRecipientNumber)}</strong>`;
 
       const recipientDisplay = c.userName 
-        ? `${c.userName} <span style="color: #718096; font-size: 11px;">(${c.lineName})</span>`
-        : c.lineName;
+        ? `${escapeHtml(c.userName)} <span style="color: #718096; font-size: 11px;">(${escapeHtml(c.lineName)})</span>`
+        : escapeHtml(c.lineName);
+
+      const ivrDisplay = c.ivrLabel
+        ? `<span style="display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: 600; background-color: ${c.ivrLabel.endsWith('No Option') ? '#f1f5f9' : '#fffbeb'}; color: ${c.ivrLabel.endsWith('No Option') ? '#475569' : '#92400e'};">${escapeHtml(c.ivrLabel)}</span>`
+        : '<span style="color: #a0aec0; font-size: 11px;">—</span>';
+
+      const followupDisplay = c.followup.status === 'unreturned'
+        ? `<span style="color: #dc2626; font-weight: 700;">Resolve Needed</span>`
+        : `<span style="color: #16a34a; font-weight: 600;">${escapeHtml(c.followup.label)}</span>`;
 
       return `
       <tr style="border-bottom: 1px solid #edf2f7;">
         <td style="padding: 8px 10px; font-size: 12px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; white-space: nowrap;">${callTimeStr}</td>
         <td style="padding: 8px 10px; font-size: 12px; color: #2d3748; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${contactDisplay}</td>
         <td style="padding: 8px 10px; font-size: 12px; color: #2d3748; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${recipientDisplay}</td>
-        <td style="padding: 8px 10px; font-size: 12px; color: #dc2626; font-weight: 600; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${c.missedReason}</td>
+        <td style="padding: 8px 10px; font-size: 12px; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${ivrDisplay}</td>
+        <td style="padding: 8px 10px; font-size: 12px; color: #dc2626; font-weight: 600; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${escapeHtml(c.missedReason)}<div style="font-size: 11px; margin-top: 2px;">${followupDisplay}</div></td>
       </tr>`;
     }).join('');
 
@@ -514,31 +591,67 @@ export async function POST(request: Request) {
                   Daily summary of outbound sales calls and inbound calls for yesterday (<strong>${dateString}</strong>).
                 </p>
                 
-                <!-- Summary Metrics 2x2 Grid (Outbound + Inbound) -->
-                <table width="100%" border="0" cellpadding="0" cellspacing="0" style="margin-bottom: 25px; border-collapse: collapse;">
+                <!-- Summary Metrics 2x3 Grid (Unified Telephony + CRM Outbound) -->
+                <table width="100%" border="0" cellpadding="0" cellspacing="0" style="margin-bottom: 24px; border-collapse: collapse;">
                   <tr>
-                    <td width="25%" style="padding: 10px 8px; background-color: #f8fafc; border-radius: 6px 0 0 0; border: 1px solid #edf2f7;">
-                      <div style="font-size: 10px; color: #718096; text-transform: uppercase; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">Outbound Calls</div>
-                      <div style="font-size: 18px; font-weight: 700; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif; margin-top: 4px;">${finalCalls.length}</div>
-                      <div style="font-size: 10px; color: #718096; margin-top: 2px;">${uniqueLeadsCount} accounts</div>
+                    <td width="33.33%" style="padding: 10px; background-color: #f8fafc; border: 1px solid #edf2f7;">
+                      <div style="font-size: 10px; color: #718096; text-transform: uppercase; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">Total Calls</div>
+                      <div style="font-size: 18px; font-weight: 700; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif; margin-top: 4px;">${inboundSummary.totalCalls}</div>
+                      <div style="font-size: 10px; color: #718096; margin-top: 2px;">${inboundSummary.totalInbound} in · ${inboundSummary.totalOutbound} out</div>
                     </td>
-                    <td width="25%" style="padding: 10px 8px; background-color: #f8fafc; border: 1px solid #edf2f7; border-left: 0;">
-                      <div style="font-size: 10px; color: #718096; text-transform: uppercase; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">Total Inbound</div>
-                      <div style="font-size: 18px; font-weight: 700; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif; margin-top: 4px;">${inboundSummary.totalInbound}</div>
-                      <div style="font-size: 10px; color: #718096; margin-top: 2px;">received</div>
+                    <td width="33.33%" style="padding: 10px; background-color: #f0fdf4; border: 1px solid #bbf7d0; border-left: 0;">
+                      <div style="font-size: 10px; color: #15803d; text-transform: uppercase; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">Inbound Answer Rate</div>
+                      <div style="font-size: 18px; font-weight: 700; color: #16a34a; font-family: 'Inter', system-ui, -apple-system, sans-serif; margin-top: 4px;">${inboundSummary.answerRate}%</div>
+                      <div style="font-size: 10px; color: #15803d; margin-top: 2px;">${inboundSummary.inboundAnswered} ans · ${inboundSummary.inboundMissed} missed</div>
                     </td>
-                    <td width="25%" style="padding: 10px 8px; background-color: #f0fdf4; border: 1px solid #bbf7d0; border-left: 0;">
-                      <div style="font-size: 10px; color: #15803d; text-transform: uppercase; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">Inbound Answered</div>
-                      <div style="font-size: 18px; font-weight: 700; color: #16a34a; font-family: 'Inter', system-ui, -apple-system, sans-serif; margin-top: 4px;">${inboundSummary.inboundAnswered}</div>
-                      <div style="font-size: 10px; color: #15803d; margin-top: 2px;">${inboundSummary.answerRate}% answered</div>
+                    <td width="33.33%" style="padding: 10px; background-color: #f8fafc; border: 1px solid #edf2f7; border-left: 0;">
+                      <div style="font-size: 10px; color: #718096; text-transform: uppercase; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">Outbound Activity</div>
+                      <div style="font-size: 18px; font-weight: 700; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif; margin-top: 4px;">${inboundSummary.totalOutbound}</div>
+                      <div style="font-size: 10px; color: #718096; margin-top: 2px;">${inboundSummary.outboundConnected} conn · ${finalCalls.length} CRM logged</div>
                     </td>
-                    <td width="25%" style="padding: 10px 8px; background-color: ${inboundSummary.inboundMissed > 0 ? '#fef2f2' : '#f8fafc'}; border-radius: 0 6px 0 0; border: 1px solid ${inboundSummary.inboundMissed > 0 ? '#fecaca' : '#edf2f7'}; border-left: 0;">
-                      <div style="font-size: 10px; color: ${inboundSummary.inboundMissed > 0 ? '#b91c1c' : '#718096'}; text-transform: uppercase; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">Inbound Missed</div>
-                      <div style="font-size: 18px; font-weight: 700; color: ${inboundSummary.inboundMissed > 0 ? '#dc2626' : '#718096'}; font-family: 'Inter', system-ui, -apple-system, sans-serif; margin-top: 4px;">${inboundSummary.inboundMissed}</div>
-                      <div style="font-size: 10px; color: ${inboundSummary.inboundMissed > 0 ? '#b91c1c' : '#718096'}; margin-top: 2px;">${inboundSummary.inHoursMissed} in-hrs</div>
+                  </tr>
+                  <tr>
+                    <td width="33.33%" style="padding: 10px; background-color: ${inboundSummary.unreturnedCount > 0 ? '#fef2f2' : '#f0fdf4'}; border: 1px solid ${inboundSummary.unreturnedCount > 0 ? '#fecaca' : '#bbf7d0'}; border-top: 0;">
+                      <div style="font-size: 10px; color: ${inboundSummary.unreturnedCount > 0 ? '#b91c1c' : '#15803d'}; text-transform: uppercase; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">Unaddressed Missed</div>
+                      <div style="font-size: 18px; font-weight: 700; color: ${inboundSummary.unreturnedCount > 0 ? '#dc2626' : '#16a34a'}; font-family: 'Inter', system-ui, -apple-system, sans-serif; margin-top: 4px;">${inboundSummary.unreturnedCount}</div>
+                      <div style="font-size: 10px; color: ${inboundSummary.unreturnedCount > 0 ? '#b91c1c' : '#15803d'}; margin-top: 2px;">${inboundSummary.followupRate}% follow-up (${inboundSummary.resolvedCount} resolved)</div>
+                    </td>
+                    <td width="33.33%" style="padding: 10px; background-color: #f8fafc; border: 1px solid #edf2f7; border-left: 0; border-top: 0;">
+                      <div style="font-size: 10px; color: #718096; text-transform: uppercase; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">Total Talk Time</div>
+                      <div style="font-size: 18px; font-weight: 700; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif; margin-top: 4px;">${formatDurationSeconds(inboundSummary.totalDurationSeconds)}</div>
+                      <div style="font-size: 10px; color: #718096; margin-top: 2px;">Avg ${formatDurationSeconds(inboundSummary.avgDurationSeconds)} / call</div>
+                    </td>
+                    <td width="33.33%" style="padding: 10px; background-color: #f8fafc; border: 1px solid #edf2f7; border-left: 0; border-top: 0;">
+                      <div style="font-size: 10px; color: #718096; text-transform: uppercase; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">After-Hours Calls</div>
+                      <div style="font-size: 18px; font-weight: 700; color: #2d3748; font-family: 'Inter', system-ui, -apple-system, sans-serif; margin-top: 4px;">${inboundSummary.outOfHoursTotal}</div>
+                      <div style="font-size: 10px; color: #718096; margin-top: 2px;">${inboundSummary.inHoursMissed} missed in-hrs</div>
                     </td>
                   </tr>
                 </table>
+
+                ${ivrBreakdownList.length > 0 ? `
+                <!-- Inbound IVR / Auto Attendant Options -->
+                <h3 style="margin: 22px 0 6px; font-size: 16px; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 700;">
+                  Inbound IVR / Auto Attendant Options
+                </h3>
+                <p style="margin: 0 0 10px; font-size: 12px; color: #718096; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                  Menu selections chosen by callers entering via Main AA (Ext 4000) vs. callers who hung up without choosing an option.
+                </p>
+                <table width="100%" border="0" cellpadding="0" cellspacing="0" style="border-collapse: collapse; margin-bottom: 24px;">
+                  <thead>
+                    <tr style="background-color: #f7fafc; border-bottom: 2px solid #edf2f7;">
+                      <th align="left" style="padding: 9px 12px; font-size: 11px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">IVR Option</th>
+                      <th align="center" style="padding: 9px 12px; font-size: 11px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Calls</th>
+                      <th align="center" style="padding: 9px 12px; font-size: 11px; color: #15803d; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Answered</th>
+                      <th align="center" style="padding: 9px 12px; font-size: 11px; color: #b91c1c; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Missed</th>
+                      <th align="right" style="padding: 9px 12px; font-size: 11px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Share</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${ivrBreakdownRowsHtml}
+                  </tbody>
+                </table>
+                ` : ''}
 
                 <!-- SECTION 1: INBOUND CALLS PERFORMANCE & AGENT BREAKDOWN -->
                 <table width="100%" border="0" cellpadding="0" cellspacing="0" style="margin-top: 25px; margin-bottom: 6px;">
@@ -551,7 +664,7 @@ export async function POST(request: Request) {
                   </tr>
                 </table>
                 <p style="margin: 0 0 12px; font-size: 12px; color: #718096; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
-                  Breakdown of incoming calls directed to team members and phone lines, including answered vs missed counts.
+                  Breakdown of incoming calls by destination team member or line (calls routed via IVR options are attributed to their destination; Ext 4000 only includes calls that remained on Main AA).
                 </p>
 
                 ${Object.keys(inboundByUser).length > 0 ? `
@@ -596,6 +709,25 @@ export async function POST(request: Request) {
                 </table>
                 ` : ''}
 
+                ${callSourceList.length > 0 ? `
+                <!-- Calls by Source / Workspace -->
+                <h4 style="margin: 20px 0 10px; font-size: 14px; color: #1a202c; border-bottom: 1px solid #edf2f7; padding-bottom: 6px; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">Calls by Source / Workspace</h4>
+                <table width="100%" border="0" cellpadding="0" cellspacing="0" style="border-collapse: collapse; margin-bottom: 25px;">
+                  <thead>
+                    <tr style="background-color: #f7fafc; border-bottom: 2px solid #edf2f7;">
+                      <th align="left" style="padding: 8px 12px; font-size: 11px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Source / Workspace</th>
+                      <th align="center" style="padding: 8px 12px; font-size: 11px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Total</th>
+                      <th align="center" style="padding: 8px 12px; font-size: 11px; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Outbound</th>
+                      <th align="center" style="padding: 8px 12px; font-size: 11px; color: #15803d; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Inbound</th>
+                      <th align="right" style="padding: 8px 12px; font-size: 11px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Share</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${callSourceRowsHtml}
+                  </tbody>
+                </table>
+                ` : ''}
+
                 ${missedInboundCalls.length > 0 ? `
                 <!-- Missed Inbound Calls Log -->
                 <h4 style="margin: 20px 0 10px; font-size: 14px; color: #b91c1c; border-bottom: 1px solid #fee2e2; padding-bottom: 6px; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">
@@ -607,7 +739,8 @@ export async function POST(request: Request) {
                       <th align="left" style="padding: 8px 10px; font-size: 11px; color: #991b1b; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Time</th>
                       <th align="left" style="padding: 8px 10px; font-size: 11px; color: #991b1b; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Caller</th>
                       <th align="left" style="padding: 8px 10px; font-size: 11px; color: #991b1b; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">To Who / Line</th>
-                      <th align="left" style="padding: 8px 10px; font-size: 11px; color: #991b1b; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Reason</th>
+                      <th align="left" style="padding: 8px 10px; font-size: 11px; color: #991b1b; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">IVR Option</th>
+                      <th align="left" style="padding: 8px 10px; font-size: 11px; color: #991b1b; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Reason &amp; Follow-Up</th>
                     </tr>
                   </thead>
                   <tbody>

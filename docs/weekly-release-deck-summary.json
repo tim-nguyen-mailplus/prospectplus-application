@@ -1,25 +1,25 @@
 {
-  "periodLabel": "8 Dec – 15 Dec 2026",
-  "windowLongLabel": "8 December – 15 December 2026",
-  "attachmentName": "mailplus-weekly-release-deck-8-dec-15-dec-2026.html",
-  "totalCount": 63,
-  "generatedAt": "2026-12-14T21:15:05.424Z",
+  "periodLabel": "15 Dec – 22 Dec 2026",
+  "windowLongLabel": "15 December – 22 December 2026",
+  "attachmentName": "mailplus-weekly-release-deck-15-dec-22-dec-2026.html",
+  "totalCount": 46,
+  "generatedAt": "2026-12-21T21:15:06.439Z",
   "repos": {
     "prospectplus": {
-      "count": 56,
-      "summary": "Update Telcode reporting/sync, AM escalation resolution, and add CS-to-AM Escalation Process Guide; Add CS-to-AM escalation workflow, AM escalations UI, accounts-enquiries updates, and Telcode report refinements; Update navigation/layout for Telcode calls report and add phase 107 escalation plan; plus 53 additional updates."
+      "count": 42,
+      "summary": "Refactor unified calls client and update 8x8 provider & LocalMile proxy; Update NetSuite status guard & email integration, 8x8 transcription/sync, and transcripts UI; Update 8x8 provider, unified calls reporting/UI, and service selection dialog; plus 39 additional updates."
     },
     "localmile": {
-      "count": 3,
-      "summary": "Include customer contact phone in job created email notification; Add expired/cancelled dashboard tabs and customer suite/address2 support; Harden origin allowlist, activation tokens, cancelJob auth, and API key checks."
+      "count": 1,
+      "summary": "Switch activation codes to 6-digit OTP with inline validation and auto-fill links."
     },
     "lpo": {
-      "count": 2,
-      "summary": "Add address2 support across customer/job flows and stop-series notes in Schedules; Add Firestore rules, CSP headers, LPO-scoped Cloud Function auth, and DOMPurify sanitization."
+      "count": 3,
+      "summary": "Treat stopped recurring schedules as finished in subcustomer and LPO deletion checks; Proxy NetSuite Suitelet calls via callNetSuite Cloud Function to avoid CORS; Move public job request acceptance to acceptPublicJobRequest Cloud Function."
     },
     "website": {
-      "count": 2,
-      "summary": "Harden API routes with request validation, ProspectPlus config, and security headers; Add ABN validation and address updates to LPO owner form, update surcharges copy."
+      "count": 0,
+      "summary": "No new releases in this 7-day window."
     }
   }
 }

@@ -375,6 +375,7 @@ export function DailyReportRecipients() {
           recipients: activeRecipients,
           date: activeSelectedDate
         }),
+        signal: AbortSignal.timeout(60_000),
       });
 
       const result = await response.json();

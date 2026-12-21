@@ -620,7 +620,7 @@ export function enrich8x8CdrsWithCallLegs(
       const isAnswered = parseBoolFlag(l.answered, ['answered']) === true;
       const calleeExt = extractPartyValue(l.callee);
       const svc = String(l.calleeSvcName || '').trim();
-      return isAnswered && looksLikeExtension(calleeExt) && !NON_AGENT_SERVICES.has(svc);
+      return isAnswered && looksLikeExtension(calleeExt) && calleeExt !== '4000' && !NON_AGENT_SERVICES.has(svc);
     });
 
     const answeredByExtension = answeredAgentLeg ? extractPartyValue(answeredAgentLeg.callee) : undefined;
@@ -629,9 +629,11 @@ export function enrich8x8CdrsWithCallLegs(
     // Route attribution: if an inbound call entered via Main AA (4000) and the caller chose an option,
     // attribute it to the answering agent extension OR the chosen destination queue/ring-group extension
     // (never leave it under 4000). Only calls abandoned on Main AA without choosing an option stay on 4000.
-    const routedExtension = answeredByExtension || (destinationExt && destinationExt !== '4000' ? destinationExt : undefined);
+    const routedExtension =
+      (answeredByExtension && answeredByExtension !== '4000' ? answeredByExtension : undefined) ||
+      (destinationExt && destinationExt !== '4000' ? destinationExt : undefined);
     const routedName = answeredByName || (routedExtension === destinationExt ? ivrDestinationName : undefined);
-    const shouldOverrideCalleeExt = Boolean(isInboundCall && routedExtension);
+    const shouldOverrideCalleeExt = Boolean(isInboundCall && routedExtension && routedExtension !== '4000');
 
     return {
       ...cdr,
