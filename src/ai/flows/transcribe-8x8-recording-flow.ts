@@ -10,6 +10,7 @@ import { adminApp } from '@/lib/firebase-admin';
 import { logTranscriptActivityServer } from '@/services/firebase-server';
 import { getTelephonySettingsServer } from '@/services/telephony-server';
 import {
+  fetch8x8CallDetails,
   fetch8x8RecordingContent,
   find8x8RecordingForCall,
   get8x8AudioProxyUrl,
@@ -41,6 +42,9 @@ export const Transcribe8x8RecordingInputSchema = z.object({
   author: z.string().optional(),
   callDate: z.string().optional(),
   recordingUrl: z.string().optional(),
+  caller: z.string().optional(),
+  callee: z.string().optional(),
+  durationSeconds: z.number().optional(),
 });
 export type Transcribe8x8RecordingInput = z.infer<typeof Transcribe8x8RecordingInputSchema>;
 
@@ -108,15 +112,36 @@ export const transcribe8x8RecordingFlow = ai.defineFlow(
       let region = (input.region || cfg.storageRegion || 'ap').trim() || 'ap';
 
       if (!objectId) {
-        const match = await find8x8RecordingForCall(
-          { callId: input.callId, startTime: input.callDate },
-          cfg
-        );
-        if (!match?.objectId) {
-          return { success: false, error: 'No 8x8 recording object found for this call.' };
+        let startTime = input.callDate;
+        let caller = input.caller;
+        let callee = input.callee;
+        let durationSeconds = input.durationSeconds;
+
+        if (input.callId && (!caller || !callee || durationSeconds == null || !startTime)) {
+          const details = await fetch8x8CallDetails(input.callId, cfg).catch(() => null);
+          if (details) {
+            startTime = startTime || details.startTime;
+            caller = caller || details.caller;
+            callee = callee || details.callee;
+            durationSeconds = durationSeconds ?? details.durationSeconds;
+            if (details.recordingUrl?.includes('/api/8x8/recordings/')) {
+              const m = details.recordingUrl.match(/\/api\/8x8\/recordings\/([^/?]+)\/audio/);
+              if (m?.[1]) objectId = decodeURIComponent(m[1]);
+            }
+          }
         }
-        objectId = match.objectId;
-        region = match.region;
+
+        if (!objectId) {
+          const match = await find8x8RecordingForCall(
+            { callId: input.callId, startTime, caller, callee, durationSeconds },
+            cfg
+          );
+          if (!match?.objectId) {
+            return { success: false, error: 'No 8x8 recording object found for this call.' };
+          }
+          objectId = match.objectId;
+          region = match.region;
+        }
       }
 
       const { response, contentType } = await fetch8x8RecordingContent(objectId, region, cfg);

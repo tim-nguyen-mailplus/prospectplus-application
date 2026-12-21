@@ -49,6 +49,12 @@ export async function POST(req: NextRequest) {
     let recordingUrl = body.recordingUrl ? String(body.recordingUrl).trim() : undefined;
     const author = body.author ? String(body.author).trim() : 'MailPlus Rep';
     const callDate = body.callDate ? String(body.callDate).trim() : undefined;
+    const caller = body.caller ? String(body.caller).trim() : undefined;
+    const callee = body.callee ? String(body.callee).trim() : undefined;
+    const durationSeconds =
+      typeof body.durationSeconds === 'number' && !Number.isNaN(body.durationSeconds)
+        ? body.durationSeconds
+        : undefined;
 
     if (!callId && !objectId) {
       return NextResponse.json(
@@ -125,6 +131,9 @@ export async function POST(req: NextRequest) {
         author,
         callDate,
         recordingUrl,
+        caller,
+        callee,
+        durationSeconds,
       });
 
       if (!transcribed.success || !transcribed.content) {

@@ -557,6 +557,10 @@ export default function UnifiedCallsClient({
         leadAuthor: authorName,
         provider: call.provider,
         collectionType: call.matchedLead?.type || 'leads',
+        callDate: call.startedAt,
+        caller: call.direction === 'inbound' ? call.callerOrRecipientNumber : call.lineDigits,
+        callee: call.direction === 'outbound' ? call.callerOrRecipientNumber : call.lineDigits,
+        durationSeconds: call.duration,
       });
 
       if (result?.transcriptFound) {

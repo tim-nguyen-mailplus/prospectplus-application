@@ -213,6 +213,7 @@ async function enrichCallFromDetails(
         startTime: details?.startTime,
         caller: details?.caller,
         callee: details?.callee,
+        durationSeconds: details?.durationSeconds,
       },
       {
         pbxId: options.pbxId,

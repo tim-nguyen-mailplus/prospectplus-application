@@ -20,6 +20,10 @@ const GetTranscriptByCallIdInputSchema = z.object({
   provider: z.string().optional().describe('Telephony provider: "dialpad" or "aircall"'),
   collectionType: z.enum(['leads', 'companies']).optional(),
   skipRetry: z.boolean().optional().describe('Skip 404 retry sleeps for fast bulk fetching.'),
+  callDate: z.string().optional(),
+  caller: z.string().optional(),
+  callee: z.string().optional(),
+  durationSeconds: z.number().optional(),
 });
 export type GetTranscriptByCallIdInput = z.infer<typeof GetTranscriptByCallIdInputSchema>;
 
@@ -39,7 +43,7 @@ const getCallTranscriptByCallIdFlow = ai.defineFlow(
     inputSchema: GetTranscriptByCallIdInputSchema,
     outputSchema: GetTranscriptByCallIdOutputSchema,
   },
-  async ({ callId, leadId, leadAuthor, provider, collectionType, skipRetry }) => {
+  async ({ callId, leadId, leadAuthor, provider, collectionType, skipRetry, callDate, caller, callee, durationSeconds }) => {
     const targetCollection = collectionType || 'leads';
 
     // If provider is explicitly 8x8, fetch call details & transcript from 8x8 Work Analytics v2
@@ -77,8 +81,11 @@ const getCallTranscriptByCallIdFlow = ai.defineFlow(
       // Fallback: transcribe the 8x8 Cloud Storage recording via Gemini AI
       let objectIdHint: string | undefined;
       let regionHint: string | undefined;
-      let callDateHint: string | undefined = details?.startTime;
+      let callDateHint: string | undefined = details?.startTime || callDate;
       let recordingUrlHint: string | undefined = details?.recordingUrl;
+      const callerHint = details?.caller || caller;
+      const calleeHint = details?.callee || callee;
+      const durationHint = details?.durationSeconds ?? durationSeconds;
 
       if (leadId) {
         try {
@@ -111,6 +118,9 @@ const getCallTranscriptByCallIdFlow = ai.defineFlow(
         author: leadAuthor,
         callDate: callDateHint,
         recordingUrl: recordingUrlHint,
+        caller: callerHint,
+        callee: calleeHint,
+        durationSeconds: durationHint,
       });
 
       if (transcribed.success && transcribed.content) {

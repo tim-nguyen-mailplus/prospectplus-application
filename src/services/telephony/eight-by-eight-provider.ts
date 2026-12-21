@@ -808,93 +808,167 @@ export async function find8x8RecordingForCall(
     startTime?: string;
     caller?: string;
     callee?: string;
+    durationSeconds?: number;
   },
   overrides?: Partial<EightByEightConfig>
 ): Promise<EightByEightRecordingMatch | null> {
   const cfg = get8x8Config(overrides);
   if (!cfg.apiKey || !cfg.apiSecret) return null;
 
-  const region = (cfg.storageRegion || 'ap').trim() || 'ap';
+  const primaryRegion = (cfg.storageRegion || 'ap').trim() || 'ap';
   const cleanCallId = String(params.callId || '').trim();
 
-  const queryParams = new URLSearchParams({
-    filter: 'type==callrecording;sourceObjectType==work',
-    sortField: 'createdTime',
-    sortDirection: 'DESC',
-    limit: '50',
-  });
+  const queryRegionObjects = async (region: string): Promise<any[]> => {
+    const extractItems = (json: any): any[] =>
+      Array.isArray(json?.content)
+        ? json.content
+        : Array.isArray(json?.data)
+          ? json.data
+          : Array.isArray(json?.objects)
+            ? json.objects
+            : Array.isArray(json)
+              ? json
+              : [];
 
-  const url = `${EIGHT_BY_EIGHT_STORAGE_BASE}/${encodeURIComponent(region)}/v3/objects?${queryParams.toString()}`;
-  const res = await fetch8x8Storage(url, cfg);
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    console.warn(`[8x8 Storage] Objects query failed (${res.status}): ${errText.slice(0, 200)}`);
-    return null;
-  }
+    const runQuery = async (filter?: string): Promise<{ ok: boolean; items: any[] }> => {
+      const qp = new URLSearchParams({
+        ...(filter ? { filter } : {}),
+        sortField: 'createdTime',
+        sortDirection: 'DESC',
+        limit: '50',
+      });
+      const url = `${EIGHT_BY_EIGHT_STORAGE_BASE}/${encodeURIComponent(region)}/v3/objects?${qp.toString()}`;
+      const res = await fetch8x8Storage(url, cfg);
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        console.warn(`[8x8 Storage] Objects query failed (${region}, ${res.status}): ${errText.slice(0, 200)}`);
+        return { ok: false, items: [] };
+      }
+      const json = await res.json().catch(() => ({}));
+      return { ok: true, items: extractItems(json) };
+    };
 
-  const json = await res.json().catch(() => ({}));
-  const items: any[] = Array.isArray(json?.content)
-    ? json.content
-    : Array.isArray(json?.data)
-      ? json.data
-      : Array.isArray(json?.objects)
-        ? json.objects
-        : Array.isArray(json)
-          ? json
-          : [];
-
-  if (items.length === 0) return null;
-
-  // 1. Direct match on callId in object metadata / correlation fields
-  if (cleanCallId) {
-    const direct = items.find((item) => {
-      const serialized = JSON.stringify(item).toLowerCase();
-      return serialized.includes(cleanCallId.toLowerCase());
-    });
-    if (direct?.id || direct?.objectId) {
-      return {
-        objectId: String(direct.id || direct.objectId),
-        region,
-        mimeType: direct.mimeType || direct.contentType || undefined,
-        createdTime: direct.createdTime || undefined,
-        raw: direct,
-      };
+    const primary = await runQuery('type==callrecording;sourceObjectType==work');
+    if (primary.items.length > 0) {
+      console.info(`[8x8 Storage] Region "${region}" returned ${primary.items.length} recording object(s) for callId="${cleanCallId}".`);
+      return primary.items;
     }
-  }
 
-  // 2. Fallback: match by phone tail + closest createdTime within +/- 180s of call startTime
-  const targetMs = params.startTime ? Date.parse(params.startTime.includes(' ') && !params.startTime.includes('T') ? `${params.startTime.replace(' ', 'T')}Z` : params.startTime) : NaN;
-  const callerTail = normalizePhoneTail(params.caller);
-  const calleeTail = normalizePhoneTail(params.callee);
+    if (primary.ok) {
+      const byType = await runQuery('type==callrecording');
+      if (byType.items.length > 0) {
+        console.info(`[8x8 Storage] Region "${region}" (type==callrecording) returned ${byType.items.length} object(s) for callId="${cleanCallId}".`);
+        return byType.items;
+      }
 
-  let bestMatch: { item: any; delta: number } | null = null;
-  for (const item of items) {
-    const createdMs = item.createdTime ? Date.parse(String(item.createdTime)) : NaN;
-    if (!Number.isNaN(targetMs) && !Number.isNaN(createdMs)) {
-      const delta = Math.abs(createdMs - targetMs);
-      if (delta > 180 * 1000) continue;
+      const unfiltered = await runQuery(undefined);
+      console.info(
+        `[8x8 Storage] Region "${region}" (unfiltered) returned ${unfiltered.items.length} object(s) for callId="${cleanCallId}".` +
+          (unfiltered.items[0]
+            ? ` Sample keys/type: type=${unfiltered.items[0].type}, sourceObjectType=${unfiltered.items[0].sourceObjectType}`
+            : '')
+      );
+      return unfiltered.items;
+    }
 
-      const serialized = JSON.stringify(item).replace(/\D/g, '');
-      const phoneMatch =
-        (callerTail && serialized.includes(callerTail)) ||
-        (calleeTail && serialized.includes(calleeTail));
-      if (!phoneMatch && (callerTail || calleeTail)) continue;
+    return [];
+  };
 
-      if (!bestMatch || delta < bestMatch.delta) {
-        bestMatch = { item, delta };
+  const matchInItems = (items: any[], region: string): EightByEightRecordingMatch | null => {
+    if (items.length === 0) return null;
+
+    // 1. Direct match on callId in object metadata / correlation fields
+    if (cleanCallId) {
+      const direct = items.find((item) => {
+        const serialized = JSON.stringify(item).toLowerCase();
+        return serialized.includes(cleanCallId.toLowerCase());
+      });
+      if (direct?.id || direct?.objectId) {
+        return {
+          objectId: String(direct.id || direct.objectId),
+          region,
+          mimeType: direct.mimeType || direct.contentType || undefined,
+          createdTime: direct.createdTime || undefined,
+          raw: direct,
+        };
       }
     }
-  }
 
-  if (bestMatch?.item?.id || bestMatch?.item?.objectId) {
-    const hit = bestMatch.item;
-    return {
-      objectId: String(hit.id || hit.objectId),
-      region,
-      mimeType: hit.mimeType || hit.contentType || undefined,
-      createdTime: hit.createdTime || undefined,
-      raw: hit,
-    };
+    // 2. Fallback: match by phone tail + createdTime window.
+    // Recording objects are created at call END (startTime + durationSeconds + upload delay),
+    // so the upper bound must account for call duration rather than a fixed 180s from startTime.
+    const targetMs = params.startTime
+      ? Date.parse(
+          params.startTime.includes(' ') && !params.startTime.includes('T')
+            ? `${params.startTime.replace(' ', 'T')}Z`
+            : params.startTime
+        )
+      : NaN;
+    const callerTail = normalizePhoneTail(params.caller);
+    const calleeTail = normalizePhoneTail(params.callee);
+    const hasPhoneFilter = Boolean(callerTail || calleeTail);
+    const durationMs =
+      typeof params.durationSeconds === 'number' && params.durationSeconds > 0
+        ? params.durationSeconds * 1000
+        : 0;
+    const expectedEndMs = !Number.isNaN(targetMs) ? targetMs + durationMs : NaN;
+    const maxAfterStartMs = durationMs > 0 ? durationMs + 300 * 1000 : 3600 * 1000;
+
+    let bestMatch: { item: any; delta: number } | null = null;
+    for (const item of items) {
+      const createdMs = item.createdTime ? Date.parse(String(item.createdTime)) : NaN;
+      if (!Number.isNaN(targetMs) && !Number.isNaN(createdMs)) {
+        const sinceStart = createdMs - targetMs;
+        if (sinceStart < -60 * 1000 || sinceStart > maxAfterStartMs) continue;
+
+        const serialized = JSON.stringify(item).replace(/\D/g, '');
+        const phoneMatch =
+          (callerTail && serialized.includes(callerTail)) ||
+          (calleeTail && serialized.includes(calleeTail));
+        if (hasPhoneFilter && !phoneMatch) continue;
+
+        const delta = Math.abs(createdMs - expectedEndMs);
+        if (!bestMatch || delta < bestMatch.delta) {
+          bestMatch = { item, delta };
+        }
+      }
+    }
+
+    if (bestMatch?.item?.id || bestMatch?.item?.objectId) {
+      const hit = bestMatch.item;
+      return {
+        objectId: String(hit.id || hit.objectId),
+        region,
+        mimeType: hit.mimeType || hit.contentType || undefined,
+        createdTime: hit.createdTime || undefined,
+        raw: hit,
+      };
+    }
+
+    return null;
+  };
+
+  const primaryItems = await queryRegionObjects(primaryRegion);
+  const primaryMatch = matchInItems(primaryItems, primaryRegion);
+  if (primaryMatch) return primaryMatch;
+
+  // If primary region had no match (e.g. tenant uses 'au'/'aus' instead of default 'ap'),
+  // try common fallback regions when no explicit override was given.
+  if (!overrides?.storageRegion) {
+    const fallbackRegions = ['au', 'ap'].filter(
+      (r) => r.toLowerCase() !== primaryRegion.toLowerCase()
+    );
+    for (const region of fallbackRegions) {
+      const items = await queryRegionObjects(region);
+      const match = matchInItems(items, region);
+      if (match) return match;
+    }
+    const resolved = await resolve8x8StorageRegion(overrides).catch(() => '');
+    if (resolved && !['au', 'ap', primaryRegion.toLowerCase()].includes(resolved.toLowerCase())) {
+      const items = await queryRegionObjects(resolved);
+      const match = matchInItems(items, resolved);
+      if (match) return match;
+    }
   }
 
   return null;

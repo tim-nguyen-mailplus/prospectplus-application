@@ -15,7 +15,17 @@ export async function GET(request: Request) {
   }
 
   try {
-    const result = await pollAndCorrelate8x8Cdrs();
+    const { searchParams } = new URL(request.url);
+    const lookbackRaw = Number(searchParams.get('lookbackMinutes') || '0');
+    const lookbackMinutes =
+      Number.isFinite(lookbackRaw) && lookbackRaw > 0 ? Math.min(lookbackRaw, 1440) : 0;
+    const endTime = new Date();
+    const startTime =
+      lookbackMinutes > 0 ? new Date(endTime.getTime() - lookbackMinutes * 60 * 1000) : undefined;
+
+    const result = await pollAndCorrelate8x8Cdrs(
+      startTime ? { startTime, endTime } : undefined
+    );
     return NextResponse.json(result);
   } catch (error: any) {
     console.error('[Cron 8x8 CDRs] Error polling 8x8 CDRs:', error);
