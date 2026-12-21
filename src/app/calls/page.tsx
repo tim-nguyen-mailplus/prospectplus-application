@@ -43,7 +43,7 @@ export default function AllCallsPage() {
     <UnifiedCallsClient
       defaultDirection="all"
       defaultStatus="all"
-      defaultTab="users"
+      defaultTab="calls"
       pageTitle="Call Intelligence & Reporting"
       pageDescription="Unified 8x8 Work and DialPad inbound, outbound, and missed call activity across users and phone lines."
     />

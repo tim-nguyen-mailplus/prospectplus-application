@@ -64,7 +64,6 @@ import {
   initiateOutboundCall,
   resolveUserTelephonyProvider,
 } from '@/lib/telephony';
-import { MobileCallQrButton } from '@/components/telephony/mobile-call-qr-button';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -3500,19 +3499,6 @@ export function EnquiryDetailPanel({
                             <PhoneCall className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>Call ({franchiseeInfo.franchiseeMobile})</span>
                           </Button>
-                        )}
-                        {franchiseeInfo?.franchiseeMobile && (
-                          <MobileCallQrButton
-                            phoneNumber={franchiseeInfo.franchiseeMobile}
-                            recipientName={franchiseeInfo.franchiseeContact || franchiseeInfo.franchiseeName || enquiry.franchisee || 'Franchisee'}
-                            userProfile={userProfile}
-                            entityCollection={franchiseeInfo.franchiseeId ? 'franchisees' : undefined}
-                            entityId={franchiseeInfo.franchiseeId ? String(franchiseeInfo.franchiseeId) : undefined}
-                            contactType="franchisee"
-                            enquiryId={String(enquiry.id)}
-                            sourceLabel="Accounts Enquiry"
-                            className="h-7 w-7"
-                          />
                         )}
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">

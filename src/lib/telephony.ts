@@ -68,24 +68,6 @@ export function resolveUserTelephonyProvider(
 }
 
 /**
- * Returns the human-readable mobile app name for a telephony provider.
- */
-export function getMobileAppLabel(
-  provider?: TelephonyProviderType | string | null
-): string {
-  switch (provider) {
-    case 'dialpad':
-      return 'Dialpad';
-    case 'telcode':
-      return 'Pulse';
-    case '8x8':
-    case 'aircall':
-    default:
-      return '8x8 Work';
-  }
-}
-
-/**
  * Returns the active dialer URI based on the user's preferred telephony provider
  * or explicit provider.
  */
@@ -115,107 +97,6 @@ export function getDialerUri(
   // if (provider === 'telcode') return `telcode:${cleanDigits}`;
   const e164 = normalizeToE164AU(phoneNumber) || cleanDigits;
   return `callto://${e164}`;
-}
-
-/**
- * Returns the mobile deep-link URI so scanning on iOS/Android opens the
- * 8x8 Work or Dialpad mobile app directly with the number pre-filled.
- */
-export function getMobileDialerUri(
-  phoneNumber: string,
-  providerOrUser?: TelephonyProviderType | Partial<UserProfile> | null,
-  globalDefault: TelephonyProviderType = '8x8'
-): string {
-  if (!phoneNumber) return '';
-  const cleanDigits = phoneNumber.trim().replace(/[^\d+]/g, '');
-  if (!cleanDigits || cleanDigits === '+') return '';
-
-  const safeDefault: TelephonyProviderType =
-    globalDefault === 'aircall' || globalDefault === 'telcode' ? '8x8' : globalDefault;
-  let provider: TelephonyProviderType = safeDefault;
-  if (typeof providerOrUser === 'string') {
-    provider =
-      providerOrUser === 'aircall' || providerOrUser === 'telcode' ? safeDefault : providerOrUser;
-  } else if (providerOrUser && typeof providerOrUser === 'object') {
-    provider = resolveUserTelephonyProvider(providerOrUser, safeDefault);
-  }
-
-  if (provider === 'dialpad') {
-    return `dialpad:${cleanDigits}`;
-  }
-  const e164 = normalizeToE164AU(phoneNumber) || cleanDigits;
-  return `callto://${e164}`;
-}
-
-/**
- * Builds an HTTPS bridge URL for QR codes so scanning with any phone camera
- * opens the mobile call page, logs call intent / triggers click-to-dial, and
- * preserves entity & source context (company, lead, franchisee, CS request,
- * account enquiry, or ticket) for call logging and 8x8 CDR correlation.
- */
-export function getMobileCallBridgeUrl(params: {
-  phoneNumber: string;
-  origin?: string;
-  recipientName?: string;
-  entityCollection?: 'companies' | 'leads' | 'franchisees' | 'operators';
-  entityId?: string;
-  contactType?: 'contact' | 'operator' | 'franchisee' | 'company';
-  sourceLabel?: string;
-  csRequestId?: string;
-  enquiryId?: string;
-  ticketId?: string;
-  linkedCompanyId?: string;
-  callTargetType?: string;
-  franchiseeId?: string;
-  franchiseeName?: string;
-}): string {
-  const cleanDigits = params.phoneNumber.trim().replace(/[^\d+]/g, '');
-  if (!cleanDigits || cleanDigits === '+') return '';
-
-  const origin =
-    params.origin ||
-    (typeof window !== 'undefined' ? window.location.origin : '');
-  if (!origin) return '';
-
-  const url = new URL('/call/mobile', origin);
-  url.searchParams.set('to', cleanDigits);
-  if (params.recipientName?.trim()) {
-    url.searchParams.set('name', params.recipientName.trim());
-  }
-  if (params.entityCollection) {
-    url.searchParams.set('entityCollection', params.entityCollection);
-  }
-  if (params.entityId?.trim()) {
-    url.searchParams.set('entityId', params.entityId.trim());
-  }
-  if (params.contactType) {
-    url.searchParams.set('contactType', params.contactType);
-  }
-  if (params.sourceLabel?.trim()) {
-    url.searchParams.set('sourceLabel', params.sourceLabel.trim());
-  }
-  if (params.csRequestId?.trim()) {
-    url.searchParams.set('csRequestId', params.csRequestId.trim());
-  }
-  if (params.enquiryId?.trim()) {
-    url.searchParams.set('enquiryId', params.enquiryId.trim());
-  }
-  if (params.ticketId?.trim()) {
-    url.searchParams.set('ticketId', params.ticketId.trim());
-  }
-  if (params.linkedCompanyId?.trim()) {
-    url.searchParams.set('linkedCompanyId', params.linkedCompanyId.trim());
-  }
-  if (params.callTargetType?.trim()) {
-    url.searchParams.set('callTargetType', params.callTargetType.trim());
-  }
-  if (params.franchiseeId?.trim()) {
-    url.searchParams.set('franchiseeId', params.franchiseeId.trim());
-  }
-  if (params.franchiseeName?.trim()) {
-    url.searchParams.set('franchiseeName', params.franchiseeName.trim());
-  }
-  return url.toString();
 }
 
 /**

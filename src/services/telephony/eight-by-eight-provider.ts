@@ -32,7 +32,38 @@ export interface EightByEightCdrRecord {
   disposition?: string;
   recordingUrl?: string;
   transcriptText?: string;
+  aaPath?: string;
+  ivrDigit?: string;
+  ivrOption?: string;
+  ivrDestinationExt?: string;
+  ivrDestinationName?: string;
+  ivrLabel?: string;
+  answeredByExtension?: string;
+  answeredByName?: string;
   raw?: Record<string, any>;
+}
+
+export interface EightByEightRawCallLeg {
+  callId: string;
+  legId?: string;
+  parentCallId?: string | null;
+  transferToCallId?: string | null;
+  caller?: string;
+  callerName?: string;
+  callee?: string;
+  calleeName?: string;
+  direction?: string;
+  dnis?: string;
+  lra?: string;
+  answered?: string | boolean;
+  missed?: string | boolean;
+  abandoned?: string | boolean;
+  cause?: string;
+  callerSvcName?: string | null;
+  calleeSvcName?: string | null;
+  aaPath?: string;
+  talkTimeMS?: number;
+  [key: string]: any;
 }
 
 export interface EightByEightCallLeg {
@@ -376,6 +407,206 @@ export async function fetch8x8CdrsInRange(
         : [];
 
   return rows.map(normalizeCdrItem).filter((r): r is EightByEightCdrRecord => r !== null);
+}
+
+/**
+ * Parses 8x8 Auto Attendant `aaPath` strings such as:
+ * - "3 (No Option Name), Redirect to 2002"
+ * - "1 (Sales), Redirect to 3001"
+ * - "6 (No Option Name), Redirect to 3006"
+ */
+export function parse8x8AaPath(aaPath?: string): {
+  digit?: string;
+  optionName?: string;
+  destinationExt?: string;
+} {
+  const raw = String(aaPath || '').trim();
+  if (!raw) return {};
+
+  const digitMatch = raw.match(/^([0-9*#]+)(?:\s*\(([^)]+)\))?/);
+  const digit = digitMatch?.[1]?.trim() || undefined;
+  const rawOptName = digitMatch?.[2]?.trim();
+  const optionName =
+    rawOptName && rawOptName.toLowerCase() !== 'no option name' ? rawOptName : undefined;
+
+  const redirectMatch = raw.match(/Redirect\s+to\s+([A-Za-z0-9_+*-]+)/i);
+  const destinationExt = redirectMatch?.[1]?.trim() || undefined;
+
+  return { digit, optionName, destinationExt };
+}
+
+/**
+ * Queries 8x8 Work Analytics v2 Call Legs for a time range in UTC.
+ * Call legs expose Auto Attendant `aaPath` selections, Ring Group / Queue hops,
+ * and the actual answering agent extension when summary CDRs only list the AA extension.
+ */
+export async function fetch8x8CallLegsInRange(
+  startTime: Date,
+  endTime: Date,
+  options?: { pageSize?: number; pbxId?: string; apiKey?: string; apiSecret?: string }
+): Promise<EightByEightRawCallLeg[]> {
+  const cfg = get8x8Config(options);
+  if (!cfg.apiKey || !cfg.pbxId) {
+    throw new Error('8x8 credentials (EIGHT_BY_EIGHT_API_KEY / EIGHT_BY_EIGHT_PBX_ID) are missing.');
+  }
+
+  const params = new URLSearchParams({
+    pbxId: cfg.pbxId,
+    startTime: format8x8UtcTimestamp(startTime),
+    endTime: format8x8UtcTimestamp(endTime),
+    timeZone: 'UTC',
+    pageSize: String(options?.pageSize ?? 200),
+  });
+
+  const url = `${EIGHT_BY_EIGHT_ANALYTICS_BASE}/call-legs?${params.toString()}`;
+  const res = await fetch8x8Analytics(url, cfg);
+
+  if (!res.ok) {
+    const bodyText = await res.text().catch(() => '');
+    throw new Error(`8x8 Call Legs query failed (${res.status}): ${bodyText.slice(0, 200)}`);
+  }
+
+  const json = await res.json().catch(() => ({}));
+  const rows: any[] = Array.isArray(json?.data)
+    ? json.data
+    : Array.isArray(json?.legs)
+      ? json.legs
+      : Array.isArray(json)
+        ? json
+        : [];
+
+  return rows.filter((r): r is EightByEightRawCallLeg => Boolean(r && r.callId));
+}
+
+const NON_AGENT_SERVICES = new Set([
+  'CPXMLService',
+  'RingGroupService',
+  'ACDOperatorService',
+  'RecordServiceAdvanced',
+]);
+
+/**
+ * Enriches normalized 8x8 CDR records in-place (returning updated copies) with
+ * Auto Attendant / IVR path, destination Ring Group / Queue name, and the actual
+ * answering agent extension/name resolved from `/analytics/work/v2/call-legs`.
+ */
+export function enrich8x8CdrsWithCallLegs(
+  cdrs: EightByEightCdrRecord[],
+  legs: EightByEightRawCallLeg[]
+): EightByEightCdrRecord[] {
+  if (cdrs.length === 0 || legs.length === 0) return cdrs;
+
+  const legsByCallId = new Map<string, EightByEightRawCallLeg[]>();
+  const childLegsByParentId = new Map<string, EightByEightRawCallLeg[]>();
+  const extNameMap = new Map<string, string>();
+
+  for (const leg of legs) {
+    const cid = String(leg.callId || '').trim();
+    if (!cid) continue;
+    if (!legsByCallId.has(cid)) legsByCallId.set(cid, []);
+    legsByCallId.get(cid)!.push(leg);
+
+    const pid = leg.parentCallId ? String(leg.parentCallId).trim() : '';
+    if (pid) {
+      if (!childLegsByParentId.has(pid)) childLegsByParentId.set(pid, []);
+      childLegsByParentId.get(pid)!.push(leg);
+    }
+
+    const calleeExt = extractPartyValue(leg.callee);
+    const calleeName = extractPartyValue(leg.calleeName);
+    if (calleeExt && calleeName && looksLikeExtension(calleeExt) && !extNameMap.has(calleeExt)) {
+      extNameMap.set(calleeExt, calleeName);
+    }
+  }
+
+  return cdrs.map((cdr) => {
+    const ownLegs = legsByCallId.get(cdr.callId) || [];
+    const parentId =
+      ownLegs.find((l) => l.parentCallId)?.parentCallId ||
+      (cdr.raw?.parentCallId ? String(cdr.raw.parentCallId).trim() : '');
+    const parentLegs = parentId ? legsByCallId.get(parentId) || [] : [];
+    const childLegs = childLegsByParentId.get(cdr.callId) || [];
+    const allRelatedLegs = [...ownLegs, ...parentLegs, ...childLegs];
+
+    // 1. Find Auto Attendant aaPath (or detect Main AA leg where caller hung up without pressing an option)
+    const aaLeg = allRelatedLegs.find((l) => String(l.aaPath || '').trim().length > 0);
+    const aaMenuLeg =
+      aaLeg ||
+      allRelatedLegs.find((l) => l.calleeSvcName === 'CPXMLService');
+    const aaPath = aaLeg ? String(aaLeg.aaPath).trim() : undefined;
+    const parsedAa = parse8x8AaPath(aaPath);
+    const fallbackAaDest = cdr.raw?.aaDestination ? String(cdr.raw.aaDestination).trim() : undefined;
+    const destinationExt = parsedAa.destinationExt || fallbackAaDest;
+
+    // 2. Resolve destination Ring Group / Queue name
+    const routingLeg = allRelatedLegs.find(
+      (l) =>
+        (l.calleeSvcName === 'RingGroupService' || l.calleeSvcName === 'ACDOperatorService') &&
+        (!destinationExt || String(l.callee || '').trim() === destinationExt)
+    );
+    const aaName = aaMenuLeg?.calleeName ? String(aaMenuLeg.calleeName).trim() : undefined;
+    const ivrDestinationName =
+      (routingLeg?.calleeName ? String(routingLeg.calleeName).trim() : undefined) ||
+      (destinationExt ? extNameMap.get(destinationExt) : undefined) ||
+      (!parsedAa.digit && aaMenuLeg ? aaName : undefined);
+
+    const isInboundCall = String(cdr.direction || '').toLowerCase().includes('in');
+    const isAaNoOption = Boolean(isInboundCall && aaMenuLeg && !parsedAa.digit && !destinationExt);
+
+    const ivrOption = parsedAa.digit
+      ? parsedAa.optionName
+        ? `Option ${parsedAa.digit}: ${parsedAa.optionName}`
+        : `Option ${parsedAa.digit}`
+      : isAaNoOption
+        ? 'No Option Chosen'
+        : undefined;
+
+    let ivrLabel: string | undefined;
+    if (ivrOption && !isAaNoOption && ivrDestinationName) {
+      ivrLabel = `${ivrOption} · ${ivrDestinationName}`;
+    } else if (ivrOption && !isAaNoOption && destinationExt) {
+      ivrLabel = `${ivrOption} → Ext ${destinationExt}`;
+    } else if (isAaNoOption) {
+      ivrLabel = `${aaName || 'Main AA'} · No Option`;
+    } else if (ivrOption) {
+      ivrLabel = ivrOption;
+    } else if (ivrDestinationName) {
+      ivrLabel = ivrDestinationName;
+    }
+
+    // 3. Resolve actual answering internal agent extension & name (fixes Main AA "4000" callee)
+    const answeredAgentLeg = [...ownLegs, ...childLegs].find((l) => {
+      const isAnswered = parseBoolFlag(l.answered, ['answered']) === true;
+      const calleeExt = extractPartyValue(l.callee);
+      const svc = String(l.calleeSvcName || '').trim();
+      return isAnswered && looksLikeExtension(calleeExt) && !NON_AGENT_SERVICES.has(svc);
+    });
+
+    const answeredByExtension = answeredAgentLeg ? extractPartyValue(answeredAgentLeg.callee) : undefined;
+    const answeredByName = answeredAgentLeg ? extractPartyValue(answeredAgentLeg.calleeName) : undefined;
+
+    const shouldOverrideCalleeExt =
+      Boolean(answeredByExtension) &&
+      String(cdr.direction || '').toLowerCase().includes('in');
+
+    return {
+      ...cdr,
+      ...(aaPath ? { aaPath } : {}),
+      ...(parsedAa.digit ? { ivrDigit: parsedAa.digit } : {}),
+      ...(ivrOption ? { ivrOption } : {}),
+      ...(destinationExt ? { ivrDestinationExt: destinationExt } : {}),
+      ...(ivrDestinationName ? { ivrDestinationName } : {}),
+      ...(ivrLabel ? { ivrLabel } : {}),
+      ...(answeredByExtension ? { answeredByExtension } : {}),
+      ...(answeredByName ? { answeredByName } : {}),
+      ...(shouldOverrideCalleeExt
+        ? {
+            calleeExtension: answeredByExtension,
+            ...(answeredByName ? { calleeName: answeredByName } : {}),
+          }
+        : {}),
+    };
+  });
 }
 
 function extractLegExtensionAndName(leg: Record<string, any>): {

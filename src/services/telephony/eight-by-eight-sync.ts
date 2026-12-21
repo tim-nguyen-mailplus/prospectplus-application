@@ -5,7 +5,9 @@ import { lookupCallerByPhoneServer } from '@/services/telephony/caller-lookup';
 import { logTranscriptActivityServer } from '@/services/firebase-server';
 import { getTelephonySettingsServer } from '@/services/telephony-server';
 import {
+  enrich8x8CdrsWithCallLegs,
   fetch8x8CallDetails,
+  fetch8x8CallLegsInRange,
   fetch8x8CdrsInRange,
   find8x8RecordingForCall,
   get8x8AudioProxyUrl,
@@ -15,6 +17,7 @@ import {
 const db = getFirestore(adminApp);
 
 const CORRELATION_WINDOW_MS = 90 * 1000;
+const MOBILE_QR_CORRELATION_WINDOW_MS = 180 * 1000;
 
 export interface EightByEightPollResult {
   success: boolean;
@@ -55,6 +58,14 @@ function buildCdrMetricsPatch(cdr: EightByEightCdrRecord): Record<string, any> {
     ...(cdr.callerName ? { callerName: cdr.callerName } : {}),
     ...(cdr.calleeName ? { calleeName: cdr.calleeName } : {}),
     ...(cdr.recordingUrl ? { recordingUrl: cdr.recordingUrl } : {}),
+    ...(cdr.aaPath ? { aaPath: cdr.aaPath } : {}),
+    ...(cdr.ivrDigit ? { ivrDigit: cdr.ivrDigit } : {}),
+    ...(cdr.ivrOption ? { ivrOption: cdr.ivrOption } : {}),
+    ...(cdr.ivrDestinationExt ? { ivrDestinationExt: cdr.ivrDestinationExt } : {}),
+    ...(cdr.ivrDestinationName ? { ivrDestinationName: cdr.ivrDestinationName } : {}),
+    ...(cdr.ivrLabel ? { ivrLabel: cdr.ivrLabel } : {}),
+    ...(cdr.answeredByExtension ? { answeredByExtension: cdr.answeredByExtension } : {}),
+    ...(cdr.answeredByName ? { answeredByName: cdr.answeredByName } : {}),
   };
 }
 
@@ -151,7 +162,7 @@ async function runWithConcurrency<T>(
 }
 
 export function matchIntentWithinWindow(
-  intents: Array<{ id: string; customerPhone?: string; clickedAt?: string }>,
+  intents: Array<{ id: string; customerPhone?: string; clickedAt?: string; viaMobile?: boolean }>,
   cdrCalleePhone: string,
   cdrStartTime?: string
 ): string | null {
@@ -166,10 +177,11 @@ export function matchIntentWithinWindow(
     const intentPhone = normalizeToE164AU(intent.customerPhone);
     if (intentPhone !== targetE164) continue;
 
+    const windowMs = intent.viaMobile ? MOBILE_QR_CORRELATION_WINDOW_MS : CORRELATION_WINDOW_MS;
     const intentMs = parseTimestampMs(intent.clickedAt);
     if (!Number.isNaN(cdrMs) && !Number.isNaN(intentMs)) {
       const delta = Math.abs(cdrMs - intentMs);
-      if (delta <= CORRELATION_WINDOW_MS && delta < bestDelta) {
+      if (delta <= windowMs && delta < bestDelta) {
         bestDelta = delta;
         bestId = intent.id;
       }
@@ -468,12 +480,24 @@ export async function pollAndCorrelate8x8Cdrs(options?: {
 
   const now = options?.endTime || new Date();
   const tenMinsAgo = options?.startTime || new Date(now.getTime() - 10 * 60 * 1000);
-  const cdrs = await fetch8x8CdrsInRange(tenMinsAgo, now, {
-    pageSize: 100,
-    pbxId: cfg.pbxId,
-    apiKey: cfg.apiKey,
-    apiSecret: cfg.apiSecret,
-  });
+  const [rawCdrs, callLegs] = await Promise.all([
+    fetch8x8CdrsInRange(tenMinsAgo, now, {
+      pageSize: 100,
+      pbxId: cfg.pbxId,
+      apiKey: cfg.apiKey,
+      apiSecret: cfg.apiSecret,
+    }),
+    fetch8x8CallLegsInRange(tenMinsAgo, now, {
+      pageSize: 200,
+      pbxId: cfg.pbxId,
+      apiKey: cfg.apiKey,
+      apiSecret: cfg.apiSecret,
+    }).catch((err) => {
+      console.warn('[8x8 Sync] Call legs fetch failed (non-fatal):', err?.message || err);
+      return [];
+    }),
+  ]);
+  const cdrs = enrich8x8CdrsWithCallLegs(rawCdrs, callLegs);
 
   const result: EightByEightPollResult = {
     success: true,
@@ -516,6 +540,7 @@ export async function pollAndCorrelate8x8Cdrs(options?: {
               id: d.id,
               customerPhone: d.data().customerPhone,
               clickedAt: d.data().clickedAt,
+              viaMobile: Boolean(d.data().viaMobile),
             })),
             cdr.callee || '',
             cdr.startTime
@@ -539,6 +564,7 @@ export async function pollAndCorrelate8x8Cdrs(options?: {
               id: d.id,
               customerPhone: d.data().customerPhone,
               clickedAt: d.data().clickedAt,
+              viaMobile: Boolean(d.data().viaMobile),
             })),
             cdr.callee,
             cdr.startTime

@@ -118,7 +118,6 @@ import { doc, getDoc, collection, query, where, getDocs, limit } from 'firebase/
 import { firestore } from '@/lib/firebase';
 import { useAuth } from '@/hooks/use-auth';
 import { initiateOutboundCall, buildInitiatedCallActivity, resolveUserTelephonyProvider } from '@/lib/telephony';
-import { MobileCallQrButton } from '@/components/telephony/mobile-call-qr-button';
 import { logActivity } from '@/services/firebase';
 import type { AnalyzeDebtCallOutput } from '@/ai/flows/analyze-debt-call-flow';
 import { invokeAiFlow } from '@/lib/ai-client';
@@ -634,29 +633,6 @@ export function DebtActionWorkbench({
       }, 1500);
     } catch (err: any) {
       console.error('Error logging initiated call activity:', err);
-    }
-  };
-
-  const logMobileCallInitiated = async (phoneToCall?: string, contactName?: string) => {
-    const rawPhone = phoneToCall || resolvedPhone || account?.phone || account?.customerPhone;
-    if (!rawPhone || !account) return;
-    const cleanPhone = rawPhone.trim().replace(/[^\d+]/g, '');
-    if (!cleanPhone) return;
-
-    setActiveDialingNumber(cleanPhone);
-    if (contactName) {
-      const matched = contacts.find((c) => c.name === contactName);
-      if (matched) setSelectedContact(matched);
-    }
-
-    try {
-      const activityPayload = buildInitiatedCallActivity(cleanPhone, userProfile, {
-        sourceLabel: 'Debt Management (Mobile QR)',
-        contextLabel: `${account.companyName}${contactName ? ` (${contactName})` : ''}`,
-      });
-      await logActivity(account.companyId, activityPayload, 'companies');
-    } catch (err: any) {
-      console.error('Error logging mobile QR initiated call activity:', err);
     }
   };
 
@@ -1830,17 +1806,6 @@ export function DebtActionWorkbench({
                   <Phone className="w-3.5 h-3.5 text-white" />
                   <span>Call {resolvedPhone || account.phone || account.customerPhone}</span>
                 </Button>
-                <MobileCallQrButton
-                  phoneNumber={resolvedPhone || account.phone || account.customerPhone || ''}
-                  recipientName={account.companyName}
-                  userProfile={userProfile}
-                  entityCollection="companies"
-                  entityId={account.companyId}
-                  contactType="company"
-                  sourceLabel="Debt Management"
-                  onInitiateMobileCall={() => logMobileCallInitiated(resolvedPhone || account.phone || account.customerPhone)}
-                  className="h-9 px-2.5 rounded-r-xl rounded-l-none border border-l-0 border-emerald-700/25 bg-emerald-50 hover:bg-emerald-100 text-emerald-800"
-                />
               </div>
             ) : (
               <span className="text-xs text-slate-400 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200 italic">
@@ -2184,16 +2149,6 @@ export function DebtActionWorkbench({
                             <Phone className="w-3.5 h-3.5 text-emerald-600" />
                             <span>{cp.number}</span>
                           </button>
-                          <MobileCallQrButton
-                            phoneNumber={cp.number}
-                            recipientName={account.companyName}
-                            userProfile={userProfile}
-                            entityCollection="companies"
-                            entityId={account.companyId}
-                            contactType="company"
-                            sourceLabel="Debt Management"
-                            onInitiateMobileCall={() => logMobileCallInitiated(cp.number)}
-                          />
                         </div>
                       ))}
                     </div>
@@ -2309,16 +2264,6 @@ export function DebtActionWorkbench({
                                   <Phone className="w-3.5 h-3.5 text-emerald-600" />
                                   {contact.phone}
                                 </button>
-                                <MobileCallQrButton
-                                  phoneNumber={contact.phone}
-                                  recipientName={contact.name || account.companyName}
-                                  userProfile={userProfile}
-                                  entityCollection="companies"
-                                  entityId={account.companyId}
-                                  contactType="contact"
-                                  sourceLabel="Debt Management"
-                                  onInitiateMobileCall={() => logMobileCallInitiated(contact.phone, contact.name)}
-                                />
                               </div>
                             )}
                             {contact.mobile && contact.mobile !== contact.phone && (
@@ -2332,16 +2277,6 @@ export function DebtActionWorkbench({
                                   <Phone className="w-3.5 h-3.5 text-emerald-600" />
                                   {contact.mobile}
                                 </button>
-                                <MobileCallQrButton
-                                  phoneNumber={contact.mobile}
-                                  recipientName={contact.name || account.companyName}
-                                  userProfile={userProfile}
-                                  entityCollection="companies"
-                                  entityId={account.companyId}
-                                  contactType="contact"
-                                  sourceLabel="Debt Management"
-                                  onInitiateMobileCall={() => logMobileCallInitiated(contact.mobile, contact.name)}
-                                />
                               </div>
                             )}
                             {contact.email && (

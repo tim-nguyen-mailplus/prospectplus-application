@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -19,6 +19,8 @@ import {
   CheckCircle2,
   FileText,
   Loader2,
+  Pause,
+  Play,
   Sparkles,
   Volume2,
 } from 'lucide-react';
@@ -36,6 +38,7 @@ export interface CallRecordingActionsProps {
   existingAnalysis?: TranscriptAnalysis;
   allowOnDemandLookup?: boolean;
   compact?: boolean;
+  tableCompact?: boolean;
   onSuccess?: (result: {
     recordingUrl?: string;
     transcriptId?: string;
@@ -75,6 +78,7 @@ export function CallRecordingActions({
   existingAnalysis,
   allowOnDemandLookup = false,
   compact = false,
+  tableCompact = false,
   onSuccess,
 }: CallRecordingActionsProps) {
   const { toast } = useToast();
@@ -83,6 +87,30 @@ export function CallRecordingActions({
   const [analysis, setAnalysis] = useState<TranscriptAnalysis | undefined>(existingAnalysis);
   const [loadingMode, setLoadingMode] = useState<'transcribe' | 'analyze' | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
+
+  useEffect(() => {
+    setIsPlaying(false);
+    setElapsedSec(0);
+  }, [initialRecordingUrl, recordingUrl]);
+
+  const togglePlay = () => {
+    const el = audioRef.current;
+    if (!el) return;
+    if (isPlaying) {
+      el.pause();
+    } else {
+      el.play().catch(() => {});
+    }
+  };
+
+  const formatTimer = (sec: number) => {
+    const m = Math.floor(sec / 60);
+    const s = Math.floor(sec % 60);
+    return `${m}:${s.toString().padStart(2, '0')}`;
+  };
 
   const effectiveRecordingUrl = initialRecordingUrl || recordingUrl;
   const hasRecording = Boolean(effectiveRecordingUrl || objectId || allowOnDemandLookup);
@@ -161,14 +189,56 @@ export function CallRecordingActions({
     <>
       <div
         className={
-          compact
-            ? 'flex flex-wrap items-center gap-1.5'
-            : 'flex flex-col sm:flex-row sm:items-center flex-wrap gap-2'
+          tableCompact
+            ? 'inline-flex items-center gap-1.5 whitespace-nowrap'
+            : compact
+              ? 'flex flex-wrap items-center gap-1.5'
+              : 'flex flex-col sm:flex-row sm:items-center flex-wrap gap-2'
         }
         onClick={(e) => e.stopPropagation()}
       >
         {effectiveRecordingUrl && (
-          compact ? (
+          tableCompact ? (
+            <>
+              <audio
+                ref={audioRef}
+                preload="none"
+                src={effectiveRecordingUrl}
+                onPlay={() => setIsPlaying(true)}
+                onPause={() => setIsPlaying(false)}
+                onEnded={() => {
+                  setIsPlaying(false);
+                  setElapsedSec(0);
+                }}
+                onTimeUpdate={(e) => setElapsedSec(e.currentTarget.currentTime || 0)}
+                className="hidden"
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={togglePlay}
+                title={isPlaying ? 'Pause recording' : 'Play recording'}
+                className={
+                  isPlaying
+                    ? 'h-7 px-2.5 text-[11px] font-medium gap-1 border-[#095c7b]/40 bg-[#095c7b]/10 text-[#095c7b] hover:bg-[#095c7b]/15 tabular-nums'
+                    : 'h-7 px-2.5 text-[11px] font-medium gap-1 border-slate-200 bg-slate-50/80 text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                }
+              >
+                {isPlaying ? (
+                  <>
+                    <Pause className="h-3 w-3 fill-current" />
+                    <span>{formatTimer(elapsedSec)}</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="h-3 w-3 fill-current" />
+                    <span>Play</span>
+                  </>
+                )}
+              </Button>
+            </>
+          ) : compact ? (
             <audio
               controls
               preload="none"
@@ -188,7 +258,7 @@ export function CallRecordingActions({
           )
         )}
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className={tableCompact ? 'inline-flex items-center gap-1.5 whitespace-nowrap' : 'flex flex-wrap items-center gap-1.5'}>
           {hasRecording && (
             <Button
               type="button"
@@ -196,14 +266,18 @@ export function CallRecordingActions({
               variant="outline"
               disabled={loadingMode !== null}
               onClick={() => runAction('transcribe')}
-              className="h-7 px-2.5 text-xs gap-1"
+              className={
+                tableCompact
+                  ? 'h-7 px-2.5 text-[11px] font-medium gap-1 border-slate-200 text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+                  : 'h-7 px-2.5 text-xs gap-1'
+              }
             >
               {loadingMode === 'transcribe' ? (
                 <Loader2 className="h-3 w-3 animate-spin" />
               ) : (
                 <FileText className="h-3 w-3" />
               )}
-              {transcriptContent ? 'Re-transcribe' : 'Transcribe'}
+              {transcriptContent ? (tableCompact ? 'Re-run' : 'Re-transcribe') : 'Transcribe'}
             </Button>
           )}
 
@@ -213,19 +287,25 @@ export function CallRecordingActions({
               size="sm"
               variant="outline"
               disabled={loadingMode !== null}
-              onClick={() => runAction('analyze')}
-              className="h-7 px-2.5 text-xs gap-1 border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/5"
+              onClick={() => (analysis && tableCompact ? setDialogOpen(true) : runAction('analyze'))}
+              className={
+                tableCompact
+                  ? analysis
+                    ? 'h-7 px-2.5 text-[11px] font-medium gap-1 border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100/70'
+                    : 'h-7 px-2.5 text-[11px] font-medium gap-1 border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/5'
+                  : 'h-7 px-2.5 text-xs gap-1 border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/5'
+              }
             >
               {loadingMode === 'analyze' ? (
                 <Loader2 className="h-3 w-3 animate-spin" />
               ) : (
                 <Sparkles className="h-3 w-3" />
               )}
-              {analysis ? 'Refresh AI Analysis' : 'AI Analysis'}
+              {analysis ? (tableCompact ? 'AI Insights' : 'Refresh AI Analysis') : 'AI Analysis'}
             </Button>
           )}
 
-          {(transcriptContent || analysis) && (
+          {!tableCompact && (transcriptContent || analysis) && (
             <Button
               type="button"
               size="sm"

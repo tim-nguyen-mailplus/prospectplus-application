@@ -37,7 +37,6 @@ import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { useToast } from '@/hooks/use-toast';
 import { logActivity } from '@/services/firebase';
 import { initiateOutboundCall, buildInitiatedCallActivity, resolveUserTelephonyProvider } from '@/lib/telephony';
-import { MobileCallQrButton } from '@/components/telephony/mobile-call-qr-button';
 import { sendFieldSalesOutcomeToNetSuite } from '@/services/netsuite-field-sales-proxy';
 import { ServiceSelectionDialog } from '@/components/service-selection-dialog';
 import { ManageCancellationDialog } from '@/components/customer-success/manage-cancellation-dialog';
@@ -1597,39 +1596,6 @@ export default function CSRequestsDashboard() {
       }
     } catch (e) {
       console.error('Error logging CS request call activity:', e);
-    }
-  };
-
-  const logMobileCallInitiated = async (req: CSRequest, phoneNumber: string) => {
-    if (!phoneNumber) return;
-    try {
-      const currentCalls = (req as any).callsCount || 0;
-      const newCallsCount = currentCalls + 1;
-
-      setRequests(prev =>
-        prev.map(r => (r.id === req.id ? ({ ...r, callsCount: newCallsCount } as CSRequest) : r))
-      );
-
-      if (req.id) {
-        updateDoc(doc(firestore, 'cs_requests', req.id), {
-          callsCount: newCallsCount,
-        }).catch(err => console.warn('Could not update callsCount on cs_requests:', err));
-      }
-
-      if (req.leadId) {
-        const userDisplayName = userProfile?.displayName || userProfile?.email || 'Customer Success Rep';
-        await logActivity(
-          req.leadId,
-          buildInitiatedCallActivity(phoneNumber, userProfile, {
-            author: userDisplayName,
-            email: userProfile?.email || undefined,
-            sourceLabel: `${req.requestType || 'CS Request'} (Mobile QR) - Total calls: ${newCallsCount}`,
-          }),
-          'companies'
-        );
-      }
-    } catch (e) {
-      console.error('Error logging CS request mobile QR call activity:', e);
     }
   };
 
@@ -3630,17 +3596,6 @@ export default function CSRequestsDashboard() {
                                     <Phone className="w-3 h-3 shrink-0" aria-hidden="true" />
                                     <span className="tabular-nums">{req.contactPhone}</span>
                                   </button>
-                                  <MobileCallQrButton
-                                    phoneNumber={req.contactPhone}
-                                    recipientName={req.contactName || req.companyName}
-                                    userProfile={userProfile}
-                                    entityCollection={req.leadId ? 'companies' : undefined}
-                                    entityId={req.leadId ? String(req.leadId) : undefined}
-                                    contactType="contact"
-                                    csRequestId={String(req.id)}
-                                    sourceLabel={req.requestType === 'cancellation' ? 'CS Cancellation' : 'CS Change of Service'}
-                                    onInitiateMobileCall={() => logMobileCallInitiated(req, req.contactPhone!)}
-                                  />
                                 </div>
                               ) : !req.contactEmail ? (
                                 <span className="text-slate-400 text-[11px]">N/A</span>
@@ -3706,31 +3661,16 @@ export default function CSRequestsDashboard() {
 
                               {/* Call Contact */}
                               {req.contactPhone && (
-                                <>
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    title={`Call ${req.contactName || req.companyName} via AirCall`}
-                                    aria-label={`Call ${req.contactName || req.companyName}`}
-                                    onClick={() => handleInitiateCall(req, req.contactPhone!)}
-                                    className="h-8 w-8 p-0 text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 cursor-pointer"
-                                  >
-                                    <Phone className="w-3.5 h-3.5" aria-hidden="true" />
-                                  </Button>
-                                  <MobileCallQrButton
-                                    phoneNumber={req.contactPhone}
-                                    recipientName={req.contactName || req.companyName}
-                                    userProfile={userProfile}
-                                    entityCollection={req.leadId ? 'companies' : undefined}
-                                    entityId={req.leadId ? String(req.leadId) : undefined}
-                                    contactType="contact"
-                                    csRequestId={String(req.id)}
-                                    sourceLabel={req.requestType === 'cancellation' ? 'CS Cancellation' : 'CS Change of Service'}
-                                    onInitiateMobileCall={() => logMobileCallInitiated(req, req.contactPhone!)}
-                                    className="h-8 w-8"
-                                    iconClassName="h-3.5 w-3.5"
-                                  />
-                                </>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  title={`Call ${req.contactName || req.companyName} via AirCall`}
+                                  aria-label={`Call ${req.contactName || req.companyName}`}
+                                  onClick={() => handleInitiateCall(req, req.contactPhone!)}
+                                  className="h-8 w-8 p-0 text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 cursor-pointer"
+                                >
+                                  <Phone className="w-3.5 h-3.5" aria-hidden="true" />
+                                </Button>
                               )}
 
                               {/* Process / Manage Request Button */}
@@ -3927,17 +3867,6 @@ export default function CSRequestsDashboard() {
                             <Phone className="w-3 h-3 shrink-0" aria-hidden="true" />
                             <span>{selectedRequest.contactPhone}</span>
                           </button>
-                          <MobileCallQrButton
-                            phoneNumber={selectedRequest.contactPhone}
-                            recipientName={selectedRequest.contactName || selectedRequest.companyName}
-                            userProfile={userProfile}
-                            entityCollection={selectedRequest.leadId ? 'companies' : undefined}
-                            entityId={selectedRequest.leadId ? String(selectedRequest.leadId) : undefined}
-                            contactType="contact"
-                            csRequestId={String(selectedRequest.id)}
-                            sourceLabel={selectedRequest.requestType === 'cancellation' ? 'CS Cancellation' : 'CS Change of Service'}
-                            onInitiateMobileCall={() => logMobileCallInitiated(selectedRequest, selectedRequest.contactPhone!)}
-                          />
                         </div>
                       )}
                     </div>

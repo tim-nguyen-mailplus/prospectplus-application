@@ -128,7 +128,6 @@ import { useEffect, useState, useCallback, useMemo, useRef } from 'react'
 import type { Lead, Contact, Activity, Note, Transcript, Task, DiscoveryData, Appointment, Address, LeadStatus, VisitNote, CompanyInsight, UserProfile, Invoice } from '@/lib/types'
 import { invokeAiFlow } from '@/lib/ai-client';
 import { initiateOutboundCall, resolveUserTelephonyProvider, buildInitiatedCallActivity, type OutboundCallTargetMetadata } from '@/lib/telephony'
-import { MobileCallQrButton } from '@/components/telephony/mobile-call-qr-button'
 import { logActivity, updateLeadAvatar, updateLeadStatus, updateLeadDialerRep, getLeadFromFirebase, addTaskToLead, updateTaskInLead, snoozeTaskInLead, clearTaskSnoozeInLead, updateTaskCompletion, deleteTaskFromLead, updateLeadDiscoveryData, logCallActivity, deleteLead, getLastNote, getLastActivity, updateLeadFieldSales, updateLeadDetails, updateLeadServices, updateContactInLead, updateLeadNextBestAction, deleteContactFromLead, getScfRecords, updateScfStatus, updateScfPdfUrl, logBucketChange, addCompanyInsight, getAllUsers, setupMultiFranchiseeArchitecture, getSiblingLeads, ensureLeadFranchiseeId, deleteAdditionalAddress, updateNoteActivity, mergeMultipleLeads, dismissDuplicateWarning, getOperatorsForFranchisee, getCompanyFromFirebase, getServices, isLostLeadStatus, getPendingItemsForLead, resolvePendingItemsForLead, getAllFranchisees, safeGetStatus } from '@/services/firebase'
 import { ResolvePendingItemsModal, type AppointmentResolution, type TaskResolution } from '@/components/resolve-pending-items-modal'
 import { evaluateDuplicateScore, extractCoreBrandName, normalizeCompanyName } from '@/lib/duplicate-detector'
@@ -6117,18 +6116,6 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     );
   };
 
-  const logMobileCallInitiated = (targetLeadId: string, phoneNumber: string) => {
-    if (!phoneNumber) return;
-    logActivity(
-      targetLeadId,
-      buildInitiatedCallActivity(phoneNumber, userProfile, {
-        author: user?.displayName || 'Unknown',
-        email: user?.email || undefined,
-        sourceLabel: 'Mobile QR',
-      })
-    );
-  };
-
   const handleInitiateCall = (targetLeadId: string, phoneNumber: string, target?: OutboundCallTargetMetadata) => {
     if (!phoneNumber) return;
 
@@ -6716,20 +6703,9 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
             {callable && value && !isEmpty && (
               <div className="inline-flex items-center gap-0.5">
                 {canBtn('btnCallAircall') && (
-                  <>
-                    <Button id="step-aircall-link" variant="ghost" size="icon" className="h-6 w-6 rounded-md text-[#095c7b] hover:text-[#095c7b] hover:bg-[#095c7b]/10" onClick={() => handleInitiateCall(leadId, value)} title="Call">
-                      <PhoneCall className="h-3 w-3" />
-                    </Button>
-                    <MobileCallQrButton
-                      phoneNumber={value}
-                      recipientName={lead.companyName || 'Lead'}
-                      userProfile={userProfile}
-                      entityCollection="leads"
-                      entityId={leadId}
-                      contactType="contact"
-                      onInitiateMobileCall={() => logMobileCallInitiated(leadId, value)}
-                    />
-                  </>
+                  <Button id="step-aircall-link" variant="ghost" size="icon" className="h-6 w-6 rounded-md text-[#095c7b] hover:text-[#095c7b] hover:bg-[#095c7b]/10" onClick={() => handleInitiateCall(leadId, value)} title="Call">
+                    <PhoneCall className="h-3 w-3" />
+                  </Button>
                 )}
                 {canBtn('btnSendSms') && (
                   <Button variant="ghost" size="icon" className="h-6 w-6 rounded-md text-slate-500 hover:text-slate-800 hover:bg-slate-100" onClick={() => handleInitiateSms(value, lead.companyName || 'Lead')} title="Send SMS">
@@ -10462,16 +10438,6 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                         >
                                           <PhoneCall className="h-3.5 w-3.5" />
                                         </Button>
-                                        <MobileCallQrButton
-                                          phoneNumber={contact.phone}
-                                          recipientName={contact.name || lead.companyName}
-                                          userProfile={userProfile}
-                                          entityCollection="leads"
-                                          entityId={lead.id}
-                                          contactType="contact"
-                                          onInitiateMobileCall={() => logMobileCallInitiated(lead.id, contact.phone)}
-                                          iconClassName="h-3.5 w-3.5"
-                                        />
                                         {!isUserRole && !isFranchiseeRole(userProfile) && (
                                           <Button
                                             variant="ghost"
@@ -10522,16 +10488,6 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                         >
                                           <PhoneCall className="h-3.5 w-3.5" />
                                         </Button>
-                                        <MobileCallQrButton
-                                          phoneNumber={(contact as any).mobile}
-                                          recipientName={contact.name || lead.companyName}
-                                          userProfile={userProfile}
-                                          entityCollection="leads"
-                                          entityId={lead.id}
-                                          contactType="contact"
-                                          onInitiateMobileCall={() => logMobileCallInitiated(lead.id, (contact as any).mobile)}
-                                          iconClassName="h-3.5 w-3.5"
-                                        />
                                         {!isUserRole && !isFranchiseeRole(userProfile) && (
                                           <Button
                                             variant="ghost"

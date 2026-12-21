@@ -40,6 +40,9 @@ import {
   ResponsiveContainer,
   BarChart,
   Bar,
+  PieChart,
+  Pie,
+  Cell,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -202,9 +205,11 @@ export interface UnifiedCallsFilterState {
   provider: 'all' | 'aircall' | 'dialpad' | 'telcode' | '8x8';
   direction: 'all' | 'inbound' | 'outbound';
   lineKeys: string[];
+  roles: string[];
   userIds: string[];
   callStatus: 'all' | 'answered' | 'missed' | 'unaddressed';
   officeHours: 'all' | 'after_hours' | 'office_hours';
+  ivrOption: string;
   searchQuery: string;
 }
 
@@ -219,7 +224,7 @@ export interface UnifiedCallsClientProps {
 export default function UnifiedCallsClient({
   defaultDirection = 'all',
   defaultStatus = 'all',
-  defaultTab = 'users',
+  defaultTab = 'calls',
   pageTitle = 'Call Intelligence & Reporting',
   pageDescription = 'Unified 8x8 Work and DialPad inbound, outbound, and missed call activity across users and phone lines.',
 }: UnifiedCallsClientProps) {
@@ -234,9 +239,11 @@ export default function UnifiedCallsClient({
       provider: 'all',
       direction: defaultDirection,
       lineKeys: [],
+      roles: [],
       userIds: [],
       callStatus: defaultStatus,
       officeHours: 'all',
+      ivrOption: 'all',
       searchQuery: '',
     }),
     [defaultDirection, defaultStatus]
@@ -369,27 +376,73 @@ export default function UnifiedCallsClient({
     }));
   }, [reportData?.linesBreakdown]);
 
-  // Telephony User Options (all users with AirCall or DialPad account)
-  const userOptions: Option[] = useMemo(() => {
+  // Role Options (sorted alphabetically, searchable)
+  const roleOptions: Option[] = useMemo(() => {
     const users = reportData?.telephonyUsers || [];
-    return users.map((u) => ({
-      value: u.uid,
-      label: u.displayName,
-      sublabel: [
-        u.providers.map((p) => (p === '8x8' ? '8x8 Work' : p === 'telcode' ? 'Telcode' : p === 'aircall' ? 'AirCall' : 'DialPad')).join(' + '),
-        u.telcodePhoneNumber || u.aircallPhoneNumber || u.dialpadPhoneNumber || u.email,
-      ]
-        .filter(Boolean)
-        .join(' • '),
-    }));
+    const counts = new Map<string, number>();
+    for (const u of users) {
+      const r = (u.role || 'User').trim();
+      counts.set(r, (counts.get(r) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .sort(([a], [b]) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true }))
+      .map(([role, count]) => ({
+        value: role,
+        label: role,
+        sublabel: `${count} ${count === 1 ? 'user' : 'users'}`,
+      }));
   }, [reportData?.telephonyUsers]);
 
-  // Client-side filtering for callStatus + searchQuery
+  // Telephony User Options (filtered by selected draft roles if any)
+  const userOptions: Option[] = useMemo(() => {
+    const users = reportData?.telephonyUsers || [];
+    const roleSet = draftFilters.roles.length > 0 ? new Set(draftFilters.roles) : null;
+    return users
+      .filter((u) => !roleSet || roleSet.has((u.role || 'User').trim()))
+      .map((u) => ({
+        value: u.uid,
+        label: u.displayName,
+        sublabel: [
+          u.role,
+          u.providers.map((p) => (p === '8x8' ? '8x8 Work' : p === 'telcode' ? 'Telcode' : p === 'aircall' ? 'AirCall' : 'DialPad')).join(' + '),
+          u.eightByEightPhoneNumber || u.telcodePhoneNumber || u.aircallPhoneNumber || u.dialpadPhoneNumber || u.email,
+        ]
+          .filter(Boolean)
+          .join(' • '),
+      }));
+  }, [reportData?.telephonyUsers, draftFilters.roles]);
+
+  const ivrFilterOptions = useMemo(() => {
+    const base = [
+      { value: 'all', label: 'All IVR Options' },
+      { value: '__direct__', label: 'Direct / No IVR' },
+    ];
+    const items = (reportData?.ivrBreakdown || []).map((b) => ({
+      value: b.option,
+      label: `${b.label} (${b.count})`,
+    }));
+    return [...base, ...items];
+  }, [reportData?.ivrBreakdown]);
+
+  const userRoleById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const u of reportData?.telephonyUsers || []) {
+      map.set(u.uid, (u.role || 'User').trim());
+    }
+    return map;
+  }, [reportData?.telephonyUsers]);
+
+  // Client-side filtering for roles + callStatus + officeHours + ivrOption + searchQuery
   const filteredCalls = useMemo(() => {
     const calls = reportData?.calls || [];
     const q = appliedFilters.searchQuery.trim().toLowerCase();
+    const roleSet = appliedFilters.roles.length > 0 ? new Set(appliedFilters.roles) : null;
 
     const filtered = calls.filter((c) => {
+      if (roleSet) {
+        const resolvedRole = (c.userRole || (c.userId ? userRoleById.get(c.userId) : undefined) || 'Unassigned').trim();
+        if (!roleSet.has(resolvedRole)) return false;
+      }
       if (appliedFilters.callStatus === 'answered' && c.callType !== 'answered') return false;
       if (appliedFilters.callStatus === 'missed' && c.callType !== 'missed') return false;
       if (
@@ -400,6 +453,15 @@ export default function UnifiedCallsClient({
       }
       if (appliedFilters.officeHours === 'after_hours' && !c.isOutOfHours) return false;
       if (appliedFilters.officeHours === 'office_hours' && c.isOutOfHours) return false;
+      if (appliedFilters.ivrOption === '__direct__' && c.ivrLabel) return false;
+      if (
+        appliedFilters.ivrOption &&
+        appliedFilters.ivrOption !== 'all' &&
+        appliedFilters.ivrOption !== '__direct__' &&
+        c.ivrLabel !== appliedFilters.ivrOption
+      ) {
+        return false;
+      }
 
       if (q) {
         const hay = [
@@ -407,6 +469,9 @@ export default function UnifiedCallsClient({
           c.userName,
           c.lineName,
           c.lineDigits,
+          c.ivrLabel,
+          c.ivrOption,
+          c.ivrDestinationName,
           c.matchedLead?.companyName,
           c.matchedLead?.contactName,
           c.matchedPartner?.name,
@@ -429,7 +494,7 @@ export default function UnifiedCallsClient({
       else cmp = a.userName.localeCompare(b.userName);
       return sortDir === 'asc' ? cmp : -cmp;
     });
-  }, [reportData?.calls, appliedFilters.callStatus, appliedFilters.officeHours, appliedFilters.searchQuery, sortBy, sortDir]);
+  }, [reportData?.calls, appliedFilters.roles, appliedFilters.callStatus, appliedFilters.officeHours, appliedFilters.ivrOption, appliedFilters.searchQuery, sortBy, sortDir, userRoleById]);
 
   const totalPages = Math.max(1, Math.ceil(filteredCalls.length / PAGE_SIZE));
   const paginatedCalls = useMemo(() => {
@@ -741,20 +806,27 @@ export default function UnifiedCallsClient({
   // Filtered user breakdown
   const filteredUsersBreakdown = useMemo(() => {
     const list = reportData?.userBreakdown || [];
+    const roleSet = appliedFilters.roles.length > 0 ? new Set(appliedFilters.roles) : null;
+    const userSet = appliedFilters.userIds.length > 0 ? new Set(appliedFilters.userIds) : null;
     const q = userSearch.trim().toLowerCase();
-    if (!q) return list;
-    return list.filter(
-      (u) =>
+    return list.filter((u) => {
+      if (roleSet && !roleSet.has((u.role || 'User').trim())) return false;
+      if (userSet && !userSet.has(u.uid)) return false;
+      if (!q) return true;
+      return (
         u.displayName.toLowerCase().includes(q) ||
         u.email.toLowerCase().includes(q) ||
+        (u.role || '').toLowerCase().includes(q) ||
+        (u.eightByEightPhoneNumber || '').toLowerCase().includes(q) ||
         (u.telcodePhoneNumber || '').toLowerCase().includes(q) ||
         (u.aircallPhoneNumber || '').toLowerCase().includes(q) ||
         (u.dialpadPhoneNumber || '').toLowerCase().includes(q)
-    );
-  }, [reportData?.userBreakdown, userSearch]);
+      );
+    });
+  }, [reportData?.userBreakdown, appliedFilters.roles, appliedFilters.userIds, userSearch]);
 
   const userChartData = useMemo(() => {
-    return (reportData?.userBreakdown || [])
+    return filteredUsersBreakdown
       .filter((u) => u.totalCalls > 0)
       .slice(0, 15)
       .map((u) => ({
@@ -764,7 +836,220 @@ export default function UnifiedCallsClient({
         'Inbound Missed': u.inboundMissed,
         Outbound: u.outboundTotal,
       }));
-  }, [reportData?.userBreakdown]);
+  }, [filteredUsersBreakdown]);
+
+  // Comprehensive Analytics Datasets (reactive to all active filters)
+  const analyticsData = useMemo(() => {
+    const shortName = (name: string) => {
+      const parts = name.trim().split(/\s+/);
+      if (parts.length <= 1) return name;
+      return `${parts[0]} ${parts[1][0]}.`;
+    };
+
+    let inboundAnswered = 0;
+    let inboundMissed = 0;
+    let outboundConnected = 0;
+    let outboundUnanswered = 0;
+
+    const byUser = new Map<
+      string,
+      {
+        name: string;
+        inboundAnswered: number;
+        inboundMissed: number;
+        outboundConnected: number;
+        outboundUnanswered: number;
+        outboundTotal: number;
+        durationSeconds: number;
+      }
+    >();
+
+    const byRole = new Map<
+      string,
+      { role: string; inboundAnswered: number; inboundMissed: number; outbound: number; total: number }
+    >();
+
+    const hourly = Array.from({ length: 24 }, (_, hour) => ({
+      hour,
+      label: `${hour.toString().padStart(2, '0')}:00`,
+      totalCalls: 0,
+      inboundAnswered: 0,
+      inboundMissed: 0,
+      outboundCount: 0,
+    }));
+
+    const dayOrder = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const byDay: Record<string, { day: string; totalCalls: number; inboundCount: number; outboundCount: number; missedCount: number }> = {};
+    for (const d of dayOrder) {
+      byDay[d] = { day: d, totalCalls: 0, inboundCount: 0, outboundCount: 0, missedCount: 0 };
+    }
+
+    const ivrMap = new Map<string, { option: string; label: string; count: number; answered: number; missed: number }>();
+    let totalIvrCalls = 0;
+
+    for (const call of filteredCalls) {
+      const isIn = call.direction === 'inbound';
+      const isMissed = call.callType === 'missed';
+      if (isIn) {
+        if (isMissed) inboundMissed++;
+        else inboundAnswered++;
+      } else {
+        if (isMissed || call.duration <= 0) outboundUnanswered++;
+        else outboundConnected++;
+      }
+
+      const uName = call.userName || 'Unassigned';
+      const uEntry = byUser.get(uName) || {
+        name: uName,
+        inboundAnswered: 0,
+        inboundMissed: 0,
+        outboundConnected: 0,
+        outboundUnanswered: 0,
+        outboundTotal: 0,
+        durationSeconds: 0,
+      };
+      if (isIn) {
+        if (isMissed) uEntry.inboundMissed++;
+        else uEntry.inboundAnswered++;
+      } else {
+        uEntry.outboundTotal++;
+        if (isMissed || call.duration <= 0) uEntry.outboundUnanswered++;
+        else uEntry.outboundConnected++;
+      }
+      uEntry.durationSeconds += call.duration || 0;
+      byUser.set(uName, uEntry);
+
+      const roleName = (call.userRole || (call.userId ? userRoleById.get(call.userId) : undefined) || 'Unassigned').trim();
+      const rEntry = byRole.get(roleName) || {
+        role: roleName,
+        inboundAnswered: 0,
+        inboundMissed: 0,
+        outbound: 0,
+        total: 0,
+      };
+      rEntry.total++;
+      if (isIn) {
+        if (isMissed) rEntry.inboundMissed++;
+        else rEntry.inboundAnswered++;
+      } else {
+        rEntry.outbound++;
+      }
+      byRole.set(roleName, rEntry);
+
+      if (isIn && call.ivrLabel) {
+        totalIvrCalls++;
+        const iEntry = ivrMap.get(call.ivrLabel) || {
+          option: call.ivrLabel,
+          label: call.ivrLabel,
+          count: 0,
+          answered: 0,
+          missed: 0,
+        };
+        iEntry.count++;
+        if (isMissed) iEntry.missed++;
+        else iEntry.answered++;
+        ivrMap.set(call.ivrLabel, iEntry);
+      }
+
+      try {
+        const d = new Date(call.startedAtTimestamp * 1000);
+        const sydney = new Date(d.toLocaleString('en-US', { timeZone: 'Australia/Sydney' }));
+        const h = sydney.getHours();
+        if (h >= 0 && h < 24) {
+          hourly[h].totalCalls++;
+          if (isIn) {
+            if (isMissed) hourly[h].inboundMissed++;
+            else hourly[h].inboundAnswered++;
+          } else {
+            hourly[h].outboundCount++;
+          }
+        }
+        const dayKey = dayNames[sydney.getDay()];
+        if (dayKey && byDay[dayKey]) {
+          byDay[dayKey].totalCalls++;
+          if (isIn) {
+            byDay[dayKey].inboundCount++;
+            if (isMissed) byDay[dayKey].missedCount++;
+          } else {
+            byDay[dayKey].outboundCount++;
+          }
+        }
+      } catch {
+        // ignore invalid timestamps
+      }
+    }
+
+    const directionPie = [
+      { name: 'Inbound Answered', value: inboundAnswered, color: '#10b981' },
+      { name: 'Inbound Missed', value: inboundMissed, color: '#ef4444' },
+      { name: 'Outbound Connected', value: outboundConnected, color: '#095c7b' },
+      { name: 'Outbound Unanswered', value: outboundUnanswered, color: '#94a3b8' },
+    ].filter((d) => d.value > 0);
+
+    const userList = Array.from(byUser.values()).filter((u) => u.name !== 'Unassigned');
+
+    const topInboundAnswerers = [...userList]
+      .filter((u) => u.inboundAnswered + u.inboundMissed > 0)
+      .sort((a, b) => b.inboundAnswered - a.inboundAnswered || a.inboundMissed - b.inboundMissed)
+      .slice(0, 10)
+      .map((u) => ({
+        name: shortName(u.name),
+        fullName: u.name,
+        Answered: u.inboundAnswered,
+        Missed: u.inboundMissed,
+      }));
+
+    const topOutboundCallers = [...userList]
+      .filter((u) => u.outboundTotal > 0)
+      .sort((a, b) => b.outboundTotal - a.outboundTotal || b.outboundConnected - a.outboundConnected)
+      .slice(0, 10)
+      .map((u) => ({
+        name: shortName(u.name),
+        fullName: u.name,
+        Connected: u.outboundConnected,
+        Unanswered: u.outboundUnanswered,
+      }));
+
+    const topTalkTime = [...userList]
+      .filter((u) => u.durationSeconds > 0)
+      .sort((a, b) => b.durationSeconds - a.durationSeconds)
+      .slice(0, 10)
+      .map((u) => ({
+        name: shortName(u.name),
+        fullName: u.name,
+        Minutes: Math.round((u.durationSeconds / 60) * 10) / 10,
+      }));
+
+    const roleBreakdown = Array.from(byRole.values())
+      .sort((a, b) => b.total - a.total)
+      .map((r) => ({
+        name: r.role,
+        'Inbound Answered': r.inboundAnswered,
+        'Inbound Missed': r.inboundMissed,
+        Outbound: r.outbound,
+      }));
+
+    const ivrBreakdown = Array.from(ivrMap.values())
+      .map((i) => ({
+        ...i,
+        percentage: totalIvrCalls > 0 ? Math.round((i.count / totalIvrCalls) * 1000) / 10 : 0,
+      }))
+      .sort((a, b) => b.count - a.count);
+
+    return {
+      totalInbound: inboundAnswered + inboundMissed,
+      totalOutbound: outboundConnected + outboundUnanswered,
+      directionPie,
+      topInboundAnswerers,
+      topOutboundCallers,
+      topTalkTime,
+      roleBreakdown,
+      hourly,
+      dayOfWeek: dayOrder.map((d) => byDay[d]),
+      ivrBreakdown,
+    };
+  }, [filteredCalls, userRoleById]);
 
   const handleCopyPhone = (phone: string) => {
     navigator.clipboard.writeText(phone);
@@ -1078,6 +1363,22 @@ export default function UnifiedCallsClient({
               />
             </div>
 
+            {/* User Role */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <Users className="h-3.5 w-3.5 text-[#095c7b]" />
+                Role
+              </label>
+              <MultiSelectCombobox
+                options={roleOptions}
+                selected={draftFilters.roles}
+                onSelectedChange={(val) => updateDraftFilter('roles', val)}
+                placeholder="All Roles"
+                searchPlaceholder="Search role..."
+                showBulkActions
+              />
+            </div>
+
             {/* User (Telcode / AirCall / DialPad) */}
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
@@ -1140,6 +1441,21 @@ export default function UnifiedCallsClient({
                 options={OFFICE_HOURS_OPTIONS}
                 sortAlphabetically={false}
                 placeholder="All Hours"
+              />
+            </div>
+
+            {/* IVR / Auto Attendant Option */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <Phone className="h-3.5 w-3.5 text-[#095c7b]" />
+                IVR Option
+              </label>
+              <SearchableSelect
+                value={draftFilters.ivrOption}
+                onValueChange={(val) => updateDraftFilter('ivrOption', val || 'all')}
+                options={ivrFilterOptions}
+                sortAlphabetically={false}
+                placeholder="All IVR Options"
               />
             </div>
 
@@ -1683,18 +1999,20 @@ export default function UnifiedCallsClient({
 
               <div className="overflow-x-auto">
                 <Table>
-                  <TableHeader className="bg-slate-50/80">
-                    <TableRow>
-                      <TableHead className="w-[40px] pl-4">
+                  <TableHeader className="bg-slate-50/90 border-b border-slate-200/80">
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead className="w-[44px] pl-4 py-3">
                         <Checkbox
                           checked={allPageSelected}
                           onCheckedChange={(checked) => toggleSelectAllPage(Boolean(checked))}
                           aria-label="Select all calls on this page"
                         />
                       </TableHead>
-                      <TableHead className="text-xs font-semibold text-slate-700">Direction &amp; Provider</TableHead>
+                      <TableHead className="w-[175px] py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                        Call &amp; Routing
+                      </TableHead>
                       <TableHead
-                        className="text-xs font-semibold text-slate-700 cursor-pointer select-none"
+                        className="w-[115px] py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500 cursor-pointer select-none hover:text-slate-800 transition-colors"
                         onClick={() => toggleSort('date')}
                       >
                         <span className="inline-flex items-center gap-1">
@@ -1702,39 +2020,44 @@ export default function UnifiedCallsClient({
                         </span>
                       </TableHead>
                       <TableHead
-                        className="text-xs font-semibold text-slate-700 cursor-pointer select-none"
+                        className="min-w-[190px] py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500 cursor-pointer select-none hover:text-slate-800 transition-colors"
                         onClick={() => toggleSort('user')}
                       >
                         <span className="inline-flex items-center gap-1">
-                          User <ArrowUpDown className="h-3 w-3" />
+                          Rep &amp; Line <ArrowUpDown className="h-3 w-3" />
                         </span>
                       </TableHead>
-                      <TableHead className="text-xs font-semibold text-slate-700">Phone Line</TableHead>
-                      <TableHead className="text-xs font-semibold text-slate-700">Caller / Recipient &amp; CRM Match</TableHead>
+                      <TableHead className="min-w-[215px] py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                        Contact &amp; CRM Match
+                      </TableHead>
                       <TableHead
-                        className="text-xs font-semibold text-slate-700 text-right cursor-pointer select-none"
+                        className="w-[88px] py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right cursor-pointer select-none hover:text-slate-800 transition-colors"
                         onClick={() => toggleSort('duration')}
                       >
                         <span className="inline-flex items-center justify-end gap-1">
                           Duration <ArrowUpDown className="h-3 w-3" />
                         </span>
                       </TableHead>
-                      <TableHead className="text-xs font-semibold text-slate-700">Outcome / Follow-up</TableHead>
-                      <TableHead className="text-xs font-semibold text-slate-700 text-right">Actions</TableHead>
+                      <TableHead className="w-[140px] py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                        Outcome
+                      </TableHead>
+                      <TableHead className="py-3 pr-4 text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">
+                        Recording &amp; AI
+                      </TableHead>
                     </TableRow>
                   </TableHeader>
-                  <TableBody>
+                  <TableBody className="divide-y divide-slate-100">
                     {loading ? (
                       Array.from({ length: 8 }).map((_, i) => (
                         <TableRow key={i}>
-                          <TableCell colSpan={9}>
+                          <TableCell colSpan={8} className="py-3">
                             <Skeleton className="h-10 w-full" />
                           </TableCell>
                         </TableRow>
                       ))
                     ) : paginatedCalls.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={9} className="text-center py-12 text-sm text-slate-500">
+                        <TableCell colSpan={8} className="text-center py-14 text-sm text-slate-500">
                           No calls match the selected filters. Try widening the date range or resetting filters.
                         </TableCell>
                       </TableRow>
@@ -1750,97 +2073,129 @@ export default function UnifiedCallsClient({
                           <TableRow
                             key={call.id}
                             data-state={isSelected ? 'selected' : undefined}
-                            className="hover:bg-slate-50/90 transition-colors data-[state=selected]:bg-[#095c7b]/[0.06]"
+                            className={cn(
+                              'group transition-colors align-middle',
+                              isUnaddressed
+                                ? 'bg-rose-50/25 hover:bg-rose-50/45'
+                                : 'hover:bg-slate-50/80',
+                              'data-[state=selected]:bg-[#095c7b]/[0.06]'
+                            )}
                           >
-                            <TableCell className="w-[40px] pl-4">
+                            <TableCell className="w-[44px] pl-4 py-3 align-middle">
                               <Checkbox
                                 checked={isSelected}
                                 onCheckedChange={(checked) => toggleSelectCall(call.id, Boolean(checked))}
                                 aria-label={`Select call ${call.rawId || call.id}`}
                               />
                             </TableCell>
-                            <TableCell>
-                              <div className="flex flex-col gap-1">
-                                <div className="flex items-center gap-1.5">
+
+                            {/* Call & Routing */}
+                            <TableCell className="py-3 align-middle">
+                              <div className="flex flex-col gap-1.5">
+                                <div className="flex items-center gap-1.5 whitespace-nowrap">
                                   {call.direction === 'inbound' ? (
                                     call.callType === 'missed' ? (
-                                      <PhoneMissed className="h-4 w-4 text-rose-600 shrink-0" />
+                                      <PhoneMissed className="h-3.5 w-3.5 text-rose-600 shrink-0" />
                                     ) : (
-                                      <PhoneIncoming className="h-4 w-4 text-emerald-600 shrink-0" />
+                                      <PhoneIncoming className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
                                     )
                                   ) : (
-                                    <PhoneOutgoing className="h-4 w-4 text-[#095c7b] shrink-0" />
+                                    <PhoneOutgoing className="h-3.5 w-3.5 text-[#095c7b] shrink-0" />
                                   )}
                                   <span className="text-xs font-semibold capitalize text-slate-900">
                                     {call.direction}
                                   </span>
+                                  <Badge
+                                    variant="outline"
+                                    className={cn(
+                                      'text-[10px] font-medium px-1.5 py-0 leading-4 whitespace-nowrap',
+                                      call.provider === '8x8'
+                                        ? 'bg-emerald-50/80 text-emerald-800 border-emerald-200/80'
+                                        : call.provider === 'telcode'
+                                        ? 'bg-blue-50/80 text-blue-800 border-blue-200/80'
+                                        : call.provider === 'aircall'
+                                        ? 'bg-emerald-50/80 text-emerald-800 border-emerald-200/80'
+                                        : 'bg-sky-50/80 text-sky-800 border-sky-200/80'
+                                    )}
+                                  >
+                                    {call.provider === '8x8' ? '8×8 Work' : call.provider === 'telcode' ? 'Telcode' : call.provider === 'aircall' ? 'AirCall' : 'DialPad'}
+                                  </Badge>
                                 </div>
-                                <Badge
-                                  variant="outline"
-                                  className={cn(
-                                    'w-fit text-[10px] px-1.5 py-0',
-                                    call.provider === '8x8'
-                                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                      : call.provider === 'telcode'
-                                      ? 'bg-blue-50 text-blue-800 border-blue-200'
-                                      : call.provider === 'aircall'
-                                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                      : 'bg-sky-50 text-sky-800 border-sky-200'
-                                  )}
-                                >
-                                  {call.provider === '8x8' ? '8x8 Work' : call.provider === 'telcode' ? 'Telcode' : call.provider === 'aircall' ? 'AirCall' : 'DialPad'}
-                                </Badge>
+                                {call.ivrLabel && (
+                                  <Badge
+                                    variant="outline"
+                                    title={call.aaPath || (call.ivrLabel.endsWith('No Option') ? 'Caller hung up on Main AA before pressing an option' : call.ivrLabel)}
+                                    className={cn(
+                                      'w-fit max-w-[165px] truncate text-[10px] font-medium px-1.5 py-0 leading-4 whitespace-nowrap',
+                                      call.ivrLabel.endsWith('No Option')
+                                        ? 'bg-slate-100/90 text-slate-600 border-slate-200/90'
+                                        : 'bg-amber-50/90 text-amber-800 border-amber-200/80'
+                                    )}
+                                  >
+                                    {call.ivrLabel}
+                                  </Badge>
+                                )}
                               </div>
                             </TableCell>
 
-                            <TableCell className="tabular-nums whitespace-nowrap">
+                            {/* Date & Time */}
+                            <TableCell className="py-3 align-middle tabular-nums whitespace-nowrap">
                               <div className="text-xs font-medium text-slate-900">
                                 {format(new Date(call.startedAt), 'dd MMM yyyy')}
                               </div>
-                              <div className="text-[11px] text-slate-500">
+                              <div className="text-[11px] text-slate-500 mt-0.5">
                                 {format(new Date(call.startedAt), 'h:mm a')}
                               </div>
                             </TableCell>
 
-                            <TableCell>
-                              <div className="text-xs font-semibold text-slate-900">{call.userName}</div>
-                              {call.userEmail && <div className="text-[11px] text-slate-500">{call.userEmail}</div>}
+                            {/* Rep & Line */}
+                            <TableCell className="py-3 align-middle">
+                              <div className="text-xs font-semibold text-slate-900 truncate max-w-[200px]">
+                                {call.userName}
+                              </div>
+                              <div className="text-[11px] text-slate-500 truncate max-w-[220px] mt-0.5 tabular-nums">
+                                {[call.lineName, call.lineDigits].filter(Boolean).join(' · ')}
+                              </div>
                             </TableCell>
 
-                            <TableCell>
-                              <div className="text-xs font-medium text-slate-800">{call.lineName}</div>
-                              {call.lineDigits && (
-                                <div className="text-[11px] text-slate-500 tabular-nums">{call.lineDigits}</div>
-                              )}
-                            </TableCell>
-
-                            <TableCell>
-                              <div className="flex items-center gap-1.5">
+                            {/* Contact & CRM Match */}
+                            <TableCell className="py-3 align-middle">
+                              <div className="flex items-center gap-1 whitespace-nowrap">
                                 <span className="text-xs font-semibold text-slate-900 tabular-nums">
                                   {call.callerOrRecipientNumber}
                                 </span>
                                 {call.callerOrRecipientNumber !== 'Unknown' && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleCopyPhone(call.callerOrRecipientNumber)}
-                                    className="text-slate-400 hover:text-slate-700 cursor-pointer"
-                                    title="Copy number"
-                                  >
-                                    {copiedPhone === call.callerOrRecipientNumber ? (
-                                      <Check className="h-3 w-3 text-emerald-600" />
-                                    ) : (
-                                      <Copy className="h-3 w-3" />
-                                    )}
-                                  </button>
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleCopyPhone(call.callerOrRecipientNumber)}
+                                      className="p-0.5 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                                      title="Copy number"
+                                    >
+                                      {copiedPhone === call.callerOrRecipientNumber ? (
+                                        <Check className="h-3 w-3 text-emerald-600" />
+                                      ) : (
+                                        <Copy className="h-3 w-3" />
+                                      )}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleInitiateCallback(call)}
+                                      className="p-0.5 rounded text-[#095c7b]/70 hover:text-[#095c7b] hover:bg-sky-50 transition-colors cursor-pointer"
+                                      title="Call number"
+                                    >
+                                      <PhoneCall className="h-3 w-3" />
+                                    </button>
+                                  </>
                                 )}
                               </div>
-                              {call.matchedEntities && call.matchedEntities.length > 1 ? (
-                                <div className="mt-1 flex flex-col items-start gap-1">
+                              <div className="mt-1">
+                                {call.matchedEntities && call.matchedEntities.length > 1 ? (
                                   <Popover>
                                     <PopoverTrigger asChild>
                                       <button
                                         type="button"
-                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#095c7b]/8 text-[#095c7b] border border-[#095c7b]/25 hover:bg-[#095c7b]/15 transition-colors"
+                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap bg-[#095c7b]/8 text-[#095c7b] border border-[#095c7b]/25 hover:bg-[#095c7b]/15 transition-colors"
                                       >
                                         <Layers className="h-3 w-3 shrink-0" />
                                         <span>Multiple Matches ({call.matchedEntities.length})</span>
@@ -1884,51 +2239,59 @@ export default function UnifiedCallsClient({
                                       </div>
                                     </PopoverContent>
                                   </Popover>
-                                </div>
-                              ) : call.matchedLead ? (
-                                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                ) : call.matchedLead ? (
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <Link
+                                      href={call.matchedLead.leadUrl}
+                                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#095c7b] hover:underline"
+                                    >
+                                      <Building className="h-3 w-3 shrink-0" />
+                                      <span className="truncate max-w-[140px]">{call.matchedLead.companyName}</span>
+                                      <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                                    </Link>
+                                    <LeadStatusBadge status={call.matchedLead.status as LeadStatus} />
+                                  </div>
+                                ) : call.matchedPartner ? (
                                   <Link
-                                    href={call.matchedLead.leadUrl}
+                                    href={call.matchedPartner.url}
+                                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 hover:underline"
+                                  >
+                                    <User className="h-3 w-3 shrink-0" />
+                                    <span className="truncate max-w-[160px]">
+                                      {call.matchedPartner.name} ({call.matchedPartner.kind})
+                                    </span>
+                                  </Link>
+                                ) : call.matchedEntities?.[0] ? (
+                                  <Link
+                                    href={call.matchedEntities[0].href}
                                     className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#095c7b] hover:underline"
                                   >
-                                    <Building className="h-3 w-3" />
-                                    {call.matchedLead.companyName}
-                                    <ExternalLink className="h-2.5 w-2.5" />
+                                    <User className="h-3 w-3 shrink-0" />
+                                    <span className="truncate max-w-[160px]">
+                                      {call.matchedEntities[0].name}
+                                      {call.matchedEntities[0].subtitle ? ` (${call.matchedEntities[0].subtitle})` : ''}
+                                    </span>
                                   </Link>
-                                  <LeadStatusBadge status={call.matchedLead.status as LeadStatus} />
-                                </div>
-                              ) : call.matchedPartner ? (
-                                <Link
-                                  href={call.matchedPartner.url}
-                                  className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 hover:underline"
-                                >
-                                  <User className="h-3 w-3" />
-                                  {call.matchedPartner.name} ({call.matchedPartner.kind})
-                                </Link>
-                              ) : call.matchedEntities?.[0] ? (
-                                <Link
-                                  href={call.matchedEntities[0].href}
-                                  className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-[#095c7b] hover:underline"
-                                >
-                                  <User className="h-3 w-3" />
-                                  {call.matchedEntities[0].name}
-                                  {call.matchedEntities[0].subtitle ? ` (${call.matchedEntities[0].subtitle})` : ''}
-                                </Link>
-                              ) : (
-                                <span className="text-[11px] text-slate-400">Unmatched number</span>
-                              )}
+                                ) : (
+                                  <span className="text-[11px] text-slate-400">Unmatched number</span>
+                                )}
+                              </div>
                             </TableCell>
 
-                            <TableCell className="text-right tabular-nums text-xs font-medium text-slate-800">
-                              {formatDuration(call.duration)}
+                            {/* Duration */}
+                            <TableCell className="py-3 align-middle text-right tabular-nums whitespace-nowrap">
+                              <span className={cn('text-xs font-semibold', call.duration > 0 ? 'text-slate-800' : 'text-slate-400')}>
+                                {call.duration > 0 ? formatDuration(call.duration) : '—'}
+                              </span>
                             </TableCell>
 
-                            <TableCell>
-                              <div className="flex flex-col gap-1">
+                            {/* Outcome */}
+                            <TableCell className="py-3 align-middle">
+                              <div className="flex flex-col items-start gap-1">
                                 <Badge
                                   variant="outline"
                                   className={cn(
-                                    'w-fit text-[11px]',
+                                    'w-fit text-[11px] font-medium whitespace-nowrap',
                                     call.callType === 'answered'
                                       ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                                       : 'bg-rose-50 text-rose-800 border-rose-200'
@@ -1936,24 +2299,29 @@ export default function UnifiedCallsClient({
                                 >
                                   {call.missedReason}
                                 </Badge>
-                                {isMissedInbound && (
-                                  <span
-                                    className={cn(
-                                      'text-[11px] font-medium',
-                                      isUnaddressed ? 'text-rose-600' : 'text-emerald-700'
-                                    )}
+                                {isUnaddressed ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setResolvingCall(call)}
+                                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 hover:text-rose-800 hover:underline cursor-pointer whitespace-nowrap"
                                   >
+                                    <CheckCircle2 className="h-3 w-3" />
+                                    Resolve Needed
+                                  </button>
+                                ) : isMissedInbound ? (
+                                  <span className="text-[11px] font-medium text-emerald-700 whitespace-nowrap">
                                     {call.followup.label}
                                   </span>
-                                )}
+                                ) : null}
                               </div>
                             </TableCell>
 
-                            <TableCell className="text-right">
-                              <div className="inline-flex items-center justify-end gap-1">
+                            {/* Recording & AI */}
+                            <TableCell className="py-3 pr-4 align-middle text-right whitespace-nowrap">
+                              <div className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
                                 {callKey && transcript && (
                                   <Button
-                                    variant="ghost"
+                                    variant="outline"
                                     size="sm"
                                     onClick={() => {
                                       setSelectedTranscriptViewer({
@@ -1963,10 +2331,10 @@ export default function UnifiedCallsClient({
                                       });
                                       setIsTranscriptViewerOpen(true);
                                     }}
-                                    className="h-7 px-2 text-xs text-emerald-700 hover:bg-emerald-50"
+                                    className="h-7 px-2.5 text-[11px] font-medium border-emerald-200 bg-emerald-50/60 text-emerald-700 hover:bg-emerald-100/70"
                                     title="View transcript"
                                   >
-                                    <FileText className="h-3.5 w-3.5 mr-1" />
+                                    <FileText className="h-3 w-3 mr-1" />
                                     Transcript
                                   </Button>
                                 )}
@@ -1976,20 +2344,20 @@ export default function UnifiedCallsClient({
                                     size="sm"
                                     onClick={() => handleGetTranscriptForCall(call)}
                                     disabled={fetchingTranscriptId === callKey}
-                                    className="h-7 px-2 text-xs text-violet-700 hover:bg-violet-50"
+                                    className="h-7 px-2 text-[11px] font-medium text-violet-700 hover:bg-violet-50"
                                     title="Fetch transcript"
                                   >
                                     {fetchingTranscriptId === callKey ? (
-                                      <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />
+                                      <Loader2 className="h-3 w-3 animate-spin mr-1" />
                                     ) : (
-                                      <FileText className="h-3.5 w-3.5 mr-1" />
+                                      <FileText className="h-3 w-3 mr-1" />
                                     )}
                                     Fetch
                                   </Button>
                                 )}
                                 {(call.recordingUrl || transcript?.recordingUrl || call.provider === '8x8') && (
                                   <CallRecordingActions
-                                    compact
+                                    tableCompact
                                     allowOnDemandLookup={call.provider === '8x8'}
                                     callId={(call as any).callId || call.id}
                                     recordingUrl={call.recordingUrl || transcript?.recordingUrl}
@@ -2005,28 +2373,6 @@ export default function UnifiedCallsClient({
                                     existingTranscript={transcript?.content}
                                     existingAnalysis={transcript?.analysis}
                                   />
-                                )}
-                                {isUnaddressed && (
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => setResolvingCall(call)}
-                                    className="h-7 px-2 text-xs border-rose-200 text-rose-700 hover:bg-rose-50"
-                                  >
-                                    <CheckCircle2 className="h-3.5 w-3.5 mr-1" />
-                                    Resolve
-                                  </Button>
-                                )}
-                                {call.callerOrRecipientNumber !== 'Unknown' && (
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => handleInitiateCallback(call)}
-                                    className="h-7 px-2 text-xs text-[#095c7b] hover:bg-sky-50"
-                                    title="Call number"
-                                  >
-                                    <PhoneCall className="h-3.5 w-3.5" />
-                                  </Button>
                                 )}
                               </div>
                             </TableCell>
@@ -2107,13 +2453,130 @@ export default function UnifiedCallsClient({
 
           {/* TAB 4: ANALYTICS */}
           <TabsContent value="analytics" className="space-y-4 mt-0">
+            {/* Row 1: Inbound vs Outbound + Calls by Role */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className={cn(CARD_CLASS, 'p-5')}>
+                <div className="flex items-start justify-between gap-2 mb-3">
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900">Inbound vs. Outbound Calls</h2>
+                    <p className="text-xs text-slate-600">
+                      {analyticsData.totalInbound} inbound vs. {analyticsData.totalOutbound} outbound across current filters
+                    </p>
+                  </div>
+                </div>
+                {analyticsData.directionPie.length === 0 ? (
+                  <p className="text-xs text-slate-500 py-12 text-center">No calls in this selection.</p>
+                ) : (
+                  <div className="h-[280px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={analyticsData.directionPie}
+                          dataKey="value"
+                          nameKey="name"
+                          cx="50%"
+                          cy="50%"
+                          innerRadius={62}
+                          outerRadius={98}
+                          paddingAngle={2}
+                        >
+                          {analyticsData.directionPie.map((entry) => (
+                            <Cell key={entry.name} fill={entry.color} />
+                          ))}
+                        </Pie>
+                        <ChartTooltip />
+                        <Legend wrapperStyle={{ fontSize: 12 }} />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+              </div>
+
+              <div className={cn(CARD_CLASS, 'p-5')}>
+                <h2 className="text-base font-bold text-slate-900">Call Volume by Role</h2>
+                <p className="text-xs text-slate-600 mb-3">
+                  Inbound answered, inbound missed, and outbound calls grouped by user role
+                </p>
+                {analyticsData.roleBreakdown.length === 0 ? (
+                  <p className="text-xs text-slate-500 py-12 text-center">No role data in this selection.</p>
+                ) : (
+                  <div className="h-[280px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={analyticsData.roleBreakdown}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                        <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#334155' }} />
+                        <YAxis tick={{ fontSize: 11, fill: '#334155' }} />
+                        <ChartTooltip />
+                        <Legend wrapperStyle={{ fontSize: 12 }} />
+                        <Bar dataKey="Inbound Answered" stackId="in" fill="#10b981" />
+                        <Bar dataKey="Inbound Missed" stackId="in" fill="#ef4444" radius={[4, 4, 0, 0]} />
+                        <Bar dataKey="Outbound" fill="#095c7b" radius={[4, 4, 0, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Row 2: Top Inbound Answerers + Top Outbound Callers */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className={cn(CARD_CLASS, 'p-5')}>
+                <h2 className="text-base font-bold text-slate-900">Top Inbound Call Answerers</h2>
+                <p className="text-xs text-slate-600 mb-3">
+                  Users ranked by most inbound calls answered (with missed calls shown)
+                </p>
+                {analyticsData.topInboundAnswerers.length === 0 ? (
+                  <p className="text-xs text-slate-500 py-12 text-center">No inbound calls in this selection.</p>
+                ) : (
+                  <div className="h-[300px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={analyticsData.topInboundAnswerers} layout="vertical" margin={{ left: 12, right: 16 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                        <XAxis type="number" tick={{ fontSize: 11, fill: '#334155' }} />
+                        <YAxis type="category" dataKey="name" width={100} tick={{ fontSize: 11, fill: '#334155' }} />
+                        <ChartTooltip />
+                        <Legend wrapperStyle={{ fontSize: 12 }} />
+                        <Bar dataKey="Answered" stackId="a" fill="#10b981" />
+                        <Bar dataKey="Missed" stackId="a" fill="#ef4444" radius={[0, 4, 4, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+              </div>
+
+              <div className={cn(CARD_CLASS, 'p-5')}>
+                <h2 className="text-base font-bold text-slate-900">Top Outbound Callers</h2>
+                <p className="text-xs text-slate-600 mb-3">
+                  Users ranked by total outbound calls made (connected vs. unanswered)
+                </p>
+                {analyticsData.topOutboundCallers.length === 0 ? (
+                  <p className="text-xs text-slate-500 py-12 text-center">No outbound calls in this selection.</p>
+                ) : (
+                  <div className="h-[300px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={analyticsData.topOutboundCallers} layout="vertical" margin={{ left: 12, right: 16 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                        <XAxis type="number" tick={{ fontSize: 11, fill: '#334155' }} />
+                        <YAxis type="category" dataKey="name" width={100} tick={{ fontSize: 11, fill: '#334155' }} />
+                        <ChartTooltip />
+                        <Legend wrapperStyle={{ fontSize: 12 }} />
+                        <Bar dataKey="Connected" stackId="a" fill="#095c7b" />
+                        <Bar dataKey="Unanswered" stackId="a" fill="#94a3b8" radius={[0, 4, 4, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Row 3: Hourly & Day of Week */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <div className={cn(CARD_CLASS, 'p-5')}>
                 <h2 className="text-base font-bold text-slate-900">Hourly Call Distribution (Sydney Time)</h2>
                 <p className="text-xs text-slate-600 mb-4">Inbound answered, inbound missed, and outbound volume by hour</p>
                 <div className="h-[280px] w-full">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={reportData?.hourlyDistribution || []}>
+                    <BarChart data={analyticsData.hourly}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
                       <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#334155' }} />
                       <YAxis tick={{ fontSize: 11, fill: '#334155' }} />
@@ -2132,7 +2595,7 @@ export default function UnifiedCallsClient({
                 <p className="text-xs text-slate-600 mb-4">Inbound, outbound, and missed calls across the week</p>
                 <div className="h-[280px] w-full">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={reportData?.dayOfWeekDistribution || []}>
+                    <BarChart data={analyticsData.dayOfWeek}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
                       <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#334155' }} />
                       <YAxis tick={{ fontSize: 11, fill: '#334155' }} />
@@ -2144,6 +2607,124 @@ export default function UnifiedCallsClient({
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
+              </div>
+            </div>
+
+            {/* Row 4: Talk Time Leaderboard + IVR Options */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className={cn(CARD_CLASS, 'p-5')}>
+                <h2 className="text-base font-bold text-slate-900">Top Talk Time by User (Minutes)</h2>
+                <p className="text-xs text-slate-600 mb-3">
+                  Total call duration in minutes across inbound and outbound calls
+                </p>
+                {analyticsData.topTalkTime.length === 0 ? (
+                  <p className="text-xs text-slate-500 py-12 text-center">No talk time recorded in this selection.</p>
+                ) : (
+                  <div className="h-[280px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={analyticsData.topTalkTime} layout="vertical" margin={{ left: 12, right: 16 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                        <XAxis type="number" tick={{ fontSize: 11, fill: '#334155' }} />
+                        <YAxis type="category" dataKey="name" width={100} tick={{ fontSize: 11, fill: '#334155' }} />
+                        <ChartTooltip />
+                        <Bar dataKey="Minutes" fill="#095c7b" radius={[0, 4, 4, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+              </div>
+
+              {/* Auto Attendant / IVR Option Breakdown */}
+              <div className={cn(CARD_CLASS, 'p-5')}>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900">Inbound IVR / Auto Attendant Options</h2>
+                    <p className="text-xs text-slate-600">
+                      Menu selections chosen by inbound callers on 8×8 Main AA (click an option to filter All Calls)
+                    </p>
+                  </div>
+                </div>
+                {analyticsData.ivrBreakdown.length === 0 ? (
+                  <p className="text-xs text-slate-500 py-12 text-center">
+                    No Auto Attendant calls recorded in this selection.
+                  </p>
+                ) : (
+                  <div className="space-y-4">
+                    <div className="h-[190px] w-full">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart
+                          data={analyticsData.ivrBreakdown}
+                          layout="vertical"
+                          margin={{ left: 16, right: 16 }}
+                        >
+                          <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                          <XAxis type="number" tick={{ fontSize: 11, fill: '#334155' }} />
+                          <YAxis
+                            type="category"
+                            dataKey="label"
+                            width={135}
+                            tick={{ fontSize: 11, fill: '#334155' }}
+                          />
+                          <ChartTooltip />
+                          <Legend wrapperStyle={{ fontSize: 12 }} />
+                          <Bar dataKey="answered" name="Answered" stackId="a" fill="#10b981" />
+                          <Bar dataKey="missed" name="Missed / Abandoned" stackId="a" fill="#ef4444" radius={[0, 4, 4, 0]} />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <Table>
+                        <TableHeader className="bg-slate-50/80">
+                          <TableRow>
+                            <TableHead className="text-xs font-semibold text-slate-700">IVR Option / Destination</TableHead>
+                            <TableHead className="text-xs font-semibold text-slate-700 text-right">Calls</TableHead>
+                            <TableHead className="text-xs font-semibold text-slate-700 text-right">Answered</TableHead>
+                            <TableHead className="text-xs font-semibold text-slate-700 text-right">Missed</TableHead>
+                            <TableHead className="text-xs font-semibold text-slate-700 text-right">Share</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {analyticsData.ivrBreakdown.map((item) => (
+                            <TableRow
+                              key={item.option}
+                              className="cursor-pointer hover:bg-slate-50"
+                              onClick={() => {
+                                applyFilters((prev) => ({ ...prev, ivrOption: item.option }));
+                                setActiveTab('calls');
+                              }}
+                            >
+                              <TableCell className="text-xs font-semibold text-slate-900">
+                                <Badge
+                                  variant="outline"
+                                  className={cn(
+                                    'text-xs',
+                                    item.label.endsWith('No Option')
+                                      ? 'bg-slate-100 text-slate-700 border-slate-200'
+                                      : 'bg-amber-50 text-amber-800 border-amber-200'
+                                  )}
+                                >
+                                  {item.label}
+                                </Badge>
+                              </TableCell>
+                              <TableCell className="text-right font-bold text-slate-900 tabular-nums text-xs">
+                                {item.count}
+                              </TableCell>
+                              <TableCell className="text-right text-emerald-700 font-medium tabular-nums text-xs">
+                                {item.answered}
+                              </TableCell>
+                              <TableCell className="text-right text-rose-600 font-medium tabular-nums text-xs">
+                                {item.missed}
+                              </TableCell>
+                              <TableCell className="text-right text-slate-600 tabular-nums text-xs">
+                                {item.percentage}%
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </TabsContent>

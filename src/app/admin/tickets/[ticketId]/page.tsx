@@ -66,7 +66,6 @@ import {
 } from "lucide-react";
 import { replaceTemplatePlaceholders, extractUserName, extractUserAircallNumber } from "@/lib/template-replacer";
 import { initiateOutboundCall, buildInitiatedCallActivity, resolveUserTelephonyProvider } from "@/lib/telephony";
-import { MobileCallQrButton } from "@/components/telephony/mobile-call-qr-button";
 import { CallRecordingActions } from "@/components/call-recording-actions";
 import { logActivity, logFranchiseeActivity } from "@/services/firebase";
 import Link from "next/link";
@@ -2956,26 +2955,6 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                           <Phone className="h-3.5 w-3.5 shrink-0" />
                           <span>{ticket.customerPhone}</span>
                         </button>
-                        <MobileCallQrButton
-                          phoneNumber={ticket.customerPhone}
-                          recipientName={ticket.customerName || "Customer"}
-                          userProfile={userProfile}
-                          entityCollection={linkedCompanyId ? "companies" : undefined}
-                          entityId={linkedCompanyId || undefined}
-                          linkedCompanyId={linkedCompanyId || undefined}
-                          contactType="company"
-                          callTargetType="customer"
-                          ticketId={String(ticket.id)}
-                          sourceLabel={ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} · Customer` : "Ticket · Customer"}
-                          onInitiateMobileCall={() =>
-                            logTicketAndCompanyCall(ticket.customerPhone, {
-                              recipientName: ticket.customerName || "Customer",
-                              contactType: "company",
-                              callTargetType: "customer",
-                              sourceLabel: ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} · Customer (Mobile QR)` : "Ticket · Customer (Mobile QR)",
-                            })
-                          }
-                        />
                       </>
                     ) : (
                       <span className="font-semibold text-slate-700 text-sm block">N/A</span>
@@ -3096,26 +3075,6 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                               <Phone className="h-3.5 w-3.5 shrink-0" />
                               <span>{ticket.enquirerPhone}</span>
                             </button>
-                            <MobileCallQrButton
-                              phoneNumber={ticket.enquirerPhone}
-                              recipientName={ticket.enquirerName || "Enquirer"}
-                              userProfile={userProfile}
-                              entityCollection={linkedCompanyId ? "companies" : undefined}
-                              entityId={linkedCompanyId || undefined}
-                              linkedCompanyId={linkedCompanyId || undefined}
-                              contactType="contact"
-                              callTargetType="enquirer"
-                              ticketId={String(ticket.id)}
-                              sourceLabel={ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} · Enquirer` : "Ticket · Enquirer"}
-                              onInitiateMobileCall={() =>
-                                logTicketAndCompanyCall(ticket.enquirerPhone, {
-                                  recipientName: ticket.enquirerName || "Enquirer",
-                                  contactType: "contact",
-                                  callTargetType: "enquirer",
-                                  sourceLabel: ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} · Enquirer (Mobile QR)` : "Ticket · Enquirer (Mobile QR)",
-                                })
-                              }
-                            />
                           </>
                         ) : (
                           <span className="font-semibold text-slate-700 text-sm block">N/A</span>
@@ -3217,26 +3176,6 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                                     <Phone className="h-3.5 w-3.5 shrink-0" />
                                     <span>{contact.phone}</span>
                                   </button>
-                                  <MobileCallQrButton
-                                    phoneNumber={contact.phone}
-                                    recipientName={contact.name || ticket.customerName}
-                                    userProfile={userProfile}
-                                    entityCollection={linkedCompanyId ? "companies" : undefined}
-                                    entityId={linkedCompanyId || undefined}
-                                    linkedCompanyId={linkedCompanyId || undefined}
-                                    contactType="contact"
-                                    callTargetType="contact"
-                                    ticketId={String(ticket.id)}
-                                    sourceLabel={ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} · Contact` : "Ticket · Contact"}
-                                    onInitiateMobileCall={() =>
-                                      logTicketAndCompanyCall(contact.phone, {
-                                        recipientName: contact.name || ticket.customerName,
-                                        contactType: "contact",
-                                        callTargetType: "contact",
-                                        sourceLabel: ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} · Contact (Mobile QR)` : "Ticket · Contact (Mobile QR)",
-                                      })
-                                    }
-                                  />
                                 </div>
                                 {(() => {
                                   const contactLoc = parseLocationFromAddress(
@@ -3329,34 +3268,6 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                                   <PhoneCall className="h-3.5 w-3.5 shrink-0" />
                                   <span>{franchiseeInfo.mobile}</span>
                                 </button>
-                                <MobileCallQrButton
-                                  phoneNumber={franchiseeInfo.mobile}
-                                  recipientName={franchiseeInfo.name || franchiseeInfo.mainContact || "Franchisee"}
-                                  userProfile={userProfile}
-                                  entityCollection={String(franchiseeInfo.id || franchiseeInfo.internalId || "").trim() ? "franchisees" : undefined}
-                                  entityId={String(franchiseeInfo.id || franchiseeInfo.internalId || "").trim() || undefined}
-                                  linkedCompanyId={linkedCompanyId || undefined}
-                                  contactType="franchisee"
-                                  callTargetType="franchisee"
-                                  franchiseeId={String(franchiseeInfo.id || franchiseeInfo.internalId || "").trim() || undefined}
-                                  franchiseeName={franchiseeInfo.name || franchiseeInfo.mainContact || "Franchisee"}
-                                  ticketId={String(ticket.id)}
-                                  sourceLabel={ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} · Franchisee` : "Ticket · Franchisee"}
-                                  onInitiateMobileCall={() => {
-                                    const franId = String(franchiseeInfo.id || franchiseeInfo.internalId || "").trim();
-                                    const franName = franchiseeInfo.name || franchiseeInfo.mainContact || "Franchisee";
-                                    logTicketAndCompanyCall(franchiseeInfo.mobile, {
-                                      recipientName: franName,
-                                      contactType: "franchisee",
-                                      callTargetType: "franchisee",
-                                      entityCollection: franId ? "franchisees" : undefined,
-                                      entityId: franId || undefined,
-                                      franchiseeId: franId || undefined,
-                                      franchiseeName: franName,
-                                      sourceLabel: ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} · Franchisee (Mobile QR)` : "Ticket · Franchisee (Mobile QR)",
-                                    });
-                                  }}
-                                />
                               </div>
                             </div>
                           )}
@@ -3414,30 +3325,6 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                                   <Phone className="h-3.5 w-3.5 shrink-0" />
                                   <span>{operatorInfo.contactPhone}</span>
                                 </button>
-                                <MobileCallQrButton
-                                  phoneNumber={operatorInfo.contactPhone}
-                                  recipientName={`${operatorInfo.givenNames || ""} ${operatorInfo.surname || ""}`.trim() || "Operator"}
-                                  userProfile={userProfile}
-                                  entityCollection="operators"
-                                  entityId={String(operatorInfo.id || operatorInfo.internalId || "") || undefined}
-                                  linkedCompanyId={linkedCompanyId || undefined}
-                                  contactType="operator"
-                                  callTargetType="operator"
-                                  ticketId={String(ticket.id)}
-                                  sourceLabel={ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} · Operator` : "Ticket · Operator"}
-                                  onInitiateMobileCall={() => {
-                                    const opId = String(operatorInfo.id || operatorInfo.internalId || "").trim();
-                                    const opName = `${operatorInfo.givenNames || ""} ${operatorInfo.surname || ""}`.trim() || "Operator";
-                                    logTicketAndCompanyCall(operatorInfo.contactPhone, {
-                                      recipientName: opName,
-                                      contactType: "operator",
-                                      callTargetType: "operator",
-                                      entityCollection: opId ? "operators" : undefined,
-                                      entityId: opId || undefined,
-                                      sourceLabel: ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} · Operator (Mobile QR)` : "Ticket · Operator (Mobile QR)",
-                                    });
-                                  }}
-                                />
                               </div>
                               {(() => {
                                 const opLoc = parseLocationFromAddress(operatorInfo.address || operatorInfo.depot || operatorInfo.state, operatorInfo.state);
@@ -3574,26 +3461,6 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                                 <Phone className="h-3.5 w-3.5 shrink-0" />
                                 <span>{ticket.receiverPhone}</span>
                               </button>
-                              <MobileCallQrButton
-                                phoneNumber={ticket.receiverPhone}
-                                recipientName={ticket.receiverName || "Receiver"}
-                                userProfile={userProfile}
-                                entityCollection={linkedCompanyId ? "companies" : undefined}
-                                entityId={linkedCompanyId || undefined}
-                                linkedCompanyId={linkedCompanyId || undefined}
-                                contactType="contact"
-                                callTargetType="receiver"
-                                ticketId={String(ticket.id)}
-                                sourceLabel={ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} · Receiver` : "Ticket · Receiver"}
-                                onInitiateMobileCall={() =>
-                                  logTicketAndCompanyCall(ticket.receiverPhone, {
-                                    recipientName: ticket.receiverName || "Receiver",
-                                    contactType: "contact",
-                                    callTargetType: "receiver",
-                                    sourceLabel: ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} · Receiver (Mobile QR)` : "Ticket · Receiver (Mobile QR)",
-                                  })
-                                }
-                              />
                             </>
                           ) : (
                             <span className="font-semibold text-slate-700 text-sm block">N/A</span>
@@ -3674,29 +3541,6 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                                 <Phone className="h-3.5 w-3.5 shrink-0" />
                                 <span>{packageDetails?.receiverFullDetails?.phone || packageDetails?.receiverDetails?.phone}</span>
                               </button>
-                              <MobileCallQrButton
-                                phoneNumber={packageDetails?.receiverFullDetails?.phone || packageDetails?.receiverDetails?.phone}
-                                recipientName={packageDetails?.receiverFullDetails?.name || packageDetails?.receiverDetails?.name || "Receiver"}
-                                userProfile={userProfile}
-                                entityCollection={linkedCompanyId ? "companies" : undefined}
-                                entityId={linkedCompanyId || undefined}
-                                linkedCompanyId={linkedCompanyId || undefined}
-                                contactType="contact"
-                                callTargetType="receiver"
-                                ticketId={String(ticket.id)}
-                                sourceLabel={ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} · Barcode Receiver` : "Ticket · Barcode Receiver"}
-                                onInitiateMobileCall={() =>
-                                  logTicketAndCompanyCall(
-                                    packageDetails?.receiverFullDetails?.phone || packageDetails?.receiverDetails?.phone,
-                                    {
-                                      recipientName: packageDetails?.receiverFullDetails?.name || packageDetails?.receiverDetails?.name || "Receiver",
-                                      contactType: "contact",
-                                      callTargetType: "receiver",
-                                      sourceLabel: ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} · Barcode Receiver (Mobile QR)` : "Ticket · Barcode Receiver (Mobile QR)",
-                                    }
-                                  )
-                                }
-                              />
                             </>
                           ) : (
                             <span className="font-semibold text-slate-700 text-sm block">N/A</span>
@@ -3778,26 +3622,6 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                                   <Phone className="h-3.5 w-3.5 shrink-0" />
                                   <span>{ticket.newReceiverPhone}</span>
                                 </button>
-                                <MobileCallQrButton
-                                  phoneNumber={ticket.newReceiverPhone}
-                                  recipientName={ticket.newReceiverName || "Receiver"}
-                                  userProfile={userProfile}
-                                  entityCollection={linkedCompanyId ? "companies" : undefined}
-                                  entityId={linkedCompanyId || undefined}
-                                  linkedCompanyId={linkedCompanyId || undefined}
-                                  contactType="contact"
-                                  callTargetType="receiver"
-                                  ticketId={String(ticket.id)}
-                                  sourceLabel={ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} · Corrected Receiver` : "Ticket · Corrected Receiver"}
-                                  onInitiateMobileCall={() =>
-                                    logTicketAndCompanyCall(ticket.newReceiverPhone, {
-                                      recipientName: ticket.newReceiverName || "Receiver",
-                                      contactType: "contact",
-                                      callTargetType: "receiver",
-                                      sourceLabel: ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} · Corrected Receiver (Mobile QR)` : "Ticket · Corrected Receiver (Mobile QR)",
-                                    })
-                                  }
-                                />
                               </>
                             ) : (
                               <span className="font-semibold text-slate-700 text-sm block">N/A</span>

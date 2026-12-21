@@ -177,6 +177,7 @@ export async function POST(req: NextRequest) {
       direction: 'outbound',
       customerPhone,
       clickedAt,
+      viaMobile,
       eightByEightCallId: null,
       durationSeconds: null,
       recordingUrl: null,

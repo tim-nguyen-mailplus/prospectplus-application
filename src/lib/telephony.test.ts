@@ -2,9 +2,6 @@ import assert from 'node:assert/strict';
 import {
   buildInitiatedCallActivity,
   getDialerUri,
-  getMobileAppLabel,
-  getMobileCallBridgeUrl,
-  getMobileDialerUri,
   getRepresentativePhoneNumber,
   getTelephonyProviderLabel,
 } from './telephony';
@@ -17,62 +14,6 @@ function runTelephonyTests() {
   assert.equal(getDialerUri('0412 345 678', 'dialpad'), 'dialpad:0412345678');
   assert.equal(getDialerUri('0412 345 678', 'telcode'), 'callto://+61412345678');
   assert.equal(getDialerUri('0412 345 678', '8x8'), 'callto://+61412345678');
-
-  // Mobile deep-link URIs (default -> 8x8 Work callto://)
-  assert.equal(getMobileDialerUri('+61 412 345 678'), 'callto://+61412345678');
-  assert.equal(getMobileDialerUri('(02) 9876-5432'), 'callto://+61298765432');
-  assert.equal(getMobileDialerUri('1300 65 65 95'), 'callto://+611300656595');
-  assert.equal(getMobileDialerUri('0412 345 678', 'telcode'), 'callto://+61412345678');
-
-  // Mobile bridge URL
-  assert.equal(
-    getMobileCallBridgeUrl({
-      phoneNumber: '0412 345 678',
-      origin: 'https://app.mailplus.com.au',
-      recipientName: 'Acme Pty Ltd',
-      entityCollection: 'companies',
-      entityId: 'comp_123',
-      contactType: 'company',
-    }),
-    'https://app.mailplus.com.au/call/mobile?to=0412345678&name=Acme+Pty+Ltd&entityCollection=companies&entityId=comp_123&contactType=company'
-  );
-  assert.equal(
-    getMobileCallBridgeUrl({
-      phoneNumber: '0412 345 678',
-      origin: 'https://app.mailplus.com.au',
-      entityCollection: 'companies',
-      entityId: 'comp_123',
-      sourceLabel: 'CS Cancellation',
-      csRequestId: 'cs_1',
-      enquiryId: 'enq_2',
-      ticketId: 'tkt_3',
-    }),
-    'https://app.mailplus.com.au/call/mobile?to=0412345678&entityCollection=companies&entityId=comp_123&sourceLabel=CS+Cancellation&csRequestId=cs_1&enquiryId=enq_2&ticketId=tkt_3'
-  );
-
-  // Empty / invalid inputs
-  assert.equal(getMobileDialerUri(''), '');
-  assert.equal(getMobileDialerUri('   '), '');
-  assert.equal(getMobileDialerUri('+'), '');
-
-  // Provider overrides (legacy 'aircall' and disabled 'telcode' fall back to 8x8)
-  assert.equal(getMobileDialerUri('0412 345 678', 'dialpad'), 'dialpad:0412345678');
-  assert.equal(
-    getMobileDialerUri('0412 345 678', { preferredTelephonyProvider: 'dialpad' }),
-    'dialpad:0412345678'
-  );
-  assert.equal(
-    getMobileDialerUri('0412 345 678', { preferredTelephonyProvider: 'aircall' }),
-    'callto://+61412345678'
-  );
-  assert.equal(
-    getMobileDialerUri('0412 345 678', { preferredTelephonyProvider: 'telcode' }),
-    'callto://+61412345678'
-  );
-
-  // Mobile app label
-  assert.equal(getMobileAppLabel('8x8'), '8x8 Work');
-  assert.equal(getMobileAppLabel('dialpad'), 'Dialpad');
 
   // Representative phone resolution
   assert.equal(

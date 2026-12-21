@@ -31,6 +31,8 @@ import {
 } from './telephony/telcode-provider';
 
 import {
+  enrich8x8CdrsWithCallLegs,
+  fetch8x8CallLegsInRange,
   fetch8x8CdrsInRange,
   get8x8AudioProxyUrl,
   list8x8RecordingObjects,
@@ -119,6 +121,7 @@ export interface UnifiedCallRecord {
   userId?: string;
   userName: string;
   userEmail?: string;
+  userRole?: string;
   missedReason: string;
   isOutOfHours: boolean;
   status: string;
@@ -127,6 +130,10 @@ export interface UnifiedCallRecord {
   transcript?: string;
   aiAgentName?: string;
   isVirtualAssistant?: boolean;
+  ivrOption?: string;
+  ivrLabel?: string;
+  ivrDestinationName?: string;
+  aaPath?: string;
   matchedLead: MatchedLeadInfo | null;
   matchedPartner?: MatchedPartnerInfo | null;
   matchedEntities?: Array<{
@@ -187,6 +194,7 @@ export interface UnifiedCallsReportResponse {
   userBreakdown: UserCallMetric[];
   linesBreakdown: UnifiedPhoneLine[];
   reasonsBreakdown: { reason: string; label: string; count: number; percentage: number }[];
+  ivrBreakdown: { option: string; label: string; count: number; answered: number; missed: number; percentage: number }[];
   hourlyDistribution: {
     hour: number;
     label: string;
@@ -905,7 +913,7 @@ export async function generateUnifiedCallsReport(
           try {
             const fromIso = new Date(fromSeconds * 1000).toISOString();
             const toIso = new Date(toSeconds * 1000).toISOString();
-            const [apiCdrs, fsCalls] = await Promise.all([
+            const [apiCdrsRaw, callLegs, fsCalls] = await Promise.all([
               eightByEightConfigured
                 ? fetch8x8CdrsInRange(new Date(fromSeconds * 1000), new Date(toSeconds * 1000), {
                     pageSize: 200,
@@ -917,6 +925,14 @@ export async function generateUnifiedCallsReport(
                     return [] as EightByEightCdrRecord[];
                   })
                 : Promise.resolve([] as EightByEightCdrRecord[]),
+              eightByEightConfigured
+                ? fetch8x8CallLegsInRange(new Date(fromSeconds * 1000), new Date(toSeconds * 1000), {
+                    pageSize: 200,
+                    pbxId: settings.eightByEight?.pbxId,
+                    apiKey: eightByEightApiKey,
+                    apiSecret: settings.eightByEight?.apiSecret,
+                  }).catch(() => [])
+                : Promise.resolve([]),
               (async (): Promise<EightByEightCdrRecord[]> => {
                 const records: EightByEightCdrRecord[] = [];
                 try {
@@ -954,6 +970,10 @@ export async function generateUnifiedCallsReport(
                       startTime: d.date,
                       duration: Number(d.durationSeconds || 0),
                       recordingUrl: d.recordingUrl || undefined,
+                      aaPath: d.aaPath || undefined,
+                      ivrOption: d.ivrOption || undefined,
+                      ivrDestinationName: d.ivrDestinationName || undefined,
+                      ivrLabel: d.ivrLabel || undefined,
                       raw: d,
                     };
                   };
@@ -973,11 +993,25 @@ export async function generateUnifiedCallsReport(
               })(),
             ]);
 
+            const apiCdrs = enrich8x8CdrsWithCallLegs(apiCdrsRaw, callLegs);
             const byId = new Map<string, EightByEightCdrRecord>();
             for (const c of fsCalls) byId.set(c.callId, c);
             for (const c of apiCdrs) {
               const prev = byId.get(c.callId);
-              byId.set(c.callId, prev ? { ...prev, ...c, recordingUrl: c.recordingUrl || prev.recordingUrl } : c);
+              byId.set(
+                c.callId,
+                prev
+                  ? {
+                      ...prev,
+                      ...c,
+                      recordingUrl: c.recordingUrl || prev.recordingUrl,
+                      aaPath: c.aaPath || prev.aaPath,
+                      ivrOption: c.ivrOption || prev.ivrOption,
+                      ivrDestinationName: c.ivrDestinationName || prev.ivrDestinationName,
+                      ivrLabel: c.ivrLabel || prev.ivrLabel,
+                    }
+                  : c
+              );
             }
             const merged = Array.from(byId.values());
 
@@ -1131,6 +1165,10 @@ export async function generateUnifiedCallsReport(
     transcript?: string;
     aiAgentName?: string;
     isVirtualAssistant?: boolean;
+    ivrOption?: string;
+    ivrLabel?: string;
+    ivrDestinationName?: string;
+    aaPath?: string;
   }
 
   const allNormalized: IntermediateCall[] = [];
@@ -1596,6 +1634,14 @@ export async function generateUnifiedCallsReport(
       recordingUrl: cdr.recordingUrl || undefined,
       summary: cdr.raw?.transcriptSummary || undefined,
       transcript: cdr.transcriptText || undefined,
+      ...(cdr.ivrOption || (dir === 'inbound' && ext === '4000' && !cdr.ivrLabel)
+        ? { ivrOption: cdr.ivrOption || 'No Option Chosen' }
+        : {}),
+      ...(cdr.ivrLabel || (dir === 'inbound' && ext === '4000')
+        ? { ivrLabel: cdr.ivrLabel || 'Main AA · No Option' }
+        : {}),
+      ...(cdr.ivrDestinationName ? { ivrDestinationName: cdr.ivrDestinationName } : {}),
+      ...(cdr.aaPath ? { aaPath: cdr.aaPath } : {}),
     });
   }
   eightByEightStatus.lineCount = eightByEightLineCount;
@@ -1944,6 +1990,7 @@ export async function generateUnifiedCallsReport(
       userId: call.user?.uid,
       userName: call.userName,
       userEmail: call.userEmail,
+      userRole: call.user?.role,
       missedReason: call.missedReason,
       isOutOfHours: call.isOutOfHours,
       status: call.status,
@@ -1952,6 +1999,10 @@ export async function generateUnifiedCallsReport(
       transcript: call.transcript,
       aiAgentName: call.aiAgentName,
       isVirtualAssistant: call.isVirtualAssistant,
+      ...(call.ivrOption ? { ivrOption: call.ivrOption } : {}),
+      ...(call.ivrLabel ? { ivrLabel: call.ivrLabel } : {}),
+      ...(call.ivrDestinationName ? { ivrDestinationName: call.ivrDestinationName } : {}),
+      ...(call.aaPath ? { aaPath: call.aaPath } : {}),
       matchedLead,
       matchedPartner,
       ...(matchedEntities.length > 0 ? { matchedEntities } : {}),
@@ -1988,6 +2039,29 @@ export async function generateUnifiedCallsReport(
       label: reason,
       count,
       percentage: inboundMissed > 0 ? Math.round((count / inboundMissed) * 1000) / 10 : 0,
+    }))
+    .sort((a, b) => b.count - a.count);
+
+  const ivrMap = new Map<string, { label: string; count: number; answered: number; missed: number }>();
+  let totalIvrCalls = 0;
+  for (const call of enrichedCalls) {
+    if (call.direction !== 'inbound' || !call.ivrLabel) continue;
+    totalIvrCalls++;
+    const key = call.ivrLabel;
+    const entry = ivrMap.get(key) || { label: key, count: 0, answered: 0, missed: 0 };
+    entry.count++;
+    if (call.callType === 'missed') entry.missed++;
+    else entry.answered++;
+    ivrMap.set(key, entry);
+  }
+  const ivrBreakdown = Array.from(ivrMap.entries())
+    .map(([option, s]) => ({
+      option,
+      label: s.label,
+      count: s.count,
+      answered: s.answered,
+      missed: s.missed,
+      percentage: totalIvrCalls > 0 ? Math.round((s.count / totalIvrCalls) * 1000) / 10 : 0,
     }))
     .sort((a, b) => b.count - a.count);
 
@@ -2038,6 +2112,7 @@ export async function generateUnifiedCallsReport(
     userBreakdown,
     linesBreakdown,
     reasonsBreakdown,
+    ivrBreakdown,
     hourlyDistribution,
     dayOfWeekDistribution,
     calls: enrichedCalls,
