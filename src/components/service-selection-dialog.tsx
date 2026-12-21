@@ -639,8 +639,9 @@ export function ServiceSelectionDialog({
       const resetFlags: Record<string, any> = {
         ...CLEAR_CANCELLATION_FIELDS,
         serviceChangeRequested: false,
-        customerStatus: 'Won',
-        ...(isCurrentlyLost ? { status: 'Quote Sent' } : {}),
+        ...(isCurrentlyLost
+          ? { status: 'Quote Sent', customerStatus: 'Quote Sent' }
+          : { customerStatus: 'Won' }),
       };
       if (compSnap.exists()) await updateDoc(compRef, resetFlags).catch(() => { });
       if (lSnap.exists()) await updateDoc(leadRef, resetFlags).catch(() => { });

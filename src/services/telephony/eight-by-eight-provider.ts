@@ -443,39 +443,59 @@ export function parse8x8AaPath(aaPath?: string): {
 export async function fetch8x8CallLegsInRange(
   startTime: Date,
   endTime: Date,
-  options?: { pageSize?: number; pbxId?: string; apiKey?: string; apiSecret?: string }
+  options?: { pageSize?: number; maxPages?: number; pbxId?: string; apiKey?: string; apiSecret?: string }
 ): Promise<EightByEightRawCallLeg[]> {
   const cfg = get8x8Config(options);
   if (!cfg.apiKey || !cfg.pbxId) {
     throw new Error('8x8 credentials (EIGHT_BY_EIGHT_API_KEY / EIGHT_BY_EIGHT_PBX_ID) are missing.');
   }
 
-  const params = new URLSearchParams({
-    pbxId: cfg.pbxId,
-    startTime: format8x8UtcTimestamp(startTime),
-    endTime: format8x8UtcTimestamp(endTime),
-    timeZone: 'UTC',
-    pageSize: String(options?.pageSize ?? 200),
-  });
+  const pageSize = options?.pageSize ?? 200;
+  const maxPages = options?.maxPages ?? 5;
+  const allRows: EightByEightRawCallLeg[] = [];
+  let scrollId: string | undefined;
 
-  const url = `${EIGHT_BY_EIGHT_ANALYTICS_BASE}/call-legs?${params.toString()}`;
-  const res = await fetch8x8Analytics(url, cfg);
+  for (let page = 0; page < maxPages; page++) {
+    const params = new URLSearchParams({
+      pbxId: cfg.pbxId,
+      startTime: format8x8UtcTimestamp(startTime),
+      endTime: format8x8UtcTimestamp(endTime),
+      timeZone: 'UTC',
+      pageSize: String(pageSize),
+      ...(scrollId ? { scrollId } : {}),
+    });
 
-  if (!res.ok) {
-    const bodyText = await res.text().catch(() => '');
-    throw new Error(`8x8 Call Legs query failed (${res.status}): ${bodyText.slice(0, 200)}`);
+    const url = `${EIGHT_BY_EIGHT_ANALYTICS_BASE}/call-legs?${params.toString()}`;
+    const res = await fetch8x8Analytics(url, cfg);
+
+    if (!res.ok) {
+      if (page > 0) break;
+      const bodyText = await res.text().catch(() => '');
+      throw new Error(`8x8 Call Legs query failed (${res.status}): ${bodyText.slice(0, 200)}`);
+    }
+
+    const json = await res.json().catch(() => ({}));
+    const rows: any[] = Array.isArray(json?.data)
+      ? json.data
+      : Array.isArray(json?.legs)
+        ? json.legs
+        : Array.isArray(json)
+          ? json
+          : [];
+
+    for (const r of rows) {
+      if (r && r.callId) allRows.push(r as EightByEightRawCallLeg);
+    }
+
+    const nextScrollId = typeof json?.meta?.scrollId === 'string' ? json.meta.scrollId.trim() : '';
+    const totalCount = typeof json?.meta?.totalRecordCount === 'number' ? json.meta.totalRecordCount : 0;
+    if (!nextScrollId || rows.length < pageSize || (totalCount > 0 && allRows.length >= totalCount)) {
+      break;
+    }
+    scrollId = nextScrollId;
   }
 
-  const json = await res.json().catch(() => ({}));
-  const rows: any[] = Array.isArray(json?.data)
-    ? json.data
-    : Array.isArray(json?.legs)
-      ? json.legs
-      : Array.isArray(json)
-        ? json
-        : [];
-
-  return rows.filter((r): r is EightByEightRawCallLeg => Boolean(r && r.callId));
+  return allRows;
 }
 
 const NON_AGENT_SERVICES = new Set([
@@ -585,9 +605,12 @@ export function enrich8x8CdrsWithCallLegs(
     const answeredByExtension = answeredAgentLeg ? extractPartyValue(answeredAgentLeg.callee) : undefined;
     const answeredByName = answeredAgentLeg ? extractPartyValue(answeredAgentLeg.calleeName) : undefined;
 
-    const shouldOverrideCalleeExt =
-      Boolean(answeredByExtension) &&
-      String(cdr.direction || '').toLowerCase().includes('in');
+    // Route attribution: if an inbound call entered via Main AA (4000) and the caller chose an option,
+    // attribute it to the answering agent extension OR the chosen destination queue/ring-group extension
+    // (never leave it under 4000). Only calls abandoned on Main AA without choosing an option stay on 4000.
+    const routedExtension = answeredByExtension || (destinationExt && destinationExt !== '4000' ? destinationExt : undefined);
+    const routedName = answeredByName || (routedExtension === destinationExt ? ivrDestinationName : undefined);
+    const shouldOverrideCalleeExt = Boolean(isInboundCall && routedExtension);
 
     return {
       ...cdr,
@@ -601,8 +624,8 @@ export function enrich8x8CdrsWithCallLegs(
       ...(answeredByName ? { answeredByName } : {}),
       ...(shouldOverrideCalleeExt
         ? {
-            calleeExtension: answeredByExtension,
-            ...(answeredByName ? { calleeName: answeredByName } : {}),
+            calleeExtension: routedExtension,
+            ...(routedName ? { calleeName: routedName } : {}),
           }
         : {}),
     };

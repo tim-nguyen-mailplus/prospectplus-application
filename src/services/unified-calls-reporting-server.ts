@@ -995,9 +995,22 @@ export async function generateUnifiedCallsReport(
             ]);
 
             const apiCdrs = enrich8x8CdrsWithCallLegs(apiCdrsRaw, callLegs);
+            // Deduplicate any child call-record whose parentCallId is already present in call-records
+            // (already merged into the parent record via enrich8x8CdrsWithCallLegs).
+            const apiCallIds = new Set(apiCdrs.map((c) => c.callId));
+            const childToParent = new Map<string, string>();
+            for (const leg of callLegs) {
+              if (leg.callId && leg.parentCallId && apiCallIds.has(String(leg.parentCallId))) {
+                childToParent.set(String(leg.callId), String(leg.parentCallId));
+              }
+            }
+            const dedupedApiCdrs = apiCdrs.filter((c) => !childToParent.has(c.callId));
+
             const byId = new Map<string, EightByEightCdrRecord>();
-            for (const c of fsCalls) byId.set(c.callId, c);
-            for (const c of apiCdrs) {
+            for (const c of fsCalls) {
+              if (!childToParent.has(c.callId)) byId.set(c.callId, c);
+            }
+            for (const c of dedupedApiCdrs) {
               const prev = byId.get(c.callId);
               byId.set(
                 c.callId,
@@ -1559,9 +1572,19 @@ export async function generateUnifiedCallsReport(
 
     const isOOH = isOutOfBusinessHours(startedSec);
     const externalNum = (dir === 'inbound' ? cdr.caller : cdr.callee) || 'Unknown';
-    const ext = (dir === 'outbound' ? cdr.callerExtension : cdr.calleeExtension) || '';
+    const rawExt = (dir === 'outbound' ? cdr.callerExtension : cdr.calleeExtension) || '';
+    const ext =
+      dir === 'inbound' && rawExt === '4000'
+        ? cdr.answeredByExtension || cdr.ivrDestinationExt || rawExt
+        : rawExt;
     const lineKey = `8x8:${ext || 'pbx'}`;
-    const lineName = ext ? `8x8 Ext ${ext}` : '8x8 Work';
+    const lineName = ext
+      ? ext === '4000'
+        ? '8×8 Ext 4000 (Main AA)'
+        : cdr.ivrDestinationExt === ext && cdr.ivrDestinationName
+          ? `8×8 Ext ${ext} (${cdr.ivrDestinationName})`
+          : `8×8 Ext ${ext}`
+      : '8×8 Work';
     const matchedUser = matchUser({
       provider: '8x8',
       providerUserId: ext || undefined,
