@@ -134,6 +134,7 @@ export interface UnifiedCallRecord {
   ivrLabel?: string;
   ivrDestinationName?: string;
   aaPath?: string;
+  callSource?: string;
   matchedLead: MatchedLeadInfo | null;
   matchedPartner?: MatchedPartnerInfo | null;
   matchedEntities?: Array<{
@@ -1009,6 +1010,10 @@ export async function generateUnifiedCallsReport(
                       ivrOption: c.ivrOption || prev.ivrOption,
                       ivrDestinationName: c.ivrDestinationName || prev.ivrDestinationName,
                       ivrLabel: c.ivrLabel || prev.ivrLabel,
+                      raw: {
+                        ...(prev.raw || {}),
+                        ...(c.raw || {}),
+                      },
                     }
                   : c
               );
@@ -1169,6 +1174,7 @@ export async function generateUnifiedCallsReport(
     ivrLabel?: string;
     ivrDestinationName?: string;
     aaPath?: string;
+    callSourceHint?: string;
   }
 
   const allNormalized: IntermediateCall[] = [];
@@ -1642,6 +1648,25 @@ export async function generateUnifiedCallsReport(
         : {}),
       ...(cdr.ivrDestinationName ? { ivrDestinationName: cdr.ivrDestinationName } : {}),
       ...(cdr.aaPath ? { aaPath: cdr.aaPath } : {}),
+      ...(cdr.raw
+        ? {
+            callSourceHint: cdr.raw.ticketId
+              ? 'Ticketing Page'
+              : cdr.raw.csRequestId
+                ? 'CS Requests'
+                : cdr.raw.enquiryId
+                  ? 'Accounts Enquiries'
+                  : cdr.raw.callTargetType === 'franchisee' ||
+                      cdr.raw.entityCollection === 'franchisees' ||
+                      cdr.raw.contactType === 'operator'
+                    ? 'Franchisee / Operator'
+                    : cdr.raw.entityCollection === 'companies'
+                      ? 'Company Profile'
+                      : cdr.raw.entityCollection === 'leads'
+                        ? 'Lead Profile'
+                        : undefined,
+          }
+        : {}),
     });
   }
   eightByEightStatus.lineCount = eightByEightLineCount;
@@ -2003,6 +2028,15 @@ export async function generateUnifiedCallsReport(
       ...(call.ivrLabel ? { ivrLabel: call.ivrLabel } : {}),
       ...(call.ivrDestinationName ? { ivrDestinationName: call.ivrDestinationName } : {}),
       ...(call.aaPath ? { aaPath: call.aaPath } : {}),
+      callSource:
+        call.callSourceHint ||
+        (matchedPartner || matchedEntities.some((e) => e.type === 'franchisees' || e.type === 'operators')
+          ? 'Franchisee / Operator'
+          : matchedLead?.leadUrl?.includes('/companies/') || matchedEntities.some((e) => e.type === 'companies')
+            ? 'Company Profile'
+            : matchedLead || matchedEntities.some((e) => e.type === 'leads')
+              ? 'Lead Profile'
+              : 'Direct / Unmatched'),
       matchedLead,
       matchedPartner,
       ...(matchedEntities.length > 0 ? { matchedEntities } : {}),
