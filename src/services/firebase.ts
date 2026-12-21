@@ -2164,9 +2164,58 @@ async function getUserActivitiesForPeriod(displayName: string, startDate: string
 
 async function getAllTranscripts(): Promise<Transcript[]> {
     try {
-        const snapshot = await getDocs(collectionGroup(firestore, 'transcripts'));
-        return snapshot.docs.map(doc => ({ ...sanitizeData(doc.data()), id: doc.id } as Transcript))
-            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+        const [transcriptsSnap, unassignedSnap] = await Promise.all([
+            getDocs(collectionGroup(firestore, 'transcripts')),
+            getDocs(collection(firestore, 'unassigned_calls')).catch(() => null),
+        ]);
+
+        const seenCallIds = new Set<string>();
+        const results: Transcript[] = [];
+
+        for (const docSnap of transcriptsSnap.docs) {
+            const data = sanitizeData(docSnap.data());
+            const parentDoc = docSnap.ref.parent.parent;
+            const sourceCollection = parentDoc?.parent?.id;
+            const sourceRecordId = parentDoc?.id;
+            if (data.callId) {
+                seenCallIds.add(String(data.callId));
+            }
+            results.push({
+                ...data,
+                id: docSnap.id,
+                ...(sourceCollection ? { sourceCollection } : {}),
+                ...(sourceRecordId ? { sourceRecordId } : {}),
+            } as Transcript);
+        }
+
+        if (unassignedSnap) {
+            for (const docSnap of unassignedSnap.docs) {
+                const data = sanitizeData(docSnap.data());
+                const rawContent = data.transcriptContent || data.transcriptText || data.transcript;
+                if (typeof rawContent !== 'string' || rawContent.trim().length === 0) continue;
+                const callId = data.callId ? String(data.callId) : docSnap.id;
+                if (seenCallIds.has(callId)) continue;
+                seenCallIds.add(callId);
+
+                results.push({
+                    id: `unassigned_${docSnap.id}`,
+                    callId,
+                    date: data.date || data.createdAt || new Date().toISOString(),
+                    author: data.author || 'Unassigned',
+                    content: rawContent,
+                    analysis: data.transcriptAnalysis || data.analysis,
+                    phoneNumber: data.phoneNumber,
+                    recordingUrl: data.recordingUrl,
+                    telephonyProvider: data.telephonyProvider,
+                    eightByEightRecordingObjectId: data.eightByEightRecordingObjectId,
+                    eightByEightStorageRegion: data.eightByEightStorageRegion,
+                    sourceCollection: 'unassigned_calls',
+                    sourceRecordId: docSnap.id,
+                });
+            }
+        }
+
+        return results.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     } catch (error) {
         return [];
     }

@@ -3,6 +3,7 @@ import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { validateExternalApiKey } from '@/lib/external-api-auth';
 import { generateRandomAlphanumeric } from '@/lib/prospect-plus-id';
+import { guardAgainstAccountManagerOverwrite } from '@/lib/netsuite-status-guard';
 import { generateSearchKeywords } from '@/lib/search/search-utils';
 import { changeMailPlusCustomerCompanyNameOnServer } from '@/services/mailplus-customer-deactivation-server';
 import { logExternalApiRequest } from '@/lib/external-api-logger';
@@ -262,6 +263,17 @@ export async function POST(req: NextRequest) {
     // Postal / Billing Address
     if (body.postalAddress && typeof body.postalAddress === 'object') {
       companyPayload.postalAddress = body.postalAddress;
+    }
+
+    if (existingDoc && existingDoc.exists) {
+      const amGuardResult = guardAgainstAccountManagerOverwrite(companyPayload, existingDoc.data(), {
+        force: Boolean(body.forceAccountManagerOverwrite),
+      });
+      if (amGuardResult.prevented) {
+        console.info(
+          `[API /api/v1/companies POST] Preserved existing Account Manager (${amGuardResult.preservedAccountManager}) for ${targetDocId}; stripped external fields: ${amGuardResult.strippedFields.join(', ')}`
+        );
+      }
     }
 
     // Search keywords

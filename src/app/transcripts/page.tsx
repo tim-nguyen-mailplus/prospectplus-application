@@ -152,11 +152,38 @@ export default function TranscriptsPage() {
       });
   }
   
+  const getSourceMeta = (transcript: Transcript): { label: string; href: string | null; badgeClass: string } | null => {
+    const col = transcript.sourceCollection;
+    const recId = transcript.sourceRecordId;
+    if (!col) return null;
+    switch (col) {
+      case 'franchisees':
+        return { label: 'Franchisee', href: recId ? `/franchisees/${recId}` : '/franchisees', badgeClass: 'bg-amber-50 text-amber-800 border-amber-200' };
+      case 'operators':
+        return { label: 'Operator', href: '/operators', badgeClass: 'bg-indigo-50 text-indigo-800 border-indigo-200' };
+      case 'cs_requests':
+        return { label: 'CS Enquiry', href: '/customer-success/cs-requests', badgeClass: 'bg-teal-50 text-teal-800 border-teal-200' };
+      case 'accounts_enquiries':
+        return { label: 'Accounts Enquiry', href: '/admin/accounts-enquiries', badgeClass: 'bg-cyan-50 text-cyan-800 border-cyan-200' };
+      case 'tickets':
+        return { label: 'Ticket', href: recId ? `/admin/tickets/${recId}` : '/admin/tickets', badgeClass: 'bg-rose-50 text-rose-800 border-rose-200' };
+      case 'unassigned_calls':
+        return { label: 'Unassigned', href: '/unassigned-calls', badgeClass: 'bg-slate-100 text-slate-700 border-slate-200' };
+      case 'companies':
+        return { label: 'Company', href: recId ? `/companies/${recId}` : null, badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200' };
+      case 'leads':
+        return { label: 'Lead', href: recId ? `/leads/${recId}` : null, badgeClass: 'bg-sky-50 text-sky-800 border-sky-200' };
+      default:
+        return null;
+    }
+  };
+
   const filteredTranscripts = useMemo(() => {
     const isAm = userProfile?.activeRole === 'Account Managers' || userProfile?.activeRole === 'Account Manager' || userProfile?.activeRole === 'account managers';
 
     return allTranscripts.filter(transcript => {
         const lead = getLeadByPhoneNumber(transcript.phoneNumber || '');
+        const sourceMeta = getSourceMeta(transcript);
         
         if (isAm) {
             const isAuthor = transcript.author === user?.displayName || transcript.author === userProfile?.displayName;
@@ -168,7 +195,15 @@ export default function TranscriptsPage() {
         const callIdMatch = appliedFilters.callId ? (transcript.callId || '').includes(appliedFilters.callId) : true;
         const transcriptDate = new Date(transcript.date);
         const dateMatch = appliedFilters.date?.from ? (transcriptDate >= appliedFilters.date.from && transcriptDate <= (appliedFilters.date.to || appliedFilters.date.from)) : true;
-        const leadNameMatch = appliedFilters.leadName ? lead?.companyName.toLowerCase().includes(appliedFilters.leadName.toLowerCase()) : true;
+        const q = appliedFilters.leadName.trim().toLowerCase();
+        const leadNameMatch = q
+          ? Boolean(
+              lead?.companyName?.toLowerCase().includes(q) ||
+              transcript.entityName?.toLowerCase().includes(q) ||
+              transcript.author?.toLowerCase().includes(q) ||
+              sourceMeta?.label.toLowerCase().includes(q)
+            )
+          : true;
 
         return phoneMatch && callIdMatch && dateMatch && leadNameMatch;
     });
@@ -458,6 +493,13 @@ export default function TranscriptsPage() {
                 ) : filteredTranscripts.length > 0 ? (
                   filteredTranscripts.map((transcript) => {
                     const lead = getLeadByPhoneNumber(transcript.phoneNumber || '');
+                    const sourceMeta = getSourceMeta(transcript);
+                    const is8x8 =
+                      transcript.telephonyProvider === '8x8' ||
+                      Boolean(transcript.eightByEightRecordingObjectId) ||
+                      String(transcript.recordingUrl || '').includes('/api/8x8/');
+                    const isTelcode = transcript.telephonyProvider === 'telcode' || transcript.id.startsWith('telcode_');
+                    const isDialpad = transcript.telephonyProvider === 'dialpad';
                     const isSelected = selectedTranscriptIds.has(transcript.id);
                     return (
                     <TableRow key={transcript.id} data-state={isSelected ? 'selected' : undefined}>
@@ -469,14 +511,25 @@ export default function TranscriptsPage() {
                         />
                       </TableCell>
                       <TableCell>
-                        <div className="flex flex-col">
-                            {lead ? (
-                                <Button variant="link" className="p-0 h-auto justify-start" onClick={() => window.open(`/leads/${lead.id}`, '_blank')}>
-                                    {lead.companyName}
-                                </Button>
-                            ) : (
-                                <span>{transcript.phoneNumber || 'Unknown'}</span>
-                            )}
+                        <div className="flex flex-col gap-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              {lead ? (
+                                  <Button variant="link" className="p-0 h-auto justify-start" onClick={() => window.open(`/leads/${lead.id}`, '_blank')}>
+                                      {lead.companyName}
+                                  </Button>
+                              ) : sourceMeta?.href ? (
+                                  <Button variant="link" className="p-0 h-auto justify-start" onClick={() => window.open(sourceMeta.href!, '_blank')}>
+                                      {transcript.entityName || transcript.phoneNumber || sourceMeta.label}
+                                  </Button>
+                              ) : (
+                                  <span>{transcript.entityName || transcript.phoneNumber || 'Unknown'}</span>
+                              )}
+                              {sourceMeta && (
+                                <Badge variant="outline" className={`text-[10px] ${sourceMeta.badgeClass}`}>
+                                  {sourceMeta.label}
+                                </Badge>
+                              )}
+                            </div>
                             <span className="text-xs text-muted-foreground">{transcript.phoneNumber || 'Unknown'}</span>
                         </div>
                       </TableCell>
@@ -487,12 +540,22 @@ export default function TranscriptsPage() {
                         </div>
                       </TableCell>
                        <TableCell className="hidden sm:table-cell">
-                        <div className="flex items-center gap-2 font-medium">
+                        <div className="flex items-center gap-2 font-medium flex-wrap">
                             <Hash className="h-4 w-4 text-muted-foreground" />
                             <span>{transcript.callId || 'N/A'}</span>
-                            {(transcript.telephonyProvider === 'telcode' || transcript.id.startsWith('telcode_')) && (
+                            {is8x8 && (
+                              <Badge variant="outline" className="bg-sky-50 text-sky-800 border-sky-200 text-[10px]">
+                                8x8
+                              </Badge>
+                            )}
+                            {isTelcode && (
                               <Badge variant="outline" className="bg-violet-50 text-violet-800 border-violet-200 text-[10px]">
                                 Telcode
+                              </Badge>
+                            )}
+                            {isDialpad && (
+                              <Badge variant="outline" className="bg-emerald-50 text-emerald-800 border-emerald-200 text-[10px]">
+                                Dialpad
                               </Badge>
                             )}
                         </div>

@@ -8,7 +8,15 @@ export const dynamic = 'force-dynamic';
 
 const db = getFirestore(adminApp);
 
-const VALID_COLLECTIONS = new Set(['leads', 'companies', 'franchisees']);
+const VALID_COLLECTIONS = new Set([
+  'leads',
+  'companies',
+  'franchisees',
+  'operators',
+  'cs_requests',
+  'accounts_enquiries',
+  'tickets',
+]);
 
 /**
  * Records a click-to-dial call intent before launching the standalone 8x8 Work Desktop App

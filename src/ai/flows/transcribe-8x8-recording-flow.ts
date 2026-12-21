@@ -33,15 +33,26 @@ const TranscribeOutputSchema = z.object({
   plainText: z.string().describe('Full plain-text transcript with speaker labels.'),
 });
 
+const VALID_COLLECTIONS = [
+  'leads',
+  'companies',
+  'franchisees',
+  'operators',
+  'cs_requests',
+  'accounts_enquiries',
+  'tickets',
+] as const;
+
 export const Transcribe8x8RecordingInputSchema = z.object({
   callId: z.string(),
   objectId: z.string().optional(),
   region: z.string().optional(),
   recordId: z.string().optional(),
-  collectionType: z.enum(['leads', 'companies']).optional(),
+  collectionType: z.enum(VALID_COLLECTIONS).optional(),
   author: z.string().optional(),
   callDate: z.string().optional(),
   recordingUrl: z.string().optional(),
+  phoneNumber: z.string().optional(),
   caller: z.string().optional(),
   callee: z.string().optional(),
   durationSeconds: z.number().optional(),
@@ -110,6 +121,7 @@ export const transcribe8x8RecordingFlow = ai.defineFlow(
 
       let objectId = input.objectId?.trim();
       let region = (input.region || cfg.storageRegion || 'ap').trim() || 'ap';
+      let resolvedPhone = input.phoneNumber?.trim() || input.callee?.trim() || input.caller?.trim() || undefined;
 
       if (!objectId) {
         let startTime = input.callDate;
@@ -123,6 +135,7 @@ export const transcribe8x8RecordingFlow = ai.defineFlow(
             startTime = startTime || details.startTime;
             caller = caller || details.caller;
             callee = callee || details.callee;
+            resolvedPhone = resolvedPhone || details.callee || details.caller || undefined;
             durationSeconds = durationSeconds ?? details.durationSeconds;
             if (details.recordingUrl?.includes('/api/8x8/recordings/')) {
               const m = details.recordingUrl.match(/\/api\/8x8\/recordings\/([^/?]+)\/audio/);
@@ -175,7 +188,24 @@ export const transcribe8x8RecordingFlow = ai.defineFlow(
       const recordingUrl = input.recordingUrl || get8x8AudioProxyUrl(objectId, region);
 
       let transcriptId: string | undefined;
-      if (input.recordId && (input.collectionType === 'leads' || input.collectionType === 'companies')) {
+      if (input.recordId && input.collectionType) {
+        // Check matching Call activity for a phoneNumber if we still don't have one
+        const actCollection = input.collectionType === 'tickets' ? 'callLogs' : 'activity';
+        const actSnap = await db
+          .collection(input.collectionType)
+          .doc(input.recordId)
+          .collection(actCollection)
+          .where('callId', '==', input.callId)
+          .limit(1)
+          .get();
+
+        if (!resolvedPhone && !actSnap.empty) {
+          const actPhone = actSnap.docs[0].data()?.phoneNumber;
+          if (typeof actPhone === 'string' && actPhone.trim()) {
+            resolvedPhone = actPhone.trim();
+          }
+        }
+
         transcriptId = await logTranscriptActivityServer(
           input.recordId,
           input.collectionType,
@@ -185,6 +215,7 @@ export const transcribe8x8RecordingFlow = ai.defineFlow(
             author,
             content,
             recordingUrl,
+            ...(resolvedPhone ? { phoneNumber: resolvedPhone } : {}),
             telephonyProvider: '8x8',
             eightByEightRecordingObjectId: objectId,
             eightByEightStorageRegion: region,
@@ -192,13 +223,6 @@ export const transcribe8x8RecordingFlow = ai.defineFlow(
         );
 
         // Also update the matching Call activity with transcriptSummary & recording metadata
-        const actSnap = await db
-          .collection(input.collectionType)
-          .doc(input.recordId)
-          .collection('activity')
-          .where('callId', '==', input.callId)
-          .limit(1)
-          .get();
         if (!actSnap.empty) {
           await actSnap.docs[0].ref.set(
             {

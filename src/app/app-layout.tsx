@@ -1394,7 +1394,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           if (canViewHistoryCallsTranscripts) {
             if (hasLinkedAircallNumber) items.push({ href: '/my-inbound-calls', label: 'My Inbound Calls', icon: PhoneIncoming });
             items.push({ href: '/calls', label: 'All Calls', icon: Phone });
-            items.push({ href: '/reports/virtual-assistant', label: 'Virtual Assistant Calls', icon: PhoneCall });
             items.push({ href: '/unassigned-calls', label: 'Unassigned Calls', icon: HelpCircle });
             if (effectiveUid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2') {
               items.push({ href: '/transcripts', label: 'All Transcripts', icon: FileText });

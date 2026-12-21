@@ -8,7 +8,15 @@ export const dynamic = 'force-dynamic';
 
 const db = getFirestore(adminApp);
 
-const VALID_COLLECTIONS = new Set(['leads', 'companies', 'franchisees']);
+const VALID_COLLECTIONS = new Set([
+  'leads',
+  'companies',
+  'franchisees',
+  'operators',
+  'cs_requests',
+  'accounts_enquiries',
+  'tickets',
+]);
 
 /**
  * Manual sync trigger from a Lead/Company profile when a user clicks "Sync Call ID"
@@ -27,7 +35,11 @@ export async function POST(req: NextRequest) {
     const collectionType = (VALID_COLLECTIONS.has(collectionTypeRaw) ? collectionTypeRaw : 'leads') as
       | 'leads'
       | 'companies'
-      | 'franchisees';
+      | 'franchisees'
+      | 'operators'
+      | 'cs_requests'
+      | 'accounts_enquiries'
+      | 'tickets';
     const bodyPhone = typeof body.phoneNumber === 'string' ? body.phoneNumber.trim() : '';
 
     let windowStart: Date | undefined;

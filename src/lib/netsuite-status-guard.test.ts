@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import {
+  guardAgainstAccountManagerOverwrite,
   guardAgainstExternalCancellationOverwrite,
   guardAgainstLocalMilePendingOverwrite,
   guardAgainstLostCustomerStatusOverwrite,
   guardAgainstRecentServiceChangeOverwrite,
+  hasAssignedAccountManager,
   hasExistingCancellationReason,
   isLocalMilePendingStatus,
   isProtectedFromLocalMilePending,
@@ -257,6 +259,82 @@ function runTests() {
     { nowMs: oldNowMs }
   );
   assert.equal(expiredRes.prevented, false);
+  passed++;
+
+  // 7. Account Manager overwrite guard
+  assert.equal(hasAssignedAccountManager({ accountManagerAssigned: 'Lee Russell' }), true);
+  assert.equal(hasAssignedAccountManager({ accountManagerAssigned: "Michael O'Halloran" }), true);
+  assert.equal(hasAssignedAccountManager({ accountManagerAssigned: 'Unassigned' }), false);
+  assert.equal(hasAssignedAccountManager({ accountManagerAssigned: '' }), false);
+  assert.equal(hasAssignedAccountManager({}), false);
+
+  // Blocks NetSuite sync from flipping Lee Russell -> Michael O'Halloran
+  const amOverwritePayload: Record<string, any> = {
+    companyName: 'Acme Pty Ltd',
+    accountManagerAssigned: "Michael O'Halloran",
+    salesRepAssigned: "Michael O'Halloran",
+    accountManagerUid: 'AR2TfLJJCAQBUVf4IxHa6P3AKqG2',
+    assignedTo: 'AR2TfLJJCAQBUVf4IxHa6P3AKqG2',
+    salesRep: "Michael O'Halloran",
+  };
+  const amGuardBlocked = guardAgainstAccountManagerOverwrite(amOverwritePayload, {
+    accountManagerAssigned: 'Lee Russell',
+    salesRepAssigned: 'Lee Russell',
+    accountManagerUid: 'lee-uid',
+    assignedTo: 'lee-uid',
+  });
+  assert.equal(amGuardBlocked.prevented, true);
+  assert.equal(amGuardBlocked.preservedAccountManager, 'Lee Russell');
+  assert.equal(amOverwritePayload.companyName, 'Acme Pty Ltd');
+  assert.equal('accountManagerAssigned' in amOverwritePayload, false);
+  assert.equal('salesRepAssigned' in amOverwritePayload, false);
+  assert.equal('accountManagerUid' in amOverwritePayload, false);
+  assert.equal('assignedTo' in amOverwritePayload, false);
+  assert.equal('salesRep' in amOverwritePayload, false);
+
+  // Blocks partial salesRepAssigned-only overwrite when accountManagerAssigned is set
+  const partialSalesRepPayload: Record<string, any> = {
+    salesRepAssigned: 'Kerina Helliwell',
+  };
+  const partialRes = guardAgainstAccountManagerOverwrite(partialSalesRepPayload, {
+    accountManagerAssigned: "Michael O'Halloran",
+  });
+  assert.equal(partialRes.prevented, true);
+  assert.equal('salesRepAssigned' in partialSalesRepPayload, false);
+
+  // Allows harmless sync when incoming AM matches existing (case-insensitive)
+  const matchingAmPayload: Record<string, any> = {
+    accountManagerAssigned: 'lee russell',
+    salesRepAssigned: 'Lee Russell',
+  };
+  const matchingAmRes = guardAgainstAccountManagerOverwrite(matchingAmPayload, {
+    accountManagerAssigned: 'Lee Russell',
+  });
+  assert.equal(matchingAmRes.prevented, false);
+  assert.equal(matchingAmPayload.accountManagerAssigned, 'lee russell');
+
+  // Allows assigning AM when existing record is unassigned
+  const unassignedPayload: Record<string, any> = {
+    accountManagerAssigned: 'Kerina Helliwell',
+    salesRepAssigned: 'Kerina Helliwell',
+  };
+  const unassignedRes = guardAgainstAccountManagerOverwrite(unassignedPayload, {
+    accountManagerAssigned: 'Unassigned',
+  });
+  assert.equal(unassignedRes.prevented, false);
+  assert.equal(unassignedPayload.accountManagerAssigned, 'Kerina Helliwell');
+
+  // Allows overwrite when force=true
+  const forcedAmPayload: Record<string, any> = {
+    accountManagerAssigned: "Michael O'Halloran",
+  };
+  const forcedAmRes = guardAgainstAccountManagerOverwrite(
+    forcedAmPayload,
+    { accountManagerAssigned: 'Lee Russell' },
+    { force: true }
+  );
+  assert.equal(forcedAmRes.prevented, false);
+  assert.equal(forcedAmPayload.accountManagerAssigned, "Michael O'Halloran");
   passed++;
 
   console.log(`All ${passed} NetSuite status guard test groups passed.`);

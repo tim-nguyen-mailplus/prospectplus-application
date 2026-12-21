@@ -251,6 +251,9 @@ export interface Transcript {
   telcodeRecordingId?: string | number;
   eightByEightRecordingObjectId?: string;
   eightByEightStorageRegion?: string;
+  sourceCollection?: string;
+  sourceRecordId?: string;
+  entityName?: string;
 }
 
 export type EmailVerificationStatus = 'deliverable' | 'risky' | 'undeliverable' | 'unknown';

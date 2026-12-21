@@ -2858,8 +2858,9 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                                 recordingUrl={call.recordingUrl}
                                 objectId={call.eightByEightRecordingObjectId}
                                 region={call.eightByEightStorageRegion}
-                                recordId={linkedCompanyId || undefined}
-                                collectionType={linkedCompanyId ? "companies" : undefined}
+                                recordId={linkedCompanyId || String(ticket?.id || ticketId)}
+                                collectionType={linkedCompanyId ? "companies" : "tickets"}
+                                phoneNumber={call.phoneNumber}
                                 author={call.author}
                                 callDate={call.date}
                                 existingTranscript={call.transcriptSummary}

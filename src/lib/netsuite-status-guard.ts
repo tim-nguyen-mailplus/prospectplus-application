@@ -385,3 +385,104 @@ export function guardAgainstRecentServiceChangeOverwrite(
     matchesArchivedHistory,
   };
 }
+
+export const PROTECTED_ACCOUNT_MANAGER_FIELDS = [
+  'accountManagerAssigned',
+  'salesRepAssigned',
+  'accountManagerUid',
+  'assignedTo',
+  'accountManagerEmail',
+  'accountManagerCalendly',
+  'salesRepAssignedCalendlyLink',
+  'salesRep',
+] as const;
+
+const PLACEHOLDER_AM_VALUES = new Set([
+  '',
+  'unassigned',
+  'none',
+  'n/a',
+  'null',
+  'undefined',
+  'unknown',
+  'tbd',
+]);
+
+function normalizeAmValue(val: unknown): string {
+  return typeof val === 'string' ? val.trim().toLowerCase() : '';
+}
+
+export function hasAssignedAccountManager(
+  existingData: Record<string, any> | null | undefined
+): boolean {
+  if (!existingData) return false;
+  const norm = normalizeAmValue(existingData.accountManagerAssigned);
+  return norm.length > 0 && !PLACEHOLDER_AM_VALUES.has(norm);
+}
+
+/**
+ * Prevents external NetSuite/API sync payloads from overwriting an already-assigned
+ * Account Manager (`accountManagerAssigned`, `salesRepAssigned`, `accountManagerUid`,
+ * `assignedTo`, etc.) unless `force` is true or the record is currently unassigned.
+ */
+export function guardAgainstAccountManagerOverwrite(
+  updateData: Record<string, any>,
+  existingData: Record<string, any> | null | undefined,
+  options?: { force?: boolean }
+): {
+  prevented: boolean;
+  strippedFields: string[];
+  preservedAccountManager: string;
+} {
+  const preservedAccountManager = String(
+    existingData?.accountManagerAssigned || ''
+  ).trim();
+
+  if (options?.force || !hasAssignedAccountManager(existingData)) {
+    return {
+      prevented: false,
+      strippedFields: [],
+      preservedAccountManager,
+    };
+  }
+
+  const existingAmNorm = normalizeAmValue(existingData?.accountManagerAssigned);
+  const existingUidNorm = normalizeAmValue(existingData?.accountManagerUid);
+  const existingAssignedToNorm = normalizeAmValue(existingData?.assignedTo);
+
+  const hasConflictingAm =
+    (Object.prototype.hasOwnProperty.call(updateData, 'accountManagerAssigned') &&
+      normalizeAmValue(updateData.accountManagerAssigned) !== existingAmNorm) ||
+    (Object.prototype.hasOwnProperty.call(updateData, 'salesRepAssigned') &&
+      normalizeAmValue(updateData.salesRepAssigned) !== existingAmNorm) ||
+    (Object.prototype.hasOwnProperty.call(updateData, 'salesRep') &&
+      normalizeAmValue(updateData.salesRep) !== existingAmNorm) ||
+    (Object.prototype.hasOwnProperty.call(updateData, 'accountManagerUid') &&
+      existingUidNorm.length > 0 &&
+      normalizeAmValue(updateData.accountManagerUid) !== existingUidNorm) ||
+    (Object.prototype.hasOwnProperty.call(updateData, 'assignedTo') &&
+      existingAssignedToNorm.length > 0 &&
+      normalizeAmValue(updateData.assignedTo) !== existingAssignedToNorm);
+
+  if (!hasConflictingAm) {
+    return {
+      prevented: false,
+      strippedFields: [],
+      preservedAccountManager,
+    };
+  }
+
+  const strippedFields: string[] = [];
+  for (const field of PROTECTED_ACCOUNT_MANAGER_FIELDS) {
+    if (Object.prototype.hasOwnProperty.call(updateData, field)) {
+      delete updateData[field];
+      strippedFields.push(field);
+    }
+  }
+
+  return {
+    prevented: strippedFields.length > 0,
+    strippedFields,
+    preservedAccountManager,
+  };
+}

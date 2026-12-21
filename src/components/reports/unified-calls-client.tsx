@@ -218,6 +218,7 @@ export interface UnifiedCallsClientProps {
   defaultDirection?: 'all' | 'inbound' | 'outbound';
   defaultStatus?: 'all' | 'answered' | 'missed' | 'unaddressed';
   defaultTab?: 'users' | 'calls' | 'analytics';
+  defaultDatePreset?: string;
   pageTitle?: string;
   pageDescription?: string;
 }
@@ -226,6 +227,7 @@ export default function UnifiedCallsClient({
   defaultDirection = 'all',
   defaultStatus = 'all',
   defaultTab = 'calls',
+  defaultDatePreset = 'today_yesterday',
   pageTitle = 'Call Intelligence & Reporting',
   pageDescription = 'Unified 8x8 Work and DialPad inbound, outbound, and missed call activity across users and phone lines.',
 }: UnifiedCallsClientProps) {
@@ -235,8 +237,8 @@ export default function UnifiedCallsClient({
 
   const initialFilters: UnifiedCallsFilterState = useMemo(
     () => ({
-      datePreset: 'today_yesterday',
-      dateRange: getDateRangeForPreset('today_yesterday'),
+      datePreset: defaultDatePreset,
+      dateRange: getDateRangeForPreset(defaultDatePreset),
       provider: 'all',
       direction: defaultDirection,
       lineKeys: [],
@@ -248,7 +250,7 @@ export default function UnifiedCallsClient({
       callSource: 'all',
       searchQuery: '',
     }),
-    [defaultDirection, defaultStatus]
+    [defaultDatePreset, defaultDirection, defaultStatus]
   );
 
   const {

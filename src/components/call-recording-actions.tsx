@@ -31,7 +31,15 @@ export interface CallRecordingActionsProps {
   objectId?: string;
   region?: string;
   recordId?: string;
-  collectionType?: 'leads' | 'companies';
+  collectionType?:
+    | 'leads'
+    | 'companies'
+    | 'franchisees'
+    | 'operators'
+    | 'cs_requests'
+    | 'accounts_enquiries'
+    | 'tickets';
+  phoneNumber?: string;
   author?: string;
   callDate?: string;
   existingTranscript?: string;
@@ -72,6 +80,7 @@ export function CallRecordingActions({
   region,
   recordId,
   collectionType,
+  phoneNumber,
   author,
   callDate,
   existingTranscript,
@@ -140,6 +149,7 @@ export function CallRecordingActions({
           region,
           recordId,
           collectionType,
+          phoneNumber,
           author,
           callDate,
           recordingUrl: effectiveRecordingUrl,

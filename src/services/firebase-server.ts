@@ -250,7 +250,7 @@ export async function logActivityServer(leadId: string, collectionType: 'leads' 
  */
 export async function logTranscriptActivityServer(
     leadId: string,
-    collectionType: 'leads' | 'companies' | 'franchisees' | 'operators',
+    collectionType: 'leads' | 'companies' | 'franchisees' | 'operators' | 'cs_requests' | 'accounts_enquiries' | 'tickets',
     transcript: Partial<Transcript>
 ) {
     const ref = db.collection(collectionType).doc(leadId).collection('transcripts');

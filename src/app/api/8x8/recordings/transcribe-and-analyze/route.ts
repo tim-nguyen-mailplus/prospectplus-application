@@ -25,9 +25,28 @@ function parseUtterancesToPlainText(content: string): string {
   return content;
 }
 
+const VALID_COLLECTIONS = new Set([
+  'leads',
+  'companies',
+  'franchisees',
+  'operators',
+  'cs_requests',
+  'accounts_enquiries',
+  'tickets',
+]);
+
+type ValidCollectionType =
+  | 'leads'
+  | 'companies'
+  | 'franchisees'
+  | 'operators'
+  | 'cs_requests'
+  | 'accounts_enquiries'
+  | 'tickets';
+
 /**
  * Unified endpoint to transcribe an 8x8 call recording and/or generate AI Transcript Analysis.
- * Works for both CRM-linked calls (leads/companies) and unassigned_calls.
+ * Works for CRM-linked calls (leads, companies, franchisees, operators, cs_requests, accounts_enquiries, tickets) and unassigned_calls.
  */
 export async function POST(req: NextRequest) {
   const { errorResponse } = await requireUser(req);
@@ -37,10 +56,11 @@ export async function POST(req: NextRequest) {
     const body = await req.json().catch(() => ({}));
     const callId = String(body.callId || '').trim();
     const recordId = body.recordId ? String(body.recordId).trim() : undefined;
-    const collectionType =
-      body.collectionType === 'companies' || body.collectionType === 'leads'
-        ? (body.collectionType as 'leads' | 'companies')
-        : undefined;
+    const collectionTypeRaw = typeof body.collectionType === 'string' ? body.collectionType.trim() : '';
+    const collectionType = VALID_COLLECTIONS.has(collectionTypeRaw)
+      ? (collectionTypeRaw as ValidCollectionType)
+      : undefined;
+    const phoneNumber = body.phoneNumber ? String(body.phoneNumber).trim() : undefined;
     const mode: 'transcribe' | 'analyze' | 'both' =
       body.mode === 'transcribe' || body.mode === 'analyze' ? body.mode : 'both';
 
@@ -131,6 +151,7 @@ export async function POST(req: NextRequest) {
         author,
         callDate,
         recordingUrl,
+        phoneNumber,
         caller,
         callee,
         durationSeconds,
@@ -168,12 +189,13 @@ export async function POST(req: NextRequest) {
 
       analysis = analyzed.analysis;
 
-      // Persist summary on activity or unassigned_calls as well
+      // Persist summary on activity/callLogs or unassigned_calls as well
       if (recordId && collectionType && callId) {
+        const actCollection = collectionType === 'tickets' ? 'callLogs' : 'activity';
         const actSnap = await db
           .collection(collectionType)
           .doc(recordId)
-          .collection('activity')
+          .collection(actCollection)
           .where('callId', '==', callId)
           .limit(1)
           .get();

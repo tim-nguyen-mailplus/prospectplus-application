@@ -4,6 +4,7 @@ import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { generateRandomAlphanumeric } from '@/lib/prospect-plus-id';
 import { deactivateMailPlusCustomerOnServer } from '@/services/mailplus-customer-deactivation-server';
 import {
+  guardAgainstAccountManagerOverwrite,
   guardAgainstExternalCancellationOverwrite,
   guardAgainstLocalMilePendingOverwrite,
   guardAgainstLostCustomerStatusOverwrite,
@@ -111,6 +112,14 @@ export async function PATCH(
     const guardResult = guardAgainstLocalMilePendingOverwrite(updateData, existingData, companyExists);
     const cancelGuardResult = guardAgainstExternalCancellationOverwrite(updateData, existingData);
     const lostStatusGuardResult = guardAgainstLostCustomerStatusOverwrite(updateData, existingData);
+    const amGuardResult = guardAgainstAccountManagerOverwrite(updateData, existingData, {
+      force: Boolean(body.forceAccountManagerOverwrite),
+    });
+    if (amGuardResult.prevented) {
+      console.info(
+        `[PATCH /api/leads/${leadId}] Preserved existing Account Manager (${amGuardResult.preservedAccountManager}); stripped external fields: ${amGuardResult.strippedFields.join(', ')}`
+      );
+    }
     const serviceGuardResult = Object.prototype.hasOwnProperty.call(updateData, 'services')
       ? guardAgainstRecentServiceChangeOverwrite(updateData.services, existingData, {
           force: Boolean(body.force || body.forceServiceOverwrite),
@@ -270,7 +279,7 @@ export async function PATCH(
     await activityRef.add({
       type: 'Update',
       date: new Date().toISOString(),
-      notes: `Lead updated via NetSuite API.${body.netsuiteLeadStatus ? ` NetSuite Status: ${body.netsuiteLeadStatus}` : ''}${guardResult.prevented ? ` (Preserved existing status '${guardResult.preservedStatus}' instead of overwriting to LocalMile Pending)` : ''}`,
+      notes: `Lead updated via NetSuite API.${body.netsuiteLeadStatus ? ` NetSuite Status: ${body.netsuiteLeadStatus}` : ''}${guardResult.prevented ? ` (Preserved existing status '${guardResult.preservedStatus}' instead of overwriting to LocalMile Pending)` : ''}${amGuardResult.prevented ? ` (Preserved existing Account Manager '${amGuardResult.preservedAccountManager}'; ignored external fields: ${amGuardResult.strippedFields.join(', ')})` : ''}`,
       author: 'NetSuite API'
     });
 

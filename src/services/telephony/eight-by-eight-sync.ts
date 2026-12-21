@@ -193,6 +193,25 @@ export function matchIntentWithinWindow(
   return bestId;
 }
 
+export type EightByEightRecordCollection =
+  | 'companies'
+  | 'leads'
+  | 'franchisees'
+  | 'operators'
+  | 'cs_requests'
+  | 'accounts_enquiries'
+  | 'tickets';
+
+const VALID_TRANSCRIPT_COLLECTIONS = new Set<string>([
+  'companies',
+  'leads',
+  'franchisees',
+  'operators',
+  'cs_requests',
+  'accounts_enquiries',
+  'tickets',
+]);
+
 async function enrichCallFromDetails(
   callId: string,
   options: {
@@ -200,8 +219,9 @@ async function enrichCallFromDetails(
     activityDocPath?: string | null;
     secondaryActivityDocPaths?: string[] | null;
     unassignedDocPath?: string | null;
-    recordCollection?: 'companies' | 'leads' | 'franchisees' | null;
+    recordCollection?: EightByEightRecordCollection | null;
     recordId?: string | null;
+    phoneNumber?: string | null;
     author?: string;
     pbxId?: string;
     apiKey?: string;
@@ -341,11 +361,20 @@ async function enrichCallFromDetails(
   if (
     details?.transcriptText &&
     options.recordId &&
-    (options.recordCollection === 'leads' || options.recordCollection === 'companies')
+    options.recordCollection &&
+    VALID_TRANSCRIPT_COLLECTIONS.has(options.recordCollection)
   ) {
     const content = details.utterances?.length
       ? JSON.stringify(details.utterances)
       : JSON.stringify([{ speaker: options.author || 'Call', text: details.transcriptText, participant_type: 'external' }]);
+
+    const resolvedPhone =
+      options.phoneNumber ||
+      normalizeToE164AU(details.callee) ||
+      normalizeToE164AU(details.caller) ||
+      details.callee ||
+      details.caller ||
+      undefined;
 
     await logTranscriptActivityServer(
       options.recordId,
@@ -353,9 +382,13 @@ async function enrichCallFromDetails(
       {
         callId,
         date: details.startTime || new Date().toISOString(),
-        author: options.author || '8x8 Work',
+        author: handlingName || options.author || '8x8 Work',
         content,
-        recordingUrl,
+        ...(resolvedPhone ? { phoneNumber: resolvedPhone } : {}),
+        ...(recordingUrl ? { recordingUrl } : {}),
+        telephonyProvider: '8x8',
+        ...(recordingObjectId ? { eightByEightRecordingObjectId: recordingObjectId } : {}),
+        ...(storageRegion ? { eightByEightStorageRegion: storageRegion } : {}),
       }
     );
   }
@@ -378,12 +411,15 @@ async function createMatchedOrUnassignedCall(
   const callDate = cdr.startTime || new Date().toISOString();
 
   const lookup = customerPhone ? await lookupCallerByPhoneServer(customerPhone) : null;
-  const targetCollection =
-    lookup?.found && (lookup.recordType === 'company' || lookup.recordType === 'lead')
-      ? lookup.recordType === 'company'
-        ? 'companies'
-        : 'leads'
-      : null;
+  const recordTypeToCollection: Record<string, EightByEightRecordCollection> = {
+    company: 'companies',
+    lead: 'leads',
+    franchisee: 'franchisees',
+    operator: 'operators',
+    cs_request: 'cs_requests',
+  };
+  const targetCollection: EightByEightRecordCollection | null =
+    lookup?.found && lookup.recordType ? recordTypeToCollection[lookup.recordType] ?? null : null;
   const targetId = targetCollection && lookup?.recordId ? lookup.recordId : null;
 
   let activityDocPath: string | null = null;
@@ -451,6 +487,7 @@ async function createMatchedOrUnassignedCall(
     unassignedDocPath,
     recordCollection: targetCollection,
     recordId: targetId,
+    phoneNumber: customerPhone,
     author,
     pbxId: cfg.pbxId,
     apiKey: cfg.apiKey,
@@ -624,6 +661,7 @@ export async function pollAndCorrelate8x8Cdrs(options?: {
               : undefined,
             recordCollection: intentData.entityCollection,
             recordId: intentData.crmRecordId,
+            phoneNumber: intentData.customerPhone || cdr.callee || null,
             author: intentData.agentName || '8x8 Work',
             pbxId: cfg.pbxId,
             apiKey: cfg.apiKey,
@@ -671,7 +709,7 @@ const MANUAL_SYNC_WINDOW_MS = 15 * 60 * 1000;
  */
 export async function syncSpecific8x8Activity(options: {
   activityDocPath: string;
-  recordCollection: 'companies' | 'leads' | 'franchisees';
+  recordCollection: EightByEightRecordCollection;
   recordId: string;
   phoneNumber: string;
   referenceTime: Date;
@@ -753,6 +791,7 @@ export async function syncSpecific8x8Activity(options: {
     activityDocPath: options.activityDocPath,
     recordCollection: options.recordCollection,
     recordId: options.recordId,
+    phoneNumber: targetE164,
     author: options.author || '8x8 Work',
     pbxId: cfg.pbxId,
     apiKey: cfg.apiKey,
