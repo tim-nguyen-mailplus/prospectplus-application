@@ -107,6 +107,7 @@ export interface UserCallMetric {
   missedRingAttempts?: number;
   isQueueOrExtension?: boolean;
   lineKey?: string;
+  answeredByBreakdown?: Array<{ uid?: string; name: string; count: number }>;
 }
 
 export interface UnifiedCallRecord {
@@ -1239,6 +1240,7 @@ export async function generateUnifiedCallsReport(
     ivrLabel?: string;
     ivrDestinationName?: string;
     aaPath?: string;
+    queueLineKey?: string;
     callSourceHint?: string;
     isShortHangup?: boolean;
     ringAttemptExtensions?: string[];
@@ -1667,6 +1669,15 @@ export async function generateUnifiedCallsReport(
       dir === 'inbound' && rawExt === '4000'
         ? resolved4000Ext || (choseIvrOptionOn4000 ? `ivr:${cdr.ivrOption}` : rawExt)
         : rawExt;
+    const queueExt =
+      dir === 'inbound'
+        ? (cdr.ivrDestinationExt && cdr.ivrDestinationExt !== '4000'
+            ? cdr.ivrDestinationExt
+            : choseIvrOptionOn4000
+              ? `ivr:${cdr.ivrOption}`
+              : undefined)
+        : undefined;
+    const queueLineKey = queueExt ? `8x8:${queueExt}` : undefined;
     const lineKey = `8x8:${ext || 'pbx'}`;
     const lineName = ext
       ? ext === '4000'
@@ -1684,6 +1695,34 @@ export async function generateUnifiedCallsReport(
       email: cdr.raw?.agentEmail || undefined,
       name: cdr.raw?.agentName || undefined,
     });
+
+    if (queueLineKey && !lineRegistry.has(queueLineKey)) {
+      const qExt = queueExt!;
+      const qName = qExt.startsWith('ivr:')
+        ? `8×8 IVR (${cdr.ivrLabel || cdr.ivrDestinationName || cdr.ivrOption})`
+        : cdr.ivrDestinationExt === qExt && cdr.ivrDestinationName
+          ? `8×8 Ext ${qExt} (${cdr.ivrDestinationName})`
+          : `8×8 Ext ${qExt}`;
+      lineRegistry.set(queueLineKey, {
+        lineKey: queueLineKey,
+        provider: '8x8',
+        lineId: qExt,
+        name: qName,
+        digits: qExt,
+        assignedUserName: cdr.ivrDestinationName || cdr.ivrLabel || `Ext ${qExt}`,
+        assignedUserId: undefined,
+        totalCalls: 0,
+        inboundTotal: 0,
+        inboundAnswered: 0,
+        inboundMissed: 0,
+        outboundTotal: 0,
+        outboundConnected: 0,
+        missedRate: 0,
+        followupRate: 100,
+        unaddressedMissed: 0,
+        totalDurationSeconds: 0,
+      });
+    }
 
     if (!lineRegistry.has(lineKey)) {
       eightByEightLineCount++;
@@ -1790,6 +1829,7 @@ export async function generateUnifiedCallsReport(
         : {}),
       ...(cdr.ivrDestinationName ? { ivrDestinationName: cdr.ivrDestinationName } : {}),
       ...(cdr.aaPath ? { aaPath: cdr.aaPath } : {}),
+      ...(queueLineKey ? { queueLineKey } : {}),
       ...(cdr.raw?._isLinked ? { isLinked: true } : {}),
       ...(cdr.raw?._linkedEntity ? { linkedEntity: cdr.raw._linkedEntity } : {}),
       ...(cdr.raw
@@ -1824,7 +1864,13 @@ export async function generateUnifiedCallsReport(
 
   const filteredNormalized = allNormalized.filter((c) => {
     if (direction !== 'all' && c.direction !== direction) return false;
-    if (lineKeySet && !lineKeySet.has(c.lineKey)) return false;
+    if (
+      lineKeySet &&
+      !lineKeySet.has(c.lineKey) &&
+      (!c.queueLineKey || !lineKeySet.has(c.queueLineKey))
+    ) {
+      return false;
+    }
     if (userIdSet && (!c.user?.uid || !userIdSet.has(c.user.uid))) return false;
     return true;
   });
@@ -1900,8 +1946,23 @@ export async function generateUnifiedCallsReport(
   let responseTimeCount = 0;
   let matchedLeadsCount = 0;
 
-  // Track line follow-ups
+  // Track line follow-ups and queue-level totals (including calls answered by individual reps)
   const lineFollowedUp = new Map<string, number>();
+  const queueStatsMap = new Map<
+    string,
+    {
+      totalCalls: number;
+      inboundTotal: number;
+      inboundAnswered: number;
+      inboundMissed: number;
+      outboundTotal: number;
+      outboundConnected: number;
+      outboundConnectRate: number; // not used here, kept minimal
+      totalDurationSeconds: number;
+      unaddressedMissed: number;
+      answeredByUsers: Map<string, { uid?: string; name: string; count: number }>;
+    }
+  >();
 
   const userByTelcodeExt = new Map<string, TelephonyUserOption>();
   const userByTelcodePhoneDigits = new Map<string, TelephonyUserOption>();
@@ -2128,6 +2189,46 @@ export async function generateUnifiedCallsReport(
       }
     }
 
+    // Update Queue-level Stats (tracks full IVR queue volume even when answered by a rep's personal ext)
+    if (call.queueLineKey) {
+      const qStat = queueStatsMap.get(call.queueLineKey) || {
+        totalCalls: 0,
+        inboundTotal: 0,
+        inboundAnswered: 0,
+        inboundMissed: 0,
+        outboundTotal: 0,
+        outboundConnected: 0,
+        outboundConnectRate: 0,
+        totalDurationSeconds: 0,
+        unaddressedMissed: 0,
+        answeredByUsers: new Map<string, { uid?: string; name: string; count: number }>(),
+      };
+      qStat.totalCalls++;
+      qStat.totalDurationSeconds += call.duration;
+      if (call.direction === 'inbound') {
+        qStat.inboundTotal++;
+        if (call.isMissed) {
+          qStat.inboundMissed++;
+          if (followup.status === 'unreturned') qStat.unaddressedMissed++;
+        } else {
+          qStat.inboundAnswered++;
+          const ansKey = call.user?.uid || call.userName || 'Unknown';
+          const ansName = call.user?.displayName || call.userName || 'Unknown';
+          const prevAns = qStat.answeredByUsers.get(ansKey) || {
+            uid: call.user?.uid,
+            name: ansName,
+            count: 0,
+          };
+          prevAns.count++;
+          qStat.answeredByUsers.set(ansKey, prevAns);
+        }
+      } else {
+        qStat.outboundTotal++;
+        if (!call.isMissed) qStat.outboundConnected++;
+      }
+      queueStatsMap.set(call.queueLineKey, qStat);
+    }
+
     // Update Per-User Stats
     if (call.user?.uid && userStatsMap.has(call.user.uid)) {
       const us = userStatsMap.get(call.user.uid)!;
@@ -2258,32 +2359,49 @@ export async function generateUnifiedCallsReport(
 
   // Finalize User Breakdown rates and append unassigned department extensions / IVR queues
   const queueAndExtensionMetrics: UserCallMetric[] = linesBreakdown
-    .filter((line) => line.totalCalls > 0 && !line.assignedUserId)
-    .map((line) => ({
-      uid: line.lineKey,
-      displayName: line.name,
-      email: '',
-      role: line.lineId.startsWith('ivr:') ? 'IVR Queue' : 'Extension / Line',
-      providers: [line.provider],
-      eightByEightPhoneNumber: line.provider === '8x8' ? line.digits || line.lineId : undefined,
-      dialpadPhoneNumber: line.provider === 'dialpad' ? line.digits || line.lineId : undefined,
-      telcodePhoneNumber: line.provider === 'telcode' ? line.digits || line.lineId : undefined,
-      aircallPhoneNumber: line.provider === 'aircall' ? line.digits || line.lineId : undefined,
-      totalCalls: line.totalCalls,
-      inboundTotal: line.inboundTotal,
-      inboundAnswered: line.inboundAnswered,
-      inboundMissed: line.inboundMissed,
-      outboundTotal: line.outboundTotal,
-      outboundConnected: line.outboundConnected,
-      outboundUnanswered: Math.max(0, line.outboundTotal - line.outboundConnected),
-      totalDurationSeconds: line.totalDurationSeconds,
-      avgDurationSeconds: line.totalCalls > 0 ? Math.round(line.totalDurationSeconds / line.totalCalls) : 0,
-      answerRate: line.inboundTotal > 0 ? Math.round((line.inboundAnswered / line.inboundTotal) * 1000) / 10 : 0,
-      outboundConnectRate: line.outboundTotal > 0 ? Math.round((line.outboundConnected / line.outboundTotal) * 1000) / 10 : 0,
-      unaddressedMissed: line.unaddressedMissed,
-      isQueueOrExtension: true,
-      lineKey: line.lineKey,
-    }));
+    .filter((line) => !line.assignedUserId && (line.totalCalls > 0 || (queueStatsMap.get(line.lineKey)?.totalCalls || 0) > 0))
+    .map((line) => {
+      const qStat = queueStatsMap.get(line.lineKey);
+      const useQueueStats = Boolean(qStat && qStat.totalCalls >= line.totalCalls);
+      const totalCalls = useQueueStats ? qStat!.totalCalls : line.totalCalls;
+      const inboundTotal = useQueueStats ? qStat!.inboundTotal : line.inboundTotal;
+      const inboundAnswered = useQueueStats ? qStat!.inboundAnswered : line.inboundAnswered;
+      const inboundMissed = useQueueStats ? qStat!.inboundMissed : line.inboundMissed;
+      const outboundTotal = useQueueStats ? qStat!.outboundTotal : line.outboundTotal;
+      const outboundConnected = useQueueStats ? qStat!.outboundConnected : line.outboundConnected;
+      const totalDurationSeconds = useQueueStats ? qStat!.totalDurationSeconds : line.totalDurationSeconds;
+      const unaddressedMissed = useQueueStats ? qStat!.unaddressedMissed : line.unaddressedMissed;
+      const answeredByBreakdown = qStat
+        ? Array.from(qStat.answeredByUsers.values()).sort((a, b) => b.count - a.count)
+        : undefined;
+
+      return {
+        uid: line.lineKey,
+        displayName: line.name,
+        email: '',
+        role: line.lineId.startsWith('ivr:') || qStat ? 'IVR Queue' : 'Extension / Line',
+        providers: [line.provider],
+        eightByEightPhoneNumber: line.provider === '8x8' ? line.digits || line.lineId : undefined,
+        dialpadPhoneNumber: line.provider === 'dialpad' ? line.digits || line.lineId : undefined,
+        telcodePhoneNumber: line.provider === 'telcode' ? line.digits || line.lineId : undefined,
+        aircallPhoneNumber: line.provider === 'aircall' ? line.digits || line.lineId : undefined,
+        totalCalls,
+        inboundTotal,
+        inboundAnswered,
+        inboundMissed,
+        outboundTotal,
+        outboundConnected,
+        outboundUnanswered: Math.max(0, outboundTotal - outboundConnected),
+        totalDurationSeconds,
+        avgDurationSeconds: totalCalls > 0 ? Math.round(totalDurationSeconds / totalCalls) : 0,
+        answerRate: inboundTotal > 0 ? Math.round((inboundAnswered / inboundTotal) * 1000) / 10 : 0,
+        outboundConnectRate: outboundTotal > 0 ? Math.round((outboundConnected / outboundTotal) * 1000) / 10 : 0,
+        unaddressedMissed,
+        isQueueOrExtension: true,
+        lineKey: line.lineKey,
+        ...(answeredByBreakdown && answeredByBreakdown.length > 0 ? { answeredByBreakdown } : {}),
+      };
+    });
 
   const userBreakdown: UserCallMetric[] = [
     ...Array.from(userStatsMap.values()).map((u) => ({

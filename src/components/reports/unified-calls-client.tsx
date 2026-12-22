@@ -2854,6 +2854,128 @@ export default function UnifiedCallsClient({
                                   {u.role}
                                   {u.eightByEightPhoneNumber ? ` · ${u.eightByEightPhoneNumber}` : ''}
                                 </div>
+                                {u.answeredByBreakdown && u.answeredByBreakdown.length > 0 && (
+                                  <div className="mt-1.5" onClick={(e) => e.stopPropagation()}>
+                                    <Popover>
+                                      <PopoverTrigger asChild>
+                                        <button
+                                          type="button"
+                                          className="group/ans inline-flex items-center gap-1.5 rounded-full border border-slate-200/90 bg-slate-50/90 pl-1 pr-2 py-0.5 text-[11px] font-medium text-slate-700 hover:border-[#095c7b]/35 hover:bg-[#095c7b]/[0.06] hover:text-[#095c7b] transition-colors cursor-pointer"
+                                        >
+                                          <span className="inline-flex -space-x-1.5 shrink-0">
+                                            {u.answeredByBreakdown.slice(0, 3).map((rep, idx) => {
+                                              const initials = rep.name
+                                                .split(/\s+/)
+                                                .slice(0, 2)
+                                                .map((p) => p[0]?.toUpperCase() || '')
+                                                .join('');
+                                              const tone =
+                                                idx === 0
+                                                  ? 'bg-[#095c7b] text-white'
+                                                  : idx === 1
+                                                  ? 'bg-emerald-600 text-white'
+                                                  : 'bg-slate-600 text-white';
+                                              return (
+                                                <span
+                                                  key={rep.uid || rep.name}
+                                                  className={cn(
+                                                    'inline-flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold ring-1 ring-white',
+                                                    tone
+                                                  )}
+                                                >
+                                                  {initials || '?'}
+                                                </span>
+                                              );
+                                            })}
+                                          </span>
+                                          <span className="tabular-nums truncate max-w-[190px]">
+                                            {u.answeredByBreakdown
+                                              .slice(0, 2)
+                                              .map((a) => `${a.name.split(' ')[0]} ${a.count}`)
+                                              .join(' · ')}
+                                            {u.answeredByBreakdown.length > 2
+                                              ? ` +${u.answeredByBreakdown.length - 2}`
+                                              : ''}
+                                          </span>
+                                          <ChevronDown className="h-3 w-3 opacity-60 group-hover/ans:opacity-100 shrink-0" />
+                                        </button>
+                                      </PopoverTrigger>
+                                      <PopoverContent align="start" className="w-80 p-0 bg-white shadow-lg border-slate-200 overflow-hidden">
+                                        <div className="px-3.5 py-2.5 border-b border-slate-100 bg-slate-50/80 flex items-center justify-between gap-2">
+                                          <div className="min-w-0">
+                                            <div className="text-xs font-semibold text-slate-900 truncate">
+                                              Answered by Rep
+                                            </div>
+                                            <div className="text-[11px] text-slate-500 truncate">
+                                              {u.displayName}
+                                            </div>
+                                          </div>
+                                          <Badge
+                                            variant="outline"
+                                            className="text-[11px] font-semibold bg-emerald-50 text-emerald-800 border-emerald-200 tabular-nums shrink-0"
+                                          >
+                                            {u.inboundAnswered} ans
+                                          </Badge>
+                                        </div>
+                                        <div className="max-h-64 overflow-y-auto divide-y divide-slate-100">
+                                          {u.answeredByBreakdown.map((rep) => {
+                                            const pct =
+                                              u.inboundAnswered > 0
+                                                ? Math.round((rep.count / u.inboundAnswered) * 100)
+                                                : 0;
+                                            const initials = rep.name
+                                              .split(/\s+/)
+                                              .slice(0, 2)
+                                              .map((p) => p[0]?.toUpperCase() || '')
+                                              .join('');
+                                            return (
+                                              <div
+                                                key={rep.uid || rep.name}
+                                                className="px-3.5 py-2.5 hover:bg-slate-50/80 transition-colors"
+                                              >
+                                                <div className="flex items-center justify-between gap-2">
+                                                  <div className="flex items-center gap-2 min-w-0">
+                                                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#095c7b]/10 text-[#095c7b] text-[10px] font-bold shrink-0">
+                                                      {initials || '?'}
+                                                    </span>
+                                                    <span className="text-xs font-semibold text-slate-900 truncate">
+                                                      {rep.name}
+                                                    </span>
+                                                  </div>
+                                                  <div className="flex items-center gap-2 shrink-0">
+                                                    <span className="text-xs font-semibold text-slate-700 tabular-nums">
+                                                      {rep.count}{' '}
+                                                      <span className="text-[11px] font-normal text-slate-500">
+                                                        ({pct}%)
+                                                      </span>
+                                                    </span>
+                                                    {rep.uid && (
+                                                      <Button
+                                                        type="button"
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        onClick={() => handleDrillToUser(rep.uid!)}
+                                                        className="h-6 px-2 text-[11px] font-medium text-[#095c7b] hover:bg-[#095c7b]/10"
+                                                      >
+                                                        Inspect
+                                                      </Button>
+                                                    )}
+                                                  </div>
+                                                </div>
+                                                <div className="mt-1.5 h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                                                  <div
+                                                    className="h-full rounded-full bg-emerald-500 transition-all"
+                                                    style={{ width: `${Math.max(pct, 3)}%` }}
+                                                  />
+                                                </div>
+                                              </div>
+                                            );
+                                          })}
+                                        </div>
+                                      </PopoverContent>
+                                    </Popover>
+                                  </div>
+                                )}
                               </TableCell>
                               <TableCell className="py-3 text-right font-bold text-slate-900 tabular-nums whitespace-nowrap">
                                 <div>{u.totalCalls}</div>
@@ -3003,20 +3125,23 @@ export default function UnifiedCallsClient({
                   No Auto Attendant calls recorded in this selection.
                 </p>
               ) : (
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-                  <div className="h-[240px] w-full">
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+                  <div
+                    className="w-full min-h-[260px]"
+                    style={{ height: `${Math.max(260, analyticsData.ivrBreakdown.length * 44 + 52)}px` }}
+                  >
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart
                         data={analyticsData.ivrBreakdown}
                         layout="vertical"
-                        margin={{ left: 12, right: 16 }}
+                        margin={{ left: 12, right: 16, top: 4, bottom: 4 }}
                       >
                         <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" horizontal={false} />
                         <XAxis type="number" tick={{ fontSize: 11, fill: '#475569' }} axisLine={false} tickLine={false} />
                         <YAxis
                           type="category"
                           dataKey="label"
-                          width={135}
+                          width={145}
                           tick={{ fontSize: 11, fill: '#334155' }}
                           axisLine={false}
                           tickLine={false}
@@ -3028,15 +3153,15 @@ export default function UnifiedCallsClient({
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
-                  <div className="overflow-x-auto border border-slate-100 rounded-xl">
+                  <div className="overflow-x-auto border border-slate-100 rounded-xl self-start">
                     <Table>
                       <TableHeader className="bg-slate-50/80">
                         <TableRow>
-                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">IVR Option</TableHead>
-                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Calls</TableHead>
-                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Answered</TableHead>
-                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Missed</TableHead>
-                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Share</TableHead>
+                          <TableHead className="pl-3 pr-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 whitespace-nowrap">IVR Option</TableHead>
+                          <TableHead className="px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right whitespace-nowrap">Calls</TableHead>
+                          <TableHead className="px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right whitespace-nowrap">Answered</TableHead>
+                          <TableHead className="px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right whitespace-nowrap">Missed</TableHead>
+                          <TableHead className="pl-2 pr-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right whitespace-nowrap">Share</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody className="divide-y divide-slate-100">
@@ -3046,7 +3171,7 @@ export default function UnifiedCallsClient({
                             className="cursor-pointer hover:bg-slate-50"
                             onClick={() => handleDrillToIvr(item.option)}
                           >
-                            <TableCell className="text-xs font-semibold text-slate-900 py-2.5">
+                            <TableCell className="pl-3 pr-2 text-xs font-semibold text-slate-900 py-2.5">
                               <Badge
                                 variant="outline"
                                 className={cn(
@@ -3059,16 +3184,16 @@ export default function UnifiedCallsClient({
                                 {item.label}
                               </Badge>
                             </TableCell>
-                            <TableCell className="text-right font-bold text-slate-900 tabular-nums text-xs py-2.5">
+                            <TableCell className="px-2 text-right font-bold text-slate-900 tabular-nums text-xs py-2.5 whitespace-nowrap">
                               {item.count}
                             </TableCell>
-                            <TableCell className="text-right text-emerald-700 font-medium tabular-nums text-xs py-2.5">
+                            <TableCell className="px-2 text-right text-emerald-700 font-medium tabular-nums text-xs py-2.5 whitespace-nowrap">
                               {item.answered}
                             </TableCell>
-                            <TableCell className="text-right text-rose-600 font-medium tabular-nums text-xs py-2.5">
+                            <TableCell className="px-2 text-right text-rose-600 font-medium tabular-nums text-xs py-2.5 whitespace-nowrap">
                               {item.missed}
                             </TableCell>
-                            <TableCell className="text-right text-slate-600 tabular-nums text-xs py-2.5">
+                            <TableCell className="pl-2 pr-3 text-right text-slate-600 tabular-nums text-xs py-2.5 whitespace-nowrap">
                               {item.percentage}%
                             </TableCell>
                           </TableRow>
