@@ -3422,7 +3422,7 @@ export default function UnifiedCallsClient({
                           Rep &amp; Line <ArrowUpDown className="h-3 w-3" />
                         </span>
                       </TableHead>
-                      <TableHead className="min-w-[215px] py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      <TableHead className="min-w-[270px] py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                         Contact &amp; CRM Match
                       </TableHead>
                       <TableHead
@@ -3582,35 +3582,36 @@ export default function UnifiedCallsClient({
                             </TableCell>
 
                             {/* Contact & CRM Match */}
-                            <TableCell className="py-3 align-middle">
+                            <TableCell className="py-3 align-middle min-w-[270px] max-w-[340px]">
                               <div className="flex items-center gap-1 whitespace-nowrap">
                                 <span className="text-xs font-semibold text-slate-900 tabular-nums">
                                   {call.callerOrRecipientNumber}
                                 </span>
-                                {call.callerOrRecipientNumber !== 'Unknown' && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleCopyPhone(call.callerOrRecipientNumber)}
-                                      className="p-0.5 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
-                                      title="Copy number"
-                                    >
-                                      {copiedPhone === call.callerOrRecipientNumber ? (
-                                        <Check className="h-3 w-3 text-emerald-600" />
-                                      ) : (
-                                        <Copy className="h-3 w-3" />
-                                      )}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleInitiateCallback(call)}
-                                      className="p-0.5 rounded text-[#095c7b]/70 hover:text-[#095c7b] hover:bg-sky-50 transition-colors cursor-pointer"
-                                      title="Call number"
-                                    >
-                                      <PhoneCall className="h-3 w-3" />
-                                    </button>
-                                  </>
-                                )}
+                                {call.callerOrRecipientNumber !== 'Unknown' &&
+                                  /\d/.test(call.callerOrRecipientNumber) && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleCopyPhone(call.callerOrRecipientNumber)}
+                                        className="p-0.5 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                                        title="Copy number"
+                                      >
+                                        {copiedPhone === call.callerOrRecipientNumber ? (
+                                          <Check className="h-3 w-3 text-emerald-600" />
+                                        ) : (
+                                          <Copy className="h-3 w-3" />
+                                        )}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleInitiateCallback(call)}
+                                        className="p-0.5 rounded text-[#095c7b]/70 hover:text-[#095c7b] hover:bg-sky-50 transition-colors cursor-pointer"
+                                        title="Call number"
+                                      >
+                                        <PhoneCall className="h-3 w-3" />
+                                      </button>
+                                    </>
+                                  )}
                               </div>
                               <div className="mt-1">
                                 {(() => {
@@ -3714,47 +3715,49 @@ export default function UnifiedCallsClient({
                                   if (call.matchedLead) {
                                     const leadType: 'companies' | 'leads' = call.matchedLead.type === 'companies' ? 'companies' : 'leads';
                                     return (
-                                      <div className="flex flex-wrap items-center gap-1.5">
+                                      <div className="space-y-1">
                                         <Link
                                           href={call.matchedLead.leadUrl}
-                                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#095c7b] hover:underline"
+                                          className="inline-flex items-start gap-1.5 text-xs font-semibold text-[#095c7b] hover:underline leading-snug"
                                         >
-                                          <Building className="h-3 w-3 shrink-0" />
-                                          <span className="truncate max-w-[140px]">{call.matchedLead.companyName}</span>
-                                          <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                                          <Building className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                                          <span>{call.matchedLead.companyName}</span>
+                                          <ExternalLink className="h-2.5 w-2.5 shrink-0 mt-1 opacity-75" />
                                         </Link>
-                                        <LeadStatusBadge status={call.matchedLead.status as LeadStatus} />
-                                        {isAttached ? (
-                                          <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-emerald-50 text-emerald-700 border-emerald-200">
-                                            <CheckCircle2 className="h-2.5 w-2.5 mr-0.5" />
-                                            Attached
-                                          </Badge>
-                                        ) : (
-                                          <Button
-                                            type="button"
-                                            size="sm"
-                                            variant="outline"
-                                            disabled={isAttachingThis}
-                                            onClick={() =>
-                                              handleAttachCall(call, {
-                                                id: call.matchedLead!.id,
-                                                type: leadType,
-                                                name: call.matchedLead!.companyName,
-                                              })
-                                            }
-                                            title="Attach call to this CRM profile"
-                                            className="h-5 px-1.5 text-[10px] font-semibold border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/10"
-                                          >
-                                            {isAttachingThis ? (
-                                              <Loader2 className="h-2.5 w-2.5 animate-spin" />
-                                            ) : (
-                                              <>
-                                                <Link2 className="h-2.5 w-2.5 mr-0.5" />
-                                                Attach
-                                              </>
-                                            )}
-                                          </Button>
-                                        )}
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                          <LeadStatusBadge status={call.matchedLead.status as LeadStatus} />
+                                          {isAttached ? (
+                                            <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-emerald-50 text-emerald-700 border-emerald-200">
+                                              <CheckCircle2 className="h-2.5 w-2.5 mr-0.5" />
+                                              Attached
+                                            </Badge>
+                                          ) : (
+                                            <Button
+                                              type="button"
+                                              size="sm"
+                                              variant="outline"
+                                              disabled={isAttachingThis}
+                                              onClick={() =>
+                                                handleAttachCall(call, {
+                                                  id: call.matchedLead!.id,
+                                                  type: leadType,
+                                                  name: call.matchedLead!.companyName,
+                                                })
+                                              }
+                                              title="Attach call to this CRM profile"
+                                              className="h-5 px-1.5 text-[10px] font-semibold border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/10"
+                                            >
+                                              {isAttachingThis ? (
+                                                <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                                              ) : (
+                                                <>
+                                                  <Link2 className="h-2.5 w-2.5 mr-0.5" />
+                                                  Attach
+                                                </>
+                                              )}
+                                            </Button>
+                                          )}
+                                        </div>
                                       </div>
                                     );
                                   }
@@ -3763,47 +3766,49 @@ export default function UnifiedCallsClient({
                                     const partnerType: 'franchisees' | 'operators' =
                                       call.matchedPartner.kind === 'operator' ? 'operators' : 'franchisees';
                                     return (
-                                      <div className="flex flex-wrap items-center gap-1.5">
+                                      <div className="space-y-1">
                                         <Link
                                           href={call.matchedPartner.url}
-                                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 hover:underline"
+                                          className="inline-flex items-start gap-1.5 text-xs font-semibold text-indigo-700 hover:underline leading-snug"
                                         >
-                                          <User className="h-3 w-3 shrink-0" />
-                                          <span className="truncate max-w-[160px]">
+                                          <User className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                                          <span>
                                             {call.matchedPartner.name} ({call.matchedPartner.kind})
                                           </span>
                                         </Link>
-                                        {isAttached ? (
-                                          <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-emerald-50 text-emerald-700 border-emerald-200">
-                                            <CheckCircle2 className="h-2.5 w-2.5 mr-0.5" />
-                                            Attached
-                                          </Badge>
-                                        ) : (
-                                          <Button
-                                            type="button"
-                                            size="sm"
-                                            variant="outline"
-                                            disabled={isAttachingThis}
-                                            onClick={() =>
-                                              handleAttachCall(call, {
-                                                id: call.matchedPartner!.id,
-                                                type: partnerType,
-                                                name: call.matchedPartner!.name,
-                                              })
-                                            }
-                                            title="Attach call to this partner"
-                                            className="h-5 px-1.5 text-[10px] font-semibold border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/10"
-                                          >
-                                            {isAttachingThis ? (
-                                              <Loader2 className="h-2.5 w-2.5 animate-spin" />
-                                            ) : (
-                                              <>
-                                                <Link2 className="h-2.5 w-2.5 mr-0.5" />
-                                                Attach
-                                              </>
-                                            )}
-                                          </Button>
-                                        )}
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                          {isAttached ? (
+                                            <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-emerald-50 text-emerald-700 border-emerald-200">
+                                              <CheckCircle2 className="h-2.5 w-2.5 mr-0.5" />
+                                              Attached
+                                            </Badge>
+                                          ) : (
+                                            <Button
+                                              type="button"
+                                              size="sm"
+                                              variant="outline"
+                                              disabled={isAttachingThis}
+                                              onClick={() =>
+                                                handleAttachCall(call, {
+                                                  id: call.matchedPartner!.id,
+                                                  type: partnerType,
+                                                  name: call.matchedPartner!.name,
+                                                })
+                                              }
+                                              title="Attach call to this partner"
+                                              className="h-5 px-1.5 text-[10px] font-semibold border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/10"
+                                            >
+                                              {isAttachingThis ? (
+                                                <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                                              ) : (
+                                                <>
+                                                  <Link2 className="h-2.5 w-2.5 mr-0.5" />
+                                                  Attach
+                                                </>
+                                              )}
+                                            </Button>
+                                          )}
+                                        </div>
                                       </div>
                                     );
                                   }
@@ -3816,40 +3821,42 @@ export default function UnifiedCallsClient({
                                       first.type === 'franchisees' ||
                                       first.type === 'operators';
                                     return (
-                                      <div className="flex flex-wrap items-center gap-1.5">
+                                      <div className="space-y-1">
                                         <Link
                                           href={first.href}
-                                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#095c7b] hover:underline"
+                                          className="inline-flex items-start gap-1.5 text-xs font-semibold text-[#095c7b] hover:underline leading-snug"
                                         >
-                                          <User className="h-3 w-3 shrink-0" />
-                                          <span className="truncate max-w-[160px]">
+                                          <User className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                                          <span>
                                             {first.name}
                                             {first.subtitle ? ` (${first.subtitle})` : ''}
                                           </span>
                                         </Link>
-                                        {isAttached ? (
-                                          <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-emerald-50 text-emerald-700 border-emerald-200">
-                                            <CheckCircle2 className="h-2.5 w-2.5 mr-0.5" />
-                                            Attached
-                                          </Badge>
-                                        ) : isLinkable ? (
-                                          <Button
-                                            type="button"
-                                            size="sm"
-                                            variant="outline"
-                                            disabled={isAttachingThis}
-                                            onClick={() =>
-                                              handleAttachCall(call, {
-                                                id: first.id,
-                                                type: first.type as 'companies' | 'leads' | 'franchisees' | 'operators',
-                                                name: first.name,
-                                              })
-                                            }
-                                            className="h-5 px-1.5 text-[10px] font-semibold border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/10"
-                                          >
-                                            {isAttachingThis ? <Loader2 className="h-2.5 w-2.5 animate-spin" /> : 'Attach'}
-                                          </Button>
-                                        ) : null}
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                          {isAttached ? (
+                                            <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-emerald-50 text-emerald-700 border-emerald-200">
+                                              <CheckCircle2 className="h-2.5 w-2.5 mr-0.5" />
+                                              Attached
+                                            </Badge>
+                                          ) : isLinkable ? (
+                                            <Button
+                                              type="button"
+                                              size="sm"
+                                              variant="outline"
+                                              disabled={isAttachingThis}
+                                              onClick={() =>
+                                                handleAttachCall(call, {
+                                                  id: first.id,
+                                                  type: first.type as 'companies' | 'leads' | 'franchisees' | 'operators',
+                                                  name: first.name,
+                                                })
+                                              }
+                                              className="h-5 px-1.5 text-[10px] font-semibold border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/10"
+                                            >
+                                              {isAttachingThis ? <Loader2 className="h-2.5 w-2.5 animate-spin" /> : 'Attach'}
+                                            </Button>
+                                          ) : null}
+                                        </div>
                                       </div>
                                     );
                                   }
