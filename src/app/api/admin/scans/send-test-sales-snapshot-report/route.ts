@@ -30,8 +30,16 @@ const APPLICABLE_PIPELINE_STATUSES = [
 ];
 
 const LEAD_SNAPSHOT_FIELDS = [
+  'companyName',
   'status',
   'customerStatus',
+  'bucket',
+  'fieldSales',
+  'franchisee',
+  'dialerAssigned',
+  'salesRepAssigned',
+  'accountManagerAssigned',
+  'fieldRepAssigned',
   'services',
   'dateCreated',
   'createdAt',
@@ -41,6 +49,23 @@ const LEAD_SNAPSHOT_FIELDS = [
   'trialStartedAt',
   'signedUpAt',
 ];
+
+function escapeHtml(value?: string | number | null): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function getBucketLabel(lead: any): string {
+  const raw = (lead.bucket || (lead.fieldSales ? 'field_sales' : 'outbound')).toString().toLowerCase().trim();
+  if (raw === 'outbound') return 'Outbound';
+  if (raw === 'inbound') return 'Inbound';
+  if (raw === 'field_sales') return 'Field Sales';
+  return raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : 'Other';
+}
 
 function getSydneyDayRange(dateString: string): {
   targetStart: Date;
@@ -277,14 +302,33 @@ export async function POST(request: Request) {
     let wonCount = 0;
     let totalWonMRR = 0;
     let totalPipelineMRR = 0;
+    const appointmentsCount = rawAppointments.length;
+
+    // Pipeline Status Counts & MRR
+    const pipelineStatusMap: Record<string, { count: number; mrr: number }> = {};
+    APPLICABLE_PIPELINE_STATUSES.forEach(s => {
+      pipelineStatusMap[s] = { count: 0, mrr: 0 };
+    });
+
+    // Team / Bucket Breakdown
+    const bucketBreakdown: Record<string, { newLeads: number; progressed: number; won: number; wonMrr: number; pipelineMrr: number }> = {};
+    const getOrInitBucket = (label: string) => {
+      if (!bucketBreakdown[label]) {
+        bucketBreakdown[label] = { newLeads: 0, progressed: 0, won: 0, wonMrr: 0, pipelineMrr: 0 };
+      }
+      return bucketBreakdown[label];
+    };
+
+    // Deals Progressed Yesterday
+    const dealsProgressed: Array<{ companyName: string; stages: string[]; rep: string; franchisee: string; mrr: number }> = [];
 
     // Track activity counts per user/agent
-    const agentActivity: Record<string, { calls: number; visits: number; tasks: number; total: number }> = {};
+    const agentActivity: Record<string, { calls: number; visits: number; appointments: number; tasks: number; total: number }> = {};
 
-    const incrementAgent = (user: string, type: 'calls' | 'visits' | 'tasks') => {
+    const incrementAgent = (user: string, type: 'calls' | 'visits' | 'appointments' | 'tasks') => {
       const name = user || 'Unassigned';
       if (!agentActivity[name]) {
-        agentActivity[name] = { calls: 0, visits: 0, tasks: 0, total: 0 };
+        agentActivity[name] = { calls: 0, visits: 0, appointments: 0, tasks: 0, total: 0 };
       }
       agentActivity[name][type]++;
       agentActivity[name].total++;
@@ -303,11 +347,13 @@ export async function POST(request: Request) {
 
     rawAppointments.forEach((appt: any) => {
       const author = appt.assignedTo || appt.userName || 'Unassigned';
-      incrementAgent(author, 'tasks');
+      incrementAgent(author, 'appointments');
     });
 
     allLeads.forEach(lead => {
       const status = lead.customerStatus || lead.status;
+      const mrr = calculateMonthlyValue(lead);
+      const bucketStats = getOrInitBucket(getBucketLabel(lead));
 
       // Check if created yesterday
       let createdYesterday = false;
@@ -319,7 +365,10 @@ export async function POST(request: Request) {
           createdYesterday = true;
         }
       }
-      if (createdYesterday) totalNewLeads++;
+      if (createdYesterday) {
+        totalNewLeads++;
+        bucketStats.newLeads++;
+      }
 
       // Progressions
       let quoteSentYesterday = false;
@@ -329,7 +378,7 @@ export async function POST(request: Request) {
           quoteSentYesterday = true;
         }
       }
-      if (quoteSentYesterday || status === 'Quote Sent') quotesCount++;
+      if (quoteSentYesterday) quotesCount++;
 
       let scfAcceptedYesterday = false;
       if (lead.scfAcceptedAt) {
@@ -353,17 +402,40 @@ export async function POST(request: Request) {
       if (lead.signedUpAt) {
         const wDate = parseDate(lead.signedUpAt);
         if (wDate && wDate >= targetStart && wDate <= targetEnd) {
-          wDate.setHours(0, 0, 0, 0);
           wonYesterday = true;
         }
       }
       if (wonYesterday) {
         wonCount++;
-        totalWonMRR += calculateMonthlyValue(lead);
+        totalWonMRR += mrr;
+        bucketStats.won++;
+        bucketStats.wonMrr += mrr;
       }
 
-      // Cumulative Pipeline MRR
-      totalPipelineMRR += calculateMonthlyValue(lead);
+      const stages: string[] = [];
+      if (wonYesterday) stages.push('Won');
+      if (scfAcceptedYesterday) stages.push('SCF Accepted');
+      if (trialStartedYesterday) stages.push('Trial Started');
+      if (quoteSentYesterday) stages.push('Quote Sent');
+
+      if (stages.length > 0) {
+        bucketStats.progressed++;
+        dealsProgressed.push({
+          companyName: lead.companyName || 'Unknown Company',
+          stages,
+          rep: lead.accountManagerAssigned || lead.salesRepAssigned || lead.fieldRepAssigned || lead.dialerAssigned || 'Unassigned',
+          franchisee: lead.franchisee || '-',
+          mrr,
+        });
+      }
+
+      // Pipeline Status Counts & Cumulative Pipeline MRR
+      if (status && pipelineStatusMap[status]) {
+        pipelineStatusMap[status].count++;
+        pipelineStatusMap[status].mrr += mrr;
+      }
+      totalPipelineMRR += mrr;
+      bucketStats.pipelineMrr += mrr;
     });
 
     // HTML rows for agent activity breakdown
@@ -371,11 +443,50 @@ export async function POST(request: Request) {
       .sort((a, b) => b[1].total - a[1].total)
       .map(([agent, counts]) => `
         <tr style="border-bottom: 1px solid #edf2f7;">
-          <td style="padding: 10px 12px; font-size: 13px; color: #2d3748; font-family: 'Inter', system-ui, -apple-system, sans-serif;"><strong>${agent}</strong></td>
-          <td align="center" style="padding: 10px 12px; font-size: 13px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${counts.calls}</td>
-          <td align="center" style="padding: 10px 12px; font-size: 13px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${counts.visits}</td>
-          <td align="center" style="padding: 10px 12px; font-size: 13px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${counts.tasks}</td>
-          <td align="right" style="padding: 10px 12px; font-size: 13px; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: bold;">${counts.total}</td>
+          <td style="padding: 10px 10px; font-size: 13px; color: #2d3748; font-family: 'Inter', system-ui, -apple-system, sans-serif;"><strong>${escapeHtml(agent)}</strong></td>
+          <td align="center" style="padding: 10px 8px; font-size: 13px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${counts.calls}</td>
+          <td align="center" style="padding: 10px 8px; font-size: 13px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${counts.visits}</td>
+          <td align="center" style="padding: 10px 8px; font-size: 13px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${counts.appointments}</td>
+          <td align="center" style="padding: 10px 8px; font-size: 13px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${counts.tasks}</td>
+          <td align="right" style="padding: 10px 10px; font-size: 13px; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: bold;">${counts.total}</td>
+        </tr>
+      `).join('');
+
+    // HTML rows for Pipeline Status Counts
+    const pipelineStatusRowsHtml = Object.entries(pipelineStatusMap)
+      .filter(([, stats]) => stats.count > 0)
+      .sort((a, b) => b[1].count - a[1].count)
+      .map(([statusName, stats]) => `
+        <tr style="border-bottom: 1px solid #edf2f7;">
+          <td style="padding: 9px 12px; font-size: 13px; color: #2d3748; font-family: 'Inter', system-ui, -apple-system, sans-serif;"><strong>${escapeHtml(statusName)}</strong></td>
+          <td align="center" style="padding: 9px 12px; font-size: 13px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${stats.count}</td>
+          <td align="right" style="padding: 9px 12px; font-size: 13px; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">$${stats.mrr.toFixed(2)}</td>
+        </tr>
+      `).join('');
+
+    // HTML rows for Team / Bucket Breakdown
+    const bucketRowsHtml = Object.entries(bucketBreakdown)
+      .sort((a, b) => b[1].pipelineMrr - a[1].pipelineMrr)
+      .map(([bucketName, stats]) => `
+        <tr style="border-bottom: 1px solid #edf2f7;">
+          <td style="padding: 9px 10px; font-size: 13px; color: #2d3748; font-family: 'Inter', system-ui, -apple-system, sans-serif;"><strong>${escapeHtml(bucketName)}</strong></td>
+          <td align="center" style="padding: 9px 8px; font-size: 13px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${stats.newLeads}</td>
+          <td align="center" style="padding: 9px 8px; font-size: 13px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${stats.progressed}</td>
+          <td align="center" style="padding: 9px 8px; font-size: 13px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${stats.won}</td>
+          <td align="right" style="padding: 9px 10px; font-size: 13px; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">$${stats.pipelineMrr.toFixed(2)}</td>
+        </tr>
+      `).join('');
+
+    // HTML rows for Deals Progressed Yesterday
+    const dealsProgressedRowsHtml = dealsProgressed
+      .sort((a, b) => b.mrr - a.mrr)
+      .map(deal => `
+        <tr style="border-bottom: 1px solid #edf2f7;">
+          <td style="padding: 9px 10px; font-size: 12px; color: #2d3748; font-family: 'Inter', system-ui, -apple-system, sans-serif;"><strong>${escapeHtml(deal.companyName)}</strong></td>
+          <td style="padding: 9px 8px; font-size: 12px; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">${escapeHtml(deal.stages.join(', '))}</td>
+          <td style="padding: 9px 8px; font-size: 12px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${escapeHtml(deal.rep)}</td>
+          <td style="padding: 9px 8px; font-size: 12px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${escapeHtml(deal.franchisee)}</td>
+          <td align="right" style="padding: 9px 10px; font-size: 12px; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">$${deal.mrr.toFixed(2)}</td>
         </tr>
       `).join('');
 
@@ -409,31 +520,39 @@ export async function POST(request: Request) {
                 <!-- KPI Grid -->
                 <table width="100%" border="0" cellpadding="0" cellspacing="0" style="margin-bottom: 25px; border-collapse: collapse;">
                   <tr>
-                    <td width="33%" style="padding: 10px; background-color: #f8fafc; border-radius: 6px; border: 1px solid #edf2f7; text-align: center;">
-                      <div style="font-size: 10px; color: #718096; text-transform: uppercase; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">New Leads Created</div>
-                      <div style="font-size: 20px; font-weight: 700; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif; margin-top: 4px;">${totalNewLeads}</div>
+                    <td width="25%" style="padding: 10px 6px; background-color: #f8fafc; border: 1px solid #edf2f7; text-align: center;">
+                      <div style="font-size: 10px; color: #718096; text-transform: uppercase; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">New Leads</div>
+                      <div style="font-size: 18px; font-weight: 700; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif; margin-top: 4px;">${totalNewLeads}</div>
                     </td>
-                    <td width="33%" style="padding: 10px; background-color: #f8fafc; border-radius: 6px; border: 1px solid #edf2f7; border-left: 0; text-align: center;">
-                      <div style="font-size: 10px; color: #718096; text-transform: uppercase; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">Total Won Yesterday</div>
-                      <div style="font-size: 20px; font-weight: 700; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif; margin-top: 4px;">${wonCount}</div>
+                    <td width="25%" style="padding: 10px 6px; background-color: #f8fafc; border: 1px solid #edf2f7; border-left: 0; text-align: center;">
+                      <div style="font-size: 10px; color: #718096; text-transform: uppercase; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">Appointments</div>
+                      <div style="font-size: 18px; font-weight: 700; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif; margin-top: 4px;">${appointmentsCount}</div>
                     </td>
-                    <td width="34%" style="padding: 10px; background-color: #f8fafc; border-radius: 6px; border: 1px solid #edf2f7; border-left: 0; text-align: center;">
+                    <td width="25%" style="padding: 10px 6px; background-color: #f8fafc; border: 1px solid #edf2f7; border-left: 0; text-align: center;">
+                      <div style="font-size: 10px; color: #718096; text-transform: uppercase; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">Won Yesterday</div>
+                      <div style="font-size: 18px; font-weight: 700; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif; margin-top: 4px;">${wonCount}</div>
+                    </td>
+                    <td width="25%" style="padding: 10px 6px; background-color: #f8fafc; border: 1px solid #edf2f7; border-left: 0; text-align: center;">
                       <div style="font-size: 10px; color: #718096; text-transform: uppercase; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">Won MRR</div>
-                      <div style="font-size: 20px; font-weight: 700; color: #2dd4bf; font-family: 'Inter', system-ui, -apple-system, sans-serif; margin-top: 4px;">$${totalWonMRR.toFixed(2)}</div>
+                      <div style="font-size: 18px; font-weight: 700; color: #2dd4bf; font-family: 'Inter', system-ui, -apple-system, sans-serif; margin-top: 4px;">$${totalWonMRR.toFixed(2)}</div>
                     </td>
                   </tr>
                   <tr>
-                    <td width="33%" style="padding: 10px; background-color: #f8fafc; border-radius: 6px; border: 1px solid #edf2f7; border-top: 0; text-align: center;">
+                    <td width="25%" style="padding: 10px 6px; background-color: #f8fafc; border: 1px solid #edf2f7; border-top: 0; text-align: center;">
                       <div style="font-size: 10px; color: #718096; text-transform: uppercase; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">Quotes Sent</div>
-                      <div style="font-size: 20px; font-weight: 700; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif; margin-top: 4px;">${quotesCount}</div>
+                      <div style="font-size: 18px; font-weight: 700; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif; margin-top: 4px;">${quotesCount}</div>
                     </td>
-                    <td width="33%" style="padding: 10px; background-color: #f8fafc; border-radius: 6px; border: 1px solid #edf2f7; border-left: 0; border-top: 0; text-align: center;">
+                    <td width="25%" style="padding: 10px 6px; background-color: #f8fafc; border: 1px solid #edf2f7; border-left: 0; border-top: 0; text-align: center;">
                       <div style="font-size: 10px; color: #718096; text-transform: uppercase; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">SCFs Accepted</div>
-                      <div style="font-size: 20px; font-weight: 700; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif; margin-top: 4px;">${scfsCount}</div>
+                      <div style="font-size: 18px; font-weight: 700; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif; margin-top: 4px;">${scfsCount}</div>
                     </td>
-                    <td width="34%" style="padding: 10px; background-color: #f8fafc; border-radius: 6px; border: 1px solid #edf2f7; border-left: 0; border-top: 0; text-align: center;">
-                      <div style="font-size: 10px; color: #718096; text-transform: uppercase; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">Total Pipeline MRR</div>
-                      <div style="font-size: 20px; font-weight: 700; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif; margin-top: 4px;">$${totalPipelineMRR.toFixed(2)}</div>
+                    <td width="25%" style="padding: 10px 6px; background-color: #f8fafc; border: 1px solid #edf2f7; border-left: 0; border-top: 0; text-align: center;">
+                      <div style="font-size: 10px; color: #718096; text-transform: uppercase; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">Trials Started</div>
+                      <div style="font-size: 18px; font-weight: 700; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif; margin-top: 4px;">${trialsCount}</div>
+                    </td>
+                    <td width="25%" style="padding: 10px 6px; background-color: #f8fafc; border: 1px solid #edf2f7; border-left: 0; border-top: 0; text-align: center;">
+                      <div style="font-size: 10px; color: #718096; text-transform: uppercase; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">Pipeline MRR</div>
+                      <div style="font-size: 18px; font-weight: 700; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif; margin-top: 4px;">$${totalPipelineMRR.toFixed(2)}</div>
                     </td>
                   </tr>
                 </table>
@@ -443,15 +562,65 @@ export async function POST(request: Request) {
                 <table width="100%" border="0" cellpadding="0" cellspacing="0" style="border-collapse: collapse; margin-bottom: 25px;">
                   <thead>
                     <tr style="background-color: #f7fafc; border-bottom: 2px solid #edf2f7;">
-                      <th align="left" style="padding: 10px 12px; font-size: 12px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Agent</th>
-                      <th align="center" style="padding: 10px 12px; font-size: 12px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Calls</th>
-                      <th align="center" style="padding: 10px 12px; font-size: 12px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Visits</th>
-                      <th align="center" style="padding: 10px 12px; font-size: 12px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Other Tasks</th>
-                      <th align="right" style="padding: 10px 12px; font-size: 12px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Total</th>
+                      <th align="left" style="padding: 10px 10px; font-size: 11px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Agent</th>
+                      <th align="center" style="padding: 10px 8px; font-size: 11px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Calls</th>
+                      <th align="center" style="padding: 10px 8px; font-size: 11px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Visits</th>
+                      <th align="center" style="padding: 10px 8px; font-size: 11px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Appts</th>
+                      <th align="center" style="padding: 10px 8px; font-size: 11px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Other Tasks</th>
+                      <th align="right" style="padding: 10px 10px; font-size: 11px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Total</th>
                     </tr>
                   </thead>
                   <tbody>
-                    ${agentRowsHtml || `<tr><td colspan="5" align="center" style="padding: 15px; font-size: 13px; color: #718096;">No activities logged yesterday.</td></tr>`}
+                    ${agentRowsHtml || `<tr><td colspan="6" align="center" style="padding: 15px; font-size: 13px; color: #718096;">No activities logged yesterday.</td></tr>`}
+                  </tbody>
+                </table>
+
+                <!-- Deals Progressed Yesterday Table -->
+                <h3 style="margin: 25px 0 10px; font-size: 16px; color: #1a202c; border-bottom: 2px solid #edf2f7; padding-bottom: 6px; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">Deals Progressed Yesterday</h3>
+                <table width="100%" border="0" cellpadding="0" cellspacing="0" style="border-collapse: collapse; margin-bottom: 25px;">
+                  <thead>
+                    <tr style="background-color: #f7fafc; border-bottom: 2px solid #edf2f7;">
+                      <th align="left" style="padding: 10px 10px; font-size: 11px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Company</th>
+                      <th align="left" style="padding: 10px 8px; font-size: 11px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Stage(s)</th>
+                      <th align="left" style="padding: 10px 8px; font-size: 11px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Rep</th>
+                      <th align="left" style="padding: 10px 8px; font-size: 11px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Franchisee</th>
+                      <th align="right" style="padding: 10px 10px; font-size: 11px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">MRR</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${dealsProgressedRowsHtml || `<tr><td colspan="5" align="center" style="padding: 15px; font-size: 13px; color: #718096;">No deals progressed yesterday.</td></tr>`}
+                  </tbody>
+                </table>
+
+                <!-- Team / Bucket Breakdown Table -->
+                <h3 style="margin: 25px 0 10px; font-size: 16px; color: #1a202c; border-bottom: 2px solid #edf2f7; padding-bottom: 6px; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">Team / Bucket Breakdown</h3>
+                <table width="100%" border="0" cellpadding="0" cellspacing="0" style="border-collapse: collapse; margin-bottom: 25px;">
+                  <thead>
+                    <tr style="background-color: #f7fafc; border-bottom: 2px solid #edf2f7;">
+                      <th align="left" style="padding: 10px 10px; font-size: 11px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Bucket</th>
+                      <th align="center" style="padding: 10px 8px; font-size: 11px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">New Leads</th>
+                      <th align="center" style="padding: 10px 8px; font-size: 11px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Progressed</th>
+                      <th align="center" style="padding: 10px 8px; font-size: 11px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Won</th>
+                      <th align="right" style="padding: 10px 10px; font-size: 11px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Pipeline MRR</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${bucketRowsHtml || `<tr><td colspan="5" align="center" style="padding: 15px; font-size: 13px; color: #718096;">No bucket data available.</td></tr>`}
+                  </tbody>
+                </table>
+
+                <!-- Pipeline Status Counts Table -->
+                <h3 style="margin: 25px 0 10px; font-size: 16px; color: #1a202c; border-bottom: 2px solid #edf2f7; padding-bottom: 6px; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">Pipeline Status Counts</h3>
+                <table width="100%" border="0" cellpadding="0" cellspacing="0" style="border-collapse: collapse; margin-bottom: 10px;">
+                  <thead>
+                    <tr style="background-color: #f7fafc; border-bottom: 2px solid #edf2f7;">
+                      <th align="left" style="padding: 10px 12px; font-size: 11px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Status</th>
+                      <th align="center" style="padding: 10px 12px; font-size: 11px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Accounts</th>
+                      <th align="right" style="padding: 10px 12px; font-size: 11px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Pipeline MRR</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${pipelineStatusRowsHtml || `<tr><td colspan="3" align="center" style="padding: 15px; font-size: 13px; color: #718096;">No active pipeline accounts.</td></tr>`}
                   </tbody>
                 </table>
               </td>
