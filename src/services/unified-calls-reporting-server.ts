@@ -313,7 +313,7 @@ function buildMatchedLeadInfo(
     id,
     type,
     companyName,
-    status: data.status || 'New',
+    status: type === 'companies' ? (data.customerStatus || data.status || 'New') : (data.status || 'New'),
     assignedRep: data.dialerAssigned || data.salesRepAssigned || data.accountManager || undefined,
     contactName: contactName || undefined,
     contactEmail: primaryContact?.email || data.customerServiceEmail || undefined,
@@ -356,6 +356,11 @@ async function batchResolveLeadProfiles(phoneNumbers: string[]): Promise<Map<str
   const matchedByNorm = new Map<string, MatchedLeadInfo>();
   const pendingParentRefs = new Map<string, { normKeys: Set<string>; type: 'leads' | 'companies'; id: string }>();
 
+  const shouldReplaceMatch = (normKey: string, candidateType: 'leads' | 'companies'): boolean => {
+    const existing = matchedByNorm.get(normKey);
+    return !existing || (existing.type === 'leads' && candidateType === 'companies');
+  };
+
   const registerMatchedDoc = (
     matchedValue: string | undefined,
     id: string,
@@ -366,7 +371,7 @@ async function batchResolveLeadProfiles(phoneNumbers: string[]): Promise<Map<str
     const normKeys = variationToNormKeys.get(matchedValue);
     if (!normKeys) return;
     for (const normKey of normKeys) {
-      if (!matchedByNorm.has(normKey)) {
+      if (shouldReplaceMatch(normKey, type)) {
         const fallback = normToRawPhones.get(normKey)?.[0] || matchedValue;
         matchedByNorm.set(normKey, buildMatchedLeadInfo(id, type, data, fallback));
       }
@@ -383,24 +388,31 @@ async function batchResolveLeadProfiles(phoneNumbers: string[]): Promise<Map<str
     }
     const entry = pendingParentRefs.get(refKey)!;
     for (const nk of normKeys) {
-      if (!matchedByNorm.has(nk)) entry.normKeys.add(nk);
+      if (shouldReplaceMatch(nk, type)) entry.normKeys.add(nk);
     }
   };
 
-  // Query all 6 sources in parallel using 30-item Firestore `in` batches
+  // Query all sources in parallel using 30-item Firestore `in` batches (companies take priority over leads)
   await Promise.allSettled([
-    ...chunks.map(async (chunk) => {
-      const snap = await db.collection('leads').where('customerPhone', 'in', chunk).get();
-      snap.forEach((doc) => {
-        const d = doc.data() || {};
-        registerMatchedDoc(d.customerPhone, doc.id, 'leads', d);
-      });
-    }),
     ...chunks.map(async (chunk) => {
       const snap = await db.collection('companies').where('customerPhone', 'in', chunk).get();
       snap.forEach((doc) => {
         const d = doc.data() || {};
         registerMatchedDoc(d.customerPhone, doc.id, 'companies', d);
+      });
+    }),
+    ...chunks.map(async (chunk) => {
+      const snap = await db.collection('companies').where('accountsPhone', 'in', chunk).get();
+      snap.forEach((doc) => {
+        const d = doc.data() || {};
+        registerMatchedDoc(d.accountsPhone, doc.id, 'companies', d);
+      });
+    }),
+    ...chunks.map(async (chunk) => {
+      const snap = await db.collection('leads').where('customerPhone', 'in', chunk).get();
+      snap.forEach((doc) => {
+        const d = doc.data() || {};
+        registerMatchedDoc(d.customerPhone, doc.id, 'leads', d);
       });
     }),
     ...chunks.map(async (chunk) => {
@@ -426,9 +438,9 @@ async function batchResolveLeadProfiles(phoneNumbers: string[]): Promise<Map<str
     ),
   ]);
 
-  // Batch-fetch only unresolved parent documents from contacts / request matches
+  // Batch-fetch only unresolved parent documents (or company parents that should override a lead match)
   const refsToFetch = Array.from(pendingParentRefs.values()).filter((entry) =>
-    Array.from(entry.normKeys).some((nk) => !matchedByNorm.has(nk))
+    Array.from(entry.normKeys).some((nk) => shouldReplaceMatch(nk, entry.type))
   );
 
   if (refsToFetch.length > 0) {
@@ -443,7 +455,7 @@ async function batchResolveLeadProfiles(phoneNumbers: string[]): Promise<Map<str
           const entry = entryBatch[idx];
           const data = docSnap.data() || {};
           for (const nk of entry.normKeys) {
-            if (!matchedByNorm.has(nk)) {
+            if (shouldReplaceMatch(nk, entry.type)) {
               const fallback = normToRawPhones.get(nk)?.[0] || '';
               matchedByNorm.set(nk, buildMatchedLeadInfo(entry.id, entry.type, data, fallback));
             }
