@@ -18,6 +18,16 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
+function isSuperAdminProfile(userProfile?: Partial<UserProfile> | null, uid?: string): boolean {
+  if (uid && SUPER_ADMIN_UIDS.includes(uid)) return true;
+  if (!userProfile) return false;
+  if (Boolean((userProfile as any).superAdmin) || Boolean((userProfile as any).isSuperAdmin)) {
+    return true;
+  }
+  const activeRole = String(userProfile.activeRole || '').toLowerCase().trim();
+  return ['superadmin', 'super admin', 'super_admin', 'super user'].includes(activeRole);
+}
+
 function isAdminOrSuperAdminProfile(userProfile?: Partial<UserProfile> | null, uid?: string): boolean {
   if (uid && SUPER_ADMIN_UIDS.includes(uid)) return true;
   if (!userProfile) return false;
@@ -43,6 +53,7 @@ async function processDecision(params: {
   requestId: string;
   action: 'approve' | 'reject';
   approvalScope?: ExportApprovalScope;
+  allowPermanentUpgrade?: boolean;
   actorUid?: string;
   actorName?: string;
   rejectionReason?: string;
@@ -52,6 +63,7 @@ async function processDecision(params: {
     requestId,
     action,
     approvalScope = 'one_time',
+    allowPermanentUpgrade = false,
     actorUid,
     actorName,
     rejectionReason,
@@ -65,7 +77,15 @@ async function processDecision(params: {
   }
 
   const reqData = reqSnap.data() as ExportRequest;
-  if (reqData.status !== 'pending') {
+  const isUpgradeToPermanent = Boolean(
+    allowPermanentUpgrade &&
+      action === 'approve' &&
+      approvalScope === 'permanent' &&
+      (reqData.status === 'approved' || reqData.status === 'consumed') &&
+      reqData.approvalScope !== 'permanent'
+  );
+
+  if (reqData.status !== 'pending' && !isUpgradeToPermanent) {
     return {
       ok: false,
       httpStatus: 409,
@@ -89,6 +109,8 @@ async function processDecision(params: {
     };
     if (!isPermanent) {
       requestUpdate.expiresAt = expiresAtIso;
+    } else if (isUpgradeToPermanent) {
+      requestUpdate.expiresAt = FieldValue.delete();
     }
 
     await reqRef.update(requestUpdate);
@@ -311,6 +333,7 @@ export async function POST(req: NextRequest) {
 
     const reqData = reqSnap.data() as ExportRequest;
     const actorData = actorSnap.exists ? ({ uid: String(actorUid), ...actorSnap.data() } as Partial<UserProfile>) : null;
+    const isSuperAdmin = isSuperAdminProfile(actorData, String(actorUid));
     const isAdmin = isAdminOrSuperAdminProfile(actorData, String(actorUid));
 
     if (reqData.managerId !== String(actorUid) && !isAdmin) {
@@ -333,6 +356,7 @@ export async function POST(req: NextRequest) {
       requestId: String(requestId),
       action,
       approvalScope,
+      allowPermanentUpgrade: isSuperAdmin,
       actorUid: String(actorUid),
       actorName,
       rejectionReason,

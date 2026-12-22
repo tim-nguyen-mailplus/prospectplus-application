@@ -26,24 +26,33 @@ import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
 
 type ApprovalTab = 'all' | 'invoice-pdf' | 'exports' | 'admin-access' | 'prospecting-areas';
+type ApprovalViewMode = 'pending' | 'approved';
+
+interface ApprovalBuckets {
+  invoicePdf: any[];
+  exports: any[];
+  adminAccess: any[];
+  prospectingAreas: any[];
+}
+
+interface ApprovalCounts {
+  invoicePdf: number;
+  exports: number;
+  adminAccess: number;
+  prospectingAreas: number;
+}
 
 interface PendingResponse {
   success: boolean;
   isManagerOrAdmin: boolean;
   isAdmin: boolean;
+  isSuperAdmin?: boolean;
   totalPending: number;
-  counts: {
-    invoicePdf: number;
-    exports: number;
-    adminAccess: number;
-    prospectingAreas: number;
-  };
-  items?: {
-    invoicePdf: any[];
-    exports: any[];
-    adminAccess: any[];
-    prospectingAreas: any[];
-  };
+  counts: ApprovalCounts;
+  items?: ApprovalBuckets;
+  totalApproved?: number;
+  approvedCounts?: ApprovalCounts;
+  approvedItems?: ApprovalBuckets;
 }
 
 function formatDateTime(iso?: string | null): string {
@@ -66,6 +75,7 @@ export default function ApprovalsCenterClient() {
 
   const initialTab = (searchParams.get('tab') as ApprovalTab) || 'all';
   const [activeTab, setActiveTab] = useState<ApprovalTab>(initialTab);
+  const [viewMode, setViewMode] = useState<ApprovalViewMode>('pending');
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<PendingResponse | null>(null);
   const [actioningKey, setActioningKey] = useState<string | null>(null);
@@ -188,42 +198,56 @@ export default function ApprovalsCenterClient() {
     }
   };
 
-  const counts = data?.counts || {
-    invoicePdf: 0,
-    exports: 0,
-    adminAccess: 0,
-    prospectingAreas: 0,
-  };
-  const totalPending = data?.totalPending || 0;
   const isAdmin = Boolean(data?.isAdmin || isSuperAdmin);
+  const isSuperAdminEffective = Boolean(data?.isSuperAdmin || isSuperAdmin);
+  const effectiveViewMode: ApprovalViewMode = isSuperAdminEffective ? viewMode : 'pending';
+
+  const counts =
+    effectiveViewMode === 'approved'
+      ? data?.approvedCounts || {
+          invoicePdf: 0,
+          exports: 0,
+          adminAccess: 0,
+          prospectingAreas: 0,
+        }
+      : data?.counts || {
+          invoicePdf: 0,
+          exports: 0,
+          adminAccess: 0,
+          prospectingAreas: 0,
+        };
+  const totalPending = data?.totalPending || 0;
+  const totalApproved = data?.totalApproved || 0;
+  const activeBuckets =
+    effectiveViewMode === 'approved' ? data?.approvedItems : data?.items;
 
   const visibleInvoicePdf = useMemo(
     () =>
       activeTab === 'all' || activeTab === 'invoice-pdf'
-        ? data?.items?.invoicePdf || []
+        ? activeBuckets?.invoicePdf || []
         : [],
-    [activeTab, data]
+    [activeTab, activeBuckets]
   );
   const visibleExports = useMemo(
     () =>
       activeTab === 'all' || activeTab === 'exports'
-        ? data?.items?.exports || []
+        ? activeBuckets?.exports || []
         : [],
-    [activeTab, data]
+    [activeTab, activeBuckets]
   );
   const visibleAdminAccess = useMemo(
     () =>
       isAdmin && (activeTab === 'all' || activeTab === 'admin-access')
-        ? data?.items?.adminAccess || []
+        ? activeBuckets?.adminAccess || []
         : [],
-    [isAdmin, activeTab, data]
+    [isAdmin, activeTab, activeBuckets]
   );
   const visibleAreas = useMemo(
     () =>
       isAdmin && (activeTab === 'all' || activeTab === 'prospecting-areas')
-        ? data?.items?.prospectingAreas || []
+        ? activeBuckets?.prospectingAreas || []
         : [],
-    [isAdmin, activeTab, data]
+    [isAdmin, activeTab, activeBuckets]
   );
 
   if (authLoading || (loading && !data)) {
@@ -234,8 +258,16 @@ export default function ApprovalsCenterClient() {
     return <AccessDenied customPageName="Approvals Center" />;
   }
 
+  const totalForCurrentView =
+    effectiveViewMode === 'approved' ? totalApproved : totalPending;
+
   const tabs: Array<{ id: ApprovalTab; label: string; count: number; show: boolean }> = [
-    { id: 'all', label: 'All Pending', count: totalPending, show: true },
+    {
+      id: 'all',
+      label: effectiveViewMode === 'approved' ? 'All Approved' : 'All Pending',
+      count: totalForCurrentView,
+      show: true,
+    },
     { id: 'invoice-pdf', label: 'Invoice PDFs', count: counts.invoicePdf, show: true },
     { id: 'exports', label: 'Data Exports', count: counts.exports, show: true },
     { id: 'admin-access', label: 'Admin Access', count: counts.adminAccess, show: isAdmin },
@@ -273,6 +305,42 @@ export default function ApprovalsCenterClient() {
         />
 
         <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 sm:p-6 space-y-5">
+          {isSuperAdminEffective && (
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
+              <div className="inline-flex items-center rounded-lg bg-slate-100 p-1 border border-slate-200">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setViewMode('pending')}
+                  className={
+                    effectiveViewMode === 'pending'
+                      ? 'bg-white text-[#095c7b] shadow-sm font-semibold hover:bg-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }
+                >
+                  Pending ({totalPending})
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setViewMode('approved')}
+                  className={
+                    effectiveViewMode === 'approved'
+                      ? 'bg-white text-[#095c7b] shadow-sm font-semibold hover:bg-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }
+                >
+                  Approved ({totalApproved})
+                </Button>
+              </div>
+              <p className="text-xs text-slate-500">
+                {effectiveViewMode === 'approved'
+                  ? 'Showing approved requests. One-time approvals can be upgraded to permanent.'
+                  : 'Showing requests awaiting approval.'}
+              </p>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
               {tabs
@@ -313,9 +381,13 @@ export default function ApprovalsCenterClient() {
           {!hasAnyVisible ? (
             <div className="py-12 text-center space-y-2">
               <CheckCircle2 className="h-9 w-9 text-emerald-600 mx-auto opacity-75" />
-              <p className="text-sm font-semibold text-slate-800">All caught up</p>
+              <p className="text-sm font-semibold text-slate-800">
+                {effectiveViewMode === 'approved' ? 'No approved requests' : 'All caught up'}
+              </p>
               <p className="text-xs text-slate-500">
-                No pending approvals in this view right now.
+                {effectiveViewMode === 'approved'
+                  ? 'No approved requests found in this category.'
+                  : 'No pending approvals in this view right now.'}
               </p>
             </div>
           ) : (
@@ -342,10 +414,21 @@ export default function ApprovalsCenterClient() {
                                 {req.userName || req.userEmail}
                               </span>
                               <span className="text-xs text-slate-500">({req.userRole})</span>
-                              <Badge className="bg-amber-100 text-amber-800 border border-amber-300 hover:bg-amber-100 gap-1">
-                                <Clock className="h-3 w-3" />
-                                Pending
-                              </Badge>
+                              {effectiveViewMode === 'approved' ? (
+                                <>
+                                  <Badge className="bg-emerald-100 text-emerald-800 border border-emerald-300 hover:bg-emerald-100 gap-1">
+                                    <CheckCircle2 className="h-3 w-3" />
+                                    {req.status === 'approved_always'
+                                      ? 'Approved (Always)'
+                                      : 'Approved (One-off)'}
+                                  </Badge>
+                                </>
+                              ) : (
+                                <Badge className="bg-amber-100 text-amber-800 border border-amber-300 hover:bg-amber-100 gap-1">
+                                  <Clock className="h-3 w-3" />
+                                  Pending
+                                </Badge>
+                              )}
                             </div>
                             <div className="text-xs text-slate-600 flex flex-wrap items-center gap-x-3 gap-y-1">
                               <span>
@@ -360,6 +443,12 @@ export default function ApprovalsCenterClient() {
                                 <ExternalLink className="h-3 w-3" />
                               </Link>
                               <span>Requested: {formatDateTime(req.createdAt)}</span>
+                              {effectiveViewMode === 'approved' && req.reviewedAt && (
+                                <span>
+                                  Approved: {formatDateTime(req.reviewedAt)}
+                                  {req.reviewedByName ? ` by ${req.reviewedByName}` : ''}
+                                </span>
+                              )}
                             </div>
                             {req.reason && (
                               <p className="text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded px-2.5 py-1.5 mt-1">
@@ -368,47 +457,72 @@ export default function ApprovalsCenterClient() {
                             )}
                           </div>
                           <div className="flex flex-wrap items-center gap-2 shrink-0">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={Boolean(busy)}
-                              onClick={() => handleInvoicePdfAction(req.id, 'approve_once')}
-                              className="border-sky-300 text-sky-800 hover:bg-sky-50 gap-1.5"
-                            >
-                              {actioningKey === `pdf:${req.id}:approve_once` ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            {effectiveViewMode === 'approved' ? (
+                              req.status === 'approved_always' ? (
+                                <Badge className="bg-sky-50 text-sky-800 border border-sky-200 hover:bg-sky-50 gap-1">
+                                  <ShieldCheck className="h-3 w-3" />
+                                  Always Allowed
+                                </Badge>
                               ) : (
-                                <FileDown className="h-3.5 w-3.5" />
-                              )}
-                              Approve One-off
-                            </Button>
-                            <Button
-                              size="sm"
-                              disabled={Boolean(busy)}
-                              onClick={() => handleInvoicePdfAction(req.id, 'approve_always')}
-                              className="bg-[#095c7b] hover:bg-[#074a63] text-white gap-1.5"
-                            >
-                              {actioningKey === `pdf:${req.id}:approve_always` ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : (
-                                <ShieldCheck className="h-3.5 w-3.5" />
-                              )}
-                              Approve Always
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={Boolean(busy)}
-                              onClick={() => handleInvoicePdfAction(req.id, 'reject')}
-                              className="border-rose-300 text-rose-700 hover:bg-rose-50 gap-1.5"
-                            >
-                              {actioningKey === `pdf:${req.id}:reject` ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : (
-                                <XCircle className="h-3.5 w-3.5" />
-                              )}
-                              Reject
-                            </Button>
+                                <Button
+                                  size="sm"
+                                  disabled={Boolean(busy)}
+                                  onClick={() => handleInvoicePdfAction(req.id, 'approve_always')}
+                                  className="bg-[#095c7b] hover:bg-[#074a63] text-white gap-1.5"
+                                >
+                                  {actioningKey === `pdf:${req.id}:approve_always` ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <ShieldCheck className="h-3.5 w-3.5" />
+                                  )}
+                                  Approve Permanent
+                                </Button>
+                              )
+                            ) : (
+                              <>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={Boolean(busy)}
+                                  onClick={() => handleInvoicePdfAction(req.id, 'approve_once')}
+                                  className="border-sky-300 text-sky-800 hover:bg-sky-50 gap-1.5"
+                                >
+                                  {actioningKey === `pdf:${req.id}:approve_once` ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <FileDown className="h-3.5 w-3.5" />
+                                  )}
+                                  Approve One-off
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  disabled={Boolean(busy)}
+                                  onClick={() => handleInvoicePdfAction(req.id, 'approve_always')}
+                                  className="bg-[#095c7b] hover:bg-[#074a63] text-white gap-1.5"
+                                >
+                                  {actioningKey === `pdf:${req.id}:approve_always` ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <ShieldCheck className="h-3.5 w-3.5" />
+                                  )}
+                                  Approve Always
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={Boolean(busy)}
+                                  onClick={() => handleInvoicePdfAction(req.id, 'reject')}
+                                  className="border-rose-300 text-rose-700 hover:bg-rose-50 gap-1.5"
+                                >
+                                  {actioningKey === `pdf:${req.id}:reject` ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <XCircle className="h-3.5 w-3.5" />
+                                  )}
+                                  Reject
+                                </Button>
+                              </>
+                            )}
                           </div>
                         </div>
                       );
@@ -441,10 +555,21 @@ export default function ApprovalsCenterClient() {
                               <span className="text-xs text-slate-500">
                                 ({req.requesterRole || 'User'})
                               </span>
-                              <Badge className="bg-amber-100 text-amber-800 border border-amber-300 hover:bg-amber-100 gap-1">
-                                <Clock className="h-3 w-3" />
-                                Pending
-                              </Badge>
+                              {effectiveViewMode === 'approved' ? (
+                                <Badge className="bg-emerald-100 text-emerald-800 border border-emerald-300 hover:bg-emerald-100 gap-1">
+                                  <CheckCircle2 className="h-3 w-3" />
+                                  {req.approvalScope === 'permanent'
+                                    ? 'Approved (Permanent)'
+                                    : req.status === 'consumed'
+                                    ? 'Approved (Used)'
+                                    : 'Approved (One-time)'}
+                                </Badge>
+                              ) : (
+                                <Badge className="bg-amber-100 text-amber-800 border border-amber-300 hover:bg-amber-100 gap-1">
+                                  <Clock className="h-3 w-3" />
+                                  Pending
+                                </Badge>
+                              )}
                             </div>
                             <div className="text-xs text-slate-600 flex flex-wrap items-center gap-x-3 gap-y-1">
                               <span>
@@ -460,55 +585,86 @@ export default function ApprovalsCenterClient() {
                                 <span>{req.recordCount} records</span>
                               )}
                               <span>Requested: {formatDateTime(req.createdAt)}</span>
+                              {effectiveViewMode === 'approved' && (req.approvedAt || req.updatedAt) && (
+                                <span>
+                                  Approved: {formatDateTime(req.approvedAt || req.updatedAt)}
+                                  {req.actionedByName ? ` by ${req.actionedByName}` : ''}
+                                </span>
+                              )}
                             </div>
-                            {req.reason && (
+                            {(req.reason || req.notes) && (
                               <p className="text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded px-2.5 py-1.5 mt-1">
-                                Reason: {req.reason}
+                                Reason: {req.reason || req.notes}
                               </p>
                             )}
                           </div>
                           <div className="flex flex-wrap items-center gap-2 shrink-0">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={Boolean(busy)}
-                              onClick={() => handleExportAction(req.id, 'approve', 'one_time')}
-                              className="border-sky-300 text-sky-800 hover:bg-sky-50 gap-1.5"
-                            >
-                              {actioningKey === `export:${req.id}:approve:one_time` ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            {effectiveViewMode === 'approved' ? (
+                              req.approvalScope === 'permanent' ? (
+                                <Badge className="bg-sky-50 text-sky-800 border border-sky-200 hover:bg-sky-50 gap-1">
+                                  <ShieldCheck className="h-3 w-3" />
+                                  Permanent Access
+                                </Badge>
                               ) : (
-                                <Download className="h-3.5 w-3.5" />
-                              )}
-                              Approve One-time
-                            </Button>
-                            <Button
-                              size="sm"
-                              disabled={Boolean(busy)}
-                              onClick={() => handleExportAction(req.id, 'approve', 'permanent')}
-                              className="bg-[#095c7b] hover:bg-[#074a63] text-white gap-1.5"
-                            >
-                              {actioningKey === `export:${req.id}:approve:permanent` ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : (
-                                <ShieldCheck className="h-3.5 w-3.5" />
-                              )}
-                              Approve Permanent
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={Boolean(busy)}
-                              onClick={() => handleExportAction(req.id, 'reject')}
-                              className="border-rose-300 text-rose-700 hover:bg-rose-50 gap-1.5"
-                            >
-                              {actioningKey === `export:${req.id}:reject:one_time` ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : (
-                                <XCircle className="h-3.5 w-3.5" />
-                              )}
-                              Reject
-                            </Button>
+                                <Button
+                                  size="sm"
+                                  disabled={Boolean(busy)}
+                                  onClick={() => handleExportAction(req.id, 'approve', 'permanent')}
+                                  className="bg-[#095c7b] hover:bg-[#074a63] text-white gap-1.5"
+                                >
+                                  {actioningKey === `export:${req.id}:approve:permanent` ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <ShieldCheck className="h-3.5 w-3.5" />
+                                  )}
+                                  Approve Permanent
+                                </Button>
+                              )
+                            ) : (
+                              <>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={Boolean(busy)}
+                                  onClick={() => handleExportAction(req.id, 'approve', 'one_time')}
+                                  className="border-sky-300 text-sky-800 hover:bg-sky-50 gap-1.5"
+                                >
+                                  {actioningKey === `export:${req.id}:approve:one_time` ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <Download className="h-3.5 w-3.5" />
+                                  )}
+                                  Approve One-time
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  disabled={Boolean(busy)}
+                                  onClick={() => handleExportAction(req.id, 'approve', 'permanent')}
+                                  className="bg-[#095c7b] hover:bg-[#074a63] text-white gap-1.5"
+                                >
+                                  {actioningKey === `export:${req.id}:approve:permanent` ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <ShieldCheck className="h-3.5 w-3.5" />
+                                  )}
+                                  Approve Permanent
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={Boolean(busy)}
+                                  onClick={() => handleExportAction(req.id, 'reject')}
+                                  className="border-rose-300 text-rose-700 hover:bg-rose-50 gap-1.5"
+                                >
+                                  {actioningKey === `export:${req.id}:reject:one_time` ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <XCircle className="h-3.5 w-3.5" />
+                                  )}
+                                  Reject
+                                </Button>
+                              </>
+                            )}
                           </div>
                         </div>
                       );
@@ -541,16 +697,25 @@ export default function ApprovalsCenterClient() {
                       >
                         <div className="space-y-0.5">
                           <p className="text-sm font-semibold text-slate-900">
-                            {req.targetUserName || req.targetEmail || req.targetUid}
+                            {req.userName || req.targetUserName || req.userEmail || req.targetEmail || req.targetUid}
                           </p>
                           <p className="text-xs text-slate-600">
                             Requested by {req.requestedByName || req.requestedByEmail || 'Admin'} ·{' '}
                             {formatDateTime(req.createdAt)}
+                            {effectiveViewMode === 'approved' && (req.reviewedAt || req.updatedAt)
+                              ? ` · Approved ${formatDateTime(req.reviewedAt || req.updatedAt)}`
+                              : ''}
                           </p>
                         </div>
-                        <Badge className="bg-amber-100 text-amber-800 border border-amber-300">
-                          Pending Admin Settings
-                        </Badge>
+                        {effectiveViewMode === 'approved' ? (
+                          <Badge className="bg-emerald-100 text-emerald-800 border border-emerald-300">
+                            Approved
+                          </Badge>
+                        ) : (
+                          <Badge className="bg-amber-100 text-amber-800 border border-amber-300">
+                            Pending Admin Settings
+                          </Badge>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -586,11 +751,20 @@ export default function ApprovalsCenterClient() {
                           <p className="text-xs text-slate-600">
                             Franchisee: {area.franchiseeName || area.createdByName || 'Unknown'} ·{' '}
                             {formatDateTime(area.createdAt)}
+                            {effectiveViewMode === 'approved' && (area.reviewedAt || area.updatedAt)
+                              ? ` · Approved ${formatDateTime(area.reviewedAt || area.updatedAt)}`
+                              : ''}
                           </p>
                         </div>
-                        <Badge className="bg-amber-100 text-amber-800 border border-amber-300">
-                          Pending Approval
-                        </Badge>
+                        {effectiveViewMode === 'approved' ? (
+                          <Badge className="bg-emerald-100 text-emerald-800 border border-emerald-300">
+                            Approved
+                          </Badge>
+                        ) : (
+                          <Badge className="bg-amber-100 text-amber-800 border border-amber-300">
+                            Pending Approval
+                          </Badge>
+                        )}
                       </div>
                     ))}
                   </div>

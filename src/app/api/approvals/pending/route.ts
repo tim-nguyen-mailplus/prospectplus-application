@@ -9,6 +9,22 @@ export const dynamic = 'force-dynamic';
 
 const db = getFirestore(adminApp);
 
+function isSuperAdminProfile(
+  profile?: Partial<UserProfile> | null,
+  uid?: string
+): boolean {
+  if (uid && SUPER_ADMIN_UIDS.includes(uid)) return true;
+  if (!profile) return false;
+  if (
+    Boolean((profile as any).superAdmin) ||
+    Boolean((profile as any).isSuperAdmin)
+  ) {
+    return true;
+  }
+  const activeRole = String(profile.activeRole || '').toLowerCase().trim();
+  return ['superadmin', 'super admin', 'super_admin', 'super user'].includes(activeRole);
+}
+
 function isAdminOrSuperAdminProfile(
   profile?: Partial<UserProfile> | null,
   uid?: string
@@ -60,6 +76,7 @@ export async function GET(req: NextRequest) {
       ...(userSnap.data() || {}),
     } as UserProfile;
 
+    const isSuperAdmin = isSuperAdminProfile(userProfile, requestorUid);
     const isAdmin = isAdminOrSuperAdminProfile(userProfile, requestorUid);
     const isPdfMgr = isInvoicePdfManager(userProfile, isAdmin);
 
@@ -98,7 +115,16 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const [pdfSnap, exportSnap, adminApprovalSnap, areaSnap] = await Promise.all([
+    const [
+      pdfSnap,
+      exportSnap,
+      adminApprovalSnap,
+      areaSnap,
+      approvedPdfSnap,
+      approvedExportSnap,
+      approvedAdminSnap,
+      approvedAreaSnap,
+    ] = await Promise.all([
       isPdfMgr || isAdmin
         ? db.collection('invoicePdfRequests').where('status', '==', 'pending').get()
         : Promise.resolve(null),
@@ -116,6 +142,24 @@ export async function GET(req: NextRequest) {
         : Promise.resolve(null),
       isAdmin
         ? db.collection('prospectingAreas').where('status', '==', 'Pending Approval').get()
+        : Promise.resolve(null),
+      isSuperAdmin && includeItems
+        ? db
+            .collection('invoicePdfRequests')
+            .where('status', 'in', ['approved_once', 'approved_always'])
+            .get()
+        : Promise.resolve(null),
+      isSuperAdmin && includeItems
+        ? db
+            .collection('exportRequests')
+            .where('status', 'in', ['approved', 'consumed'])
+            .get()
+        : Promise.resolve(null),
+      isSuperAdmin && includeItems
+        ? db.collection('adminApprovalRequests').where('status', '==', 'approved').get()
+        : Promise.resolve(null),
+      isSuperAdmin && includeItems
+        ? db.collection('prospectingAreas').where('status', '==', 'Approved').get()
         : Promise.resolve(null),
     ]);
 
@@ -169,12 +213,65 @@ export async function GET(req: NextRequest) {
       counts.adminAccess +
       counts.prospectingAreas;
 
+    const sortByLatest = (a: any, b: any) =>
+      String(b.reviewedAt || b.approvedAt || b.updatedAt || b.createdAt || '').localeCompare(
+        String(a.reviewedAt || a.approvedAt || a.updatedAt || a.createdAt || '')
+      );
+
+    const approvedInvoicePdfItems = (approvedPdfSnap?.docs || [])
+      .map((d) => ({ id: d.id, ...(d.data() || {}) }))
+      .sort(sortByLatest);
+
+    const approvedExportItems = (approvedExportSnap?.docs || [])
+      .map((d) => {
+        const { approvalToken: _t, ...safe } = (d.data() || {}) as Record<string, any>;
+        return { id: d.id, ...safe };
+      })
+      .sort(sortByLatest);
+
+    const approvedAdminAccessItems = (approvedAdminSnap?.docs || [])
+      .map((d) => {
+        const { approvalToken: _t, ...safe } = (d.data() || {}) as Record<string, any>;
+        return { id: d.id, ...safe };
+      })
+      .sort(sortByLatest);
+
+    const approvedProspectingAreaItems = (approvedAreaSnap?.docs || [])
+      .map((d) => ({ id: d.id, ...(d.data() || {}) }))
+      .sort(sortByLatest);
+
+    const approvedCounts = {
+      invoicePdf: approvedInvoicePdfItems.length,
+      exports: approvedExportItems.length,
+      adminAccess: approvedAdminAccessItems.length,
+      prospectingAreas: approvedProspectingAreaItems.length,
+    };
+
+    const totalApproved =
+      approvedCounts.invoicePdf +
+      approvedCounts.exports +
+      approvedCounts.adminAccess +
+      approvedCounts.prospectingAreas;
+
     return NextResponse.json({
       success: true,
       isManagerOrAdmin: true,
       isAdmin,
+      isSuperAdmin,
       totalPending,
       counts,
+      ...(isSuperAdmin && includeItems
+        ? {
+            totalApproved,
+            approvedCounts,
+            approvedItems: {
+              invoicePdf: approvedInvoicePdfItems,
+              exports: approvedExportItems,
+              adminAccess: approvedAdminAccessItems,
+              prospectingAreas: approvedProspectingAreaItems,
+            },
+          }
+        : {}),
       ...(includeItems
         ? {
             items: {
