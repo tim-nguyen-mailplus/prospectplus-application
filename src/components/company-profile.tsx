@@ -102,7 +102,8 @@ import { LogNoteDialog } from './log-note-dialog'
 import { LossReasonPicker } from './loss-reason-picker'
 import { collection, getDocs, orderBy, query, doc, getDoc, setDoc, where, onSnapshot, updateDoc, addDoc, serverTimestamp } from 'firebase/firestore'
 import { firestore } from '@/lib/firebase'
-import { canEditSignedCustomerAddress, canEditSignedCustomerIdentity, canFranchiseeAccessLead, canChangeFranchisee, isSignedOrWonCompany, canEditCompanyInvoicingAndFuelRules } from '@/lib/lead-permissions'
+import { canEditSignedCustomerAddress, canEditSignedCustomerIdentity, canFranchiseeAccessLead, canChangeFranchisee, isSignedOrWonCompany, canEditCompanyInvoicingAndFuelRules, isAdminUser } from '@/lib/lead-permissions'
+import { buildAssignableFranchisees } from '@/lib/franchisee-resolver'
 import { sendCompanyCustomerUpdateToNetSuite } from '@/services/netsuite'
 import { AccessDenied } from '@/components/access-denied'
 import { RequestAddressChangeDialog } from '@/components/request-address-change-dialog'
@@ -5468,10 +5469,11 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                     onClick={async () => {
                       if (!showAllFranchiseesInLookup) {
                         setShowAllFranchiseesInLookup(true);
-                        if (franchiseeMatches.length === 0) {
-                          const snap = await getDocs(collection(firestore, 'franchisees'));
-                          setFranchiseeMatches(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as any)));
-                        }
+                        const snap = await getDocs(collection(firestore, 'franchisees'));
+                        const list = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as any));
+                        setFranchiseeMatches(
+                          buildAssignableFranchisees(list, isAdminUser(userProfile, isSuperAdmin))
+                        );
                       } else {
                         setShowAllFranchiseesInLookup(false);
                       }

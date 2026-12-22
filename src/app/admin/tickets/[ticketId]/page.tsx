@@ -985,9 +985,9 @@ export default function TicketDetailsPage() {
     const companyName = ticket?.customerCompany || "";
     const representativeName = userProfile?.displayName || userProfile?.firstName || 'Customer Service Rep';
 
-    const receiverName = ticket?.newReceiverName || packageDetails?.receiverFullDetails?.name || packageDetails?.receiverDetails?.name || "";
-    const receiverCompanyName = ticket?.newReceiverCompanyName || packageDetails?.receiverFullDetails?.companyName || packageDetails?.receiverDetails?.companyName || packageDetails?.receiverFullDetails?.company || packageDetails?.receiverDetails?.company || ticket?.receiverCompanyName || "";
-    const receiverAddress = ticket?.newReceiverAddress || packageDetails?.receiverFullDetails?.address || packageDetails?.receiverDetails?.address || "";
+    const receiverName = packageDetails?.receiverFullDetails?.name || packageDetails?.receiverDetails?.name || "";
+    const receiverCompanyName = packageDetails?.receiverFullDetails?.companyName || packageDetails?.receiverDetails?.companyName || packageDetails?.receiverFullDetails?.company || packageDetails?.receiverDetails?.company || "";
+    const receiverAddress = packageDetails?.receiverFullDetails?.address || packageDetails?.receiverDetails?.address || "";
     const ticketNumber = ticket?.ticketNumber || ticketId || "";
     const trackingId = ticket?.trackingIdentifier || packageDetails?.packageInfo?.code || "";
     const connoteNumber =
@@ -1497,8 +1497,8 @@ export default function TicketDetailsPage() {
                 enquirerName: ticket?.enquirerName || ticket?.customerContactName || '',
                 enquirerEmail: ticket?.enquirerEmail || ticket?.customerEmail || '',
                 enquirerPhone: ticket?.enquirerPhone || ticket?.customerPhone || '',
-                receiverName: ticket?.receiverName || ticket?.receiverDetails?.name || '',
-                receiverAddress: ticket?.receiverAddress || ticket?.receiverDetails?.address || '',
+                receiverName: packageDetails?.receiverFullDetails?.name || packageDetails?.receiverDetails?.name || ticket?.receiverName || ticket?.receiverDetails?.name || '',
+                receiverAddress: packageDetails?.receiverFullDetails?.address || packageDetails?.receiverDetails?.address || ticket?.receiverAddress || ticket?.receiverDetails?.address || '',
                 notes: notes || '',
                 freightSafeEligible: isFreightSafeEligible,
                 updatedBy: userProfile?.displayName || userProfile?.email || "Staff"

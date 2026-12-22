@@ -4,6 +4,10 @@ import { requireAdminOrSuperAdmin } from '@/lib/api-auth';
 import { getPreviousYmd } from '@/lib/customer-territory-transfer';
 import { sendCompanyCustomerUpdateToNetSuite } from '@/services/netsuite';
 import { syncLocalMileCompanyFranchisee } from '@/services/localmile-franchisee-sync';
+import {
+  MAILPLUS_CORPORATE_FRANCHISEE_ID,
+  MAILPLUS_CORPORATE_FRANCHISEE_NAME,
+} from '@/lib/franchisee-resolver';
 import type { CustomerTerritoryTransfer } from '@/lib/types';
 
 export async function POST(
@@ -96,16 +100,24 @@ export async function POST(
       }
     }
 
-    if (!franSnap.exists) {
-      return NextResponse.json(
-        { success: false, message: `Target franchisee ${toFranchiseeIdRaw} not found.` },
-        { status: 404 }
-      );
-    }
+    let toFranchiseeId: string;
+    let toFranchiseeName: string;
 
-    const toFranData = franSnap.data() || {};
-    const toFranchiseeId = String(toFranData.internalId || franSnap.id).trim();
-    const toFranchiseeName = String(toFranData.name || body.toFranchiseeName || toFranchiseeId).trim();
+    if (!franSnap.exists) {
+      if (toFranchiseeIdRaw === MAILPLUS_CORPORATE_FRANCHISEE_ID) {
+        toFranchiseeId = MAILPLUS_CORPORATE_FRANCHISEE_ID;
+        toFranchiseeName = MAILPLUS_CORPORATE_FRANCHISEE_NAME;
+      } else {
+        return NextResponse.json(
+          { success: false, message: `Target franchisee ${toFranchiseeIdRaw} not found.` },
+          { status: 404 }
+        );
+      }
+    } else {
+      const toFranData = franSnap.data() || {};
+      toFranchiseeId = String(toFranData.internalId || franSnap.id).trim();
+      toFranchiseeName = String(toFranData.name || body.toFranchiseeName || toFranchiseeId).trim();
+    }
 
     if (
       fromFranchiseeId &&

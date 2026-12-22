@@ -115,7 +115,8 @@ import { rekeyLeadToNetSuite } from '@/services/rekey-lead'
 import { OrganiseOnboardingDialog } from '@/components/customer-success/organise-onboarding-dialog'
 import { ActiveServiceChangeDialog } from '@/components/customer-success/active-service-change-dialog'
 import { encryptLeadId } from '@/lib/localmile-security'
-import { isLeadActionableForUser, canReassignLead, canChangeBucket, isSaleDealsVisible, isAccountManagerUser, canFranchiseeAccessLead, canChangeFranchisee, canSyncLocalMileFranchisee, isSignedCustomer, isLostCustomerOrLead, isSignedOrWonCompany, isFranchiseeRole, isAccountOrSalesManager, isDialerRole, isOutboundLead, canManageCompanyInvoicingRules, canAccessDebtManagement, canAccessAccountingAndFinance, canManageInvoiceTemplates, canEditSignedCustomerAddress, canEditOrDeleteSignedCustomerContacts, canEditSignedCustomerIdentity, getContactPortalAccess, canManageRtaCustomerStatus, isMarketingSpecialistRole, isPartnerQuoteRestrictedForUser } from '@/lib/lead-permissions'
+import { isLeadActionableForUser, canReassignLead, canChangeBucket, isSaleDealsVisible, isAccountManagerUser, canFranchiseeAccessLead, canChangeFranchisee, canSyncLocalMileFranchisee, isSignedCustomer, isLostCustomerOrLead, isSignedOrWonCompany, isFranchiseeRole, isAccountOrSalesManager, isDialerRole, isOutboundLead, canManageCompanyInvoicingRules, canAccessDebtManagement, canAccessAccountingAndFinance, canManageInvoiceTemplates, canEditSignedCustomerAddress, canEditOrDeleteSignedCustomerContacts, canEditSignedCustomerIdentity, getContactPortalAccess, canManageRtaCustomerStatus, isMarketingSpecialistRole, isPartnerQuoteRestrictedForUser, isAdminUser as isAdminOrSuperAdminUser } from '@/lib/lead-permissions'
+import { buildAssignableFranchisees } from '@/lib/franchisee-resolver'
 import { isEligibleCustomerForBillingMonth, resolveCompanyCancellationYmd } from '@/lib/service-period-proration'
 import { AccessDenied } from '@/components/access-denied'
 import { checkHasAmpo, checkHasAmStreet, checkHasSofAddress, checkHasStreetAddress, isLpoEntity } from '@/lib/standing-order'
@@ -1436,6 +1437,10 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     }
   };
   const [allFranchisees, setAllFranchisees] = useState<any[]>([]);
+  const assignableFranchisees = useMemo(
+    () => buildAssignableFranchisees(allFranchisees, isAdminOrSuperAdminUser(userProfile, isSuperAdmin)),
+    [allFranchisees, userProfile, isSuperAdmin]
+  );
   const [selectedFranchiseesForSetup, setSelectedFranchiseesForSetup] = useState<{ id: string; name: string }[]>([]);
   const [isMultiFranchiseeSetupOpen, setIsMultiFranchiseeSetupOpen] = useState(false);
   const [isSettingUpMultiFranchisee, setIsSettingUpMultiFranchisee] = useState(false);
@@ -16077,7 +16082,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         open={isTransferTerritoryOpen}
         onOpenChange={setIsTransferTerritoryOpen}
         company={lead}
-        franchisees={allFranchisees}
+        franchisees={assignableFranchisees}
         initialToFranchiseeId={transferTargetFranchiseeId}
         onSuccess={({ toFranchiseeId, toFranchiseeName, effectiveDate, territoryHistory }) => {
           setLead((prev) => ({
@@ -16132,13 +16137,13 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                   onChange={(e) => setLookupSearchQuery(e.target.value)}
                   className="mb-1"
                 />
-                {(showAllFranchiseesInLookup ? allFranchisees : franchiseeMatches).filter((f: any) => {
+                {(showAllFranchiseesInLookup ? assignableFranchisees : franchiseeMatches).filter((f: any) => {
                   const query = lookupSearchQuery.toLowerCase();
                   return (f.name || '').toLowerCase().includes(query) || (f.email || '').toLowerCase().includes(query);
                 }).length > 0 ? (
                   <ScrollArea className="h-48 text-sm">
                     <div className="space-y-2 pr-4">
-                      {(showAllFranchiseesInLookup ? allFranchisees : franchiseeMatches)
+                      {(showAllFranchiseesInLookup ? assignableFranchisees : franchiseeMatches)
                         .filter((f: any) => {
                           const query = lookupSearchQuery.toLowerCase();
                           return (f.name || '').toLowerCase().includes(query) || (f.email || '').toLowerCase().includes(query);

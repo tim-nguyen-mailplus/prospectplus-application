@@ -291,3 +291,52 @@ export function buildFranchiseeFilterOptions(
     }));
 }
 
+export const MAILPLUS_CORPORATE_FRANCHISEE_ID = '435';
+export const MAILPLUS_CORPORATE_FRANCHISEE_NAME = 'MailPlus Pty Ltd';
+
+export function isMailPlusCorporateFranchisee(
+  f: { id?: string; internalId?: string; name?: string } | null | undefined
+): boolean {
+  if (!f) return false;
+  const id = String(f.id || '').trim();
+  const internalId = String(f.internalId || '').trim();
+  const name = String(f.name || '').trim().toLowerCase();
+  return (
+    id === MAILPLUS_CORPORATE_FRANCHISEE_ID ||
+    internalId === MAILPLUS_CORPORATE_FRANCHISEE_ID ||
+    name === 'mailplus pty ltd' ||
+    name === 'mailplus pty. ltd' ||
+    name === 'mailplus pty. ltd.'
+  );
+}
+
+/**
+ * Returns an alphabetically sorted franchisee list where MailPlus Pty Ltd (435)
+ * is included only when `includeCorporate` is true (admins/superadmins), and
+ * excluded otherwise.
+ */
+export function buildAssignableFranchisees<
+  T extends { id?: string; internalId?: string; name?: string }
+>(franchisees: T[], includeCorporate: boolean): T[] {
+  const result = franchisees.filter((f) => !isMailPlusCorporateFranchisee(f));
+
+  if (includeCorporate) {
+    const existingCorporate = franchisees.find((f) => isMailPlusCorporateFranchisee(f));
+    result.push(
+      existingCorporate ??
+        ({
+          id: MAILPLUS_CORPORATE_FRANCHISEE_ID,
+          internalId: MAILPLUS_CORPORATE_FRANCHISEE_ID,
+          name: MAILPLUS_CORPORATE_FRANCHISEE_NAME,
+        } as T)
+    );
+  }
+
+  return result.sort((a, b) =>
+    (a.name || '').localeCompare(b.name || '', undefined, {
+      numeric: true,
+      sensitivity: 'base',
+    })
+  );
+}
+

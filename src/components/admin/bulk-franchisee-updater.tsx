@@ -26,6 +26,8 @@ import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filte
 import { useStagedFilters } from '@/hooks/use-staged-filters';
 import { useAuth } from '@/hooks/use-auth';
 import { useToast } from '@/hooks/use-toast';
+import { isAdminUser } from '@/lib/lead-permissions';
+import { buildAssignableFranchisees } from '@/lib/franchisee-resolver';
 import {
   getLeadsFromFirebase,
   getCompaniesFromFirebase,
@@ -92,7 +94,7 @@ const RECORD_TYPE_OPTIONS: SearchableSelectOption[] = [
 ];
 
 export function BulkFranchiseeUpdater() {
-  const { userProfile } = useAuth();
+  const { userProfile, isSuperAdmin } = useAuth();
   const { toast } = useToast();
 
   const [items, setItems] = useState<UnifiedRecord[]>([]);
@@ -178,11 +180,16 @@ export function BulkFranchiseeUpdater() {
     [franchisees, items]
   );
 
+  const assignableFranchisees = useMemo(
+    () => buildAssignableFranchisees(franchisees, isAdminUser(userProfile, isSuperAdmin)),
+    [franchisees, userProfile, isSuperAdmin]
+  );
+
   const targetFranchiseeOptions: SearchableSelectOption[] = useMemo(() => {
     const seen = new Set<string>();
     const opts: SearchableSelectOption[] = [];
 
-    for (const f of franchisees) {
+    for (const f of assignableFranchisees) {
       const id = String(f.internalId || f.id || '').trim();
       const name = String(f.name || '').trim();
       if (!id || !name || seen.has(id)) continue;
@@ -197,7 +204,7 @@ export function BulkFranchiseeUpdater() {
     return opts.sort((a, b) =>
       a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' })
     );
-  }, [franchisees]);
+  }, [assignableFranchisees]);
 
   const statusOptions: Option[] = useMemo(() => {
     const set = new Set<string>();
@@ -345,12 +352,12 @@ export function BulkFranchiseeUpdater() {
 
   const targetFranchisee = useMemo(
     () =>
-      franchisees.find(
+      assignableFranchisees.find(
         (f) =>
           String(f.internalId || '') === targetFranchiseeId ||
           String(f.id || '') === targetFranchiseeId
       ) || null,
-    [franchisees, targetFranchiseeId]
+    [assignableFranchisees, targetFranchiseeId]
   );
 
   const handleBulkReassignFranchisee = async () => {

@@ -75,8 +75,8 @@ export async function POST(request: Request) {
         notes: notes,
         customerName: '',
         receiverDetails: {
-          name: receiver.name || '',
-          address: receiver.delivery_address || ''
+          name: '',
+          address: ''
         },
         senderDetails: {
           name: '',
@@ -89,20 +89,12 @@ export async function POST(request: Request) {
         description: notes,
         customerCompany: 'Website Customer',
         customerAccountNumber: 'N/A',
-        receiverName: receiver.name || 'Unknown Recipient',
-        receiverAddress: receiver.delivery_address || 'No delivery address provided',
+        receiverName: 'Unknown Recipient',
+        receiverAddress: 'No delivery address provided',
         receiverPhone: phone,
         source: source,
         assignedUser: 'Kaley Drummond'
       };
-
-      const newAddr = receiver.new_delivery_address || body.new_delivery_address;
-      if (newAddr && newAddr.trim()) {
-        dataToValidate.hasNewReceiverDetails = true;
-        dataToValidate.newReceiverAddress = newAddr;
-        dataToValidate.newReceiverName = receiver.name || '';
-        dataToValidate.newReceiverPhone = phone;
-      }
 
       if (email) {
         dataToValidate.enquirerEmail = email;
@@ -247,18 +239,12 @@ export async function POST(request: Request) {
           if (!dataToValidate.customerAccountNumber || dataToValidate.customerAccountNumber === 'N/A') {
             dataToValidate.customerAccountNumber = customerAccountNumber || 'N/A';
           }
-          if (!dataToValidate.receiverName || dataToValidate.receiverName === 'Unknown Recipient') {
-            dataToValidate.receiverName = receiverName;
-          }
-          if (!dataToValidate.receiverAddress || dataToValidate.receiverAddress === 'No delivery address provided') {
-            dataToValidate.receiverAddress = receiverAddress;
-          }
-          if (!dataToValidate.receiverDetails) {
-            dataToValidate.receiverDetails = {
-              name: receiverName,
-              address: receiverAddress
-            };
-          }
+          dataToValidate.receiverName = receiverName;
+          dataToValidate.receiverAddress = receiverAddress;
+          dataToValidate.receiverDetails = {
+            name: receiverName,
+            address: receiverAddress
+          };
           if (!dataToValidate.senderDetails) {
             dataToValidate.senderDetails = {
               name: customerName || 'Unknown Sender',
