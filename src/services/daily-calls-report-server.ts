@@ -137,8 +137,9 @@ export async function sendDailyCallsReportEmail(
     });
 
   const totalInboundCallsCount = inboundReport?.summary?.totalInbound || 0;
+  const totalOutboundTelephonyCount = inboundReport?.summary?.totalOutbound || 0;
 
-  if (rawCalls.length === 0 && totalInboundCallsCount === 0) {
+  if (rawCalls.length === 0 && totalInboundCallsCount === 0 && totalOutboundTelephonyCount === 0) {
     return {
       success: true,
       dateString,
@@ -333,6 +334,39 @@ export async function sendDailyCallsReportEmail(
 
   const allUnifiedCalls = inboundReport?.calls || [];
   const inboundCalls = allUnifiedCalls.filter((c) => c.direction === 'inbound');
+  const outboundTelephonyCalls = allUnifiedCalls.filter((c) => c.direction === 'outbound');
+
+  const outboundTelephonyByUser: Record<
+    string,
+    {
+      user: string;
+      total: number;
+      connected: number;
+      totalDurationSeconds: number;
+      connectedDurations: number[];
+    }
+  > = {};
+
+  outboundTelephonyCalls.forEach((call) => {
+    const user = call.userName || 'Unassigned';
+    if (!outboundTelephonyByUser[user]) {
+      outboundTelephonyByUser[user] = {
+        user,
+        total: 0,
+        connected: 0,
+        totalDurationSeconds: 0,
+        connectedDurations: [],
+      };
+    }
+    const entry = outboundTelephonyByUser[user];
+    entry.total++;
+    const isConnected = call.callType !== 'missed' && (call.duration || 0) > 0;
+    if (isConnected) {
+      entry.connected++;
+      entry.connectedDurations.push(call.duration);
+    }
+    entry.totalDurationSeconds += call.duration || 0;
+  });
 
   const inboundByUser: Record<
     string,
@@ -509,17 +543,26 @@ export async function sendDailyCallsReportEmail(
     })
     .join('');
 
-  const userBreakdownRowsHtml = Object.keys(callsByUser)
-    .map((user) => {
-      const callsCount = callsByUser[user].length;
-      const uniqueCallIds = uniqueCallIdsPerUser[user] || 0;
-      const avgDur = avgDurationPerUser[user] || 'N/A';
+  const userBreakdownRowsHtml = Object.values(outboundTelephonyByUser)
+    .sort((a, b) => b.total - a.total || b.totalDurationSeconds - a.totalDurationSeconds)
+    .map((item) => {
+      const connectRate = item.total > 0 ? Math.round((item.connected / item.total) * 1000) / 10 : 0;
+      const talkTimeStr = formatDurationSeconds(item.totalDurationSeconds);
+      const avgDur =
+        item.connectedDurations.length > 0
+          ? formatDurationSeconds(
+              item.connectedDurations.reduce((a, b) => a + b, 0) / item.connectedDurations.length
+            )
+          : '—';
+      const rateColor = connectRate >= 70 ? '#095c7b' : connectRate >= 40 ? '#d97706' : '#dc2626';
       return `
       <tr style="border-bottom: 1px solid #edf2f7;">
-        <td style="padding: 10px 12px; font-size: 13px; color: #2d3748; font-family: 'Inter', system-ui, -apple-system, sans-serif;"><strong>${escapeHtml(user)}</strong></td>
-        <td align="center" style="padding: 10px 12px; font-size: 13px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${callsCount}</td>
-        <td align="center" style="padding: 10px 12px; font-size: 13px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${uniqueCallIds}</td>
-        <td align="right" style="padding: 10px 12px; font-size: 13px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: bold;">${avgDur}</td>
+        <td style="padding: 10px 12px; font-size: 13px; color: #2d3748; font-family: 'Inter', system-ui, -apple-system, sans-serif;"><strong>${escapeHtml(item.user)}</strong></td>
+        <td align="center" style="padding: 10px 12px; font-size: 13px; color: #095c7b; font-weight: 700; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${item.total}</td>
+        <td align="center" style="padding: 10px 12px; font-size: 13px; color: #2d3748; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${item.connected}</td>
+        <td align="center" style="padding: 10px 12px; font-size: 13px; color: ${rateColor}; font-weight: 700; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${connectRate}%</td>
+        <td align="right" style="padding: 10px 12px; font-size: 13px; color: #2d3748; font-weight: 700; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${talkTimeStr}</td>
+        <td align="right" style="padding: 10px 12px; font-size: 13px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${avgDur}</td>
       </tr>`;
     })
     .join('');
@@ -749,18 +792,23 @@ export async function sendDailyCallsReportEmail(
                   </tr>
                 </table>
 
-                <h4 style="margin: 15px 0 10px; font-size: 14px; color: #1a202c; border-bottom: 1px solid #edf2f7; padding-bottom: 6px; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">Agent Outbound Breakdown</h4>
+                <h4 style="margin: 15px 0 4px; font-size: 14px; color: #1a202c; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600;">Agent Outbound Breakdown</h4>
+                <p style="margin: 0 0 10px; font-size: 12px; color: #718096; border-bottom: 1px solid #edf2f7; padding-bottom: 6px; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                  Live telephony outbound calls per agent (8x8 Work, DialPad &amp; Telcode), matching the All Calls report.
+                </p>
                 <table width="100%" border="0" cellpadding="0" cellspacing="0" style="border-collapse: collapse; margin-bottom: 25px;">
                   <thead>
                     <tr style="background-color: #f7fafc; border-bottom: 2px solid #edf2f7;">
                       <th align="left" style="padding: 10px 12px; font-size: 11px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">User</th>
-                      <th align="center" style="padding: 10px 12px; font-size: 11px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Total Calls</th>
-                      <th align="center" style="padding: 10px 12px; font-size: 11px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Unique Call IDs</th>
+                      <th align="center" style="padding: 10px 12px; font-size: 11px; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Outbound</th>
+                      <th align="center" style="padding: 10px 12px; font-size: 11px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Connected</th>
+                      <th align="center" style="padding: 10px 12px; font-size: 11px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Out. Rate</th>
+                      <th align="right" style="padding: 10px 12px; font-size: 11px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Talk Time</th>
                       <th align="right" style="padding: 10px 12px; font-size: 11px; color: #4a5568; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-weight: 600; text-transform: uppercase;">Avg Duration</th>
                     </tr>
                   </thead>
                   <tbody>
-                    ${userBreakdownRowsHtml.length > 0 ? userBreakdownRowsHtml : '<tr><td colspan="4" style="padding: 12px; text-align: center; color: #718096; font-size: 12px;">No outbound calls logged.</td></tr>'}
+                    ${userBreakdownRowsHtml.length > 0 ? userBreakdownRowsHtml : '<tr><td colspan="6" style="padding: 12px; text-align: center; color: #718096; font-size: 12px;">No telephony outbound calls recorded.</td></tr>'}
                   </tbody>
                 </table>
 

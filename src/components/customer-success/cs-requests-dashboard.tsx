@@ -986,14 +986,10 @@ export default function CSRequestsDashboard() {
     }
   };
 
-  // Filtered requests computed property
-  const filteredRequests = useMemo(() => {
+  // Requests matching all applied filters (excluding the request-type tab)
+  const baseFilteredRequests = useMemo(() => {
     return requests.filter(req => {
-      // 1. Tab filter
-      if (activeTab === 'change_of_service' && req.requestType !== 'change_of_service') return false;
-      if (activeTab === 'cancellation' && req.requestType !== 'cancellation') return false;
-
-      // 2. Status filter
+      // 1. Status filter
       if (appliedFilters.statusFilter !== 'all') {
         if (appliedFilters.statusFilter === 'Pending' && req.status !== 'Pending') return false;
         if (appliedFilters.statusFilter === 'Escalated to AM' && req.status !== 'Escalated to AM') return false;
@@ -1003,19 +999,19 @@ export default function CSRequestsDashboard() {
         if (appliedFilters.statusFilter === 'Cancelled' && req.status !== 'Cancelled') return false;
       }
 
-      // 3. Cancellation / Classification Type filter
+      // 2. Cancellation / Classification Type filter
       if (appliedFilters.typeFilter !== 'all') {
         const effectiveType = req.cancellationType || 'Customer';
         if (effectiveType !== appliedFilters.typeFilter) return false;
       }
 
-      // 4. Commission Tracked filter
+      // 3. Commission Tracked filter
       if (appliedFilters.commissionOnly) {
         const hasComm = Boolean(req.processCommission || req.isEligibleForCommission || req.isReductionTurnedCancellation);
         if (!hasComm) return false;
       }
 
-      // 5. Search query
+      // 4. Search query
       if (appliedFilters.searchQuery.trim()) {
         const q = appliedFilters.searchQuery.toLowerCase();
         const comp = (req.companyName || '').toLowerCase();
@@ -1029,7 +1025,33 @@ export default function CSRequestsDashboard() {
 
       return true;
     });
-  }, [requests, activeTab, appliedFilters]);
+  }, [requests, appliedFilters]);
+
+  // Tab counts reflect the currently applied filters
+  const tabCounts = useMemo(() => {
+    let serviceChanges = 0;
+    let cancellations = 0;
+    for (const req of baseFilteredRequests) {
+      if (req.requestType === 'change_of_service') serviceChanges += 1;
+      else if (req.requestType === 'cancellation') cancellations += 1;
+    }
+    return {
+      all: baseFilteredRequests.length,
+      serviceChanges,
+      cancellations,
+    };
+  }, [baseFilteredRequests]);
+
+  // Filtered requests computed property (includes active tab)
+  const filteredRequests = useMemo(() => {
+    if (activeTab === 'change_of_service') {
+      return baseFilteredRequests.filter(req => req.requestType === 'change_of_service');
+    }
+    if (activeTab === 'cancellation') {
+      return baseFilteredRequests.filter(req => req.requestType === 'cancellation');
+    }
+    return baseFilteredRequests;
+  }, [baseFilteredRequests, activeTab]);
 
   const hasActiveFilters = Boolean(
     activeTab !== 'all' || hasStagedActiveFilters
@@ -2982,21 +3004,21 @@ export default function CSRequestsDashboard() {
                     value="all"
                     className="text-xs font-semibold px-3.5 py-1.5 rounded-lg whitespace-nowrap data-[state=active]:bg-[#095c7b] data-[state=active]:text-white cursor-pointer"
                   >
-                    All Requests ({stats.total})
+                    All Requests ({tabCounts.all})
                   </TabsTrigger>
                   <TabsTrigger
                     value="change_of_service"
                     className="text-xs font-semibold px-3.5 py-1.5 rounded-lg whitespace-nowrap data-[state=active]:bg-[#095c7b] data-[state=active]:text-white cursor-pointer flex items-center gap-1.5"
                   >
                     <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
-                    Service Changes ({stats.serviceChanges})
+                    Service Changes ({tabCounts.serviceChanges})
                   </TabsTrigger>
                   <TabsTrigger
                     value="cancellation"
                     className="text-xs font-semibold px-3.5 py-1.5 rounded-lg whitespace-nowrap data-[state=active]:bg-[#095c7b] data-[state=active]:text-white cursor-pointer flex items-center gap-1.5"
                   >
                     <UserMinus className="w-3.5 h-3.5" aria-hidden="true" />
-                    Cancellations ({stats.cancellations})
+                    Cancellations ({tabCounts.cancellations})
                   </TabsTrigger>
                 </TabsList>
               </Tabs>

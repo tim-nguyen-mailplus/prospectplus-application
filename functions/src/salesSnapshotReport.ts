@@ -89,7 +89,12 @@ function getBucketLabel(lead: any): string {
   if (raw === 'outbound') return 'Outbound';
   if (raw === 'inbound') return 'Inbound';
   if (raw === 'field_sales') return 'Field Sales';
-  return raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : 'Other';
+  if (raw === 'lpo_network') return 'LPO Network';
+  if (!raw) return 'Other';
+  return raw
+    .split(/[_\s]+/)
+    .map((w: string) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
 }
 
 function getSydneyDayRange(dateString: string): {
@@ -237,12 +242,10 @@ function isManualActivity(act: any): boolean {
     return apptDate >= targetStart && apptDate <= targetEnd;
   });
 
-  // 3. Fetch only relevant leads and companies (pipeline statuses, created yesterday, or progressed yesterday) with lean field projection
+  // 3. Fetch only leads and companies created or progressed on the target date with lean field projection
   const queryCollectionSnapshot = (collectionName: 'leads' | 'companies') => {
     const col = db.collection(collectionName);
     const queries = [
-      col.where('status', 'in', APPLICABLE_PIPELINE_STATUSES).select(...LEAD_SNAPSHOT_FIELDS).get(),
-      col.where('customerStatus', 'in', APPLICABLE_PIPELINE_STATUSES).select(...LEAD_SNAPSHOT_FIELDS).get(),
       col.where('createdAt', '>=', targetStart).where('createdAt', '<=', targetEnd).select(...LEAD_SNAPSHOT_FIELDS).get(),
       col.where('createdAt', '>=', startISO).where('createdAt', '<=', endISO).select(...LEAD_SNAPSHOT_FIELDS).get(),
       col.where('quoteSentAt', '>=', targetStart).where('quoteSentAt', '<=', targetEnd).select(...LEAD_SNAPSHOT_FIELDS).get(),
@@ -422,13 +425,16 @@ function isManualActivity(act: any): boolean {
       });
     }
 
-    // Pipeline Status Counts & Cumulative Pipeline MRR
-    if (status && pipelineStatusMap[status]) {
-      pipelineStatusMap[status].count++;
-      pipelineStatusMap[status].mrr += mrr;
+    // Pipeline Status Counts & Pipeline MRR (scoped to deals created or progressed on the target date)
+    const isTargetDateLead = createdYesterday || stages.length > 0;
+    if (isTargetDateLead) {
+      if (status && pipelineStatusMap[status]) {
+        pipelineStatusMap[status].count++;
+        pipelineStatusMap[status].mrr += mrr;
+      }
+      totalPipelineMRR += mrr;
+      bucketStats.pipelineMrr += mrr;
     }
-    totalPipelineMRR += mrr;
-    bucketStats.pipelineMrr += mrr;
   });
 
   // HTML rows for agent activity breakdown
