@@ -101,9 +101,12 @@ export interface UserCallMetric {
   totalDurationSeconds: number;
   avgDurationSeconds: number;
   answerRate: number;
+  outboundConnectRate?: number;
   unaddressedMissed: number;
   ringAttempts?: number;
   missedRingAttempts?: number;
+  isQueueOrExtension?: boolean;
+  lineKey?: string;
 }
 
 export interface UnifiedCallRecord {
@@ -139,6 +142,12 @@ export interface UnifiedCallRecord {
   callSource?: string;
   matchedLead: MatchedLeadInfo | null;
   matchedPartner?: MatchedPartnerInfo | null;
+  isLinked?: boolean;
+  linkedEntity?: {
+    id: string;
+    type: 'companies' | 'leads' | 'franchisees' | 'operators';
+    name?: string;
+  };
   matchedEntities?: Array<{
     id: string;
     type: 'companies' | 'leads' | 'franchisees' | 'operators' | 'users';
@@ -970,7 +979,10 @@ export async function generateUnifiedCallsReport(
                       .get(),
                   ]);
 
-                  const mapDoc = (d: Record<string, any>): EightByEightCdrRecord | null => {
+                  const mapDoc = (
+                    d: Record<string, any>,
+                    linked?: { id: string; type: 'companies' | 'leads' | 'franchisees' | 'operators' }
+                  ): EightByEightCdrRecord | null => {
                     if (d.telephonyProvider !== '8x8') return null;
                     const callId = String(d.callId || '').trim();
                     if (!callId) return null;
@@ -993,12 +1005,34 @@ export async function generateUnifiedCallsReport(
                       ivrOption: d.ivrOption || undefined,
                       ivrDestinationName: d.ivrDestinationName || undefined,
                       ivrLabel: d.ivrLabel || undefined,
-                      raw: d,
+                      raw: {
+                        ...d,
+                        ...(linked
+                          ? {
+                              _isLinked: true,
+                              _linkedEntity: {
+                                id: linked.id,
+                                type: linked.type,
+                                name: d.matchedEntityName || undefined,
+                              },
+                            }
+                          : {}),
+                      },
                     };
                   };
 
+                  const LINKABLE_COLS = new Set(['leads', 'companies', 'franchisees', 'operators']);
                   actSnap.docs.forEach((doc) => {
-                    const mapped = mapDoc(doc.data() || {});
+                    const parentDoc = doc.ref.parent.parent;
+                    const parentCol = parentDoc?.parent.id;
+                    const linked =
+                      parentDoc && parentCol && LINKABLE_COLS.has(parentCol)
+                        ? {
+                            id: parentDoc.id,
+                            type: parentCol as 'companies' | 'leads' | 'franchisees' | 'operators',
+                          }
+                        : undefined;
+                    const mapped = mapDoc(doc.data() || {}, linked);
                     if (mapped) records.push(mapped);
                   });
                   unassignedSnap.docs.forEach((doc) => {
@@ -1208,6 +1242,12 @@ export async function generateUnifiedCallsReport(
     callSourceHint?: string;
     isShortHangup?: boolean;
     ringAttemptExtensions?: string[];
+    isLinked?: boolean;
+    linkedEntity?: {
+      id: string;
+      type: 'companies' | 'leads' | 'franchisees' | 'operators';
+      name?: string;
+    };
   }
 
   const allNormalized: IntermediateCall[] = [];
@@ -1605,7 +1645,11 @@ export async function generateUnifiedCallsReport(
       stateLower === 'abandoned' ||
       stateLower === 'no_answer' ||
       stateLower === 'noanswer' ||
-      (dir === 'inbound' && durationSec === 0);
+      stateLower === 'busy' ||
+      stateLower === 'failed' ||
+      stateLower === 'canceled' ||
+      stateLower === 'cancelled' ||
+      durationSec <= 0;
     const isShortHangup = Boolean(dir === 'inbound' && isMissed && totalCallSpanSec <= 2);
 
     const isOOH = isOutOfBusinessHours(startedSec);
@@ -1746,6 +1790,8 @@ export async function generateUnifiedCallsReport(
         : {}),
       ...(cdr.ivrDestinationName ? { ivrDestinationName: cdr.ivrDestinationName } : {}),
       ...(cdr.aaPath ? { aaPath: cdr.aaPath } : {}),
+      ...(cdr.raw?._isLinked ? { isLinked: true } : {}),
+      ...(cdr.raw?._linkedEntity ? { linkedEntity: cdr.raw._linkedEntity } : {}),
       ...(cdr.raw
         ? {
             callSourceHint: cdr.raw.ticketId
@@ -2189,21 +2235,14 @@ export async function generateUnifiedCallsReport(
               : 'Direct / Unmatched'),
       matchedLead,
       matchedPartner,
+      ...(call.isLinked ? { isLinked: true } : {}),
+      ...(call.linkedEntity ? { linkedEntity: call.linkedEntity } : {}),
       ...(matchedEntities.length > 0 ? { matchedEntities } : {}),
       followup,
       hasCallback,
       callbackDetails,
     };
   });
-
-  // Finalize User Breakdown rates
-  const userBreakdown: UserCallMetric[] = Array.from(userStatsMap.values())
-    .map((u) => ({
-      ...u,
-      avgDurationSeconds: u.totalCalls > 0 ? Math.round(u.totalDurationSeconds / u.totalCalls) : 0,
-      answerRate: u.inboundTotal > 0 ? Math.round((u.inboundAnswered / u.inboundTotal) * 1000) / 10 : 0,
-    }))
-    .sort((a, b) => b.totalCalls - a.totalCalls || a.displayName.localeCompare(b.displayName));
 
   // Finalize Line Breakdown rates
   const linesBreakdown: UnifiedPhoneLine[] = Array.from(lineRegistry.values())
@@ -2216,6 +2255,45 @@ export async function generateUnifiedCallsReport(
       };
     })
     .sort((a, b) => b.totalCalls - a.totalCalls || a.name.localeCompare(b.name));
+
+  // Finalize User Breakdown rates and append unassigned department extensions / IVR queues
+  const queueAndExtensionMetrics: UserCallMetric[] = linesBreakdown
+    .filter((line) => line.totalCalls > 0 && !line.assignedUserId)
+    .map((line) => ({
+      uid: line.lineKey,
+      displayName: line.name,
+      email: '',
+      role: line.lineId.startsWith('ivr:') ? 'IVR Queue' : 'Extension / Line',
+      providers: [line.provider],
+      eightByEightPhoneNumber: line.provider === '8x8' ? line.digits || line.lineId : undefined,
+      dialpadPhoneNumber: line.provider === 'dialpad' ? line.digits || line.lineId : undefined,
+      telcodePhoneNumber: line.provider === 'telcode' ? line.digits || line.lineId : undefined,
+      aircallPhoneNumber: line.provider === 'aircall' ? line.digits || line.lineId : undefined,
+      totalCalls: line.totalCalls,
+      inboundTotal: line.inboundTotal,
+      inboundAnswered: line.inboundAnswered,
+      inboundMissed: line.inboundMissed,
+      outboundTotal: line.outboundTotal,
+      outboundConnected: line.outboundConnected,
+      outboundUnanswered: Math.max(0, line.outboundTotal - line.outboundConnected),
+      totalDurationSeconds: line.totalDurationSeconds,
+      avgDurationSeconds: line.totalCalls > 0 ? Math.round(line.totalDurationSeconds / line.totalCalls) : 0,
+      answerRate: line.inboundTotal > 0 ? Math.round((line.inboundAnswered / line.inboundTotal) * 1000) / 10 : 0,
+      outboundConnectRate: line.outboundTotal > 0 ? Math.round((line.outboundConnected / line.outboundTotal) * 1000) / 10 : 0,
+      unaddressedMissed: line.unaddressedMissed,
+      isQueueOrExtension: true,
+      lineKey: line.lineKey,
+    }));
+
+  const userBreakdown: UserCallMetric[] = [
+    ...Array.from(userStatsMap.values()).map((u) => ({
+      ...u,
+      avgDurationSeconds: u.totalCalls > 0 ? Math.round(u.totalDurationSeconds / u.totalCalls) : 0,
+      answerRate: u.inboundTotal > 0 ? Math.round((u.inboundAnswered / u.inboundTotal) * 1000) / 10 : 0,
+      outboundConnectRate: u.outboundTotal > 0 ? Math.round((u.outboundConnected / u.outboundTotal) * 1000) / 10 : 0,
+    })),
+    ...queueAndExtensionMetrics,
+  ].sort((a, b) => b.totalCalls - a.totalCalls || a.displayName.localeCompare(b.displayName));
 
   const reasonsBreakdown = Object.entries(reasonsCount)
     .map(([reason, count]) => ({

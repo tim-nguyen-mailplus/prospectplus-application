@@ -4,6 +4,7 @@
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import Image from "next/image"
+import { canViewAllCalls } from "@/lib/telephony"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -1388,12 +1389,17 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       case 'ops-history': {
         const items: Array<{ href: string; label: string; icon: React.ElementType }> = [];
         if (canViewRunSchedules) items.push({ href: '/operations/run-schedules', label: 'Customer Run Schedules', icon: Clock });
+        if (!isFranchiseeRole) {
+          items.push({
+            href: '/calls',
+            label: canViewAllCalls(userProfile) ? 'All Calls' : 'My Calls',
+            icon: Phone,
+          });
+        }
         if (canViewHistory || canViewAleynaTraining) {
           if (canViewAleynaTraining) items.push({ href: '/operations/training-appointments', label: 'Franchisee Training', icon: CalendarCheck });
           if (canViewHistoryAppointments) items.push({ href: '/appointments', label: 'All Appointments', icon: Calendar });
           if (canViewHistoryCallsTranscripts) {
-            if (hasLinkedAircallNumber) items.push({ href: '/my-inbound-calls', label: 'My Inbound Calls', icon: PhoneIncoming });
-            items.push({ href: '/calls', label: 'All Calls', icon: Phone });
             items.push({ href: '/unassigned-calls', label: 'Unassigned Calls', icon: HelpCircle });
             if (effectiveUid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2') {
               items.push({ href: '/transcripts', label: 'All Transcripts', icon: FileText });

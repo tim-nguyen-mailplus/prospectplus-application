@@ -1,9 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireUser } from '@/lib/api-auth';
+import { canViewAllCalls } from '@/lib/telephony';
 import { generateUnifiedCallsReport } from '@/services/unified-calls-reporting-server';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
+  const { user, errorResponse } = await requireUser(req);
+  if (errorResponse) return errorResponse;
+
+  const activeRole = String(user.activeRole || user.role || '').trim().toLowerCase();
+  if (activeRole === 'franchisee') {
+    return NextResponse.json(
+      { success: false, error: 'Forbidden: Franchisees cannot access internal call reports.' },
+      { status: 403 }
+    );
+  }
+
+  const canSeeAll = canViewAllCalls(user.userProfile, {
+    activeRoleOverride: user.activeRole || user.role,
+  });
+
   try {
     const { searchParams } = new URL(req.url);
 
@@ -38,19 +55,21 @@ export async function GET(req: NextRequest) {
     const direction: 'all' | 'inbound' | 'outbound' =
       directionParam === 'inbound' || directionParam === 'outbound' ? directionParam : 'all';
 
-    const lineKeys = lineKeysParam
+    const lineKeys = canSeeAll && lineKeysParam
       ? lineKeysParam
           .split(',')
           .map((s) => s.trim())
           .filter(Boolean)
       : undefined;
 
-    const userIds = userIdsParam
+    const userIds = canSeeAll
       ? userIdsParam
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean)
-      : undefined;
+        ? userIdsParam
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : undefined
+      : [user.uid];
 
     const report = await generateUnifiedCallsReport({
       fromSeconds,

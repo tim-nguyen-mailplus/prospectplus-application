@@ -368,3 +368,52 @@ export function canManageCallLink(
   return callOwners.some((owner) => callerIdentities.has(owner));
 }
 
+/**
+ * Returns true if the user is a Manager, Admin, or SuperAdmin who can view
+ * all team members' calls on the Call Intelligence & Reporting page.
+ * Individual reps (e.g. Account Managers, Field Sales, CS, Debt Management)
+ * only see their own calls.
+ */
+export function canViewAllCalls(
+  userProfile: Partial<UserProfile> | Record<string, any> | null | undefined,
+  options?: {
+    isSuperAdmin?: boolean;
+    activeRoleOverride?: string | null;
+  }
+): boolean {
+  if (!userProfile && !options?.isSuperAdmin) return false;
+
+  if (
+    Boolean(options?.isSuperAdmin) ||
+    Boolean((userProfile as any)?.superAdmin) ||
+    Boolean((userProfile as any)?.isSuperAdmin)
+  ) {
+    return true;
+  }
+
+  const roleRaw = String(
+    options?.activeRoleOverride ||
+      (userProfile as any)?.activeRole ||
+      (userProfile as any)?.role ||
+      ''
+  )
+    .trim()
+    .toLowerCase();
+
+  if (!roleRaw || roleRaw === 'franchisee') return false;
+  if (roleRaw === 'super user' || roleRaw === 'superadmin' || roleRaw === 'super admin') {
+    return true;
+  }
+  if (roleRaw === 'admin' || roleRaw.endsWith(' admin')) {
+    return true;
+  }
+  if (roleRaw === 'account manager' || roleRaw === 'account managers') {
+    return false;
+  }
+  if (roleRaw.includes('manager')) {
+    return true;
+  }
+
+  return false;
+}
+

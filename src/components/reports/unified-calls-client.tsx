@@ -38,7 +38,9 @@ import {
   Minimize2,
   X,
   ArrowDown,
+  Link2,
 } from 'lucide-react';
+import { authFetch } from '@/lib/auth-fetch';
 import { CallRecordingActions } from '@/components/call-recording-actions';
 import {
   ResponsiveContainer,
@@ -104,7 +106,7 @@ import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared
 import { LeadStatusBadge } from '@/components/lead-status-badge';
 import { ResolveMissedCallDialog } from './resolve-missed-call-dialog';
 import { TranscriptViewer } from '@/components/transcript-viewer';
-import { initiateOutboundCall, buildInitiatedCallActivity } from '@/lib/telephony';
+import { initiateOutboundCall, buildInitiatedCallActivity, canViewAllCalls } from '@/lib/telephony';
 import { logActivity, getAllTranscripts, getAllUsers } from '@/services/firebase';
 import { invokeAiFlow } from '@/lib/ai-client';
 import {
@@ -247,6 +249,7 @@ export interface UnifiedCallsClientProps {
   defaultDatePreset?: string;
   pageTitle?: string;
   pageDescription?: string;
+  canViewAllCalls?: boolean;
 }
 
 export default function UnifiedCallsClient({
@@ -257,9 +260,11 @@ export default function UnifiedCallsClient({
   defaultDatePreset = 'today_yesterday',
   pageTitle = 'Call Intelligence & Reporting',
   pageDescription = 'Unified 8x8 Work and DialPad inbound, outbound, and missed call activity across users and phone lines.',
+  canViewAllCalls: canViewAllCallsProp,
 }: UnifiedCallsClientProps) {
   const { toast } = useToast();
   const { user, userProfile } = useAuth();
+  const canSeeAllCalls = canViewAllCallsProp ?? canViewAllCalls(userProfile);
   const exportAccess = useExportAccess('sales_leads_reporting', 'Unified Calls');
 
   const initialFilters: UnifiedCallsFilterState = useMemo(
@@ -297,9 +302,29 @@ export default function UnifiedCallsClient({
     defaultViewMode ?? (defaultTab === 'calls' ? 'logs' : 'reporting')
   );
   const [userView, setUserView] = useState<'table' | 'chart'>('table');
+  const [teamScope, setTeamScope] = useState<'all' | 'users' | 'queues' | 'lines'>('all');
+  const [teamSortKey, setTeamSortKey] = useState<
+    'totalCalls' | 'inboundAnswered' | 'inboundMissed' | 'outboundTotal' | 'outboundConnected' | 'duration' | 'answerRate' | 'outboundConnectRate'
+  >('totalCalls');
+  const [teamSortDir, setTeamSortDir] = useState<'asc' | 'desc'>('desc');
+
+  const toggleTeamSort = (key: typeof teamSortKey) => {
+    if (teamSortKey === key) {
+      setTeamSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
+    } else {
+      setTeamSortKey(key);
+      setTeamSortDir('desc');
+    }
+  };
   const callLogsRef = useRef<HTMLDivElement | null>(null);
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [copiedPhone, setCopiedPhone] = useState<string | null>(null);
+  const [copiedCallId, setCopiedCallId] = useState<string | null>(null);
+  const [attachingCallId, setAttachingCallId] = useState<string | null>(null);
+  const [linkedCallOverrides, setLinkedCallOverrides] = useState<
+    Record<string, { id: string; type: 'companies' | 'leads' | 'franchisees' | 'operators'; name: string }>
+  >({});
+  const [onlyUnattachedInbound, setOnlyUnattachedInbound] = useState(false);
   const [resolvingCall, setResolvingCall] = useState<UnifiedCallRecord | null>(null);
   const [userSearch, setUserSearch] = useState<string>('');
   const [sortBy, setSortBy] = useState<'date' | 'duration' | 'user'>('date');
@@ -351,7 +376,7 @@ export default function UnifiedCallsClient({
         if (filters.lineKeys.length > 0) params.set('lineKeys', filters.lineKeys.join(','));
         if (filters.userIds.length > 0) params.set('userIds', filters.userIds.join(','));
 
-        const res = await fetch(`/api/reports/unified-calls?${params.toString()}`);
+        const res = await authFetch(`/api/reports/unified-calls?${params.toString()}`);
         const json = await res.json();
         if (!json.success) {
           throw new Error(json.error || 'Failed to fetch call report');
@@ -531,14 +556,34 @@ export default function UnifiedCallsClient({
       return true;
     });
 
-    return [...filtered].sort((a, b) => {
+    const afterUnattached = onlyUnattachedInbound
+      ? filtered.filter(
+          (c) =>
+            c.direction === 'inbound' &&
+            c.callType === 'answered' &&
+            !c.isLinked &&
+            !linkedCallOverrides[c.id]
+        )
+      : filtered;
+
+    return [...afterUnattached].sort((a, b) => {
       let cmp = 0;
       if (sortBy === 'date') cmp = a.startedAtTimestamp - b.startedAtTimestamp;
       else if (sortBy === 'duration') cmp = a.duration - b.duration;
       else cmp = a.userName.localeCompare(b.userName);
       return sortDir === 'asc' ? cmp : -cmp;
     });
-  }, [reportData?.calls, appliedFilters.roles, appliedFilters.callStatus, appliedFilters.officeHours, appliedFilters.ivrOption, appliedFilters.callSource, appliedFilters.searchQuery, sortBy, sortDir, userRoleById]);
+  }, [reportData?.calls, appliedFilters.roles, appliedFilters.callStatus, appliedFilters.officeHours, appliedFilters.ivrOption, appliedFilters.callSource, appliedFilters.searchQuery, sortBy, sortDir, userRoleById, onlyUnattachedInbound, linkedCallOverrides]);
+
+  const unattachedInboundCount = useMemo(() => {
+    return (reportData?.calls || []).filter(
+      (c) =>
+        c.direction === 'inbound' &&
+        c.callType === 'answered' &&
+        !c.isLinked &&
+        !linkedCallOverrides[c.id]
+    ).length;
+  }, [reportData?.calls, linkedCallOverrides]);
 
   // Track repeat missed inbound attempts per normalized caller number
   const missedCountByCaller = useMemo(() => {
@@ -874,15 +919,17 @@ export default function UnifiedCallsClient({
     }
   };
 
-  // Filtered user breakdown
+  // Filtered user & extension breakdown
   const filteredUsersBreakdown = useMemo(() => {
     const list = reportData?.userBreakdown || [];
     const roleSet = appliedFilters.roles.length > 0 ? new Set(appliedFilters.roles) : null;
     const userSet = appliedFilters.userIds.length > 0 ? new Set(appliedFilters.userIds) : null;
     const q = userSearch.trim().toLowerCase();
-    return list.filter((u) => {
-      if (roleSet && !roleSet.has((u.role || 'User').trim())) return false;
-      if (userSet && !userSet.has(u.uid)) return false;
+    const filtered = list.filter((u) => {
+      if (teamScope === 'users' && u.isQueueOrExtension) return false;
+      if (teamScope === 'queues' && !u.isQueueOrExtension) return false;
+      if (roleSet && !u.isQueueOrExtension && !roleSet.has((u.role || 'User').trim())) return false;
+      if (userSet && !u.isQueueOrExtension && !userSet.has(u.uid)) return false;
       if (!q) return true;
       return (
         u.displayName.toLowerCase().includes(q) ||
@@ -894,19 +941,59 @@ export default function UnifiedCallsClient({
         (u.dialpadPhoneNumber || '').toLowerCase().includes(q)
       );
     });
-  }, [reportData?.userBreakdown, appliedFilters.roles, appliedFilters.userIds, userSearch]);
+    const mult = teamSortDir === 'desc' ? -1 : 1;
+    return [...filtered].sort((a, b) => {
+      const val = (item: UserCallMetric) => {
+        switch (teamSortKey) {
+          case 'inboundAnswered':
+            return item.inboundAnswered;
+          case 'inboundMissed':
+            return item.inboundMissed;
+          case 'outboundTotal':
+            return item.outboundTotal;
+          case 'outboundConnected':
+            return item.outboundConnected;
+          case 'duration':
+            return item.totalDurationSeconds;
+          case 'answerRate':
+            return item.inboundTotal > 0 ? item.answerRate : -1;
+          case 'outboundConnectRate':
+            return item.outboundTotal > 0
+              ? (item.outboundConnectRate ?? Math.round((item.outboundConnected / item.outboundTotal) * 1000) / 10)
+              : -1;
+          case 'totalCalls':
+          default:
+            return item.totalCalls;
+        }
+      };
+      const diff = val(a) - val(b);
+      if (diff !== 0) return diff * mult;
+      return a.displayName.localeCompare(b.displayName);
+    });
+  }, [reportData?.userBreakdown, teamScope, appliedFilters.roles, appliedFilters.userIds, userSearch, teamSortKey, teamSortDir]);
 
   const userChartData = useMemo(() => {
     return filteredUsersBreakdown
       .filter((u) => u.totalCalls > 0)
       .slice(0, 15)
-      .map((u) => ({
-        name: u.displayName.split(' ')[0] + (u.displayName.split(' ')[1] ? ` ${u.displayName.split(' ')[1][0]}.` : ''),
-        fullName: u.displayName,
-        'Inbound Answered': u.inboundAnswered,
-        'Inbound Missed': u.inboundMissed,
-        Outbound: u.outboundTotal,
-      }));
+      .map((u) => {
+        let shortLabel: string;
+        if (u.isQueueOrExtension) {
+          const cleaned = u.displayName.replace(/^8[×x]8\s+/i, '').trim();
+          shortLabel = cleaned.length > 20 ? `${cleaned.slice(0, 19)}…` : cleaned;
+        } else {
+          const parts = u.displayName.split(' ');
+          shortLabel = parts[0] + (parts[1] ? ` ${parts[1][0]}.` : '');
+        }
+        return {
+          name: shortLabel,
+          fullName: u.displayName,
+          'Inbound Answered': u.inboundAnswered,
+          'Inbound Missed': u.inboundMissed,
+          'Outbound Connected': u.outboundConnected,
+          'Outbound Unanswered': u.outboundUnanswered,
+        };
+      });
   }, [filteredUsersBreakdown]);
 
   // Comprehensive Analytics Datasets (reactive to all active filters)
@@ -1216,6 +1303,7 @@ export default function UnifiedCallsClient({
           ...e,
           inboundTotal,
           answerRate: inboundTotal > 0 ? Math.round((e.inboundAnswered / inboundTotal) * 1000) / 10 : 0,
+          outboundConnectRate: e.outboundTotal > 0 ? Math.round((e.outboundConnected / e.outboundTotal) * 1000) / 10 : 0,
         };
       })
       .sort((a, b) => b.total - a.total || a.lineName.localeCompare(b.lineName));
@@ -1251,6 +1339,61 @@ export default function UnifiedCallsClient({
     navigator.clipboard.writeText(phone);
     setCopiedPhone(phone);
     setTimeout(() => setCopiedPhone(null), 1500);
+  };
+
+  const handleCopyCallId = (callId: string) => {
+    navigator.clipboard.writeText(callId);
+    setCopiedCallId(callId);
+    setTimeout(() => setCopiedCallId(null), 1500);
+  };
+
+  const handleAttachCall = async (
+    call: UnifiedCallRecord,
+    target: { id: string; type: 'companies' | 'leads' | 'franchisees' | 'operators'; name: string }
+  ) => {
+    const callIdToLink = String(call.rawId || call.id || '').trim();
+    if (!callIdToLink) return;
+    setAttachingCallId(call.id);
+    try {
+      const res = await authFetch('/api/calls/link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          callId: callIdToLink,
+          targetCollection: target.type,
+          targetId: target.id,
+          targetName: target.name,
+          callData: {
+            date: call.startedAt,
+            duration: formatDuration(call.duration),
+            durationSeconds: call.duration,
+            direction: call.direction,
+            phoneNumber: call.callerOrRecipientNumber,
+            author: call.userName,
+            telephonyProvider: call.provider,
+            recordingUrl: call.recordingUrl || '',
+            notes: `${call.direction === 'inbound' ? 'Inbound' : 'Outbound'} call (${formatDuration(call.duration)}) attached from All Calls.`,
+          },
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || 'Failed to attach call to CRM profile.');
+      }
+      setLinkedCallOverrides((prev) => ({ ...prev, [call.id]: target }));
+      toast({
+        title: 'Call Attached',
+        description: `Linked call ${callIdToLink} to ${target.name}.`,
+      });
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Attach Failed',
+        description: err?.message || 'Could not attach call.',
+      });
+    } finally {
+      setAttachingCallId(null);
+    }
   };
 
   const scrollToCallLogs = useCallback(() => {
@@ -1610,37 +1753,40 @@ export default function UnifiedCallsClient({
               />
             </div>
 
-            {/* User Role */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                <Users className="h-3.5 w-3.5 text-[#095c7b]" />
-                Role
-              </label>
-              <MultiSelectCombobox
-                options={roleOptions}
-                selected={draftFilters.roles}
-                onSelectedChange={(val) => updateDraftFilter('roles', val)}
-                placeholder="All Roles"
-                searchPlaceholder="Search role..."
-                showBulkActions
-              />
-            </div>
+            {/* User Role & User (Telephony) — Managers / Admins only */}
+            {canSeeAllCalls && (
+              <>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                    <Users className="h-3.5 w-3.5 text-[#095c7b]" />
+                    Role
+                  </label>
+                  <MultiSelectCombobox
+                    options={roleOptions}
+                    selected={draftFilters.roles}
+                    onSelectedChange={(val) => updateDraftFilter('roles', val)}
+                    placeholder="All Roles"
+                    searchPlaceholder="Search role..."
+                    showBulkActions
+                  />
+                </div>
 
-            {/* User (Telcode / AirCall / DialPad) */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                <User className="h-3.5 w-3.5 text-[#095c7b]" />
-                User (Telephony)
-              </label>
-              <MultiSelectCombobox
-                options={userOptions}
-                selected={draftFilters.userIds}
-                onSelectedChange={(val) => updateDraftFilter('userIds', val)}
-                placeholder="All Telephony Users"
-                searchPlaceholder="Search user..."
-                showBulkActions
-              />
-            </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                    <User className="h-3.5 w-3.5 text-[#095c7b]" />
+                    User (Telephony)
+                  </label>
+                  <MultiSelectCombobox
+                    options={userOptions}
+                    selected={draftFilters.userIds}
+                    onSelectedChange={(val) => updateDraftFilter('userIds', val)}
+                    placeholder="All Telephony Users"
+                    searchPlaceholder="Search user..."
+                    showBulkActions
+                  />
+                </div>
+              </>
+            )}
 
             {/* Provider */}
             <div className="space-y-1.5">
@@ -1861,10 +2007,17 @@ export default function UnifiedCallsClient({
                 Total: <strong className="text-slate-900">{summary.totalCalls.toLocaleString()}</strong>
               </span>
               <span className="text-slate-600">
-                Answer Rate: <strong className="text-emerald-700">{summary.answerRate}%</strong>
+                Inbound: <strong className="text-emerald-700">{summary.totalInbound.toLocaleString()} ({summary.answerRate}%)</strong>
               </span>
               <span className="text-slate-600">
-                Outbound: <strong className="text-[#095c7b]">{summary.totalOutbound.toLocaleString()}</strong>
+                Outbound:{' '}
+                <strong className="text-[#095c7b]">
+                  {summary.totalOutbound.toLocaleString()} (
+                  {summary.totalOutbound > 0
+                    ? Math.round((summary.outboundConnected / summary.totalOutbound) * 1000) / 10
+                    : 0}
+                  %)
+                </strong>
               </span>
               <span className="text-slate-600">
                 Unaddressed Missed:{' '}
@@ -1892,11 +2045,11 @@ export default function UnifiedCallsClient({
         {/* REPORTING MODE */}
         {viewMode === 'reporting' && (
           <div className="space-y-5">
-            {/* Executive KPI Strip (Interactive: click to scope & scroll to Call Logs) */}
+            {/* Executive KPI Strip (Single-row segmented strip: click any metric to scope & scroll to Call Logs) */}
             {loading ? (
-              <div className="grid grid-cols-2 lg:grid-cols-5 gap-3.5">
+              <div className={cn(CARD_CLASS, 'grid grid-cols-2 lg:grid-cols-5 divide-y lg:divide-y-0 lg:divide-x divide-slate-100 overflow-hidden')}>
                 {Array.from({ length: 5 }).map((_, i) => (
-                  <div key={i} className={cn(CARD_CLASS, 'p-4 space-y-2')}>
+                  <div key={i} className="p-4 space-y-2">
                     <Skeleton className="h-3.5 w-24" />
                     <Skeleton className="h-7 w-16" />
                     <Skeleton className="h-3 w-32" />
@@ -1904,102 +2057,126 @@ export default function UnifiedCallsClient({
                 ))}
               </div>
             ) : summary ? (
-              <div className="grid grid-cols-2 lg:grid-cols-5 gap-3.5">
-                <button
-                  type="button"
-                  onClick={() => handleDrillToKpi('all')}
-                  className={cn(CARD_CLASS, 'p-4 text-left group hover:border-[#095c7b]/40 transition-colors cursor-pointer')}
-                >
-                  <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
-                    <span>Total Calls</span>
-                    <PhoneCall className="h-4 w-4 text-[#095c7b]" />
-                  </div>
-                  <div className="mt-1.5 text-2xl font-bold text-slate-900 tabular-nums">
-                    {summary.totalCalls.toLocaleString()}
-                  </div>
-                  <div className="mt-1 flex items-center justify-between text-xs text-slate-600 tabular-nums">
-                    <span>{summary.totalInbound} in · {summary.totalOutbound} out</span>
-                    <ArrowDown className="h-3 w-3 text-[#095c7b] opacity-0 group-hover:opacity-100 transition-opacity" />
-                  </div>
-                </button>
+              (() => {
+                const outboundRate =
+                  summary.totalOutbound > 0
+                    ? Math.round((summary.outboundConnected / summary.totalOutbound) * 1000) / 10
+                    : 0;
+                return (
+                  <div className={cn(CARD_CLASS, 'grid grid-cols-2 lg:grid-cols-5 divide-y lg:divide-y-0 lg:divide-x divide-slate-100 overflow-hidden')}>
+                    <button
+                      type="button"
+                      onClick={() => handleDrillToKpi('all')}
+                      className="p-4 text-left group hover:bg-[#095c7b]/[0.03] transition-colors cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                        <span>Total Calls</span>
+                        <PhoneCall className="h-3.5 w-3.5 text-[#095c7b]" />
+                      </div>
+                      <div className="mt-1.5 text-2xl font-bold text-slate-900 tabular-nums">
+                        {summary.totalCalls.toLocaleString()}
+                      </div>
+                      <div className="mt-1 flex items-center justify-between text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                        <span>{summary.totalInbound} in · {summary.totalOutbound} out</span>
+                        <ArrowDown className="h-3 w-3 text-[#095c7b] opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+                      </div>
+                    </button>
 
-                <button
-                  type="button"
-                  onClick={() => handleDrillToKpi('answered')}
-                  className={cn(CARD_CLASS, 'p-4 text-left group hover:border-emerald-500/40 transition-colors cursor-pointer')}
-                >
-                  <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
-                    <span>Inbound Answer Rate</span>
-                    <PhoneIncoming className="h-4 w-4 text-emerald-600" />
-                  </div>
-                  <div className="mt-1.5 text-2xl font-bold text-emerald-700 tabular-nums">
-                    {summary.answerRate}%
-                  </div>
-                  <div className="mt-1 flex items-center justify-between text-xs text-slate-600 tabular-nums">
-                    <span>{summary.inboundAnswered} ans · {summary.inboundMissed} missed</span>
-                    <ArrowDown className="h-3 w-3 text-emerald-600 opacity-0 group-hover:opacity-100 transition-opacity" />
-                  </div>
-                </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDrillToKpi('answered')}
+                      className="p-4 text-left group hover:bg-emerald-50/40 transition-colors cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                        <span>Inbound Activity</span>
+                        <PhoneIncoming className="h-3.5 w-3.5 text-emerald-600" />
+                      </div>
+                      <div className="mt-1.5 flex items-baseline gap-2">
+                        <span className="text-2xl font-bold text-slate-900 tabular-nums">
+                          {summary.totalInbound.toLocaleString()}
+                        </span>
+                        <Badge
+                          variant="outline"
+                          className="text-[11px] font-semibold px-1.5 py-0 leading-5 border-emerald-200 bg-emerald-50 text-emerald-800 tabular-nums"
+                        >
+                          {summary.answerRate}% ans
+                        </Badge>
+                      </div>
+                      <div className="mt-1 flex items-center justify-between text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                        <span>{summary.inboundAnswered} ans · {summary.inboundMissed} missed</span>
+                        <ArrowDown className="h-3 w-3 text-emerald-600 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+                      </div>
+                    </button>
 
-                <button
-                  type="button"
-                  onClick={() => handleDrillToKpi('outbound')}
-                  className={cn(CARD_CLASS, 'p-4 text-left group hover:border-[#095c7b]/40 transition-colors cursor-pointer')}
-                >
-                  <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
-                    <span>Outbound Activity</span>
-                    <PhoneOutgoing className="h-4 w-4 text-[#095c7b]" />
-                  </div>
-                  <div className="mt-1.5 text-2xl font-bold text-slate-900 tabular-nums">
-                    {summary.totalOutbound.toLocaleString()}
-                  </div>
-                  <div className="mt-1 flex items-center justify-between text-xs text-slate-600 tabular-nums">
-                    <span>{summary.outboundConnected} conn · {summary.outboundUnanswered} unans</span>
-                    <ArrowDown className="h-3 w-3 text-[#095c7b] opacity-0 group-hover:opacity-100 transition-opacity" />
-                  </div>
-                </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDrillToKpi('outbound')}
+                      className="p-4 text-left group hover:bg-[#095c7b]/[0.03] transition-colors cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                        <span>Outbound Activity</span>
+                        <PhoneOutgoing className="h-3.5 w-3.5 text-[#095c7b]" />
+                      </div>
+                      <div className="mt-1.5 flex items-baseline gap-2">
+                        <span className="text-2xl font-bold text-slate-900 tabular-nums">
+                          {summary.totalOutbound.toLocaleString()}
+                        </span>
+                        <Badge
+                          variant="outline"
+                          className="text-[11px] font-semibold px-1.5 py-0 leading-5 border-[#095c7b]/25 bg-[#095c7b]/10 text-[#095c7b] tabular-nums"
+                        >
+                          {outboundRate}% conn
+                        </Badge>
+                      </div>
+                      <div className="mt-1 flex items-center justify-between text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                        <span>{summary.outboundConnected} conn · {summary.outboundUnanswered} unans</span>
+                        <ArrowDown className="h-3 w-3 text-[#095c7b] opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+                      </div>
+                    </button>
 
-                <button
-                  type="button"
-                  onClick={() => handleDrillToKpi('unaddressed')}
-                  className={cn(CARD_CLASS, 'p-4 text-left group hover:border-rose-500/40 transition-colors cursor-pointer')}
-                >
-                  <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
-                    <span>Unaddressed Missed</span>
-                    <PhoneMissed className="h-4 w-4 text-rose-600" />
-                  </div>
-                  <div
-                    className={cn(
-                      'mt-1.5 text-2xl font-bold tabular-nums',
-                      summary.unreturnedCount > 0 ? 'text-rose-600' : 'text-emerald-700'
-                    )}
-                  >
-                    {summary.unreturnedCount.toLocaleString()}
-                  </div>
-                  <div className="mt-1 flex items-center justify-between text-xs text-slate-600 tabular-nums">
-                    <span>{summary.followupRate}% follow-up ({summary.resolvedCount} resolved)</span>
-                    <ArrowDown className="h-3 w-3 text-rose-600 opacity-0 group-hover:opacity-100 transition-opacity" />
-                  </div>
-                </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDrillToKpi('unaddressed')}
+                      className="p-4 text-left group hover:bg-rose-50/40 transition-colors cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                        <span>Unaddressed Missed</span>
+                        <PhoneMissed className="h-3.5 w-3.5 text-rose-600" />
+                      </div>
+                      <div
+                        className={cn(
+                          'mt-1.5 text-2xl font-bold tabular-nums',
+                          summary.unreturnedCount > 0 ? 'text-rose-600' : 'text-emerald-700'
+                        )}
+                      >
+                        {summary.unreturnedCount.toLocaleString()}
+                      </div>
+                      <div className="mt-1 flex items-center justify-between text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                        <span>{summary.followupRate}% follow-up · {summary.resolvedCount} resolved</span>
+                        <ArrowDown className="h-3 w-3 text-rose-600 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+                      </div>
+                    </button>
 
-                <button
-                  type="button"
-                  onClick={() => handleDrillToKpi('duration')}
-                  className={cn(CARD_CLASS, 'p-4 col-span-2 lg:col-span-1 text-left group hover:border-[#095c7b]/40 transition-colors cursor-pointer')}
-                >
-                  <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
-                    <span>Total Talk Time</span>
-                    <Clock className="h-4 w-4 text-[#095c7b]" />
+                    <button
+                      type="button"
+                      onClick={() => handleDrillToKpi('duration')}
+                      className="p-4 col-span-2 lg:col-span-1 text-left group hover:bg-[#095c7b]/[0.03] transition-colors cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                        <span>Total Talk Time</span>
+                        <Clock className="h-3.5 w-3.5 text-[#095c7b]" />
+                      </div>
+                      <div className="mt-1.5 text-2xl font-bold text-slate-900 tabular-nums">
+                        {formatDuration(summary.totalDurationSeconds)}
+                      </div>
+                      <div className="mt-1 flex items-center justify-between text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                        <span>Avg {formatDuration(summary.avgDurationSeconds)} / call</span>
+                        <ArrowDown className="h-3 w-3 text-[#095c7b] opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+                      </div>
+                    </button>
                   </div>
-                  <div className="mt-1.5 text-2xl font-bold text-slate-900 tabular-nums">
-                    {formatDuration(summary.totalDurationSeconds)}
-                  </div>
-                  <div className="mt-1 flex items-center justify-between text-xs text-slate-600 tabular-nums">
-                    <span>Avg {formatDuration(summary.avgDurationSeconds)} / call</span>
-                    <ArrowDown className="h-3 w-3 text-[#095c7b] opacity-0 group-hover:opacity-100 transition-opacity" />
-                  </div>
-                </button>
-              </div>
+                );
+              })()
             ) : null}
 
             {/* Reporting Bento Row 1: Hourly & Daily Trends (Side-by-Side) */}
@@ -2181,7 +2358,8 @@ export default function UnifiedCallsClient({
               </div>
             </div>
 
-            {/* Reporting Bento Row 3: Top Inbound Answerers & Top Outbound Callers */}
+            {/* Reporting Bento Row 3: Top Inbound Answerers & Top Outbound Callers (Managers / Admins only) */}
+            {canSeeAllCalls && (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <div className={cn(CARD_CLASS, 'p-5')}>
                 <div className="mb-3">
@@ -2235,25 +2413,63 @@ export default function UnifiedCallsClient({
                 )}
               </div>
             </div>
+            )}
 
-            {/* Reporting Bento Row 2: Per-User Performance Leaderboard */}
+            {/* Reporting Bento Row 2: Unified Team & Extension Performance (Managers / Admins only) */}
+            {canSeeAllCalls && (
             <div className={cn(CARD_CLASS, 'overflow-hidden')}>
               <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-sm font-bold text-slate-900">
-                    Team Performance ({filteredUsersBreakdown.length})
+                    Team &amp; Extension Performance (
+                    {teamScope === 'lines'
+                      ? analyticsData.extensionSummary.filter((ext) => {
+                          const q = userSearch.trim().toLowerCase();
+                          if (!q) return true;
+                          return (
+                            ext.lineName.toLowerCase().includes(q) ||
+                            ext.lineDigits.toLowerCase().includes(q) ||
+                            ext.owner.toLowerCase().includes(q)
+                          );
+                        }).length
+                      : filteredUsersBreakdown.length}
+                    )
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Click any team member row to scope the Individual Call Logs below.
+                    Click any row to scope the Individual Call Logs below.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <div className="relative w-56">
+                  <div className="inline-flex items-center bg-slate-100 p-0.5 rounded-lg">
+                    {(
+                      [
+                        { id: 'all', label: 'All' },
+                        { id: 'users', label: 'Users' },
+                        { id: 'queues', label: 'Queues' },
+                        { id: 'lines', label: 'By Line' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setTeamScope(opt.id)}
+                        className={cn(
+                          'px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap',
+                          teamScope === opt.id
+                            ? 'bg-white text-[#095c7b] shadow-sm'
+                            : 'text-slate-600 hover:text-slate-900'
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="relative w-60">
                     <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <Input
                       value={userSearch}
                       onChange={(e) => setUserSearch(e.target.value)}
-                      placeholder="Filter team members..."
+                      placeholder="Search name, queue, or ext..."
                       className="pl-8 h-8 text-xs bg-white"
                     />
                   </div>
@@ -2282,7 +2498,259 @@ export default function UnifiedCallsClient({
                 </div>
               </div>
 
-              {userView === 'chart' ? (
+              {teamScope === 'lines' ? (
+                (() => {
+                  const q = userSearch.trim().toLowerCase();
+                  const mult = teamSortDir === 'desc' ? -1 : 1;
+                  const filteredLines = analyticsData.extensionSummary
+                    .filter((ext) => {
+                      if (!q) return true;
+                      return (
+                        ext.lineName.toLowerCase().includes(q) ||
+                        ext.lineDigits.toLowerCase().includes(q) ||
+                        ext.owner.toLowerCase().includes(q)
+                      );
+                    })
+                    .sort((a, b) => {
+                      const val = (item: typeof a) => {
+                        switch (teamSortKey) {
+                          case 'inboundAnswered':
+                            return item.inboundAnswered;
+                          case 'inboundMissed':
+                            return item.inboundMissed;
+                          case 'outboundTotal':
+                            return item.outboundTotal;
+                          case 'outboundConnected':
+                            return item.outboundConnected;
+                          case 'duration':
+                            return item.durationSeconds;
+                          case 'answerRate':
+                            return item.inboundTotal > 0 ? item.answerRate : -1;
+                          case 'outboundConnectRate':
+                            return item.outboundTotal > 0 ? item.outboundConnectRate : -1;
+                          case 'totalCalls':
+                          default:
+                            return item.total;
+                        }
+                      };
+                      const diff = val(a) - val(b);
+                      if (diff !== 0) return diff * mult;
+                      return a.lineName.localeCompare(b.lineName);
+                    });
+
+                  if (userView === 'chart') {
+                    return (
+                      <div className="p-5">
+                        {filteredLines.length === 0 ? (
+                          <p className="text-xs text-slate-500 py-10 text-center">No extension activity in this selection.</p>
+                        ) : (
+                          <div className="h-[280px] w-full">
+                            <ResponsiveContainer width="100%" height="100%">
+                              <BarChart
+                                data={filteredLines.slice(0, 12)}
+                                layout="vertical"
+                                margin={{ left: 16, right: 16 }}
+                              >
+                                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" horizontal={false} />
+                                <XAxis type="number" tick={{ fontSize: 11, fill: '#475569' }} axisLine={false} tickLine={false} />
+                                <YAxis
+                                  type="category"
+                                  dataKey="lineName"
+                                  width={150}
+                                  tick={{ fontSize: 11, fill: '#334155' }}
+                                  axisLine={false}
+                                  tickLine={false}
+                                />
+                                <ChartTooltip />
+                                <Legend wrapperStyle={{ fontSize: 12 }} />
+                                <Bar dataKey="inboundAnswered" name="Inbound Answered" stackId="a" fill="#10b981" />
+                                <Bar dataKey="inboundMissed" name="Inbound Missed" stackId="a" fill="#ef4444" />
+                                <Bar dataKey="outboundConnected" name="Outbound Connected" stackId="a" fill="#095c7b" />
+                                <Bar dataKey="outboundUnanswered" name="Outbound Unanswered" stackId="a" fill="#94a3b8" radius={[0, 4, 4, 0]} />
+                              </BarChart>
+                            </ResponsiveContainer>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div className="overflow-x-auto">
+                      <Table>
+                        <TableHeader className="bg-slate-50/80 border-b border-slate-200/80">
+                          <TableRow className="hover:bg-transparent">
+                            <TableHead className="py-3 pl-5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 whitespace-nowrap">
+                              Extension / Line
+                            </TableHead>
+                            <TableHead className="py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500 whitespace-nowrap">
+                              Owner
+                            </TableHead>
+                            {(
+                              [
+                                { key: 'totalCalls', label: 'Total' },
+                                { key: 'inboundAnswered', label: 'Inb. Ans' },
+                                { key: 'inboundMissed', label: 'Inb. Missed' },
+                                { key: 'outboundTotal', label: 'Outbound' },
+                                { key: 'outboundConnected', label: 'Out. Conn' },
+                                { key: 'duration', label: 'Talk Time' },
+                                { key: 'answerRate', label: 'Inb. Rate' },
+                                { key: 'outboundConnectRate', label: 'Out. Rate' },
+                              ] as const
+                            ).map((col) => (
+                              <TableHead
+                                key={col.key}
+                                onClick={() => toggleTeamSort(col.key)}
+                                className={cn(
+                                  'py-3 text-[11px] font-semibold uppercase tracking-wider text-right whitespace-nowrap cursor-pointer select-none transition-colors hover:text-slate-900',
+                                  teamSortKey === col.key ? 'text-[#095c7b]' : 'text-slate-500'
+                                )}
+                              >
+                                <span className="inline-flex items-center justify-end gap-1">
+                                  {col.label}
+                                  <ArrowUpDown className="h-3 w-3 opacity-70" />
+                                </span>
+                              </TableHead>
+                            ))}
+                            <TableHead className="py-3 pr-5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right whitespace-nowrap">
+                              Logs
+                            </TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody className="divide-y divide-slate-100">
+                          {loading ? (
+                            Array.from({ length: 5 }).map((_, i) => (
+                              <TableRow key={i}>
+                                <TableCell colSpan={11}>
+                                  <Skeleton className="h-8 w-full" />
+                                </TableCell>
+                              </TableRow>
+                            ))
+                          ) : filteredLines.length === 0 ? (
+                            <TableRow>
+                              <TableCell colSpan={11} className="text-center py-10 text-sm text-slate-500">
+                                No extension activity matching your filter.
+                              </TableCell>
+                            </TableRow>
+                          ) : (
+                            <>
+                              {filteredLines.map((ext) => (
+                                <TableRow
+                                  key={ext.lineKey}
+                                  onClick={() => handleDrillToLine(ext.lineKey)}
+                                  className="group hover:bg-[#095c7b]/[0.03] cursor-pointer transition-colors"
+                                >
+                                  <TableCell className="py-3 pl-5">
+                                    <div className="font-semibold text-slate-900 text-[13px] leading-snug">{ext.lineName}</div>
+                                    {ext.lineDigits && (
+                                      <div className="text-[11px] text-slate-500 tabular-nums mt-0.5">{ext.lineDigits}</div>
+                                    )}
+                                  </TableCell>
+                                  <TableCell className="py-3 text-xs text-slate-700 whitespace-nowrap">{ext.owner}</TableCell>
+                                  <TableCell className="py-3 text-right font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                                    {ext.total}
+                                  </TableCell>
+                                  <TableCell className="py-3 text-right font-medium text-emerald-700 tabular-nums whitespace-nowrap">
+                                    {ext.inboundAnswered}
+                                  </TableCell>
+                                  <TableCell className="py-3 text-right font-medium tabular-nums whitespace-nowrap">
+                                    <span className={ext.inboundMissed > 0 ? 'text-rose-600 font-semibold' : 'text-slate-400'}>
+                                      {ext.inboundMissed}
+                                    </span>
+                                  </TableCell>
+                                  <TableCell className="py-3 text-right font-medium text-[#095c7b] tabular-nums whitespace-nowrap">
+                                    {ext.outboundTotal}
+                                  </TableCell>
+                                  <TableCell className="py-3 text-right text-slate-700 tabular-nums whitespace-nowrap">
+                                    {ext.outboundConnected}
+                                  </TableCell>
+                                  <TableCell className="py-3 text-right text-slate-700 tabular-nums whitespace-nowrap">
+                                    {formatDuration(ext.durationSeconds)}
+                                  </TableCell>
+                                  <TableCell className="py-3 text-right tabular-nums whitespace-nowrap">
+                                    <Badge
+                                      variant="outline"
+                                      className={cn(
+                                        'text-[11px] font-semibold',
+                                        ext.inboundTotal === 0
+                                          ? 'border-slate-200 text-slate-400'
+                                          : ext.answerRate >= 80
+                                          ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                          : ext.answerRate >= 50
+                                          ? 'border-amber-200 bg-amber-50 text-amber-800'
+                                          : 'border-rose-200 bg-rose-50 text-rose-800'
+                                      )}
+                                    >
+                                      {ext.inboundTotal > 0 ? `${ext.answerRate}%` : '—'}
+                                    </Badge>
+                                  </TableCell>
+                                  <TableCell className="py-3 text-right tabular-nums whitespace-nowrap">
+                                    <Badge
+                                      variant="outline"
+                                      className={cn(
+                                        'text-[11px] font-semibold',
+                                        ext.outboundTotal === 0
+                                          ? 'border-slate-200 text-slate-400'
+                                          : ext.outboundConnectRate >= 70
+                                          ? 'border-[#095c7b]/30 bg-[#095c7b]/10 text-[#095c7b]'
+                                          : ext.outboundConnectRate >= 40
+                                          ? 'border-amber-200 bg-amber-50 text-amber-800'
+                                          : 'border-rose-200 bg-rose-50 text-rose-800'
+                                      )}
+                                    >
+                                      {ext.outboundTotal > 0 ? `${ext.outboundConnectRate}%` : '—'}
+                                    </Badge>
+                                  </TableCell>
+                                  <TableCell className="py-3 pr-5 text-right whitespace-nowrap">
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleDrillToLine(ext.lineKey);
+                                      }}
+                                      className="text-xs font-medium text-[#095c7b] hover:text-[#07475f] hover:bg-[#095c7b]/10 h-7 px-2.5"
+                                    >
+                                      Inspect
+                                    </Button>
+                                  </TableCell>
+                                </TableRow>
+                              ))}
+                              {(() => {
+                                const totCalls = filteredLines.reduce((s, r) => s + r.total, 0);
+                                const totInAns = filteredLines.reduce((s, r) => s + r.inboundAnswered, 0);
+                                const totInMiss = filteredLines.reduce((s, r) => s + r.inboundMissed, 0);
+                                const totIn = totInAns + totInMiss;
+                                const totOut = filteredLines.reduce((s, r) => s + r.outboundTotal, 0);
+                                const totOutConn = filteredLines.reduce((s, r) => s + r.outboundConnected, 0);
+                                const totDur = filteredLines.reduce((s, r) => s + r.durationSeconds, 0);
+                                const inRate = totIn > 0 ? Math.round((totInAns / totIn) * 1000) / 10 : 0;
+                                const outRate = totOut > 0 ? Math.round((totOutConn / totOut) * 1000) / 10 : 0;
+                                return (
+                                  <TableRow className="bg-slate-50/90 font-semibold border-t border-slate-200 hover:bg-slate-50/90">
+                                    <TableCell colSpan={2} className="py-2.5 pl-5 text-xs uppercase tracking-wider text-slate-600">
+                                      Total ({filteredLines.length} lines)
+                                    </TableCell>
+                                    <TableCell className="py-2.5 text-right text-slate-900 tabular-nums">{totCalls}</TableCell>
+                                    <TableCell className="py-2.5 text-right text-emerald-700 tabular-nums">{totInAns}</TableCell>
+                                    <TableCell className="py-2.5 text-right text-rose-600 tabular-nums">{totInMiss}</TableCell>
+                                    <TableCell className="py-2.5 text-right text-[#095c7b] tabular-nums">{totOut}</TableCell>
+                                    <TableCell className="py-2.5 text-right text-slate-700 tabular-nums">{totOutConn}</TableCell>
+                                    <TableCell className="py-2.5 text-right text-slate-700 tabular-nums whitespace-nowrap">{formatDuration(totDur)}</TableCell>
+                                    <TableCell className="py-2.5 text-right text-slate-700 tabular-nums">{totIn > 0 ? `${inRate}%` : '—'}</TableCell>
+                                    <TableCell className="py-2.5 text-right text-slate-700 tabular-nums">{totOut > 0 ? `${outRate}%` : '—'}</TableCell>
+                                    <TableCell className="py-2.5 pr-5" />
+                                  </TableRow>
+                                );
+                              })()}
+                            </>
+                          )}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  );
+                })()
+              ) : userView === 'chart' ? (
                 <div className="p-5">
                   {userChartData.length === 0 ? (
                     <p className="text-xs text-slate-500 py-10 text-center">No user activity in this selection.</p>
@@ -2297,7 +2765,8 @@ export default function UnifiedCallsClient({
                           <Legend wrapperStyle={{ fontSize: 12 }} />
                           <Bar dataKey="Inbound Answered" stackId="in" fill="#10b981" />
                           <Bar dataKey="Inbound Missed" stackId="in" fill="#ef4444" radius={[4, 4, 0, 0]} />
-                          <Bar dataKey="Outbound" fill="#095c7b" radius={[4, 4, 0, 0]} />
+                          <Bar dataKey="Outbound Connected" stackId="out" fill="#095c7b" />
+                          <Bar dataKey="Outbound Unanswered" stackId="out" fill="#94a3b8" radius={[4, 4, 0, 0]} />
                         </BarChart>
                       </ResponsiveContainer>
                     </div>
@@ -2306,127 +2775,208 @@ export default function UnifiedCallsClient({
               ) : (
                 <div className="overflow-x-auto">
                   <Table>
-                    <TableHeader className="bg-slate-50/80">
-                      <TableRow>
-                        <TableHead className="text-xs font-semibold text-slate-700">User</TableHead>
-                        <TableHead className="text-xs font-semibold text-slate-700">Telephony Account(s)</TableHead>
-                        <TableHead className="text-xs font-semibold text-slate-700 text-right">Total Calls</TableHead>
-                        <TableHead className="text-xs font-semibold text-slate-700 text-right">Inbound</TableHead>
-                        <TableHead className="text-xs font-semibold text-slate-700 text-right">Inbound Ans</TableHead>
-                        <TableHead className="text-xs font-semibold text-slate-700 text-right">Inbound Missed</TableHead>
-                        <TableHead className="text-xs font-semibold text-slate-700 text-right">Outbound</TableHead>
-                        <TableHead className="text-xs font-semibold text-slate-700 text-right">Outbound Conn</TableHead>
-                        <TableHead className="text-xs font-semibold text-slate-700 text-right">Talk Time</TableHead>
-                        <TableHead className="text-xs font-semibold text-slate-700 text-right">Answer Rate</TableHead>
-                        <TableHead className="text-xs font-semibold text-slate-700 text-right">Logs</TableHead>
+                    <TableHeader className="bg-slate-50/80 border-b border-slate-200/80">
+                      <TableRow className="hover:bg-transparent">
+                        <TableHead className="py-3 pl-5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 whitespace-nowrap">
+                          User / Queue
+                        </TableHead>
+                        {(
+                          [
+                            { key: 'totalCalls', label: 'Total' },
+                            { key: 'inboundAnswered', label: 'Inb. Ans' },
+                            { key: 'inboundMissed', label: 'Inb. Missed' },
+                            { key: 'outboundTotal', label: 'Outbound' },
+                            { key: 'outboundConnected', label: 'Out. Conn' },
+                            { key: 'duration', label: 'Talk Time' },
+                            { key: 'answerRate', label: 'Inb. Rate' },
+                            { key: 'outboundConnectRate', label: 'Out. Rate' },
+                          ] as const
+                        ).map((col) => (
+                          <TableHead
+                            key={col.key}
+                            onClick={() => toggleTeamSort(col.key)}
+                            className={cn(
+                              'py-3 text-[11px] font-semibold uppercase tracking-wider text-right whitespace-nowrap cursor-pointer select-none transition-colors hover:text-slate-900',
+                              teamSortKey === col.key ? 'text-[#095c7b]' : 'text-slate-500'
+                            )}
+                          >
+                            <span className="inline-flex items-center justify-end gap-1">
+                              {col.label}
+                              <ArrowUpDown className="h-3 w-3 opacity-70" />
+                            </span>
+                          </TableHead>
+                        ))}
+                        <TableHead className="py-3 pr-5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right whitespace-nowrap">
+                          Logs
+                        </TableHead>
                       </TableRow>
                     </TableHeader>
-                    <TableBody>
+                    <TableBody className="divide-y divide-slate-100">
                       {loading ? (
                         Array.from({ length: 5 }).map((_, i) => (
                           <TableRow key={i}>
-                            <TableCell colSpan={11}>
+                            <TableCell colSpan={10}>
                               <Skeleton className="h-8 w-full" />
                             </TableCell>
                           </TableRow>
                         ))
                       ) : filteredUsersBreakdown.length === 0 ? (
                         <TableRow>
-                          <TableCell colSpan={11} className="text-center py-10 text-sm text-slate-500">
-                            No users found with telephony accounts matching your filter.
+                          <TableCell colSpan={10} className="text-center py-10 text-sm text-slate-500">
+                            No users or extensions matching your filter.
                           </TableCell>
                         </TableRow>
                       ) : (
-                        filteredUsersBreakdown.map((u: UserCallMetric) => (
-                          <TableRow
-                            key={u.uid}
-                            onClick={() => handleDrillToUser(u.uid)}
-                            className="hover:bg-slate-50/90 cursor-pointer transition-colors"
-                          >
-                            <TableCell>
-                              <div className="font-semibold text-slate-900 text-sm">{u.displayName}</div>
-                              <div className="text-xs text-slate-500">{u.role}</div>
-                            </TableCell>
-                            <TableCell>
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                {u.providers.includes('8x8') && (
-                                  <Badge variant="outline" className="bg-emerald-50 text-emerald-800 border-emerald-200 text-[11px]">
-                                    8x8 Work {u.eightByEightPhoneNumber ? `· ${u.eightByEightPhoneNumber}` : ''}
-                                  </Badge>
-                                )}
-                                {u.providers.includes('dialpad') && (
-                                  <Badge variant="outline" className="bg-sky-50 text-sky-800 border-sky-200 text-[11px]">
-                                    DialPad {u.dialpadPhoneNumber ? `· ${u.dialpadPhoneNumber}` : ''}
-                                  </Badge>
-                                )}
-                              </div>
-                            </TableCell>
-                            <TableCell className="text-right font-bold text-slate-900 tabular-nums">
-                              <div>{u.totalCalls}</div>
-                              {(u.ringAttempts || 0) > u.totalCalls && (
-                                <div className="text-[10px] font-medium text-amber-700">
-                                  {u.ringAttempts} rang
+                        <>
+                          {filteredUsersBreakdown.map((u: UserCallMetric) => (
+                            <TableRow
+                              key={u.uid}
+                              onClick={() =>
+                                u.isQueueOrExtension && u.lineKey
+                                  ? handleDrillToLine(u.lineKey)
+                                  : handleDrillToUser(u.uid)
+                              }
+                              className="group hover:bg-[#095c7b]/[0.03] cursor-pointer transition-colors"
+                            >
+                              <TableCell className="py-3 pl-5">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="font-semibold text-slate-900 text-[13px] leading-snug">{u.displayName}</span>
+                                  {u.isQueueOrExtension && (
+                                    <Badge
+                                      variant="outline"
+                                      className="text-[10px] font-medium px-1.5 py-0 leading-4 bg-amber-50 text-amber-800 border-amber-200"
+                                    >
+                                      {u.role === 'IVR Queue' ? 'Queue' : 'Ext'}
+                                    </Badge>
+                                  )}
                                 </div>
-                              )}
-                            </TableCell>
-                            <TableCell className="text-right font-medium text-slate-800 tabular-nums">
-                              {u.inboundTotal}
-                            </TableCell>
-                            <TableCell className="text-right font-medium text-emerald-700 tabular-nums">
-                              {u.inboundAnswered}
-                            </TableCell>
-                            <TableCell className="text-right font-medium tabular-nums">
-                              <span className={u.inboundMissed > 0 ? 'text-rose-600 font-semibold' : 'text-slate-500'}>
-                                {u.inboundMissed}
-                              </span>
-                            </TableCell>
-                            <TableCell className="text-right font-medium text-[#095c7b] tabular-nums">
-                              {u.outboundTotal}
-                            </TableCell>
-                            <TableCell className="text-right text-slate-700 tabular-nums">
-                              {u.outboundConnected}
-                            </TableCell>
-                            <TableCell className="text-right text-slate-700 tabular-nums">
-                              {formatDuration(u.totalDurationSeconds)}
-                            </TableCell>
-                            <TableCell className="text-right tabular-nums">
-                              <Badge
-                                variant="outline"
-                                className={cn(
-                                  'text-[11px] font-semibold',
-                                  u.inboundTotal === 0
-                                    ? 'border-slate-200 text-slate-500'
-                                    : u.answerRate >= 80
-                                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                                    : u.answerRate >= 50
-                                    ? 'border-amber-200 bg-amber-50 text-amber-800'
-                                    : 'border-rose-200 bg-rose-50 text-rose-800'
+                                <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                                  {u.role}
+                                  {u.eightByEightPhoneNumber ? ` · ${u.eightByEightPhoneNumber}` : ''}
+                                </div>
+                              </TableCell>
+                              <TableCell className="py-3 text-right font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                                <div>{u.totalCalls}</div>
+                                {(u.ringAttempts || 0) > u.totalCalls && (
+                                  <div className="text-[10px] font-medium text-amber-700">
+                                    {u.ringAttempts} rang
+                                  </div>
                                 )}
-                              >
-                                {u.inboundTotal > 0 ? `${u.answerRate}%` : '—'}
-                              </Badge>
-                            </TableCell>
-                            <TableCell className="text-right">
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleDrillToUser(u.uid);
-                                }}
-                                className="text-xs text-[#095c7b] hover:text-[#07475f] h-7 px-2"
-                              >
-                                Inspect Logs
-                              </Button>
-                            </TableCell>
-                          </TableRow>
-                        ))
+                              </TableCell>
+                              <TableCell className="py-3 text-right font-medium text-emerald-700 tabular-nums whitespace-nowrap">
+                                {u.inboundAnswered}
+                              </TableCell>
+                              <TableCell className="py-3 text-right font-medium tabular-nums whitespace-nowrap">
+                                <span className={u.inboundMissed > 0 ? 'text-rose-600 font-semibold' : 'text-slate-400'}>
+                                  {u.inboundMissed}
+                                </span>
+                              </TableCell>
+                              <TableCell className="py-3 text-right font-medium text-[#095c7b] tabular-nums whitespace-nowrap">
+                                {u.outboundTotal}
+                              </TableCell>
+                              <TableCell className="py-3 text-right text-slate-700 tabular-nums whitespace-nowrap">
+                                {u.outboundConnected}
+                              </TableCell>
+                              <TableCell className="py-3 text-right text-slate-700 tabular-nums whitespace-nowrap">
+                                {formatDuration(u.totalDurationSeconds)}
+                              </TableCell>
+                              <TableCell className="py-3 text-right tabular-nums whitespace-nowrap">
+                                <Badge
+                                  variant="outline"
+                                  className={cn(
+                                    'text-[11px] font-semibold',
+                                    u.inboundTotal === 0
+                                      ? 'border-slate-200 text-slate-400'
+                                      : u.answerRate >= 80
+                                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                      : u.answerRate >= 50
+                                      ? 'border-amber-200 bg-amber-50 text-amber-800'
+                                      : 'border-rose-200 bg-rose-50 text-rose-800'
+                                  )}
+                                >
+                                  {u.inboundTotal > 0 ? `${u.answerRate}%` : '—'}
+                                </Badge>
+                              </TableCell>
+                              <TableCell className="py-3 text-right tabular-nums whitespace-nowrap">
+                                {(() => {
+                                  const outRate =
+                                    u.outboundConnectRate ??
+                                    (u.outboundTotal > 0
+                                      ? Math.round((u.outboundConnected / u.outboundTotal) * 1000) / 10
+                                      : 0);
+                                  return (
+                                    <Badge
+                                      variant="outline"
+                                      className={cn(
+                                        'text-[11px] font-semibold',
+                                        u.outboundTotal === 0
+                                          ? 'border-slate-200 text-slate-400'
+                                          : outRate >= 70
+                                          ? 'border-[#095c7b]/30 bg-[#095c7b]/10 text-[#095c7b]'
+                                          : outRate >= 40
+                                          ? 'border-amber-200 bg-amber-50 text-amber-800'
+                                          : 'border-rose-200 bg-rose-50 text-rose-800'
+                                      )}
+                                    >
+                                      {u.outboundTotal > 0 ? `${outRate}%` : '—'}
+                                    </Badge>
+                                  );
+                                })()}
+                              </TableCell>
+                              <TableCell className="py-3 pr-5 text-right whitespace-nowrap">
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (u.isQueueOrExtension && u.lineKey) {
+                                      handleDrillToLine(u.lineKey);
+                                    } else {
+                                      handleDrillToUser(u.uid);
+                                    }
+                                  }}
+                                  className="text-xs font-medium text-[#095c7b] hover:text-[#07475f] hover:bg-[#095c7b]/10 h-7 px-2.5"
+                                >
+                                  Inspect
+                                </Button>
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                          {(() => {
+                            const totCalls = filteredUsersBreakdown.reduce((s, r) => s + r.totalCalls, 0);
+                            const totInAns = filteredUsersBreakdown.reduce((s, r) => s + r.inboundAnswered, 0);
+                            const totInMiss = filteredUsersBreakdown.reduce((s, r) => s + r.inboundMissed, 0);
+                            const totIn = totInAns + totInMiss;
+                            const totOut = filteredUsersBreakdown.reduce((s, r) => s + r.outboundTotal, 0);
+                            const totOutConn = filteredUsersBreakdown.reduce((s, r) => s + r.outboundConnected, 0);
+                            const totDur = filteredUsersBreakdown.reduce((s, r) => s + r.totalDurationSeconds, 0);
+                            const inRate = totIn > 0 ? Math.round((totInAns / totIn) * 1000) / 10 : 0;
+                            const outRate = totOut > 0 ? Math.round((totOutConn / totOut) * 1000) / 10 : 0;
+                            return (
+                              <TableRow className="bg-slate-50/90 font-semibold border-t border-slate-200 hover:bg-slate-50/90">
+                                <TableCell className="py-2.5 pl-5 text-xs uppercase tracking-wider text-slate-600">
+                                  Total ({filteredUsersBreakdown.length})
+                                </TableCell>
+                                <TableCell className="py-2.5 text-right text-slate-900 tabular-nums">{totCalls}</TableCell>
+                                <TableCell className="py-2.5 text-right text-emerald-700 tabular-nums">{totInAns}</TableCell>
+                                <TableCell className="py-2.5 text-right text-rose-600 tabular-nums">{totInMiss}</TableCell>
+                                <TableCell className="py-2.5 text-right text-[#095c7b] tabular-nums">{totOut}</TableCell>
+                                <TableCell className="py-2.5 text-right text-slate-700 tabular-nums">{totOutConn}</TableCell>
+                                <TableCell className="py-2.5 text-right text-slate-700 tabular-nums whitespace-nowrap">{formatDuration(totDur)}</TableCell>
+                                <TableCell className="py-2.5 text-right text-slate-700 tabular-nums">{totIn > 0 ? `${inRate}%` : '—'}</TableCell>
+                                <TableCell className="py-2.5 text-right text-slate-700 tabular-nums">{totOut > 0 ? `${outRate}%` : '—'}</TableCell>
+                                <TableCell className="py-2.5 pr-5" />
+                              </TableRow>
+                            );
+                          })()}
+                        </>
                       )}
                     </TableBody>
                   </Table>
                 </div>
               )}
             </div>
+            )}
 
             {/* Reporting Bento Row 5: Inbound IVR / Auto Attendant Options */}
             <div className={cn(CARD_CLASS, 'p-5')}>
@@ -2623,100 +3173,6 @@ export default function UnifiedCallsClient({
               )}
             </div>
 
-            {/* Reporting Bento Row 7: Extension Summary */}
-            <div className={cn(CARD_CLASS, 'p-5')}>
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                <div>
-                  <h2 className="text-sm font-bold text-slate-900">Extension Summary</h2>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Inbound, outbound, talk time, and answer rate per extension / phone line (click a row to filter Individual Call Logs)
-                  </p>
-                </div>
-              </div>
-              {analyticsData.extensionSummary.length === 0 ? (
-                <p className="text-xs text-slate-500 py-8 text-center">No extension activity in this selection.</p>
-              ) : (
-                <div className="space-y-5">
-                  <div className="h-[250px] w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart
-                        data={analyticsData.extensionSummary.slice(0, 12)}
-                        layout="vertical"
-                        margin={{ left: 16, right: 16 }}
-                      >
-                        <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" horizontal={false} />
-                        <XAxis type="number" tick={{ fontSize: 11, fill: '#475569' }} axisLine={false} tickLine={false} />
-                        <YAxis
-                          type="category"
-                          dataKey="lineName"
-                          width={145}
-                          tick={{ fontSize: 11, fill: '#334155' }}
-                          axisLine={false}
-                          tickLine={false}
-                        />
-                        <ChartTooltip />
-                        <Legend wrapperStyle={{ fontSize: 12 }} />
-                        <Bar dataKey="inboundAnswered" name="Inbound Answered" stackId="a" fill="#10b981" />
-                        <Bar dataKey="inboundMissed" name="Inbound Missed" stackId="a" fill="#ef4444" />
-                        <Bar dataKey="outboundTotal" name="Outbound" stackId="a" fill="#095c7b" radius={[0, 4, 4, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-
-                  <div className="overflow-x-auto border border-slate-100 rounded-xl">
-                    <Table>
-                      <TableHeader className="bg-slate-50/80">
-                        <TableRow>
-                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Extension / Line</TableHead>
-                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Owner</TableHead>
-                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Total</TableHead>
-                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Inbound Ans</TableHead>
-                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Inbound Missed</TableHead>
-                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Outbound</TableHead>
-                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Talk Time</TableHead>
-                          <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Answer Rate</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody className="divide-y divide-slate-100">
-                        {analyticsData.extensionSummary.map((ext) => (
-                          <TableRow
-                            key={ext.lineKey}
-                            className="cursor-pointer hover:bg-slate-50"
-                            onClick={() => handleDrillToLine(ext.lineKey)}
-                          >
-                            <TableCell className="text-xs font-semibold text-slate-900 py-2.5">
-                              <div>{ext.lineName}</div>
-                              {ext.lineDigits && (
-                                <div className="text-[11px] font-normal text-slate-500 tabular-nums">{ext.lineDigits}</div>
-                              )}
-                            </TableCell>
-                            <TableCell className="text-xs text-slate-700 py-2.5">{ext.owner}</TableCell>
-                            <TableCell className="text-right font-bold text-slate-900 tabular-nums text-xs py-2.5">
-                              {ext.total}
-                            </TableCell>
-                            <TableCell className="text-right text-emerald-700 font-medium tabular-nums text-xs py-2.5">
-                              {ext.inboundAnswered}
-                            </TableCell>
-                            <TableCell className="text-right text-rose-600 font-medium tabular-nums text-xs py-2.5">
-                              {ext.inboundMissed}
-                            </TableCell>
-                            <TableCell className="text-right text-[#095c7b] font-medium tabular-nums text-xs py-2.5">
-                              {ext.outboundTotal}
-                            </TableCell>
-                            <TableCell className="text-right text-slate-700 tabular-nums text-xs py-2.5">
-                              {formatDuration(ext.durationSeconds)}
-                            </TableCell>
-                            <TableCell className="text-right text-slate-700 tabular-nums text-xs py-2.5">
-                              {ext.inboundTotal > 0 ? `${ext.answerRate}%` : '—'}
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </div>
-                </div>
-              )}
-            </div>
           </div>
         )}
 
@@ -2808,7 +3264,27 @@ export default function UnifiedCallsClient({
                   Back to Reporting
                 </Button>
               )}
-                  {bulkFetchProgress?.isRunning && (
+                  {(unattachedInboundCount > 0 || onlyUnattachedInbound) && (
+                <Button
+                  type="button"
+                  variant={onlyUnattachedInbound ? 'default' : 'outline'}
+                  size="sm"
+                  onClick={() => {
+                    setOnlyUnattachedInbound((prev) => !prev);
+                    setCurrentPage(1);
+                  }}
+                  className={cn(
+                    'h-8 text-xs font-medium',
+                    onlyUnattachedInbound
+                      ? 'bg-amber-600 hover:bg-amber-700 text-white border-amber-600'
+                      : 'border-amber-200 bg-amber-50/70 text-amber-800 hover:bg-amber-100/80'
+                  )}
+                >
+                  <Link2 className="h-3.5 w-3.5 mr-1.5" />
+                  Unattached Inbound ({unattachedInboundCount})
+                </Button>
+              )}
+              {bulkFetchProgress?.isRunning && (
                     <div className="flex items-center gap-2 rounded-lg border border-violet-200 bg-violet-50 px-3 py-1.5 text-xs font-medium text-violet-700">
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       <span className="tabular-nums">
@@ -2960,7 +3436,7 @@ export default function UnifiedCallsClient({
                       <TableHead className="w-[140px] py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                         Outcome
                       </TableHead>
-                      <TableHead className="py-3 pr-4 text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">
+                      <TableHead className="w-[155px] py-3 pr-4 text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">
                         Recording &amp; AI
                       </TableHead>
                     </TableRow>
@@ -3064,6 +3540,24 @@ export default function UnifiedCallsClient({
                                     {repeatCount}× missed attempts
                                   </Badge>
                                 )}
+                                {call.rawId && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleCopyCallId(String(call.rawId));
+                                    }}
+                                    title={`Copy Call ID: ${call.rawId}`}
+                                    className="group/cid inline-flex items-center gap-1 w-fit text-[10px] font-mono text-slate-500 hover:text-[#095c7b] transition-colors cursor-pointer"
+                                  >
+                                    <span className="truncate max-w-[148px]">ID: {call.rawId}</span>
+                                    {copiedCallId === String(call.rawId) ? (
+                                      <Check className="h-2.5 w-2.5 text-emerald-600 shrink-0" />
+                                    ) : (
+                                      <Copy className="h-2.5 w-2.5 opacity-0 group-hover/cid:opacity-100 transition-opacity shrink-0" />
+                                    )}
+                                  </button>
+                                )}
                               </div>
                             </TableCell>
 
@@ -3119,91 +3613,259 @@ export default function UnifiedCallsClient({
                                 )}
                               </div>
                               <div className="mt-1">
-                                {call.matchedEntities && call.matchedEntities.length > 1 ? (
-                                  <Popover>
-                                    <PopoverTrigger asChild>
-                                      <button
-                                        type="button"
-                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap bg-[#095c7b]/8 text-[#095c7b] border border-[#095c7b]/25 hover:bg-[#095c7b]/15 transition-colors"
-                                      >
-                                        <Layers className="h-3 w-3 shrink-0" />
-                                        <span>Multiple Matches ({call.matchedEntities.length})</span>
-                                        <ChevronDown className="h-3 w-3 opacity-75 shrink-0" />
-                                      </button>
-                                    </PopoverTrigger>
-                                    <PopoverContent align="start" className="w-72 p-0 bg-white shadow-lg border-slate-200">
-                                      <div className="px-3 py-2 border-b border-slate-100 bg-slate-50/80 text-xs font-semibold text-slate-800">
-                                        {call.matchedEntities.length} Linked CRM Profiles
-                                      </div>
-                                      <div className="max-h-56 overflow-y-auto divide-y divide-slate-100">
-                                        {call.matchedEntities.map((entity) => (
-                                          <Link
-                                            key={`${entity.type}-${entity.id}`}
-                                            href={entity.href}
-                                            className="flex items-center justify-between gap-2 px-3 py-2 hover:bg-slate-50 transition-colors"
-                                          >
-                                            <div className="min-w-0">
-                                              <div className="text-xs font-medium text-[#095c7b] truncate">
-                                                {entity.name}
-                                              </div>
-                                              {entity.subtitle && (
-                                                <div className="text-[11px] text-slate-500 truncate">
-                                                  {entity.subtitle}
-                                                </div>
-                                              )}
+                                {(() => {
+                                  const linkedOverride = linkedCallOverrides[call.id];
+                                  const isAttached = Boolean(call.isLinked || linkedOverride);
+                                  const attachedId = linkedOverride?.id || call.linkedEntity?.id;
+                                  const isAttachingThis = attachingCallId === call.id;
+
+                                  if (call.matchedEntities && call.matchedEntities.length > 1) {
+                                    return (
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <Popover>
+                                          <PopoverTrigger asChild>
+                                            <button
+                                              type="button"
+                                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap bg-[#095c7b]/8 text-[#095c7b] border border-[#095c7b]/25 hover:bg-[#095c7b]/15 transition-colors"
+                                            >
+                                              <Layers className="h-3 w-3 shrink-0" />
+                                              <span>Multiple Matches ({call.matchedEntities.length})</span>
+                                              <ChevronDown className="h-3 w-3 opacity-75 shrink-0" />
+                                            </button>
+                                          </PopoverTrigger>
+                                          <PopoverContent align="start" className="w-80 p-0 bg-white shadow-lg border-slate-200">
+                                            <div className="px-3 py-2 border-b border-slate-100 bg-slate-50/80 text-xs font-semibold text-slate-800">
+                                              {call.matchedEntities.length} Linked CRM Profiles
                                             </div>
-                                            <Badge variant="outline" className="text-[10px] px-1.5 py-0 capitalize shrink-0">
-                                              {entity.type === 'companies'
-                                                ? 'Company'
-                                                : entity.type === 'leads'
-                                                ? 'Lead'
-                                                : entity.type === 'franchisees'
-                                                ? 'Franchisee'
-                                                : entity.type === 'operators'
-                                                ? 'Operator'
-                                                : 'User'}
-                                            </Badge>
-                                          </Link>
-                                        ))}
+                                            <div className="max-h-60 overflow-y-auto divide-y divide-slate-100">
+                                              {call.matchedEntities.map((entity) => {
+                                                const isLinkable =
+                                                  entity.type === 'companies' ||
+                                                  entity.type === 'leads' ||
+                                                  entity.type === 'franchisees' ||
+                                                  entity.type === 'operators';
+                                                const isThisAttached = isAttached && attachedId === entity.id;
+                                                return (
+                                                  <div
+                                                    key={`${entity.type}-${entity.id}`}
+                                                    className="flex items-center justify-between gap-2 px-3 py-2 hover:bg-slate-50 transition-colors"
+                                                  >
+                                                    <Link href={entity.href} className="min-w-0 flex-1">
+                                                      <div className="text-xs font-medium text-[#095c7b] hover:underline truncate">
+                                                        {entity.name}
+                                                      </div>
+                                                      {entity.subtitle && (
+                                                        <div className="text-[11px] text-slate-500 truncate">
+                                                          {entity.subtitle}
+                                                        </div>
+                                                      )}
+                                                    </Link>
+                                                    <div className="flex items-center gap-1.5 shrink-0">
+                                                      <Badge variant="outline" className="text-[10px] px-1.5 py-0 capitalize">
+                                                        {entity.type === 'companies'
+                                                          ? 'Company'
+                                                          : entity.type === 'leads'
+                                                          ? 'Lead'
+                                                          : entity.type === 'franchisees'
+                                                          ? 'Franchisee'
+                                                          : entity.type === 'operators'
+                                                          ? 'Operator'
+                                                          : 'User'}
+                                                      </Badge>
+                                                      {isThisAttached ? (
+                                                        <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-emerald-50 text-emerald-700 border-emerald-200">
+                                                          Attached
+                                                        </Badge>
+                                                      ) : isLinkable ? (
+                                                        <Button
+                                                          type="button"
+                                                          size="sm"
+                                                          variant="outline"
+                                                          disabled={isAttachingThis}
+                                                          onClick={() =>
+                                                            handleAttachCall(call, {
+                                                              id: entity.id,
+                                                              type: entity.type as 'companies' | 'leads' | 'franchisees' | 'operators',
+                                                              name: entity.name,
+                                                            })
+                                                          }
+                                                          className="h-6 px-2 text-[10px] font-semibold border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/10"
+                                                        >
+                                                          {isAttachingThis ? <Loader2 className="h-2.5 w-2.5 animate-spin" /> : 'Attach'}
+                                                        </Button>
+                                                      ) : null}
+                                                    </div>
+                                                  </div>
+                                                );
+                                              })}
+                                            </div>
+                                          </PopoverContent>
+                                        </Popover>
+                                        {isAttached && (
+                                          <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-emerald-50 text-emerald-700 border-emerald-200">
+                                            <CheckCircle2 className="h-2.5 w-2.5 mr-0.5" />
+                                            Attached
+                                          </Badge>
+                                        )}
                                       </div>
-                                    </PopoverContent>
-                                  </Popover>
-                                ) : call.matchedLead ? (
-                                  <div className="flex flex-wrap items-center gap-1.5">
-                                    <Link
-                                      href={call.matchedLead.leadUrl}
-                                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#095c7b] hover:underline"
-                                    >
-                                      <Building className="h-3 w-3 shrink-0" />
-                                      <span className="truncate max-w-[140px]">{call.matchedLead.companyName}</span>
-                                      <ExternalLink className="h-2.5 w-2.5 shrink-0" />
-                                    </Link>
-                                    <LeadStatusBadge status={call.matchedLead.status as LeadStatus} />
-                                  </div>
-                                ) : call.matchedPartner ? (
-                                  <Link
-                                    href={call.matchedPartner.url}
-                                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 hover:underline"
-                                  >
-                                    <User className="h-3 w-3 shrink-0" />
-                                    <span className="truncate max-w-[160px]">
-                                      {call.matchedPartner.name} ({call.matchedPartner.kind})
-                                    </span>
-                                  </Link>
-                                ) : call.matchedEntities?.[0] ? (
-                                  <Link
-                                    href={call.matchedEntities[0].href}
-                                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#095c7b] hover:underline"
-                                  >
-                                    <User className="h-3 w-3 shrink-0" />
-                                    <span className="truncate max-w-[160px]">
-                                      {call.matchedEntities[0].name}
-                                      {call.matchedEntities[0].subtitle ? ` (${call.matchedEntities[0].subtitle})` : ''}
-                                    </span>
-                                  </Link>
-                                ) : (
-                                  <span className="text-[11px] text-slate-400">Unmatched number</span>
-                                )}
+                                    );
+                                  }
+
+                                  if (call.matchedLead) {
+                                    const leadType: 'companies' | 'leads' = call.matchedLead.type === 'companies' ? 'companies' : 'leads';
+                                    return (
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <Link
+                                          href={call.matchedLead.leadUrl}
+                                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#095c7b] hover:underline"
+                                        >
+                                          <Building className="h-3 w-3 shrink-0" />
+                                          <span className="truncate max-w-[140px]">{call.matchedLead.companyName}</span>
+                                          <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                                        </Link>
+                                        <LeadStatusBadge status={call.matchedLead.status as LeadStatus} />
+                                        {isAttached ? (
+                                          <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-emerald-50 text-emerald-700 border-emerald-200">
+                                            <CheckCircle2 className="h-2.5 w-2.5 mr-0.5" />
+                                            Attached
+                                          </Badge>
+                                        ) : (
+                                          <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="outline"
+                                            disabled={isAttachingThis}
+                                            onClick={() =>
+                                              handleAttachCall(call, {
+                                                id: call.matchedLead!.id,
+                                                type: leadType,
+                                                name: call.matchedLead!.companyName,
+                                              })
+                                            }
+                                            title="Attach call to this CRM profile"
+                                            className="h-5 px-1.5 text-[10px] font-semibold border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/10"
+                                          >
+                                            {isAttachingThis ? (
+                                              <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                                            ) : (
+                                              <>
+                                                <Link2 className="h-2.5 w-2.5 mr-0.5" />
+                                                Attach
+                                              </>
+                                            )}
+                                          </Button>
+                                        )}
+                                      </div>
+                                    );
+                                  }
+
+                                  if (call.matchedPartner) {
+                                    const partnerType: 'franchisees' | 'operators' =
+                                      call.matchedPartner.kind === 'operator' ? 'operators' : 'franchisees';
+                                    return (
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <Link
+                                          href={call.matchedPartner.url}
+                                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 hover:underline"
+                                        >
+                                          <User className="h-3 w-3 shrink-0" />
+                                          <span className="truncate max-w-[160px]">
+                                            {call.matchedPartner.name} ({call.matchedPartner.kind})
+                                          </span>
+                                        </Link>
+                                        {isAttached ? (
+                                          <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-emerald-50 text-emerald-700 border-emerald-200">
+                                            <CheckCircle2 className="h-2.5 w-2.5 mr-0.5" />
+                                            Attached
+                                          </Badge>
+                                        ) : (
+                                          <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="outline"
+                                            disabled={isAttachingThis}
+                                            onClick={() =>
+                                              handleAttachCall(call, {
+                                                id: call.matchedPartner!.id,
+                                                type: partnerType,
+                                                name: call.matchedPartner!.name,
+                                              })
+                                            }
+                                            title="Attach call to this partner"
+                                            className="h-5 px-1.5 text-[10px] font-semibold border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/10"
+                                          >
+                                            {isAttachingThis ? (
+                                              <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                                            ) : (
+                                              <>
+                                                <Link2 className="h-2.5 w-2.5 mr-0.5" />
+                                                Attach
+                                              </>
+                                            )}
+                                          </Button>
+                                        )}
+                                      </div>
+                                    );
+                                  }
+
+                                  if (call.matchedEntities?.[0]) {
+                                    const first = call.matchedEntities[0];
+                                    const isLinkable =
+                                      first.type === 'companies' ||
+                                      first.type === 'leads' ||
+                                      first.type === 'franchisees' ||
+                                      first.type === 'operators';
+                                    return (
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <Link
+                                          href={first.href}
+                                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#095c7b] hover:underline"
+                                        >
+                                          <User className="h-3 w-3 shrink-0" />
+                                          <span className="truncate max-w-[160px]">
+                                            {first.name}
+                                            {first.subtitle ? ` (${first.subtitle})` : ''}
+                                          </span>
+                                        </Link>
+                                        {isAttached ? (
+                                          <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-emerald-50 text-emerald-700 border-emerald-200">
+                                            <CheckCircle2 className="h-2.5 w-2.5 mr-0.5" />
+                                            Attached
+                                          </Badge>
+                                        ) : isLinkable ? (
+                                          <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="outline"
+                                            disabled={isAttachingThis}
+                                            onClick={() =>
+                                              handleAttachCall(call, {
+                                                id: first.id,
+                                                type: first.type as 'companies' | 'leads' | 'franchisees' | 'operators',
+                                                name: first.name,
+                                              })
+                                            }
+                                            className="h-5 px-1.5 text-[10px] font-semibold border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/10"
+                                          >
+                                            {isAttachingThis ? <Loader2 className="h-2.5 w-2.5 animate-spin" /> : 'Attach'}
+                                          </Button>
+                                        ) : null}
+                                      </div>
+                                    );
+                                  }
+
+                                  return (
+                                    <div className="flex items-center gap-2">
+                                      <span className="text-[11px] text-slate-400">Unmatched number</span>
+                                      <Link
+                                        href="/unassigned-calls"
+                                        className="text-[10px] font-medium text-[#095c7b] hover:underline whitespace-nowrap"
+                                      >
+                                        Assign →
+                                      </Link>
+                                    </div>
+                                  );
+                                })()}
                               </div>
                             </TableCell>
 
@@ -3247,44 +3909,8 @@ export default function UnifiedCallsClient({
 
                             {/* Recording & AI */}
                             <TableCell className="py-3 pr-4 align-middle text-right whitespace-nowrap">
-                              <div className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
-                                {callKey && transcript && (
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => {
-                                      setSelectedTranscriptViewer({
-                                        transcript,
-                                        leadId: call.matchedLead?.id || '',
-                                        leadName: call.matchedLead?.companyName || call.callerOrRecipientNumber || 'Unknown',
-                                      });
-                                      setIsTranscriptViewerOpen(true);
-                                    }}
-                                    className="h-7 px-2.5 text-[11px] font-medium border-emerald-200 bg-emerald-50/60 text-emerald-700 hover:bg-emerald-100/70"
-                                    title="View transcript"
-                                  >
-                                    <FileText className="h-3 w-3 mr-1" />
-                                    Transcript
-                                  </Button>
-                                )}
-                                {callKey && !transcript && (
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => handleGetTranscriptForCall(call)}
-                                    disabled={fetchingTranscriptId === callKey}
-                                    className="h-7 px-2 text-[11px] font-medium text-violet-700 hover:bg-violet-50"
-                                    title="Fetch transcript"
-                                  >
-                                    {fetchingTranscriptId === callKey ? (
-                                      <Loader2 className="h-3 w-3 animate-spin mr-1" />
-                                    ) : (
-                                      <FileText className="h-3 w-3 mr-1" />
-                                    )}
-                                    Fetch
-                                  </Button>
-                                )}
-                                {(call.recordingUrl || transcript?.recordingUrl || call.provider === '8x8') && (
+                              <div className="inline-flex items-center justify-end gap-1 whitespace-nowrap">
+                                {(call.recordingUrl || transcript?.recordingUrl || call.provider === '8x8' || callKey) && (
                                   <CallRecordingActions
                                     tableCompact
                                     allowOnDemandLookup={call.provider === '8x8'}
@@ -3301,6 +3927,21 @@ export default function UnifiedCallsClient({
                                     callDate={call.startedAt}
                                     existingTranscript={transcript?.content}
                                     existingAnalysis={transcript?.analysis}
+                                    hasSavedTranscript={Boolean(callKey && transcript)}
+                                    isFetchingTranscript={Boolean(callKey && fetchingTranscriptId === callKey)}
+                                    onFetchTranscript={callKey ? () => handleGetTranscriptForCall(call) : undefined}
+                                    onViewTranscript={
+                                      callKey && transcript
+                                        ? () => {
+                                            setSelectedTranscriptViewer({
+                                              transcript,
+                                              leadId: call.matchedLead?.id || '',
+                                              leadName: call.matchedLead?.companyName || call.callerOrRecipientNumber || 'Unknown',
+                                            });
+                                            setIsTranscriptViewerOpen(true);
+                                          }
+                                        : undefined
+                                    }
                                   />
                                 )}
                               </div>

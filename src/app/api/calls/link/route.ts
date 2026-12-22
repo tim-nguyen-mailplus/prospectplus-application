@@ -78,8 +78,12 @@ export async function POST(req: NextRequest) {
       author: source.author || actorEmail,
       ...(source.direction ? { direction: source.direction } : {}),
       ...(source.phoneNumber ? { phoneNumber: source.phoneNumber } : {}),
+      ...(typeof source.durationSeconds === 'number' ? { durationSeconds: source.durationSeconds } : {}),
+      ...(source.agentExtension ? { agentExtension: source.agentExtension } : {}),
       ...(source.aircallStatus !== undefined ? { aircallStatus: source.aircallStatus } : {}),
       ...(source.telephonyProvider ? { telephonyProvider: source.telephonyProvider } : {}),
+      ...(source.eightByEightRecordingObjectId ? { eightByEightRecordingObjectId: source.eightByEightRecordingObjectId } : {}),
+      ...(source.eightByEightStorageRegion ? { eightByEightStorageRegion: source.eightByEightStorageRegion } : {}),
       recordingUrl: source.recordingUrl || '',
       recordingAssetUrl: source.recordingAssetUrl || '',
       matchedEntityId: cleanTargetId,
@@ -106,6 +110,35 @@ export async function POST(req: NextRequest) {
 
     if (unassignedSnap.exists) {
       await unassignedRef.delete();
+    } else {
+      const unassignedByCallId = await db
+        .collection('unassigned_calls')
+        .where('callId', '==', cleanCallId)
+        .limit(5)
+        .get();
+      if (!unassignedByCallId.empty) {
+        await Promise.all(unassignedByCallId.docs.map((d) => d.ref.delete()));
+      }
+    }
+
+    const intentSnap = await db
+      .collection('call_intents')
+      .where('callId', '==', cleanCallId)
+      .limit(5)
+      .get();
+    if (!intentSnap.empty) {
+      await Promise.all(
+        intentSnap.docs.map((d) =>
+          d.ref.set(
+            {
+              crmRecordId: cleanTargetId,
+              entityCollection: targetCollection,
+              activityDocPath: `${targetCollection}/${cleanTargetId}/activity/${cleanCallId}`,
+            },
+            { merge: true }
+          )
+        )
+      );
     }
 
     return NextResponse.json({
