@@ -25,10 +25,15 @@ import { ApplyFiltersButton } from "@/components/ui/apply-filters-button";
 import { getQuickDateRange } from "@/lib/utils";
 import { endOfDay, format, startOfDay } from "date-fns";
 import type { DateRange } from "react-day-picker";
-import { Phone, PhoneIncoming, PhoneOutgoing, Search, Link as LinkIcon, Building2, User, Store, UserCheck, Loader2, Trash2, ChevronDown, ChevronUp, Calendar as CalendarIcon, X, RotateCcw } from "lucide-react";
+import { Phone, PhoneIncoming, PhoneOutgoing, Search, Link as LinkIcon, Building2, User, Store, UserCheck, Loader2, Trash2, ChevronDown, ChevronUp, Calendar as CalendarIcon, X, RotateCcw, SkipForward, PhoneOff, Undo2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { Badge } from "@/components/ui/badge";
 import { CallRecordingActions } from "@/components/call-recording-actions";
+import { authFetch } from "@/lib/auth-fetch";
+import { getClassificationMeta } from "@/lib/call-classification";
+import type { CallClassificationType, UnassignedCallResolutionStatus } from "@/lib/types";
+import { ClassifyCallPopover } from "@/components/calls/classify-call-popover";
+import { ClassifiedNumbersDialog } from "@/components/calls/classified-numbers-dialog";
 
 type LinkTargetType = "leads" | "companies" | "franchisees" | "operators";
 
@@ -71,6 +76,13 @@ interface UnassignedCall {
   author: string;
   email: string | null;
   date: string;
+  resolutionStatus?: UnassignedCallResolutionStatus;
+  classification?: CallClassificationType;
+  classificationLabel?: string;
+  autoClassified?: boolean;
+  resolvedBy?: string;
+  resolvedByName?: string;
+  resolvedAt?: string;
   matches: Array<{
     id: string;
     type: LinkTargetType;
@@ -254,6 +266,9 @@ export default function UnassignedCallsPage() {
   const [linkingTargetKey, setLinkingTargetKey] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingCallId, setDeletingCallId] = useState<string | null>(null);
+  const [classifyingCallId, setClassifyingCallId] = useState<string | null>(null);
+  const [statusTab, setStatusTab] = useState<"pending" | "resolved" | "all">("pending");
+  const [showClassifiedNumbers, setShowClassifiedNumbers] = useState(false);
 
   const [filterMode, setFilterMode] = useState<"all" | "my">("all");
 
@@ -354,6 +369,22 @@ export default function UnassignedCallsPage() {
     ];
   }, [accessibleCalls]);
 
+  const pendingAccessibleCount = useMemo(
+    () =>
+      accessibleCalls.filter(
+        (c) => !c.resolutionStatus || c.resolutionStatus === "pending"
+      ).length,
+    [accessibleCalls]
+  );
+
+  const resolvedAccessibleCount = useMemo(
+    () =>
+      accessibleCalls.filter(
+        (c) => c.resolutionStatus === "skipped" || c.resolutionStatus === "classified"
+      ).length,
+    [accessibleCalls]
+  );
+
   const displayedCalls = useMemo(() => {
     const fromTime = appliedFilters.date?.from ? startOfDay(appliedFilters.date.from).getTime() : null;
     const toTime = appliedFilters.date?.from
@@ -361,6 +392,11 @@ export default function UnassignedCallsPage() {
       : null;
 
     return accessibleCalls.filter((call) => {
+      const isResolved =
+        call.resolutionStatus === "skipped" || call.resolutionStatus === "classified";
+      if (statusTab === "pending" && isResolved) return false;
+      if (statusTab === "resolved" && !isResolved) return false;
+
       if (isAdminOrSuperAdmin && filterMode === "my") {
         const callEmailLower = call.email?.toLowerCase().trim();
         const isMine = callEmailLower
@@ -388,6 +424,7 @@ export default function UnassignedCallsPage() {
     });
   }, [
     accessibleCalls,
+    statusTab,
     isAdminOrSuperAdmin,
     filterMode,
     userEmailLower,
@@ -521,20 +558,121 @@ export default function UnassignedCallsPage() {
     }
   };
 
+  const handleSkipCall = async (callId: string) => {
+    setClassifyingCallId(callId);
+    try {
+      const res = await authFetch("/api/calls/classify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ callId, action: "skip" }),
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || "Failed to skip call.");
+      }
+      toast({
+        title: "Call Skipped",
+        description: "Moved to Skipped & Classified. Future calls from this number will still appear.",
+      });
+    } catch (err: any) {
+      toast({
+        variant: "destructive",
+        title: "Skip Failed",
+        description: err?.message || "Could not skip this call.",
+      });
+    } finally {
+      setClassifyingCallId(null);
+    }
+  };
+
+  const handleRestoreCall = async (callId: string) => {
+    setClassifyingCallId(callId);
+    try {
+      const res = await authFetch("/api/calls/classify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ callId, action: "restore" }),
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || "Failed to restore call.");
+      }
+      toast({
+        title: "Call Restored",
+        description: "Call moved back to Pending queue.",
+      });
+    } catch (err: any) {
+      toast({
+        variant: "destructive",
+        title: "Restore Failed",
+        description: err?.message || "Could not restore this call.",
+      });
+    } finally {
+      setClassifyingCallId(null);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Unassigned Calls Queue"
-        description="Calls that matched multiple leads or had no direct phone matching. Assign them to the correct record."
+        description="Calls that matched multiple leads or had no direct phone matching. Assign them to the correct record, skip one-off calls, or classify non-customer/receiver numbers."
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="gap-1.5 bg-white text-xs"
+            onClick={() => setShowClassifiedNumbers(true)}
+          >
+            <PhoneOff className="h-3.5 w-3.5 text-[#095c7b]" />
+            Manage Classified Numbers
+          </Button>
+        }
+      />
+      <ClassifiedNumbersDialog
+        open={showClassifiedNumbers}
+        onOpenChange={setShowClassifiedNumbers}
       />
 
       <Card className="border-slate-200 shadow-sm">
         <CardHeader className="pb-3 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between space-y-0">
-          <div>
-            <CardTitle className="text-lg">Calls Awaiting Action</CardTitle>
-            <CardDescription>
-              Showing {displayedCalls.length} of {accessibleCalls.length} call{accessibleCalls.length !== 1 && 's'} requiring manual linking.
-            </CardDescription>
+          <div className="space-y-2">
+            <div>
+              <CardTitle className="text-lg">Calls Awaiting Action</CardTitle>
+              <CardDescription>
+                Showing {displayedCalls.length} of {accessibleCalls.length} call{accessibleCalls.length !== 1 && 's'}.
+              </CardDescription>
+            </div>
+            <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-lg">
+              <Button
+                type="button"
+                size="sm"
+                variant={statusTab === "pending" ? "default" : "ghost"}
+                className={statusTab === "pending" ? "bg-[#095c7b] hover:bg-[#074b64] text-white h-7 text-xs px-3" : "h-7 text-xs px-3 text-slate-600"}
+                onClick={() => setStatusTab("pending")}
+              >
+                Pending ({pendingAccessibleCount})
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={statusTab === "resolved" ? "default" : "ghost"}
+                className={statusTab === "resolved" ? "bg-[#095c7b] hover:bg-[#074b64] text-white h-7 text-xs px-3" : "h-7 text-xs px-3 text-slate-600"}
+                onClick={() => setStatusTab("resolved")}
+              >
+                Classified / Skipped ({resolvedAccessibleCount})
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={statusTab === "all" ? "default" : "ghost"}
+                className={statusTab === "all" ? "bg-[#095c7b] hover:bg-[#074b64] text-white h-7 text-xs px-3" : "h-7 text-xs px-3 text-slate-600"}
+                onClick={() => setStatusTab("all")}
+              >
+                All ({accessibleCalls.length})
+              </Button>
+            </div>
           </div>
           {isAdminOrSuperAdmin && (
             <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-lg self-start sm:self-auto">
@@ -716,7 +854,21 @@ export default function UnassignedCallsPage() {
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="font-semibold text-slate-900 tabular-nums">{call.phoneNumber}</span>
                               <DirectionBadge direction={call.direction} />
+                              {(call.resolutionStatus === "skipped" || call.resolutionStatus === "classified") && (() => {
+                                const meta = getClassificationMeta(call.classification || call.resolutionStatus);
+                                return (
+                                  <Badge variant="outline" className={`text-[10px] font-semibold px-1.5 py-0 h-5 ${meta.badgeClass}`}>
+                                    {meta.shortLabel}
+                                    {call.autoClassified ? " (Auto)" : ""}
+                                  </Badge>
+                                );
+                              })()}
                             </div>
+                            {call.classificationLabel && (
+                              <p className="text-[11px] text-slate-600 bg-slate-100/80 px-2 py-0.5 rounded inline-block">
+                                {call.classificationLabel}
+                              </p>
+                            )}
                             <dl className="text-xs text-slate-500 space-y-1">
                               <div className="flex items-baseline gap-1.5">
                                 <dt className="text-slate-500">Duration:</dt>
@@ -862,16 +1014,61 @@ export default function UnassignedCallsPage() {
                                 </Button>
                               </div>
                             ) : (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                aria-label={`Remove unassigned call ${call.phoneNumber}`}
-                                className="h-8 w-8 text-slate-400 hover:text-red-600 hover:bg-red-50"
-                                onClick={() => setConfirmDeleteId(call.callId)}
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
+                              <div className="inline-flex items-center justify-end gap-1 flex-wrap">
+                                {call.resolutionStatus === "skipped" || call.resolutionStatus === "classified" ? (
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-7 px-2 text-xs gap-1 bg-white"
+                                    disabled={classifyingCallId === call.callId}
+                                    onClick={() => handleRestoreCall(call.callId)}
+                                    title="Restore back to Pending queue"
+                                  >
+                                    {classifyingCallId === call.callId ? (
+                                      <Loader2 className="h-3 w-3 animate-spin" />
+                                    ) : (
+                                      <Undo2 className="h-3 w-3" />
+                                    )}
+                                    Restore
+                                  </Button>
+                                ) : (
+                                  <>
+                                    <ClassifyCallPopover
+                                      callId={call.callId}
+                                      phoneNumber={call.phoneNumber}
+                                      compact
+                                      disabled={classifyingCallId === call.callId}
+                                    />
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="sm"
+                                      className="h-7 px-2 text-xs text-slate-600 hover:text-slate-900 hover:bg-slate-100 gap-1"
+                                      title="Skip this call once"
+                                      disabled={classifyingCallId === call.callId}
+                                      onClick={() => handleSkipCall(call.callId)}
+                                    >
+                                      {classifyingCallId === call.callId ? (
+                                        <Loader2 className="h-3 w-3 animate-spin" />
+                                      ) : (
+                                        <SkipForward className="h-3 w-3" />
+                                      )}
+                                      Skip
+                                    </Button>
+                                  </>
+                                )}
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label={`Remove unassigned call ${call.phoneNumber}`}
+                                  className="h-7 w-7 text-slate-400 hover:text-red-600 hover:bg-red-50"
+                                  onClick={() => setConfirmDeleteId(call.callId)}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </Button>
+                              </div>
                             )}
                           </TableCell>
                         </TableRow>
@@ -895,7 +1092,19 @@ export default function UnassignedCallsPage() {
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-semibold text-slate-900 tabular-nums">{call.phoneNumber}</span>
                             <DirectionBadge direction={call.direction} />
+                            {(call.resolutionStatus === "skipped" || call.resolutionStatus === "classified") && (() => {
+                              const meta = getClassificationMeta(call.classification || call.resolutionStatus);
+                              return (
+                                <Badge variant="outline" className={`text-[10px] font-semibold px-1.5 py-0 h-5 ${meta.badgeClass}`}>
+                                  {meta.shortLabel}
+                                  {call.autoClassified ? " (Auto)" : ""}
+                                </Badge>
+                              );
+                            })()}
                           </div>
+                          {call.classificationLabel && (
+                            <p className="text-[11px] text-slate-600">{call.classificationLabel}</p>
+                          )}
                           <p className="text-xs text-slate-500 tabular-nums">
                             {formatCallDate(call.date)} • {call.duration || "—"}
                           </p>
@@ -956,6 +1165,50 @@ export default function UnassignedCallsPage() {
                           />
                         </div>
                       )}
+
+                      <div className="border-t border-slate-100 pt-2.5 flex items-center justify-between gap-2 flex-wrap">
+                        {call.resolutionStatus === "skipped" || call.resolutionStatus === "classified" ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-7 px-2.5 text-xs gap-1 bg-white"
+                            disabled={classifyingCallId === call.callId}
+                            onClick={() => handleRestoreCall(call.callId)}
+                          >
+                            {classifyingCallId === call.callId ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <Undo2 className="h-3 w-3" />
+                            )}
+                            Restore to Pending
+                          </Button>
+                        ) : (
+                          <div className="flex items-center gap-1.5">
+                            <ClassifyCallPopover
+                              callId={call.callId}
+                              phoneNumber={call.phoneNumber}
+                              compact
+                              disabled={classifyingCallId === call.callId}
+                            />
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-7 px-2 text-xs text-slate-600 gap-1 bg-white"
+                              disabled={classifyingCallId === call.callId}
+                              onClick={() => handleSkipCall(call.callId)}
+                            >
+                              {classifyingCallId === call.callId ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <SkipForward className="h-3 w-3" />
+                              )}
+                              Skip Once
+                            </Button>
+                          </div>
+                        )}
+                      </div>
 
                       <div className="border-t border-slate-100 pt-3 space-y-2">
                         <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Suggested Matches</p>

@@ -8,9 +8,9 @@ import {
   collection,
   query,
   onSnapshot,
-  doc,
-  deleteDoc
 } from "firebase/firestore";
+import { authFetch } from "@/lib/auth-fetch";
+import { ClassifyCallPopover } from "@/components/calls/classify-call-popover";
 import {
   Dialog,
   DialogContent,
@@ -28,7 +28,8 @@ import {
   ArrowUpRight,
   Clock,
   Sparkles,
-  X
+  SkipForward,
+  Loader2
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
@@ -46,6 +47,7 @@ interface UnassignedCall {
   aircallStatus?: string;
   recordingUrl?: string;
   recordingAssetUrl?: string;
+  resolutionStatus?: "pending" | "skipped" | "classified";
   matches: Array<{
     id: string;
     type: LinkTargetType;
@@ -102,6 +104,11 @@ export function UnassignedCallDialog() {
           const data = docSnap.data() as UnassignedCall;
           const callEmailLower = data.email?.toLowerCase();
 
+          // Ignore calls that were already skipped or classified (e.g. receiver, non-customer, spam)
+          if (data.resolutionStatus === "skipped" || data.resolutionStatus === "classified") {
+            return;
+          }
+
           // Only show pop-up alert to the specific agent who made/received the call
           if (callEmailLower && userEmailLower && callEmailLower === userEmailLower) {
             calls.push({ ...data, callId: docSnap.id });
@@ -138,20 +145,28 @@ export function UnassignedCallDialog() {
     router.push("/unassigned-calls");
   };
 
-  const handleDismissSingle = async (callId: string) => {
+  const handleSkipSingle = async (callId: string) => {
     setDismissingId(callId);
     try {
-      await deleteDoc(doc(firestore, "unassigned_calls", callId));
-      toast({
-        title: "Call Dismissed",
-        description: "Call was removed from your unassigned list.",
+      const res = await authFetch("/api/calls/classify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ callId, action: "skip" }),
       });
-    } catch (error) {
-      console.error("Failed to dismiss call:", error);
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || "Failed to skip call.");
+      }
+      toast({
+        title: "Call Skipped",
+        description: "Skipped once. Future calls from this number will still appear unless classified.",
+      });
+    } catch (error: any) {
+      console.error("Failed to skip call:", error);
       toast({
         variant: "destructive",
-        title: "Dismiss Failed",
-        description: "Could not remove this call from your unassigned list.",
+        title: "Skip Failed",
+        description: error?.message || "Could not skip this call.",
       });
     } finally {
       setDismissingId(null);
@@ -250,18 +265,31 @@ export function UnassignedCallDialog() {
                     </div>
                   </div>
 
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="h-7 w-7 text-slate-400 hover:text-red-600 hover:bg-red-50 shrink-0 focus-visible:ring-2 focus-visible:ring-[#095c7b]"
-                    title="Dismiss this call"
-                    aria-label={`Dismiss call to ${call.phoneNumber}`}
-                    disabled={dismissingId === call.callId}
-                    onClick={() => handleDismissSingle(call.callId)}
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </Button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <ClassifyCallPopover
+                      callId={call.callId}
+                      phoneNumber={call.phoneNumber}
+                      compact
+                      disabled={dismissingId === call.callId}
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 px-2 text-[11px] text-slate-500 hover:text-slate-800 hover:bg-slate-100 shrink-0 focus-visible:ring-2 focus-visible:ring-[#095c7b] gap-1"
+                      title="Skip this call once (does not block future calls from this number)"
+                      aria-label={`Skip call ${call.phoneNumber}`}
+                      disabled={dismissingId === call.callId}
+                      onClick={() => handleSkipSingle(call.callId)}
+                    >
+                      {dismissingId === call.callId ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <SkipForward className="h-3 w-3" />
+                      )}
+                      <span>Skip</span>
+                    </Button>
+                  </div>
                 </div>
               );
             })}

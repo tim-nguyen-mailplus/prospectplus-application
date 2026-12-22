@@ -46,7 +46,7 @@ export function calculateServiceMonthlyCost(
 ): number {
   if (!rate || Number.isNaN(rate)) return 0;
   if (rateType === 'monthly') return Math.round(rate * 100) / 100;
-  if (frequency === 'Adhoc') return Math.round(rate * 1 * 100) / 100;
+  if (frequency === 'Adhoc') return Math.round(rate * 4.33 * 100) / 100;
   const days = parseFrequencyDays(frequency);
   if (days.length === 0) return Math.round(rate * 1 * 100) / 100;
   return Math.round(rate * days.length * 4.33 * 100) / 100;

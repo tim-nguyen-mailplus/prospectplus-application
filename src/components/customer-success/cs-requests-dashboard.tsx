@@ -156,7 +156,7 @@ export const parseFrequencyDays = (freq: any): DayOfWeek[] => {
 
 export const calculateServiceMonthlyCost = (rate: number, frequency: any): number => {
   if (!rate || isNaN(rate)) return 0;
-  if (frequency === 'Adhoc') return Math.round(rate * 1 * 100) / 100;
+  if (frequency === 'Adhoc') return Math.round(rate * 4.33 * 100) / 100;
   const days = parseFrequencyDays(frequency);
   if (days.length === 0) return Math.round(rate * 1 * 100) / 100;
   return Math.round(rate * days.length * 4.33 * 100) / 100;
@@ -4278,7 +4278,7 @@ export default function CSRequestsDashboard() {
                                     Rate ($ per service / visit)
                                   </Label>
                                   <span className="text-[10px] text-slate-400">
-                                    {isAdhoc ? '$Rate × 1' : '$Rate × Days × 4.33'}
+                                    {isAdhoc ? '$Rate × 4.33' : '$Rate × Days × 4.33'}
                                   </span>
                                 </div>
 

@@ -139,7 +139,7 @@ export default function CancellationDashboard() {
 
   const calculateServiceMonthlyCost = (rate: number, freq: any) => {
     if (!rate) return 0;
-    if (freq === 'Adhoc') return rate * 1;
+    if (freq === 'Adhoc') return rate * 4.33;
     if (Array.isArray(freq)) {
       return rate * freq.length * 4.33;
     }
@@ -471,7 +471,7 @@ export default function CancellationDashboard() {
     for (const service of services) {
       if (!service.rate) continue;
       if (service.frequency === 'Adhoc') {
-        mrr += service.rate * 1;
+        mrr += service.rate * 4.33;
       } else if (Array.isArray(service.frequency)) {
         const weeklyDays = service.frequency.length;
         if (weeklyDays > 0) {

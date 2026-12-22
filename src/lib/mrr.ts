@@ -58,14 +58,14 @@ export function calculateMonthlyValue(lead: Lead | any, ignoreStatusCheck: boole
         typeof val === 'string' && /fortnight|bi-?weekly/i.test(val);
 
       if (isAdhocVal(freq)) {
-        totalMonthlyValue += rate * 1;
+        totalMonthlyValue += rate * 4.33;
         continue;
       }
 
       if (Array.isArray(freq)) {
         if (freq.length === 0) continue;
         if (freq.some(f => isAdhocVal(f))) {
-          totalMonthlyValue += rate * 1;
+          totalMonthlyValue += rate * 4.33;
           continue;
         }
         const hasFortnightly = freq.some(f => isFortnightlyVal(f));

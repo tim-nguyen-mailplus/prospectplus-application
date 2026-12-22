@@ -146,7 +146,7 @@ export const calculateMRR = (services?: ServiceSelection[]): number => {
     if (!service || !service.rate) continue;
     const rate = Number(service.rate) || 0;
     if (service.frequency === 'Adhoc') {
-      mrr += rate * 1;
+      mrr += rate * 4.33;
     } else if (Array.isArray(service.frequency)) {
       const weeklyDays = service.frequency.length;
       if (weeklyDays > 0) {

@@ -73,3 +73,23 @@ test('calculateServiceWorkingDays handles Fortnightly and Fortnightly (Wed)', ()
   const wedMonth = calculateServiceWorkingDays('01/11/2026', '30/11/2026', 'Fortnightly (Wed)', 'NSW');
   assert.equal(wedMonth.billableDaysCount, 2);
 });
+
+test('calculateMonthlyValue multiplies Adhoc services by 4.33', () => {
+  const mrrString = calculateMonthlyValue(
+    {
+      customerStatus: 'Won',
+      services: [{ name: 'MP Parcel Pickup', frequency: 'Adhoc', rate: 12 }],
+    },
+    true
+  );
+  assert.equal(mrrString, Math.round(12 * 4.33 * 100) / 100);
+
+  const mrrArray = calculateMonthlyValue(
+    {
+      customerStatus: 'Won',
+      services: [{ name: 'PMPO', frequency: ['Adhoc'], rate: 15 }],
+    },
+    true
+  );
+  assert.equal(mrrArray, Math.round(15 * 4.33 * 100) / 100);
+});

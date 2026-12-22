@@ -431,7 +431,7 @@ export function ServiceSelectionDialog({
       if (!Number.isFinite(rate) || rate <= 0) return sum;
       const freq = s?.frequency ?? s?.freq;
       if (freq === 'Adhoc' || (typeof freq === 'string' && freq.toLowerCase() === 'adhoc')) {
-        return sum + rate;
+        return sum + Math.round(rate * 4.33 * 100) / 100;
       }
       const daysCount = Array.isArray(freq)
         ? freq.length
@@ -3807,7 +3807,7 @@ export function ServiceSelectionDialog({
                           const rate = Number(watchedRates[sName] || 0);
                           if (!Number.isFinite(rate) || rate <= 0) return sum;
                           const freq = form.getValues(`frequencies.${sName}` as any);
-                          if (freq === 'Adhoc') return sum + rate;
+                          if (freq === 'Adhoc') return sum + Math.round(rate * 4.33 * 100) / 100;
                           const daysCount = Array.isArray(freq) ? freq.length : 0;
                           return sum + Math.round(rate * daysCount * 4.33 * 100) / 100;
                         }, 0);

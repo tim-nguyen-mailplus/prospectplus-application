@@ -150,7 +150,7 @@ export default function CustomerRequestClient({ companyId }: { companyId: string
   const calculateItemMonthlyCost = (srv: ServiceSelection): number => {
     const rate = Number(srv.rate) || 0;
     if (!rate) return 0;
-    if (srv.frequency === 'Adhoc') return Math.round(rate * 100) / 100;
+    if (srv.frequency === 'Adhoc') return Math.round(rate * 4.33 * 100) / 100;
     const days = parseFrequencyDays(srv.frequency);
     if (days.length === 0) return Math.round(rate * 100) / 100;
     return Math.round(rate * days.length * 4.33 * 100) / 100;

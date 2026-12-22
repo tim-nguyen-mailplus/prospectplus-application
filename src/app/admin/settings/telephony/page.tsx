@@ -22,10 +22,12 @@ import {
   Globe,
   Radio,
   Users,
-  ExternalLink
+  ExternalLink,
+  PhoneOff
 } from 'lucide-react';
 import type { TelephonyProviderType, TelephonySettings, UserProfile } from '@/lib/types';
 import { getAllUsers } from '@/services/firebase';
+import { ClassifiedNumbersDialog } from '@/components/calls/classified-numbers-dialog';
 
 export default function TelephonySettingsPage() {
   const { userProfile, loading: authLoading, isSuperAdmin } = useAuth();
@@ -43,6 +45,7 @@ export default function TelephonySettingsPage() {
   const [testingTelcode, setTestingTelcode] = useState(false);
   const [testingEightByEight, setTestingEightByEight] = useState(false);
   const [provisioningWebhook, setProvisioningWebhook] = useState(false);
+  const [showClassifiedNumbers, setShowClassifiedNumbers] = useState(false);
 
   const fetchSettings = async () => {
     try {
@@ -210,10 +213,19 @@ export default function TelephonySettingsPage() {
         title="Telephony & Phone System Switch"
         description="Control which telephony provider is active throughout ProspectPlus (Dialer, Webhooks, Reports & Transcripts)."
         actions={
-          <Button variant="outline" size="sm" onClick={refreshAll} disabled={loadingSettings || loadingUsers} className="gap-2 bg-white">
-            <RefreshCw className={`h-4 w-4 ${loadingSettings || loadingUsers ? 'animate-spin' : ''}`} /> Refresh Status
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" onClick={() => setShowClassifiedNumbers(true)} className="gap-2 bg-white">
+              <PhoneOff className="h-4 w-4 text-[#095c7b]" /> Classified Numbers
+            </Button>
+            <Button variant="outline" size="sm" onClick={refreshAll} disabled={loadingSettings || loadingUsers} className="gap-2 bg-white">
+              <RefreshCw className={`h-4 w-4 ${loadingSettings || loadingUsers ? 'animate-spin' : ''}`} /> Refresh Status
+            </Button>
+          </div>
         }
+      />
+      <ClassifiedNumbersDialog
+        open={showClassifiedNumbers}
+        onOpenChange={setShowClassifiedNumbers}
       />
 
       {/* Per-User Routing Status Banner / Card */}

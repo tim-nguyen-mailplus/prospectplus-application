@@ -2574,4 +2574,22 @@ export interface CapturedExtra {
   updatedAt: string;
 }
 
+export type CallClassificationCategory = 'receiver' | 'non_customer' | 'internal' | 'spam';
+export type CallClassificationType = CallClassificationCategory | 'skipped';
+export type UnassignedCallResolutionStatus = 'pending' | 'skipped' | 'classified';
+
+export interface ClassifiedPhoneNumber {
+  id: string;
+  normalizedPhone: string;
+  rawPhone: string;
+  classification: CallClassificationCategory;
+  label?: string;
+  classifiedBy: string;
+  classifiedByName?: string;
+  classifiedAt: string;
+  updatedAt: string;
+  hitCount?: number;
+  lastCallAt?: string;
+}
+
 

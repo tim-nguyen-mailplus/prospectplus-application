@@ -3,6 +3,7 @@ import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { findLeadByPhoneNumberServer, findAllLeadsByPhoneNumberServer, findFranchiseesByPhoneNumberServer } from '@/services/firebase-server';
 import { getCallTranscriptByCallId } from '@/ai/flows/get-call-transcript-flow';
+import { lookupClassifiedPhoneNumber, recordClassifiedPhoneHit } from '@/lib/call-classification-server';
 
 const db = getFirestore(adminApp);
 
@@ -252,16 +253,30 @@ export async function POST_DISABLED(
           }
         }
 
+        const classifiedMatch = await lookupClassifiedPhoneNumber(phoneNumber);
+        const nowIso = new Date().toISOString();
         const unassignedData = {
           ...activityData,
           author: resolvedAuthor,
           phoneNumber,
           email: resolvedAgentEmail,
           direction,
-          matches: matchesWithNames
+          matches: matchesWithNames,
+          ...(classifiedMatch
+            ? {
+                resolutionStatus: 'classified',
+                classification: classifiedMatch.classification,
+                classificationLabel: classifiedMatch.label,
+                autoClassified: true,
+                resolvedAt: nowIso,
+              }
+            : {}),
         };
 
         await db.collection('unassigned_calls').doc(callId).set(unassignedData, { merge: true });
+        if (classifiedMatch) {
+          await recordClassifiedPhoneHit(classifiedMatch.normalizedPhone, activityData.date);
+        }
         console.log(`[Aircall Webhook] Saved/updated unassigned call ${callId} for agent email: ${unassignedData.email}`);
         return NextResponse.json({ success: true, message: 'Saved as unassigned call' });
       }

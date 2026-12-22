@@ -1,6 +1,7 @@
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { findAllLeadsByPhoneNumberServer, logTranscriptActivityServer } from '@/services/firebase-server';
+import { lookupClassifiedPhoneNumber, recordClassifiedPhoneHit } from '@/lib/call-classification-server';
 import { fetchDialpadTranscript, fetchRecentDialpadCalls, fetchDialpadCall } from './dialpad-provider';
 
 const db = getFirestore(adminApp);
@@ -309,14 +310,28 @@ export async function syncDialpadCallRecord(
     // 4. Save to unassigned_calls if no match found
     if (!selectedMatch) {
       console.log(`[Dialpad Sync] No lead found for phone ${phoneNumber}. Storing in unassigned calls.`);
+      const classifiedMatch = await lookupClassifiedPhoneNumber(phoneNumber);
+      const nowIso = new Date().toISOString();
       await db.collection('unassigned_calls').doc(callId).set({
         ...activityDocData,
-        createdAt: new Date().toISOString(),
+        createdAt: nowIso,
+        ...(classifiedMatch
+          ? {
+              resolutionStatus: 'classified',
+              classification: classifiedMatch.classification,
+              classificationLabel: classifiedMatch.label,
+              autoClassified: true,
+              resolvedAt: nowIso,
+            }
+          : {}),
       }, { merge: true });
+      if (classifiedMatch) {
+        await recordClassifiedPhoneHit(classifiedMatch.normalizedPhone, activityDocData.date);
+      }
 
       return {
         success: true,
-        message: 'Stored in unassigned calls',
+        message: classifiedMatch ? 'Stored in unassigned calls (auto-classified)' : 'Stored in unassigned calls',
         callId,
       };
     }

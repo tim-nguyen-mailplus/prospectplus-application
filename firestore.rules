@@ -233,6 +233,9 @@ service cloud.firestore {
     match /unassigned_calls/{callId} {
       allow read, write: if isAuthenticated();
     }
+    match /classified_phone_numbers/{phoneId} {
+      allow read, write: if isAuthenticated();
+    }
     match /logins/{loginId} {
       allow read, write: if isAuthenticated();
     }

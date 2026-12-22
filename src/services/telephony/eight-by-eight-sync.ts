@@ -2,6 +2,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { adminApp } from '@/lib/firebase-admin';
 import { normalizeToE164AU } from '@/lib/phone-utils';
 import { lookupCallerByPhoneServer } from '@/services/telephony/caller-lookup';
+import { lookupClassifiedPhoneNumber, recordClassifiedPhoneHit } from '@/lib/call-classification-server';
 import { logTranscriptActivityServer } from '@/services/firebase-server';
 import { getTelephonySettingsServer } from '@/services/telephony-server';
 import {
@@ -447,6 +448,8 @@ async function createMatchedOrUnassignedCall(
       });
     activityDocPath = actRef.path;
   } else {
+    const classifiedMatch = await lookupClassifiedPhoneNumber(customerPhone);
+    const nowIso = new Date().toISOString();
     const unassignedRef = await db.collection('unassigned_calls').add({
       callId: cdr.callId,
       direction,
@@ -458,9 +461,21 @@ async function createMatchedOrUnassignedCall(
       ...metricsPatch,
       telephonyProvider: '8x8',
       telephonyStatus: 'cdr_matched',
-      createdAt: new Date().toISOString(),
+      createdAt: nowIso,
+      ...(classifiedMatch
+        ? {
+            resolutionStatus: 'classified',
+            classification: classifiedMatch.classification,
+            classificationLabel: classifiedMatch.label,
+            autoClassified: true,
+            resolvedAt: nowIso,
+          }
+        : {}),
     });
     unassignedDocPath = unassignedRef.path;
+    if (classifiedMatch) {
+      await recordClassifiedPhoneHit(classifiedMatch.normalizedPhone, callDate);
+    }
   }
 
   const intentRef = await db.collection('call_intents').add({

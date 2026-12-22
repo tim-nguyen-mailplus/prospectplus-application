@@ -16,6 +16,7 @@ import {
 } from './telcode-provider';
 import type { TranscriptAnalysis } from '@/lib/types';
 import { normalizeAustralianPhone, phonesMatch } from '@/lib/phone-utils';
+import { lookupClassifiedPhoneNumber, recordClassifiedPhoneHit } from '@/lib/call-classification-server';
 
 const db = getFirestore(adminApp);
 
@@ -688,10 +689,24 @@ export async function syncTelcodeWebhookPayload(
   }
 
   // 6. Unmatched -> unassigned_calls
+  const classifiedMatch = await lookupClassifiedPhoneNumber(activityData.phoneNumber);
+  const nowIso = new Date().toISOString();
   await db.collection('unassigned_calls').doc(`telcode_${callId}`).set({
     ...activityData,
-    createdAt: new Date().toISOString(),
+    createdAt: nowIso,
+    ...(classifiedMatch
+      ? {
+          resolutionStatus: 'classified',
+          classification: classifiedMatch.classification,
+          classificationLabel: classifiedMatch.label,
+          autoClassified: true,
+          resolvedAt: nowIso,
+        }
+      : {}),
   });
+  if (classifiedMatch) {
+    await recordClassifiedPhoneHit(classifiedMatch.normalizedPhone, activityData.date);
+  }
 
   return {
     success: true,
