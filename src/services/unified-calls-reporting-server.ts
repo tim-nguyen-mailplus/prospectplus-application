@@ -102,6 +102,8 @@ export interface UserCallMetric {
   avgDurationSeconds: number;
   answerRate: number;
   unaddressedMissed: number;
+  ringAttempts?: number;
+  missedRingAttempts?: number;
 }
 
 export interface UnifiedCallRecord {
@@ -929,10 +931,14 @@ export async function generateUnifiedCallsReport(
               eightByEightConfigured
                 ? fetch8x8CallLegsInRange(new Date(fromSeconds * 1000), new Date(toSeconds * 1000), {
                     pageSize: 200,
+                    maxPages: 50,
                     pbxId: settings.eightByEight?.pbxId,
                     apiKey: eightByEightApiKey,
                     apiSecret: settings.eightByEight?.apiSecret,
-                  }).catch(() => [])
+                  }).catch((err: any) => {
+                    console.warn('[Unified Calls] Failed to fetch 8x8 call legs:', err?.message || err);
+                    return [];
+                  })
                 : Promise.resolve([]),
               (async (): Promise<EightByEightCdrRecord[]> => {
                 const records: EightByEightCdrRecord[] = [];
@@ -1188,10 +1194,13 @@ export async function generateUnifiedCallsReport(
     ivrDestinationName?: string;
     aaPath?: string;
     callSourceHint?: string;
+    isShortHangup?: boolean;
+    ringAttemptExtensions?: string[];
   }
 
   const allNormalized: IntermediateCall[] = [];
   const outboundByNormPhone = new Map<string, { timestamp: number; author: string; duration: number; connected: boolean; rawId: string }[]>();
+  const inboundAnsweredByNormPhone = new Map<string, { timestamp: number; author: string; duration: number; rawId: string }[]>();
 
   // 3a. Normalize AirCall calls
   const rawAircallAll = [
@@ -1556,12 +1565,28 @@ export async function generateUnifiedCallsReport(
     const rawId = String(cdr.callId || '').trim();
     if (!rawId) continue;
 
-    const dir: CallDirection = String(cdr.direction || '').toLowerCase().includes('out')
-      ? 'outbound'
-      : 'inbound';
+    // Exclude internal-to-internal dials (e.g. Ext 6966 -> Ext 614) from external inbound/outbound reporting
+    const rawDirLower = String(cdr.direction || '').toLowerCase();
+    const callerTrimmed = String(cdr.caller || '').trim();
+    const calleeTrimmed = String(cdr.callee || '').trim();
+    const isInternalCall =
+      Boolean(cdr.isInternal) ||
+      rawDirLower.includes('internal') ||
+      (/^\d{2,6}$/.test(callerTrimmed) && /^\d{2,6}$/.test(calleeTrimmed));
+    if (isInternalCall) continue;
+
+    const dir: CallDirection = rawDirLower.includes('out') ? 'outbound' : 'inbound';
     const startedMs = cdr.startTime ? new Date(cdr.startTime).getTime() : Date.now();
     const startedSec = Math.floor((isNaN(startedMs) ? Date.now() : startedMs) / 1000);
-    const durationSec = Math.round(Number(cdr.duration ?? cdr.talkTime ?? 0) || 0);
+    const durationSec = Math.round(
+      Number(
+        (typeof cdr.talkTime === 'number' && cdr.talkTime > 0 ? cdr.talkTime : undefined) ??
+          cdr.duration ??
+          cdr.talkTime ??
+          0
+      ) || 0
+    );
+    const totalCallSpanSec = Math.round(Number(cdr.callTime ?? cdr.duration ?? cdr.talkTime ?? 0) || 0);
     const stateLower = String(cdr.disposition || cdr.raw?.status || '').toLowerCase();
     const isMissed =
       stateLower === 'missed' ||
@@ -1569,6 +1594,7 @@ export async function generateUnifiedCallsReport(
       stateLower === 'no_answer' ||
       stateLower === 'noanswer' ||
       (dir === 'inbound' && durationSec === 0);
+    const isShortHangup = Boolean(dir === 'inbound' && isMissed && totalCallSpanSec <= 2);
 
     const isOOH = isOutOfBusinessHours(startedSec);
     const externalNum = (dir === 'inbound' ? cdr.caller : cdr.callee) || 'Unknown';
@@ -1652,6 +1678,17 @@ export async function generateUnifiedCallsReport(
           rawId,
         });
       }
+    } else if (!isMissed && durationSec > 0) {
+      const norm = normalizePhoneDigits(externalNum);
+      if (norm) {
+        if (!inboundAnsweredByNormPhone.has(norm)) inboundAnsweredByNormPhone.set(norm, []);
+        inboundAnsweredByNormPhone.get(norm)!.push({
+          timestamp: startedSec,
+          author: userName,
+          duration: durationSec,
+          rawId,
+        });
+      }
     }
 
     allNormalized.push({
@@ -1660,6 +1697,8 @@ export async function generateUnifiedCallsReport(
       provider: '8x8',
       direction: dir,
       isMissed,
+      isShortHangup,
+      ringAttemptExtensions: cdr.ringAttemptExtensions,
       startedAtTimestamp: startedSec,
       startedAt: new Date(startedSec * 1000).toISOString(),
       endedAt: cdr.endTime || undefined,
@@ -1672,7 +1711,9 @@ export async function generateUnifiedCallsReport(
       userName,
       userEmail: matchedUser?.email,
       missedReason: isMissed
-        ? isOOH
+        ? isShortHangup
+          ? 'Short Hang-up (≤2s)'
+          : isOOH
           ? 'Out of Opening Hours'
           : stateLower === 'missed'
           ? 'Missed Call'
@@ -1763,6 +1804,8 @@ export async function generateUnifiedCallsReport(
       avgDurationSeconds: 0,
       answerRate: 0,
       unaddressedMissed: 0,
+      ringAttempts: 0,
+      missedRingAttempts: 0,
     });
   }
 
@@ -1870,11 +1913,13 @@ export async function generateUnifiedCallsReport(
 
     // Follow-up resolution for missed inbound calls
     let followup: ActivityFollowupInfo = {
-      status: call.isMissed && call.direction === 'inbound' ? 'unreturned' : 'not_applicable',
+      status: call.isMissed && call.direction === 'inbound' && !call.isShortHangup ? 'unreturned' : 'not_applicable',
       label:
         call.direction === 'inbound'
           ? call.isMissed
-            ? 'Action Needed'
+            ? call.isShortHangup
+              ? 'Short Hang-up (≤2s)'
+              : 'Action Needed'
             : 'Call Answered'
           : call.isMissed
           ? 'Unanswered Outbound'
@@ -1891,8 +1936,11 @@ export async function generateUnifiedCallsReport(
 
       reasonsCount[call.missedReason] = (reasonsCount[call.missedReason] || 0) + 1;
 
-      const manualRes = resolutionsMap.get(call.rawId);
-      if (manualRes) {
+      if (call.isShortHangup) {
+        // 1-2s hang-ups do not require action and are excluded from unreturnedCount
+      } else {
+        const manualRes = resolutionsMap.get(call.rawId);
+        if (manualRes) {
         const resLabels: Record<string, string> = {
           callback_manual: 'Outbound Callback Made',
           left_voicemail: 'Left Voicemail',
@@ -1930,37 +1978,64 @@ export async function generateUnifiedCallsReport(
           totalResponseTimeMinutes += diffMin;
           responseTimeCount++;
         }
-      } else {
-        const matchingOutbounds = (normExt ? outboundByNormPhone.get(normExt) : undefined) || [];
-        const subsequentOutbound = matchingOutbounds
-          .filter((out) => out.timestamp > call.startedAtTimestamp && out.rawId !== call.rawId)
-          .sort((a, b) => a.timestamp - b.timestamp)[0];
-
-        if (subsequentOutbound) {
-          const diffMin = Math.max(0, Math.round((subsequentOutbound.timestamp - call.startedAtTimestamp) / 60));
-          followup = {
-            status: subsequentOutbound.connected ? 'callback_connected' : 'callback_attempted',
-            label: subsequentOutbound.connected
-              ? `Callback Connected (${Math.floor(subsequentOutbound.duration / 60)}m ${subsequentOutbound.duration % 60}s)`
-              : 'Callback Attempted (No Answer)',
-            actionType: 'call',
-            performedAt: new Date(subsequentOutbound.timestamp * 1000).toISOString(),
-            performedAtTimestamp: subsequentOutbound.timestamp,
-            author: subsequentOutbound.author,
-            duration: subsequentOutbound.duration,
-            responseTimeMinutes: diffMin,
-          };
-          hasCallback = true;
-          callbackDetails = {
-            date: new Date(subsequentOutbound.timestamp * 1000).toISOString(),
-            author: subsequentOutbound.author,
-            duration: subsequentOutbound.duration,
-          };
-          resolvedCount++;
-          totalResponseTimeMinutes += diffMin;
-          responseTimeCount++;
         } else {
-          unreturnedCount++;
+          const matchingOutbounds = (normExt ? outboundByNormPhone.get(normExt) : undefined) || [];
+          const subsequentOutbound = matchingOutbounds
+            .filter((out) => out.timestamp > call.startedAtTimestamp && out.rawId !== call.rawId)
+            .sort((a, b) => a.timestamp - b.timestamp)[0];
+
+          const matchingInboundAnswered = (normExt ? inboundAnsweredByNormPhone.get(normExt) : undefined) || [];
+          const subsequentInbound = matchingInboundAnswered
+            .filter((inc) => inc.timestamp > call.startedAtTimestamp && inc.rawId !== call.rawId)
+            .sort((a, b) => a.timestamp - b.timestamp)[0];
+
+          if (subsequentOutbound && (!subsequentInbound || subsequentOutbound.timestamp <= subsequentInbound.timestamp)) {
+            const diffMin = Math.max(0, Math.round((subsequentOutbound.timestamp - call.startedAtTimestamp) / 60));
+            followup = {
+              status: subsequentOutbound.connected ? 'callback_connected' : 'callback_attempted',
+              label: subsequentOutbound.connected
+                ? `Callback Connected (${Math.floor(subsequentOutbound.duration / 60)}m ${subsequentOutbound.duration % 60}s)`
+                : 'Callback Attempted (No Answer)',
+              actionType: 'call',
+              performedAt: new Date(subsequentOutbound.timestamp * 1000).toISOString(),
+              performedAtTimestamp: subsequentOutbound.timestamp,
+              author: subsequentOutbound.author,
+              duration: subsequentOutbound.duration,
+              responseTimeMinutes: diffMin,
+            };
+            hasCallback = true;
+            callbackDetails = {
+              date: new Date(subsequentOutbound.timestamp * 1000).toISOString(),
+              author: subsequentOutbound.author,
+              duration: subsequentOutbound.duration,
+            };
+            resolvedCount++;
+            totalResponseTimeMinutes += diffMin;
+            responseTimeCount++;
+          } else if (subsequentInbound) {
+            const diffMin = Math.max(0, Math.round((subsequentInbound.timestamp - call.startedAtTimestamp) / 60));
+            followup = {
+              status: 'callback_connected',
+              label: `Caller Reconnected (${Math.floor(subsequentInbound.duration / 60)}m ${subsequentInbound.duration % 60}s)`,
+              actionType: 'call',
+              performedAt: new Date(subsequentInbound.timestamp * 1000).toISOString(),
+              performedAtTimestamp: subsequentInbound.timestamp,
+              author: subsequentInbound.author,
+              duration: subsequentInbound.duration,
+              responseTimeMinutes: diffMin,
+            };
+            hasCallback = true;
+            callbackDetails = {
+              date: new Date(subsequentInbound.timestamp * 1000).toISOString(),
+              author: subsequentInbound.author,
+              duration: subsequentInbound.duration,
+            };
+            resolvedCount++;
+            totalResponseTimeMinutes += diffMin;
+            responseTimeCount++;
+          } else {
+            unreturnedCount++;
+          }
         }
       }
     }
@@ -2012,6 +2087,24 @@ export async function generateUnifiedCallsReport(
         us.outboundTotal++;
         if (call.isMissed) us.outboundUnanswered++;
         else us.outboundConnected++;
+      }
+    }
+
+    // Track ring attempts for queue members (including unanswered ring legs)
+    if (call.ringAttemptExtensions && call.ringAttemptExtensions.length > 0) {
+      for (const ringExt of call.ringAttemptExtensions) {
+        const ringUser = matchUser({
+          provider: '8x8',
+          providerUserId: ringExt,
+          lineDigits: ringExt,
+        });
+        if (ringUser?.uid && userStatsMap.has(ringUser.uid)) {
+          const us = userStatsMap.get(ringUser.uid)!;
+          us.ringAttempts = (us.ringAttempts || 0) + 1;
+          if (call.isMissed) {
+            us.missedRingAttempts = (us.missedRingAttempts || 0) + 1;
+          }
+        }
       }
     }
 

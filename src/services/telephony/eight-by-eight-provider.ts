@@ -40,6 +40,8 @@ export interface EightByEightCdrRecord {
   ivrLabel?: string;
   answeredByExtension?: string;
   answeredByName?: string;
+  ringAttemptExtensions?: string[];
+  isInternal?: boolean;
   raw?: Record<string, any>;
 }
 
@@ -301,6 +303,9 @@ function normalizeCdrItem(item: Record<string, any>): EightByEightCdrRecord | nu
         : parseDurationMsToSeconds(item.ringDuration ?? item.ringTime);
 
   const duration = callTime ?? talkTime ?? parseDurationSeconds(item);
+  const isInternal =
+    dirLower.includes('internal') ||
+    (looksLikeExtension(caller) && looksLikeExtension(callee));
 
   const startTime = item.startTime ? String(item.startTime) : item.start_time ? String(item.start_time) : undefined;
   const answeredTime = item.answeredTime
@@ -361,6 +366,7 @@ function normalizeCdrItem(item: Record<string, any>): EightByEightCdrRecord | nu
     answered: isAnswered,
     missed: isMissed,
     abandoned: isAbandoned,
+    isInternal,
     disposition,
     recordingUrl: item.recordingUrl || item.recording_url || undefined,
     transcriptText: item.transcriptText || item.transcript_text || item.transcript || undefined,
@@ -626,13 +632,29 @@ export function enrich8x8CdrsWithCallLegs(
     const answeredByExtension = answeredAgentLeg ? extractPartyValue(answeredAgentLeg.callee) : undefined;
     const answeredByName = answeredAgentLeg ? extractPartyValue(answeredAgentLeg.calleeName) : undefined;
 
-    // Route attribution: if an inbound call entered via Main AA (4000) and the caller chose an option,
-    // attribute it to the answering agent extension OR the chosen destination queue/ring-group extension
-    // (never leave it under 4000). Only calls abandoned on Main AA without choosing an option stay on 4000.
+    // Collect all internal agent extensions that had a ring attempt (including unanswered queue/ring-group legs)
+    const ringAttemptSet = new Set<string>();
+    for (const l of [...ownLegs, ...childLegs]) {
+      const calleeExt = extractPartyValue(l.callee);
+      const svc = String(l.calleeSvcName || '').trim();
+      if (calleeExt && looksLikeExtension(calleeExt) && calleeExt !== '4000' && !NON_AGENT_SERVICES.has(svc)) {
+        ringAttemptSet.add(calleeExt);
+      }
+    }
+    const ringAttemptExtensions = Array.from(ringAttemptSet);
+
+    // Route attribution: if an inbound call entered via Main AA (4000) and the caller chose an option
+    // or reached a queue/ring group, attribute it to the answering agent extension, the IVR destination
+    // extension, or the routing leg (RingGroupService/ACDOperatorService) extension (never leave it under 4000).
+    // Only calls abandoned on Main AA without reaching a queue/option stay on 4000.
+    const routingLegExt = routingLeg ? extractPartyValue(routingLeg.callee) : undefined;
     const routedExtension =
       (answeredByExtension && answeredByExtension !== '4000' ? answeredByExtension : undefined) ||
-      (destinationExt && destinationExt !== '4000' ? destinationExt : undefined);
-    const routedName = answeredByName || (routedExtension === destinationExt ? ivrDestinationName : undefined);
+      (destinationExt && destinationExt !== '4000' ? destinationExt : undefined) ||
+      (routingLegExt && looksLikeExtension(routingLegExt) && routingLegExt !== '4000' ? routingLegExt : undefined);
+    const routedName =
+      answeredByName ||
+      (routedExtension === destinationExt || routedExtension === routingLegExt ? ivrDestinationName : undefined);
     const shouldOverrideCalleeExt = Boolean(isInboundCall && routedExtension && routedExtension !== '4000');
 
     return {
@@ -645,6 +667,7 @@ export function enrich8x8CdrsWithCallLegs(
       ...(ivrLabel ? { ivrLabel } : {}),
       ...(answeredByExtension ? { answeredByExtension } : {}),
       ...(answeredByName ? { answeredByName } : {}),
+      ...(ringAttemptExtensions.length > 0 ? { ringAttemptExtensions } : {}),
       ...(shouldOverrideCalleeExt
         ? {
             calleeExtension: routedExtension,

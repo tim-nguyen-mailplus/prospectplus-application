@@ -9,6 +9,7 @@ vi.mock('firebase-admin/firestore', () => ({
 import { matchIntentWithinWindow } from '@/services/telephony/eight-by-eight-sync';
 import {
   clear8x8TokenCache,
+  enrich8x8CdrsWithCallLegs,
   extract8x8CallRouting,
   fetch8x8CdrsInRange,
   find8x8RecordingForCall,
@@ -253,5 +254,115 @@ describe('8x8 Call Routing (pickup & transfer legs)', () => {
     expect(routing.answeredByName).toBe('Alex');
     expect(routing.transferredToExtension).toBeUndefined();
     expect(routing.transferredToName).toBeUndefined();
+  });
+});
+
+describe('8x8 CDR normalization & call-leg enrichment', () => {
+  it('flags internal dials and prefers talkTime over callTime for answered calls', async () => {
+    clear8x8TokenCache();
+    const prevUser = process.env.EIGHT_BY_EIGHT_USERNAME;
+    const prevPass = process.env.EIGHT_BY_EIGHT_PASSWORD;
+    process.env.EIGHT_BY_EIGHT_USERNAME = 'analytics-user';
+    process.env.EIGHT_BY_EIGHT_PASSWORD = 'analytics-password';
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ access_token: 'tok-1', expires_in: 1800 }), { status: 200 })
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: [
+              {
+                callId: 'internal-1',
+                direction: 'Internal',
+                caller: '6966',
+                callee: '614',
+                callTimeMS: 0,
+                talkTimeMS: 0,
+                missed: true,
+              },
+              {
+                callId: 'queued-1',
+                direction: 'Inbound',
+                caller: '+61412345678',
+                callee: '4000',
+                callTimeMS: 737000,
+                talkTimeMS: 119000,
+                answered: true,
+              },
+            ],
+          }),
+          { status: 200 }
+        )
+      );
+
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = fetchMock as any;
+
+    try {
+      const cdrs = await fetch8x8CdrsInRange(new Date('2026-12-21T00:00:00Z'), new Date('2026-12-21T23:59:59Z'), {
+        apiKey: 'key-1',
+        pbxId: 'pbx-1',
+      });
+      expect(cdrs).toHaveLength(2);
+      expect(cdrs[0].isInternal).toBe(true);
+      expect(cdrs[1].isInternal).toBe(false);
+      expect(cdrs[1].duration).toBe(737);
+      expect(cdrs[1].callTime).toBe(737);
+      expect(cdrs[1].talkTime).toBe(119);
+    } finally {
+      globalThis.fetch = origFetch;
+      if (prevUser !== undefined) process.env.EIGHT_BY_EIGHT_USERNAME = prevUser;
+      else delete process.env.EIGHT_BY_EIGHT_USERNAME;
+      if (prevPass !== undefined) process.env.EIGHT_BY_EIGHT_PASSWORD = prevPass;
+      else delete process.env.EIGHT_BY_EIGHT_PASSWORD;
+    }
+  });
+
+  it('reattributes abandoned queue calls off Ext 4000 and records ringAttemptExtensions', () => {
+    const enriched = enrich8x8CdrsWithCallLegs(
+      [
+        {
+          callId: 'abandoned-queue-1',
+          direction: 'Inbound',
+          caller: '+61412345678',
+          callee: '4000',
+          calleeExtension: '4000',
+          abandoned: true,
+          disposition: 'abandoned',
+          duration: 18,
+          callTime: 18,
+          talkTime: 0,
+        },
+      ],
+      [
+        {
+          callId: 'abandoned-queue-1',
+          callee: '4000',
+          calleeName: 'Main AA',
+          calleeSvcName: 'CPXMLService',
+        },
+        {
+          callId: 'abandoned-queue-1',
+          callee: '3001',
+          calleeName: 'Customer Service Queue',
+          calleeSvcName: 'ACDOperatorService',
+          abandoned: true,
+        },
+        {
+          callId: 'abandoned-queue-1',
+          callee: '502',
+          calleeName: 'Liam',
+          answered: false,
+          missed: true,
+        },
+      ]
+    );
+
+    expect(enriched[0].calleeExtension).toBe('3001');
+    expect(enriched[0].calleeName).toBe('Customer Service Queue');
+    expect(enriched[0].ringAttemptExtensions).toEqual(['502']);
   });
 });

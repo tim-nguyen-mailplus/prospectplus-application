@@ -177,7 +177,8 @@ const PROVIDER_OPTIONS = [
 const STATUS_OPTIONS = [
   { value: 'all', label: 'All Call Outcomes' },
   { value: 'answered', label: 'Answered / Connected' },
-  { value: 'missed', label: 'Missed / Unanswered' },
+  { value: 'missed', label: 'Missed Inbound' },
+  { value: 'outbound_unanswered', label: 'Unanswered Outbound' },
   { value: 'unaddressed', label: 'Unaddressed Missed Only' },
 ];
 
@@ -231,7 +232,7 @@ export interface UnifiedCallsFilterState {
   lineKeys: string[];
   roles: string[];
   userIds: string[];
-  callStatus: 'all' | 'answered' | 'missed' | 'unaddressed';
+  callStatus: 'all' | 'answered' | 'missed' | 'outbound_unanswered' | 'unaddressed';
   officeHours: 'all' | 'after_hours' | 'office_hours';
   ivrOption: string;
   callSource: string;
@@ -240,7 +241,7 @@ export interface UnifiedCallsFilterState {
 
 export interface UnifiedCallsClientProps {
   defaultDirection?: 'all' | 'inbound' | 'outbound';
-  defaultStatus?: 'all' | 'answered' | 'missed' | 'unaddressed';
+  defaultStatus?: 'all' | 'answered' | 'missed' | 'outbound_unanswered' | 'unaddressed';
   defaultTab?: 'users' | 'calls' | 'analytics';
   defaultViewMode?: 'reporting' | 'logs';
   defaultDatePreset?: string;
@@ -308,6 +309,7 @@ export default function UnifiedCallsClient({
   const [allTranscripts, setAllTranscripts] = useState<Transcript[]>([]);
   const [transientTranscripts, setTransientTranscripts] = useState<Record<string, Transcript>>({});
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
+  const [groupRepeatMissed, setGroupRepeatMissed] = useState<boolean>(false);
   const [selectedCallIds, setSelectedCallIds] = useState<Set<string>>(new Set());
   const [fetchingTranscriptId, setFetchingTranscriptId] = useState<string | null>(null);
   const [bulkFetchProgress, setBulkFetchProgress] = useState<{
@@ -478,7 +480,8 @@ export default function UnifiedCallsClient({
         if (!roleSet.has(resolvedRole)) return false;
       }
       if (appliedFilters.callStatus === 'answered' && c.callType !== 'answered') return false;
-      if (appliedFilters.callStatus === 'missed' && c.callType !== 'missed') return false;
+      if (appliedFilters.callStatus === 'missed' && !(c.direction === 'inbound' && c.callType === 'missed')) return false;
+      if (appliedFilters.callStatus === 'outbound_unanswered' && !(c.direction === 'outbound' && c.callType === 'missed')) return false;
       if (
         appliedFilters.callStatus === 'unaddressed' &&
         !(c.direction === 'inbound' && c.callType === 'missed' && c.followup.status === 'unreturned')
@@ -537,11 +540,38 @@ export default function UnifiedCallsClient({
     });
   }, [reportData?.calls, appliedFilters.roles, appliedFilters.callStatus, appliedFilters.officeHours, appliedFilters.ivrOption, appliedFilters.callSource, appliedFilters.searchQuery, sortBy, sortDir, userRoleById]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredCalls.length / PAGE_SIZE));
+  // Track repeat missed inbound attempts per normalized caller number
+  const missedCountByCaller = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const c of filteredCalls) {
+      if (c.direction === 'inbound' && c.callType === 'missed') {
+        const norm = (c.callerOrRecipientNumber || '').replace(/\D/g, '').slice(-9);
+        if (norm && norm.length >= 6) {
+          counts.set(norm, (counts.get(norm) || 0) + 1);
+        }
+      }
+    }
+    return counts;
+  }, [filteredCalls]);
+
+  const displayedCalls = useMemo(() => {
+    if (!groupRepeatMissed) return filteredCalls;
+    const seenMissed = new Set<string>();
+    return filteredCalls.filter((c) => {
+      if (c.direction !== 'inbound' || c.callType !== 'missed') return true;
+      const norm = (c.callerOrRecipientNumber || '').replace(/\D/g, '').slice(-9);
+      if (!norm || norm.length < 6) return true;
+      if (seenMissed.has(norm)) return false;
+      seenMissed.add(norm);
+      return true;
+    });
+  }, [filteredCalls, groupRepeatMissed]);
+
+  const totalPages = Math.max(1, Math.ceil(displayedCalls.length / PAGE_SIZE));
   const paginatedCalls = useMemo(() => {
     const start = (currentPage - 1) * PAGE_SIZE;
-    return filteredCalls.slice(start, start + PAGE_SIZE);
-  }, [filteredCalls, currentPage]);
+    return displayedCalls.slice(start, start + PAGE_SIZE);
+  }, [displayedCalls, currentPage]);
 
   const aircallUserMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -1636,7 +1666,7 @@ export default function UnifiedCallsClient({
               <SearchableSelect
                 value={draftFilters.callStatus}
                 onValueChange={(val) =>
-                  updateDraftFilter('callStatus', val as 'all' | 'answered' | 'missed' | 'unaddressed')
+                  updateDraftFilter('callStatus', val as 'all' | 'answered' | 'missed' | 'outbound_unanswered' | 'unaddressed')
                 }
                 options={STATUS_OPTIONS}
                 sortAlphabetically={false}
@@ -2332,7 +2362,12 @@ export default function UnifiedCallsClient({
                               </div>
                             </TableCell>
                             <TableCell className="text-right font-bold text-slate-900 tabular-nums">
-                              {u.totalCalls}
+                              <div>{u.totalCalls}</div>
+                              {(u.ringAttempts || 0) > u.totalCalls && (
+                                <div className="text-[10px] font-medium text-amber-700">
+                                  {u.ringAttempts} rang
+                                </div>
+                              )}
                             </TableCell>
                             <TableCell className="text-right font-medium text-slate-800 tabular-nums">
                               {u.inboundTotal}
@@ -2733,6 +2768,23 @@ export default function UnifiedCallsClient({
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-600 tabular-nums">
+              <Button
+                type="button"
+                variant={groupRepeatMissed ? 'default' : 'outline'}
+                size="sm"
+                onClick={() => {
+                  setGroupRepeatMissed((prev) => !prev);
+                  setCurrentPage(1);
+                }}
+                className={cn(
+                  'h-8 text-xs font-semibold',
+                  groupRepeatMissed
+                    ? 'bg-[#095c7b] text-white hover:bg-[#07475f]'
+                    : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+                )}
+              >
+                {groupRepeatMissed ? 'Grouped Repeat Callers' : 'Group Repeat Callers'}
+              </Button>
               {viewMode === 'reporting' ? (
                 <Button
                   type="button"
@@ -2932,6 +2984,8 @@ export default function UnifiedCallsClient({
                       paginatedCalls.map((call) => {
                         const isMissedInbound = call.direction === 'inbound' && call.callType === 'missed';
                         const isUnaddressed = isMissedInbound && call.followup.status === 'unreturned';
+                        const normCaller = (call.callerOrRecipientNumber || '').replace(/\D/g, '').slice(-9);
+                        const repeatCount = isMissedInbound && normCaller.length >= 6 ? missedCountByCaller.get(normCaller) || 1 : 1;
                         const callKey = call.rawId ? String(call.rawId) : '';
                         const transcript = callKey ? transcriptsByCallId[callKey] : undefined;
                         const isSelected = selectedCallIds.has(call.id);
@@ -3000,6 +3054,14 @@ export default function UnifiedCallsClient({
                                     )}
                                   >
                                     {call.ivrLabel}
+                                  </Badge>
+                                )}
+                                {repeatCount > 1 && (
+                                  <Badge
+                                    variant="outline"
+                                    className="w-fit text-[10px] font-semibold px-1.5 py-0 leading-4 bg-rose-50 text-rose-700 border-rose-200"
+                                  >
+                                    {repeatCount}× missed attempts
                                   </Badge>
                                 )}
                               </div>

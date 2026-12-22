@@ -1480,6 +1480,14 @@ export const sendDailyCallsReport = functions
       return;
     }
 
+    // Legacy AirCall-only Cloud Function retired: it lacked 8x8 Work integration and produced
+    // 100% answered false positives (e.g. 21 Dec 8:00am send). Keep function as a no-op until
+    // removed from Firebase Functions or replaced by the unified Next.js cron.
+    functions.logger.info(
+      "Legacy sendDailyCallsReport Cloud Function is retired (use Next.js unified calls report instead). Skipping execution."
+    );
+    return;
+
     // Check current hour in Sydney
     const sydneyHourStr = new Intl.DateTimeFormat("en-AU", {
       timeZone: "Australia/Sydney",
