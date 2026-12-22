@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import {
   Calendar,
   CalendarCheck2,
@@ -9,6 +10,7 @@ import {
   Filter,
   RefreshCw,
   Search,
+  ShieldCheck,
   UserCheck,
 } from 'lucide-react';
 import { PageHeader } from '@/components/ui/page-header';
@@ -37,6 +39,7 @@ interface CommissionFilterState {
   customer: string;
   eventTypes: string[];
   eligibilities: string[];
+  smStatuses: string[];
   discrepanciesOnly: boolean;
 }
 
@@ -57,11 +60,17 @@ function formatMonthLabel(ym: string): string {
 export function SalesCommissionClient() {
   const { user, userProfile } = useAuth();
   const { toast } = useToast();
+  const searchParams = useSearchParams();
+
+  const initialSmStatuses = useMemo(() => {
+    const raw = (searchParams.get('smStatuses') || '').trim();
+    return raw ? raw.split(',').map((s) => s.trim()).filter(Boolean) : [];
+  }, [searchParams]);
 
   const currentMonth = useMemo(() => new Date().toISOString().slice(0, 7), []);
   const initialFilters: CommissionFilterState = useMemo(
     () => ({
-      serviceStartMonths: [currentMonth],
+      serviceStartMonths: initialSmStatuses.length > 0 ? [] : [currentMonth],
       serviceStartStartDate: '',
       serviceStartEndDate: '',
       payoutMonths: [],
@@ -72,9 +81,10 @@ export function SalesCommissionClient() {
       customer: '',
       eventTypes: [],
       eligibilities: [],
+      smStatuses: initialSmStatuses,
       discrepanciesOnly: false,
     }),
-    [currentMonth]
+    [currentMonth, initialSmStatuses]
   );
 
   const {
@@ -130,6 +140,9 @@ export function SalesCommissionClient() {
         if (filters.eligibilities.length > 0) {
           params.set('eligibilities', filters.eligibilities.join(','));
         }
+        if (filters.smStatuses.length > 0) {
+          params.set('smStatuses', filters.smStatuses.join(','));
+        }
         if (filters.discrepanciesOnly) params.set('discrepanciesOnly', 'true');
 
         const res = await fetch(`/api/sales-commission?${params.toString()}`, {
@@ -163,7 +176,11 @@ export function SalesCommissionClient() {
     fetchCommissionData(appliedFilters);
   }, [appliedFilters, fetchCommissionData]);
 
-  const handleLockSignupAm = async (companyId: string, accountManager: string) => {
+  const handleLockSignupAm = async (
+    companyId: string,
+    accountManager: string,
+    smConfirm = false
+  ) => {
     if (!user) return;
     const token = await user.getIdToken();
     const res = await fetch('/api/sales-commission', {
@@ -176,6 +193,7 @@ export function SalesCommissionClient() {
       body: JSON.stringify({
         companyId,
         signedUpAccountManager: accountManager,
+        ...(smConfirm ? { smConfirm: true } : {}),
       }),
     });
 
@@ -190,8 +208,99 @@ export function SalesCommissionClient() {
     }
 
     toast({
-      title: 'Commission Owner Confirmed',
+      title: smConfirm ? 'SM Confirmed & Attribution Locked' : 'Commission Owner Confirmed',
       description: `Locked commission attribution to ${accountManager}.`,
+    });
+    await fetchCommissionData(appliedFilters);
+  };
+
+  const canConfirmSm = useMemo(() => {
+    if (!userProfile) return false;
+    if (Boolean((userProfile as any).isSuperAdmin) || Boolean((userProfile as any).superAdmin)) {
+      return true;
+    }
+    const allowed = new Set(['admin', 'superadmin', 'super user', 'sales manager']);
+    const candidates = [
+      userProfile.activeRole,
+      userProfile.role,
+      ...(Array.isArray(userProfile.assignedRoles) ? userProfile.assignedRoles : []),
+    ];
+    return candidates.some((r) =>
+      allowed.has(String(r || '').trim().toLowerCase().replace(/[_-]+/g, ' '))
+    );
+  }, [userProfile]);
+
+  const handleSmConfirm = async (
+    companyIds: string[],
+    commissionAttribution: 'am_signed' | 'head_office' = 'am_signed'
+  ) => {
+    if (!user || companyIds.length === 0) return;
+    const token = await user.getIdToken();
+    const res = await fetch('/api/sales-commission', {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+        ...(userProfile?.activeRole ? { 'X-Active-Role': String(userProfile.activeRole) } : {}),
+      },
+      body: JSON.stringify({
+        companyIds,
+        smConfirm: true,
+        commissionAttribution,
+      }),
+    });
+
+    const json = await res.json();
+    if (!res.ok) {
+      toast({
+        variant: 'destructive',
+        title: 'SM Confirmation Failed',
+        description: json?.error || 'Could not update Sales Manager confirmation.',
+      });
+      return;
+    }
+
+    toast({
+      title: commissionAttribution === 'head_office' ? 'Marked Head Office' : 'SM Confirmed',
+      description: `Updated ${json.count || companyIds.length} ${(json.count || companyIds.length) === 1 ? 'account' : 'accounts'}.`,
+    });
+    await fetchCommissionData(appliedFilters);
+  };
+
+  const handleRequestSmReview = async (
+    companyIds: string[],
+    salesManagerUid?: string,
+    note?: string
+  ) => {
+    if (!user || companyIds.length === 0) return;
+    const token = await user.getIdToken();
+    const res = await fetch('/api/sales-commission/request-sm-review', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+        ...(userProfile?.activeRole ? { 'X-Active-Role': String(userProfile.activeRole) } : {}),
+      },
+      body: JSON.stringify({
+        companyIds,
+        ...(salesManagerUid && salesManagerUid !== 'all' ? { salesManagerUid } : {}),
+        ...(note?.trim() ? { note: note.trim() } : {}),
+      }),
+    });
+
+    const json = await res.json();
+    if (!res.ok) {
+      toast({
+        variant: 'destructive',
+        title: 'Send to SM Failed',
+        description: json?.error || 'Could not send review request to Sales Manager.',
+      });
+      return;
+    }
+
+    toast({
+      title: 'Sent to Sales Manager',
+      description: `Notified ${json.targetName || 'Sales Manager'} for ${json.count || companyIds.length} ${(json.count || companyIds.length) === 1 ? 'account' : 'accounts'}${json.emailSent ? ' (bell + email)' : ' (in-app notification)'}.`,
     });
     await fetchCommissionData(appliedFilters);
   };
@@ -332,6 +441,8 @@ export function SalesCommissionClient() {
     totalServices: 0,
     discrepancyCount: 0,
     smConfirmedCount: 0,
+    notSmConfirmedCount: 0,
+    smReviewRequestedCount: 0,
     financeApprovedCount: 0,
     financeApprovedMrr: 0,
     financePendingCount: 0,
@@ -344,6 +455,7 @@ export function SalesCommissionClient() {
     resetFilters({
       ...initialFilters,
       serviceStartMonths: [],
+      smStatuses: [],
     });
 
   return (
@@ -488,6 +600,26 @@ export function SalesCommissionClient() {
 
         <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-end justify-between gap-3.5">
           <div className="flex flex-wrap items-end gap-3.5 flex-1">
+            <div className="w-full sm:w-56 space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <ShieldCheck className="h-3.5 w-3.5 text-[#095c7b]" />
+                <span>SM Confirmation</span>
+              </label>
+              <MultiSelectCombobox
+                options={[
+                  { value: 'confirmed', label: 'SM Confirmed' },
+                  { value: 'not_confirmed', label: 'Not SM Confirmed' },
+                  { value: 'review_requested', label: 'Sent to SM for Review' },
+                ]}
+                selected={draftFilters.smStatuses}
+                onSelectedChange={(vals) => updateDraftFilter('smStatuses', vals)}
+                placeholder="All SM Statuses"
+                searchPlaceholder="Filter SM status..."
+                sortAlphabetically={false}
+                showBulkActions
+              />
+            </div>
+
             <div className="w-full sm:w-64 space-y-1.5">
               <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                 <CalendarCheck2 className="h-3.5 w-3.5 text-[#095c7b]" />
@@ -646,9 +778,13 @@ export function SalesCommissionClient() {
       <CommissionSignupsTable
         records={data?.records || []}
         accountManagerOptions={data?.filterOptions.accountManagers || []}
+        salesManagerOptions={data?.filterOptions.salesManagers || []}
         isLoading={isLoading}
         canConfirmFinance={canConfirmFinance}
+        canConfirmSm={canConfirmSm}
         onLockSignupAm={handleLockSignupAm}
+        onSmConfirm={handleSmConfirm}
+        onRequestSmReview={handleRequestSmReview}
         onFinanceConfirm={handleFinanceConfirm}
         onResetFilters={clearAllFilters}
       />

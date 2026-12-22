@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   PauseCircle,
   Ban,
+  Send,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -30,7 +31,11 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { SearchableSelect } from '@/components/ui/searchable-select';
-import type { FinanceCommissionStatus, SalesCommissionRecord } from '@/lib/sales-commission-types';
+import type {
+  FinanceCommissionStatus,
+  SalesCommissionRecord,
+  SalesManagerOption,
+} from '@/lib/sales-commission-types';
 import { ServiceBreakdownPopover } from '@/components/sales-commission/service-breakdown-popover';
 import { cn } from '@/lib/utils';
 
@@ -46,6 +51,8 @@ type SortDir = 'asc' | 'desc';
 type AccountsTab =
   | 'all'
   | 'sm_confirmed'
+  | 'not_sm_confirmed'
+  | 'sm_review_requested'
   | 'finance_pending'
   | 'finance_approved'
   | 'qualified_3m'
@@ -56,9 +63,13 @@ type AccountsTab =
 interface CommissionSignupsTableProps {
   records: SalesCommissionRecord[];
   accountManagerOptions: string[];
+  salesManagerOptions: SalesManagerOption[];
   isLoading: boolean;
   canConfirmFinance: boolean;
-  onLockSignupAm: (companyId: string, accountManager: string) => Promise<void>;
+  canConfirmSm: boolean;
+  onLockSignupAm: (companyId: string, accountManager: string, smConfirm?: boolean) => Promise<void>;
+  onSmConfirm: (companyIds: string[], attribution?: 'am_signed' | 'head_office') => Promise<void>;
+  onRequestSmReview: (companyIds: string[], salesManagerUid?: string, note?: string) => Promise<void>;
   onFinanceConfirm: (
     companyIds: string[],
     status: FinanceCommissionStatus,
@@ -97,9 +108,13 @@ function formatShortMonth(ym: string | null): string {
 export function CommissionSignupsTable({
   records,
   accountManagerOptions,
+  salesManagerOptions,
   isLoading,
   canConfirmFinance,
+  canConfirmSm,
   onLockSignupAm,
+  onSmConfirm,
+  onRequestSmReview,
   onFinanceConfirm,
   onResetFilters,
 }: CommissionSignupsTableProps) {
@@ -113,9 +128,27 @@ export function CommissionSignupsTable({
   const [isBulkFinanceSaving, setIsBulkFinanceSaving] = useState<boolean>(false);
   const [bulkFinanceNote, setBulkFinanceNote] = useState<string>('');
   const [savingFinanceId, setSavingFinanceId] = useState<string | null>(null);
+  const [savingSmId, setSavingSmId] = useState<string | null>(null);
+  const [isBulkSmSaving, setIsBulkSmSaving] = useState<boolean>(false);
+  const [smReviewTarget, setSmReviewTarget] = useState<'bulk' | string | null>(null);
+  const [selectedSmUid, setSelectedSmUid] = useState<string>('all');
+  const [smReviewNote, setSmReviewNote] = useState<string>('');
+  const [isSendingSmReview, setIsSendingSmReview] = useState<boolean>(false);
+
+  const smSelectOptions = useMemo(() => {
+    const sorted = [...salesManagerOptions].sort((a, b) =>
+      a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
+    );
+    return [
+      { value: 'all', label: 'All Sales Managers' },
+      ...sorted.map((sm) => ({ value: sm.uid, label: sm.name })),
+    ];
+  }, [salesManagerOptions]);
 
   const tabCounts = useMemo(() => {
     let smConfirmed = 0;
+    let notSmConfirmed = 0;
+    let smReviewRequested = 0;
     let financePending = 0;
     let financeApproved = 0;
     let qualified = 0;
@@ -123,7 +156,12 @@ export function CommissionSignupsTable({
     let notInvoiced = 0;
     let discrepancy = 0;
     for (const r of records) {
-      if (r.smConfirmed) smConfirmed += 1;
+      if (r.smConfirmed) {
+        smConfirmed += 1;
+      } else {
+        notSmConfirmed += 1;
+        if (r.smReviewRequestedAt) smReviewRequested += 1;
+      }
       if (r.financeCommissionStatus === 'approved') financeApproved += 1;
       else if (r.financeCommissionStatus === 'pending') financePending += 1;
       if (r.invoiceSummary.commissionQualification === 'qualified_3m') qualified += 1;
@@ -134,6 +172,8 @@ export function CommissionSignupsTable({
     return {
       all: records.length,
       sm_confirmed: smConfirmed,
+      not_sm_confirmed: notSmConfirmed,
+      sm_review_requested: smReviewRequested,
       finance_pending: financePending,
       finance_approved: financeApproved,
       qualified_3m: qualified,
@@ -146,6 +186,8 @@ export function CommissionSignupsTable({
   const sortedRecords = useMemo(() => {
     const filteredByTab = records.filter((r) => {
       if (activeTab === 'sm_confirmed') return r.smConfirmed;
+      if (activeTab === 'not_sm_confirmed') return !r.smConfirmed;
+      if (activeTab === 'sm_review_requested') return !r.smConfirmed && Boolean(r.smReviewRequestedAt);
       if (activeTab === 'finance_pending') return r.financeCommissionStatus === 'pending';
       if (activeTab === 'finance_approved') return r.financeCommissionStatus === 'approved';
       if (activeTab === 'qualified_3m') return r.invoiceSummary.commissionQualification === 'qualified_3m';
@@ -234,14 +276,56 @@ export function CommissionSignupsTable({
     }
   };
 
-  const handleSaveAm = async (companyId: string) => {
+  const handleSaveAm = async (companyId: string, smConfirm = false) => {
     if (!selectedAm) return;
     setSavingId(companyId);
     try {
-      await onLockSignupAm(companyId, selectedAm);
+      await onLockSignupAm(companyId, selectedAm, smConfirm);
       setEditingCompanyId(null);
     } finally {
       setSavingId(null);
+    }
+  };
+
+  const handleSingleSmConfirm = async (
+    companyId: string,
+    attribution: 'am_signed' | 'head_office' = 'am_signed'
+  ) => {
+    setSavingSmId(companyId);
+    try {
+      await onSmConfirm([companyId], attribution);
+    } finally {
+      setSavingSmId(null);
+    }
+  };
+
+  const handleBulkSmConfirm = async (attribution: 'am_signed' | 'head_office' = 'am_signed') => {
+    if (selectedIds.length === 0) return;
+    setIsBulkSmSaving(true);
+    try {
+      await onSmConfirm(selectedIds, attribution);
+      setSelectedIds([]);
+    } finally {
+      setIsBulkSmSaving(false);
+    }
+  };
+
+  const handleSendSmReview = async (companyIds: string[]) => {
+    if (companyIds.length === 0) return;
+    setIsSendingSmReview(true);
+    try {
+      await onRequestSmReview(
+        companyIds,
+        selectedSmUid !== 'all' ? selectedSmUid : undefined,
+        smReviewNote.trim() || undefined
+      );
+      setSmReviewTarget(null);
+      setSmReviewNote('');
+      if (smReviewTarget === 'bulk') {
+        setSelectedIds([]);
+      }
+    } finally {
+      setIsSendingSmReview(false);
     }
   };
 
@@ -314,6 +398,8 @@ export function CommissionSignupsTable({
             [
               { id: 'all', label: 'All Accounts', count: tabCounts.all },
               { id: 'sm_confirmed', label: 'SM Confirmed', count: tabCounts.sm_confirmed },
+              { id: 'not_sm_confirmed', label: 'Not SM Confirmed', count: tabCounts.not_sm_confirmed },
+              { id: 'sm_review_requested', label: 'Sent to SM', count: tabCounts.sm_review_requested },
               { id: 'finance_pending', label: 'Pending Finance', count: tabCounts.finance_pending },
               { id: 'finance_approved', label: 'Finance Approved', count: tabCounts.finance_approved },
               { id: 'qualified_3m', label: 'Ready (3+ Mo Invoiced)', count: tabCounts.qualified_3m },
@@ -353,7 +439,7 @@ export function CommissionSignupsTable({
         </span>
       </div>
 
-      {canConfirmFinance && selectedIds.length > 0 && (
+      {selectedIds.length > 0 && (
         <div className="px-4 py-2.5 bg-[#095c7b]/[0.06] border-b border-[#095c7b]/20 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-2.5">
           <div className="flex items-center gap-2.5 flex-wrap">
             <Badge className="bg-[#095c7b] text-white text-[11px] font-semibold tabular-nums">
@@ -376,44 +462,153 @@ export function CommissionSignupsTable({
             </button>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
-            <Input
-              value={bulkFinanceNote}
-              onChange={(e) => setBulkFinanceNote(e.target.value)}
-              placeholder="Optional finance note..."
-              className="h-7 w-48 text-xs bg-white"
-            />
-            <Button
-              type="button"
-              size="sm"
-              disabled={isBulkFinanceSaving}
-              onClick={() => handleBulkFinanceConfirm('approved')}
-              className="h-7 px-2.5 text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer whitespace-nowrap"
+            <Popover
+              open={smReviewTarget === 'bulk'}
+              onOpenChange={(open) => {
+                setSmReviewTarget(open ? 'bulk' : null);
+                if (!open) setSmReviewNote('');
+              }}
             >
-              <CheckCircle2 className="h-3 w-3 mr-1" />
-              Approve Commission
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={isBulkFinanceSaving}
-              onClick={() => handleBulkFinanceConfirm('on_hold')}
-              className="h-7 px-2.5 text-[11px] font-semibold border-amber-300 bg-white text-amber-800 hover:bg-amber-50 cursor-pointer whitespace-nowrap"
-            >
-              <PauseCircle className="h-3 w-3 mr-1" />
-              Hold
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={isBulkFinanceSaving}
-              onClick={() => handleBulkFinanceConfirm('ineligible')}
-              className="h-7 px-2.5 text-[11px] font-semibold border-rose-300 bg-white text-rose-700 hover:bg-rose-50 cursor-pointer whitespace-nowrap"
-            >
-              <Ban className="h-3 w-3 mr-1" />
-              Ineligible
-            </Button>
+              <PopoverTrigger asChild>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2.5 text-[11px] font-semibold border-[#095c7b]/40 bg-white text-[#095c7b] hover:bg-[#095c7b]/5 cursor-pointer whitespace-nowrap"
+                >
+                  <Send className="h-3 w-3 mr-1" />
+                  Send to Sales Manager
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-80 p-3 bg-white">
+                <div className="text-xs font-semibold text-slate-900 mb-1">
+                  Send to Sales Manager for Review
+                </div>
+                <p className="text-[11px] text-slate-500 mb-2.5">
+                  Notify Sales Manager via bell &amp; email to review {selectedIds.length}{' '}
+                  {selectedIds.length === 1 ? 'account' : 'accounts'}.
+                </p>
+                <div className="space-y-2.5">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold text-slate-700">
+                      Recipient Sales Manager
+                    </label>
+                    <SearchableSelect
+                      value={selectedSmUid}
+                      onValueChange={setSelectedSmUid}
+                      options={smSelectOptions}
+                      placeholder="All Sales Managers"
+                      searchPlaceholder="Search sales manager..."
+                      sortAlphabetically={false}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold text-slate-700">
+                      Optional Note
+                    </label>
+                    <Input
+                      value={smReviewNote}
+                      onChange={(e) => setSmReviewNote(e.target.value)}
+                      placeholder="e.g. Please confirm AM attribution..."
+                      className="h-8 text-xs bg-white"
+                    />
+                  </div>
+                  <div className="flex justify-end gap-2 pt-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 text-xs"
+                      onClick={() => setSmReviewTarget(null)}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={isSendingSmReview}
+                      onClick={() => handleSendSmReview(selectedIds)}
+                      className="h-7 text-xs bg-[#095c7b] hover:bg-[#07475f] text-white gap-1"
+                    >
+                      {isSendingSmReview ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Send className="h-3 w-3" />
+                      )}
+                      Send Request
+                    </Button>
+                  </div>
+                </div>
+              </PopoverContent>
+            </Popover>
+
+            {canConfirmSm && (
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={isBulkSmSaving}
+                  onClick={() => handleBulkSmConfirm('am_signed')}
+                  className="h-7 px-2.5 text-[11px] font-semibold bg-[#095c7b] hover:bg-[#07475f] text-white cursor-pointer whitespace-nowrap"
+                >
+                  <ShieldCheck className="h-3 w-3 mr-1" />
+                  Confirm SM
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={isBulkSmSaving}
+                  onClick={() => handleBulkSmConfirm('head_office')}
+                  className="h-7 px-2.5 text-[11px] font-semibold border-slate-300 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+                >
+                  Head Office
+                </Button>
+              </>
+            )}
+
+            {canConfirmFinance && (
+              <>
+                <Input
+                  value={bulkFinanceNote}
+                  onChange={(e) => setBulkFinanceNote(e.target.value)}
+                  placeholder="Optional finance note..."
+                  className="h-7 w-48 text-xs bg-white"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={isBulkFinanceSaving}
+                  onClick={() => handleBulkFinanceConfirm('approved')}
+                  className="h-7 px-2.5 text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer whitespace-nowrap"
+                >
+                  <CheckCircle2 className="h-3 w-3 mr-1" />
+                  Approve Commission
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={isBulkFinanceSaving}
+                  onClick={() => handleBulkFinanceConfirm('on_hold')}
+                  className="h-7 px-2.5 text-[11px] font-semibold border-amber-300 bg-white text-amber-800 hover:bg-amber-50 cursor-pointer whitespace-nowrap"
+                >
+                  <PauseCircle className="h-3 w-3 mr-1" />
+                  Hold
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={isBulkFinanceSaving}
+                  onClick={() => handleBulkFinanceConfirm('ineligible')}
+                  className="h-7 px-2.5 text-[11px] font-semibold border-rose-300 bg-white text-rose-700 hover:bg-rose-50 cursor-pointer whitespace-nowrap"
+                >
+                  <Ban className="h-3 w-3 mr-1" />
+                  Ineligible
+                </Button>
+              </>
+            )}
           </div>
         </div>
       )}
@@ -422,24 +617,22 @@ export function CommissionSignupsTable({
         <Table>
           <TableHeader className="bg-slate-50/95 border-b border-slate-200">
             <TableRow className="hover:bg-transparent">
-              {canConfirmFinance && (
-                <TableHead className="w-10 pl-4 pr-2 text-center">
-                  <Checkbox
-                    aria-label="Select all visible commission records"
-                    checked={
-                      sortedRecords.length > 0 &&
-                      sortedRecords.every((r) => selectedIds.includes(r.companyId))
+              <TableHead className="w-10 pl-4 pr-2 text-center">
+                <Checkbox
+                  aria-label="Select all visible commission records"
+                  checked={
+                    sortedRecords.length > 0 &&
+                    sortedRecords.every((r) => selectedIds.includes(r.companyId))
+                  }
+                  onCheckedChange={(checked) => {
+                    if (checked) {
+                      setSelectedIds(sortedRecords.map((r) => r.companyId));
+                    } else {
+                      setSelectedIds([]);
                     }
-                    onCheckedChange={(checked) => {
-                      if (checked) {
-                        setSelectedIds(sortedRecords.map((r) => r.companyId));
-                      } else {
-                        setSelectedIds([]);
-                      }
-                    }}
-                  />
-                </TableHead>
-              )}
+                  }}
+                />
+              </TableHead>
               <TableHead className="min-w-[230px] py-3">
                 {renderSortHeader('Customer', 'companyName')}
               </TableHead>
@@ -514,21 +707,19 @@ export function CommissionSignupsTable({
                     isRowSelected ? 'bg-[#095c7b]/[0.05] hover:bg-[#095c7b]/[0.08]' : 'bg-white hover:bg-slate-50/75'
                   )}
                 >
-                  {canConfirmFinance && (
-                    <TableCell className="w-10 pl-4 pr-2 text-center align-top py-3.5">
-                      <Checkbox
-                        aria-label={`Select ${row.companyName}`}
-                        checked={isRowSelected}
-                        onCheckedChange={(checked) => {
-                          setSelectedIds((prev) =>
-                            checked
-                              ? Array.from(new Set([...prev, row.companyId]))
-                              : prev.filter((id) => id !== row.companyId)
-                          );
-                        }}
-                      />
-                    </TableCell>
-                  )}
+                  <TableCell className="w-10 pl-4 pr-2 text-center align-top py-3.5">
+                    <Checkbox
+                      aria-label={`Select ${row.companyName}`}
+                      checked={isRowSelected}
+                      onCheckedChange={(checked) => {
+                        setSelectedIds((prev) =>
+                          checked
+                            ? Array.from(new Set([...prev, row.companyId]))
+                            : prev.filter((id) => id !== row.companyId)
+                        );
+                      }}
+                    />
+                  </TableCell>
                   {/* 1. Customer */}
                   <TableCell className="align-top py-3.5">
                     <Link
@@ -768,10 +959,114 @@ export function CommissionSignupsTable({
                           <ShieldCheck className="h-3 w-3" />
                           SM Confirmed
                         </span>
-                      ) : (
-                        <span className="inline-flex items-center text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 whitespace-nowrap">
-                          Pending SM Review
+                      ) : row.commissionAttribution === 'head_office' ? (
+                        <span
+                          className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-300 whitespace-nowrap"
+                          title={row.amConfirmedBy ? `Marked Head Office by ${row.amConfirmedBy}` : 'Head Office Attribution'}
+                        >
+                          Head Office
                         </span>
+                      ) : (
+                        <div className="flex flex-wrap items-center gap-1">
+                          {row.smReviewRequestedAt ? (
+                            <span
+                              className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 whitespace-nowrap"
+                              title={`Sent to ${row.smReviewTargetName || 'Sales Manager'} by ${row.smReviewRequestedBy || 'User'} on ${formatDisplayDate(row.smReviewRequestedAt)}${row.smReviewRequestedNote ? ` — "${row.smReviewRequestedNote}"` : ''}`}
+                            >
+                              <Send className="h-2.5 w-2.5" />
+                              Sent to SM
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 whitespace-nowrap">
+                              Pending SM Review
+                            </span>
+                          )}
+
+                          <Popover
+                            open={smReviewTarget === row.companyId}
+                            onOpenChange={(open) => {
+                              setSmReviewTarget(open ? row.companyId : null);
+                              if (!open) setSmReviewNote('');
+                            }}
+                          >
+                            <PopoverTrigger asChild>
+                              <button
+                                type="button"
+                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold border border-[#095c7b]/30 text-[#095c7b] bg-white hover:bg-[#095c7b]/5 cursor-pointer whitespace-nowrap"
+                                title="Send to Sales Manager for approval or review"
+                              >
+                                <Send className="h-2.5 w-2.5" />
+                                Send to SM
+                              </button>
+                            </PopoverTrigger>
+                            <PopoverContent align="end" className="w-72 p-3 bg-white">
+                              <div className="text-xs font-semibold text-slate-900 mb-1">
+                                Send to Sales Manager
+                              </div>
+                              <p className="text-[11px] text-slate-500 mb-2">
+                                Request SM approval for <span className="font-medium text-slate-700">{row.companyName}</span>.
+                              </p>
+                              <div className="space-y-2">
+                                <SearchableSelect
+                                  value={selectedSmUid}
+                                  onValueChange={setSelectedSmUid}
+                                  options={smSelectOptions}
+                                  placeholder="All Sales Managers"
+                                  searchPlaceholder="Search sales manager..."
+                                  sortAlphabetically={false}
+                                />
+                                <Input
+                                  value={smReviewNote}
+                                  onChange={(e) => setSmReviewNote(e.target.value)}
+                                  placeholder="Optional review note..."
+                                  className="h-8 text-xs bg-white"
+                                />
+                                <div className="flex justify-end gap-2 pt-1">
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-7 text-xs"
+                                    onClick={() => setSmReviewTarget(null)}
+                                  >
+                                    Cancel
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    disabled={isSendingSmReview}
+                                    onClick={() => handleSendSmReview([row.companyId])}
+                                    className="h-7 text-xs bg-[#095c7b] hover:bg-[#07475f] text-white gap-1"
+                                  >
+                                    {isSendingSmReview ? (
+                                      <Loader2 className="h-3 w-3 animate-spin" />
+                                    ) : (
+                                      <Send className="h-3 w-3" />
+                                    )}
+                                    Send
+                                  </Button>
+                                </div>
+                              </div>
+                            </PopoverContent>
+                          </Popover>
+
+                          {canConfirmSm && (
+                            <button
+                              type="button"
+                              disabled={savingSmId === row.companyId || isBulkSmSaving}
+                              onClick={() => handleSingleSmConfirm(row.companyId, 'am_signed')}
+                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[#095c7b] text-white hover:bg-[#07475f] cursor-pointer whitespace-nowrap disabled:opacity-50"
+                              title="Confirm Sales Manager approval"
+                            >
+                              {savingSmId === row.companyId ? (
+                                <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                              ) : (
+                                <Check className="h-2.5 w-2.5" />
+                              )}
+                              Confirm SM
+                            </button>
+                          )}
+                        </div>
                       )}
 
                       {/* Finance Manager confirmation */}
@@ -901,7 +1196,7 @@ export function CommissionSignupsTable({
                             type="button"
                             size="sm"
                             disabled={!selectedAm || savingId === row.companyId}
-                            onClick={() => handleSaveAm(row.companyId)}
+                            onClick={() => handleSaveAm(row.companyId, false)}
                             className="h-7 text-xs bg-[#095c7b] hover:bg-[#07475f] text-white gap-1"
                           >
                             {savingId === row.companyId ? (
@@ -911,6 +1206,18 @@ export function CommissionSignupsTable({
                             )}
                             Save
                           </Button>
+                          {canConfirmSm && !row.smConfirmed && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={!selectedAm || savingId === row.companyId}
+                              onClick={() => handleSaveAm(row.companyId, true)}
+                              className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-1"
+                            >
+                              <ShieldCheck className="h-3 w-3" />
+                              Save &amp; SM Confirm
+                            </Button>
+                          )}
                         </div>
                       </PopoverContent>
                     </Popover>

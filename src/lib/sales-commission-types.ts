@@ -66,6 +66,11 @@ export interface SalesCommissionRecord {
   smConfirmed: boolean;
   amConfirmedBy?: string | null;
   amConfirmedAt?: string | null;
+  smReviewRequestedAt?: string | null;
+  smReviewRequestedBy?: string | null;
+  smReviewRequestedByUid?: string | null;
+  smReviewRequestedNote?: string | null;
+  smReviewTargetName?: string | null;
   financeCommissionStatus: FinanceCommissionStatus;
   financeCommissionUpdatedBy?: string | null;
   financeCommissionUpdatedAt?: string | null;
@@ -105,12 +110,20 @@ export interface SalesCommissionSummary {
   totalServices: number;
   discrepancyCount: number;
   smConfirmedCount: number;
+  notSmConfirmedCount: number;
+  smReviewRequestedCount: number;
   financeApprovedCount: number;
   financeApprovedMrr: number;
   financePendingCount: number;
   financeOnHoldCount: number;
   financeIneligibleCount: number;
   byAccountManager: AmCommissionRollup[];
+}
+
+export interface SalesManagerOption {
+  uid: string;
+  name: string;
+  email: string;
 }
 
 export interface SalesCommissionResponse {
@@ -121,6 +134,7 @@ export interface SalesCommissionResponse {
     serviceStartMonths: string[];
     payoutMonths: string[];
     accountManagers: string[];
+    salesManagers: SalesManagerOption[];
   };
   generatedAt: string;
 }

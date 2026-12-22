@@ -14,7 +14,11 @@ import {
   type RawInvoiceMeta,
   type ScfAttributionMeta,
 } from '@/lib/sales-commission-helper';
-import type { SalesCommissionRecord, SalesCommissionResponse } from '@/lib/sales-commission-types';
+import type {
+  SalesCommissionRecord,
+  SalesCommissionResponse,
+  SalesManagerOption,
+} from '@/lib/sales-commission-types';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -144,6 +148,10 @@ export async function GET(request: Request) {
     const selectedEligibilities = eligibilitiesParam && eligibilitiesParam !== 'all'
       ? eligibilitiesParam.split(',').map((s) => s.trim()).filter(Boolean)
       : [];
+    const smStatusesParam = (searchParams.get('smStatuses') || '').trim();
+    const selectedSmStatuses = smStatusesParam && smStatusesParam !== 'all'
+      ? smStatusesParam.split(',').map((s) => s.trim()).filter(Boolean)
+      : [];
 
     const db = getFirestore(adminApp);
 
@@ -188,6 +196,11 @@ export async function GET(request: Request) {
         'commissionAttribution',
         'amConfirmedBy',
         'amConfirmedAt',
+        'smReviewRequestedAt',
+        'smReviewRequestedBy',
+        'smReviewRequestedByUid',
+        'smReviewRequestedNote',
+        'smReviewTargetName',
         'financeCommissionStatus',
         'financeCommissionUpdatedBy',
         'financeCommissionUpdatedAt',
@@ -252,6 +265,7 @@ export async function GET(request: Request) {
     const userByEmail = new Map<string, string>();
     const userByUid = new Map<string, string>();
     const directoryAmNames = new Set<string>();
+    const salesManagersList: SalesManagerOption[] = [];
     const signedIdSet = new Set(signedDocs.map((d) => d.id));
 
     await Promise.all([
@@ -384,6 +398,13 @@ export async function GET(request: Request) {
             ].map(normalizeRole);
             if (roles.some((r) => amRoleKeywords.includes(r)) && fullName) {
               directoryAmNames.add(fullName);
+            }
+            if (roles.includes('sales manager') && fullName) {
+              salesManagersList.push({
+                uid: uDoc.id,
+                name: fullName,
+                email: String(u.email || '').trim(),
+              });
             }
           }
         } catch (usersErr) {
@@ -574,6 +595,7 @@ export async function GET(request: Request) {
     const selectedMonthSet = new Set(selectedMonths.filter((m) => m !== 'custom'));
     const selectedEventTypeSet = new Set(selectedEventTypes);
     const selectedEligibilitySet = new Set(selectedEligibilities);
+    const selectedSmStatusSet = new Set(selectedSmStatuses);
 
     const filteredRecords = allRecords.filter((r) => {
       if (selectedServiceStartSet.size > 0 || hasCustomServiceStart) {
@@ -635,6 +657,15 @@ export async function GET(request: Request) {
           return false;
         }
       }
+      if (selectedSmStatusSet.size > 0) {
+        const matchesConfirmed = selectedSmStatusSet.has('confirmed') && r.smConfirmed;
+        const matchesNotConfirmed = selectedSmStatusSet.has('not_confirmed') && !r.smConfirmed;
+        const matchesReviewRequested =
+          selectedSmStatusSet.has('review_requested') && !r.smConfirmed && Boolean(r.smReviewRequestedAt);
+        if (!matchesConfirmed && !matchesNotConfirmed && !matchesReviewRequested) {
+          return false;
+        }
+      }
       if (customerFilter) {
         const matchesName = r.companyName.toLowerCase().includes(customerFilter);
         const matchesEntity = r.entityId.toLowerCase().includes(customerFilter);
@@ -646,6 +677,10 @@ export async function GET(request: Request) {
       return true;
     });
 
+    const salesManagers = [...salesManagersList].sort((a, b) =>
+      a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
+    );
+
     const response: SalesCommissionResponse = {
       records: filteredRecords,
       summary: summarizeCommissionRecords(filteredRecords),
@@ -654,6 +689,7 @@ export async function GET(request: Request) {
         serviceStartMonths,
         payoutMonths,
         accountManagers,
+        salesManagers,
       },
       generatedAt: new Date().toISOString(),
     };
@@ -688,6 +724,8 @@ export async function PATCH(request: Request) {
       typeof body?.financeCommissionNotes === 'string'
         ? body.financeCommissionNotes.trim()
         : undefined;
+    const smConfirm = body?.smConfirm === true;
+    const commissionAttribution = body?.commissionAttribution;
 
     if (companyIds.length === 0) {
       return NextResponse.json(
@@ -706,11 +744,39 @@ export async function PATCH(request: Request) {
       );
     }
 
-    if (!signedUpAccountManager && financeCommissionStatus === undefined) {
+    if (
+      commissionAttribution !== undefined &&
+      commissionAttribution !== 'am_signed' &&
+      commissionAttribution !== 'head_office'
+    ) {
       return NextResponse.json(
-        { error: 'Provide signedUpAccountManager or financeCommissionStatus.' },
+        { error: 'Invalid commissionAttribution.' },
         { status: 400 }
       );
+    }
+
+    if (!signedUpAccountManager && financeCommissionStatus === undefined && !smConfirm && commissionAttribution === undefined) {
+      return NextResponse.json(
+        { error: 'Provide signedUpAccountManager, smConfirm, commissionAttribution, or financeCommissionStatus.' },
+        { status: 400 }
+      );
+    }
+
+    if (smConfirm || commissionAttribution !== undefined) {
+      const smAllowed = new Set(['admin', 'superadmin', 'super user', 'sales manager']);
+      const isSuper = Boolean((profile as any)?.isSuperAdmin) || Boolean((profile as any)?.superAdmin);
+      const roles = [
+        profile?.activeRole,
+        profile?.role,
+        ...(Array.isArray(profile?.assignedRoles) ? profile.assignedRoles : []),
+      ];
+      const canConfirmSm = isSuper || roles.some((r) => smAllowed.has(normalizeRole(r)));
+      if (!canConfirmSm) {
+        return NextResponse.json(
+          { error: 'Only Sales Managers and Admins can confirm SM commission attribution.' },
+          { status: 403 }
+        );
+      }
     }
 
     if (financeCommissionStatus !== undefined) {
@@ -746,6 +812,11 @@ export async function PATCH(request: Request) {
       updatePayload.signedUpAccountManagerUpdatedBy = updatedBy;
       updatePayload.signedUpAccountManagerUpdatedAt = updatedAt;
     }
+    if (smConfirm || commissionAttribution !== undefined) {
+      updatePayload.commissionAttribution = commissionAttribution || 'am_signed';
+      updatePayload.amConfirmedBy = updatedBy;
+      updatePayload.amConfirmedAt = updatedAt;
+    }
     if (financeCommissionStatus !== undefined) {
       updatePayload.financeCommissionStatus = financeCommissionStatus;
       updatePayload.financeCommissionUpdatedBy = updatedBy;
@@ -756,6 +827,7 @@ export async function PATCH(request: Request) {
     }
 
     const writes: Promise<any>[] = [];
+    const requesterNotifications = new Map<string, string[]>();
     let updatedCount = 0;
 
     for (const id of companyIds) {
@@ -766,6 +838,17 @@ export async function PATCH(request: Request) {
       updatedCount += 1;
       if (compSnap.exists) writes.push(compRef.update(updatePayload));
       if (leadSnap.exists) writes.push(leadRef.update(updatePayload));
+
+      if (smConfirm || commissionAttribution !== undefined) {
+        const compData = compSnap.data() || leadSnap.data() || {};
+        const reqUid = String(compData.smReviewRequestedByUid || '').trim();
+        const compName = String(compData.companyName || compData.name || id).trim();
+        if (reqUid && reqUid !== profile?.uid) {
+          const list = requesterNotifications.get(reqUid) || [];
+          list.push(compName);
+          requesterNotifications.set(reqUid, list);
+        }
+      }
     }
 
     if (updatedCount === 0) {
@@ -773,6 +856,28 @@ export async function PATCH(request: Request) {
     }
 
     await Promise.all(writes);
+
+    if (requesterNotifications.size > 0) {
+      const actionLabel =
+        commissionAttribution === 'head_office' ? 'marked Head Office' : 'SM confirmed';
+      await Promise.all(
+        Array.from(requesterNotifications.entries()).map(([reqUid, names]) =>
+          db
+            .collection('users')
+            .doc(reqUid)
+            .collection('notifications')
+            .add({
+              title: `SM Review Completed (${names.length} ${names.length === 1 ? 'account' : 'accounts'})`,
+              message: `${updatedBy} ${actionLabel}: ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` +${names.length - 3} more` : ''}.`,
+              type: 'sales_commission_sm_confirmed',
+              createdAt: updatedAt,
+              isRead: false,
+              link: '/sales-commission?smStatuses=confirmed',
+            })
+            .catch((err) => console.warn('Could not notify SM review requester:', err))
+        )
+      );
+    }
 
     return NextResponse.json({
       success: true,

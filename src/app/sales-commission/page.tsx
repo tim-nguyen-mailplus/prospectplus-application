@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { Suspense } from 'react';
 import { useAuth } from '@/hooks/use-auth';
 import { usePermissions } from '@/hooks/use-permissions';
 import { FullScreenLoader } from '@/components/ui/loader';
@@ -48,5 +48,9 @@ export default function SalesCommissionPage() {
     return <AccessDenied customPageName="Sales Commission Signups" />;
   }
 
-  return <SalesCommissionClient />;
+  return (
+    <Suspense fallback={<FullScreenLoader message="Loading sales commissions..." />}>
+      <SalesCommissionClient />
+    </Suspense>
+  );
 }

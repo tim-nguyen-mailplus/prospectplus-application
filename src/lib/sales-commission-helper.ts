@@ -759,7 +759,12 @@ export function buildSalesCommissionRecord(
     commissionAttribution,
     smConfirmed,
     amConfirmedBy: companyData.amConfirmedBy || companyData.signedUpAccountManagerUpdatedBy || null,
-    amConfirmedAt: companyData.amConfirmedAt || companyData.signedUpAccountManagerUpdatedAt || null,
+    amConfirmedAt: toIsoDateString(companyData.amConfirmedAt || companyData.signedUpAccountManagerUpdatedAt) || null,
+    smReviewRequestedAt: toIsoDateString(companyData.smReviewRequestedAt) || null,
+    smReviewRequestedBy: companyData.smReviewRequestedBy || null,
+    smReviewRequestedByUid: companyData.smReviewRequestedByUid || null,
+    smReviewRequestedNote: companyData.smReviewRequestedNote || null,
+    smReviewTargetName: companyData.smReviewTargetName || null,
     financeCommissionStatus,
     financeCommissionUpdatedBy: companyData.financeCommissionUpdatedBy || null,
     financeCommissionUpdatedAt: companyData.financeCommissionUpdatedAt || null,
@@ -787,6 +792,8 @@ export function summarizeCommissionRecords(records: SalesCommissionRecord[]): Sa
   let totalResells = 0;
   let discrepancyCount = 0;
   let smConfirmedCount = 0;
+  let notSmConfirmedCount = 0;
+  let smReviewRequestedCount = 0;
   let financeApprovedCount = 0;
   let financeApprovedMrr = 0;
   let financePendingCount = 0;
@@ -798,7 +805,12 @@ export function summarizeCommissionRecords(records: SalesCommissionRecord[]): Sa
     totalServices += r.serviceCount;
     if (r.eventType === 'resell') totalResells += 1;
     if (r.hasAmDiscrepancy) discrepancyCount += 1;
-    if (r.smConfirmed) smConfirmedCount += 1;
+    if (r.smConfirmed) {
+      smConfirmedCount += 1;
+    } else {
+      notSmConfirmedCount += 1;
+      if (r.smReviewRequestedAt) smReviewRequestedCount += 1;
+    }
     if (r.financeCommissionStatus === 'approved') {
       financeApprovedCount += 1;
       financeApprovedMrr += r.mrr;
@@ -879,6 +891,8 @@ export function summarizeCommissionRecords(records: SalesCommissionRecord[]): Sa
     totalServices,
     discrepancyCount,
     smConfirmedCount,
+    notSmConfirmedCount,
+    smReviewRequestedCount,
     financeApprovedCount,
     financeApprovedMrr: Number(financeApprovedMrr.toFixed(2)),
     financePendingCount,
@@ -980,7 +994,15 @@ export function buildCommissionCsv(records: SalesCommissionRecord[]): string {
     r.invoiceSummary.invoicedMonthsCount,
     r.invoiceSummary.commissionQualification === 'qualified_3m' ? 'Yes' : 'No',
     r.invoiceSummary.commissionEligible ? 'Yes' : 'No',
-    r.smConfirmed ? 'SM Confirmed' : r.commissionAttribution === 'am_signed' ? 'AM Signed (Unconfirmed)' : 'Pending SM Review',
+    r.smConfirmed
+      ? 'SM Confirmed'
+      : r.commissionAttribution === 'head_office'
+        ? 'Head Office'
+        : r.smReviewRequestedAt
+          ? 'Sent to SM'
+          : r.commissionAttribution === 'am_signed'
+            ? 'AM Signed (Unconfirmed)'
+            : 'Pending SM Review',
     r.amConfirmedBy || '',
     r.financeCommissionStatus === 'approved'
       ? 'Finance Approved'
