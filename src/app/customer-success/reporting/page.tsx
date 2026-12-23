@@ -2,7 +2,7 @@ import CustomerSuccessReportingClient from '@/components/customer-success/report
 import { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Customer Success Reporting | ProspectPlus',
+  title: 'Customer Success Reporting',
   description: 'Analytics and contact attempt performance reporting for Customer Success',
 };
 

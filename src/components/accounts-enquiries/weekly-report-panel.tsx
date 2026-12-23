@@ -3,7 +3,9 @@ import { authFetch } from '@/lib/auth-fetch';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { AnimatedMetric } from '@/components/ui/animated-number';
 import { Button } from '@/components/ui/button';
+import { UnifiedLoaderCard } from '@/components/ui/loader';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
@@ -519,35 +521,11 @@ export function WeeklyReportPanel() {
 
   if (loading && !metrics) {
     return (
-      <div className="space-y-5" aria-busy="true" aria-label="Loading accounts enquiries report">
-        <div className="bg-white rounded-xl border border-slate-200/90 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3 animate-pulse">
-          <div className="flex items-center gap-2">
-            <div className="h-8 w-24 rounded-md bg-slate-200" />
-            <div className="h-8 w-24 rounded-md bg-slate-100" />
-            <div className="h-8 w-24 rounded-md bg-slate-100" />
-            <div className="h-8 w-36 rounded-md bg-slate-100 ml-2" />
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="h-8 w-24 rounded-md bg-slate-100" />
-            <div className="h-8 w-32 rounded-md bg-slate-200" />
-          </div>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3.5 animate-pulse">
-          {Array.from({ length: 6 }).map((_, idx) => (
-            <div key={idx} className="bg-white rounded-xl border border-slate-200/90 p-4 shadow-sm space-y-2.5">
-              <div className="h-3 w-20 rounded bg-slate-200" />
-              <div className="h-7 w-16 rounded bg-slate-200" />
-              <div className="h-3 w-28 rounded bg-slate-100" />
-            </div>
-          ))}
-        </div>
-        <div className="bg-white rounded-xl border border-slate-200/90 p-5 shadow-sm space-y-3 animate-pulse">
-          <div className="h-5 w-48 rounded bg-slate-200" />
-          {Array.from({ length: 5 }).map((_, idx) => (
-            <div key={idx} className="h-11 w-full rounded-lg bg-slate-100" />
-          ))}
-        </div>
-      </div>
+      <UnifiedLoaderCard
+        mode="inline"
+        minHeight="min-h-[55vh]"
+        message="Loading accounts & enquiries report..."
+      />
     );
   }
 
@@ -741,7 +719,7 @@ export function WeeklyReportPanel() {
             Enquiries Received
           </div>
           <div className="text-2xl font-bold tabular-nums text-slate-900 mt-1.5">
-            {metrics.totalReceived}
+            <AnimatedMetric value={metrics.totalReceived} />
           </div>
           <p className="text-xs text-slate-600 mt-1 tabular-nums">
             {metrics.funnelCounts.openInProgressCount} open + {metrics.funnelCounts.closedCount} closed
@@ -773,7 +751,7 @@ export function WeeklyReportPanel() {
             Still Open
           </div>
           <div className="text-2xl font-bold tabular-nums text-amber-700 mt-1.5">
-            {metrics.funnelCounts.openInProgressCount}
+            <AnimatedMetric value={metrics.funnelCounts.openInProgressCount} />
           </div>
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
             <button
@@ -811,7 +789,7 @@ export function WeeklyReportPanel() {
             Resolved &amp; Closed
           </div>
           <div className="text-2xl font-bold tabular-nums text-slate-900 mt-1.5">
-            {metrics.funnelCounts.closedCount}
+            <AnimatedMetric value={metrics.funnelCounts.closedCount} />
           </div>
           <p className="text-xs text-slate-600 mt-1 tabular-nums">
             {totalSavedAll} saved • {totalCancelled} cancelled
@@ -839,7 +817,7 @@ export function WeeklyReportPanel() {
             </span>
           </div>
           <div className="text-2xl font-bold tabular-nums text-emerald-700 mt-1.5">
-            {totalSavedAll}
+            <AnimatedMetric value={totalSavedAll} />
           </div>
           <p className="text-[11px] text-slate-600 mt-1 truncate">
             {savedByCloser.length > 0
@@ -863,7 +841,7 @@ export function WeeklyReportPanel() {
             Monthly Discounts
           </div>
           <div className="text-2xl font-bold tabular-nums text-teal-700 mt-1.5">
-            ${metrics.conceded.estimatedMonthlyConcession.toFixed(2)}
+            <AnimatedMetric value={`$${metrics.conceded.estimatedMonthlyConcession.toFixed(2)}`} />
           </div>
           <p className="text-xs text-slate-600 mt-1 tabular-nums">
             /mo across {metrics.conceded.count}{' '}
@@ -886,7 +864,7 @@ export function WeeklyReportPanel() {
             Revenue at Risk
           </div>
           <div className="text-2xl font-bold tabular-nums text-rose-700 mt-1.5">
-            ${metrics.atRisk.totalMonthlySpendAtRisk.toFixed(2)}
+            <AnimatedMetric value={`$${metrics.atRisk.totalMonthlySpendAtRisk.toFixed(2)}`} />
           </div>
           <p className="text-xs text-slate-600 mt-1 tabular-nums">
             /mo ({metrics.atRisk.count} open{' '}

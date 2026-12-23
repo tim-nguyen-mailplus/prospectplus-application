@@ -1,7 +1,7 @@
 import FranchiseProspectDetailClient from '@/components/operations/franchise-prospect-detail-client';
 
 export const metadata = {
-  title: 'Franchise Prospect Detail | Prospect+',
+  title: 'Franchise Prospect Detail',
   description: 'Manage franchisee prospect application, pipeline progress, and conversion',
 };
 

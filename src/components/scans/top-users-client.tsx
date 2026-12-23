@@ -4,6 +4,7 @@ import React, { useEffect, useState, useMemo } from 'react'
 import { useExportAccess } from '@/hooks/use-export-access'
 import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
+import { AnimatedMetric } from '@/components/ui/animated-number'
 import { Loader, FullScreenLoader } from '@/components/ui/loader'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Input } from '@/components/ui/input'
@@ -766,7 +767,7 @@ export function TopUsersClient() {
         >
           <div className="text-xs font-medium text-slate-500">Shown Customers</div>
           <div className="mt-1 flex items-baseline justify-between gap-2">
-            <span className="text-xl font-semibold text-[#1A3D33] tabular-nums">{cohortSummary.total}</span>
+            <span className="text-xl font-semibold text-[#1A3D33] tabular-nums"><AnimatedMetric value={cohortSummary.total} /></span>
             <span className="text-[11px] text-slate-400 font-medium capitalize">{appliedTimeframeMode} view</span>
           </div>
         </button>
@@ -786,7 +787,7 @@ export function TopUsersClient() {
             Below Avg (&lt;90%)
           </div>
           <div className="mt-1 flex items-baseline justify-between gap-2">
-            <span className="text-xl font-semibold text-red-700 tabular-nums">{cohortSummary.below}</span>
+            <span className="text-xl font-semibold text-red-700 tabular-nums"><AnimatedMetric value={cohortSummary.below} /></span>
             <span className="text-[11px] text-slate-400 font-medium">Needs follow-up</span>
           </div>
         </button>
@@ -806,7 +807,7 @@ export function TopUsersClient() {
             Similar (90%–110%)
           </div>
           <div className="mt-1 flex items-baseline justify-between gap-2">
-            <span className="text-xl font-semibold text-amber-700 tabular-nums">{cohortSummary.similar}</span>
+            <span className="text-xl font-semibold text-amber-700 tabular-nums"><AnimatedMetric value={cohortSummary.similar} /></span>
             <span className="text-[11px] text-slate-400 font-medium">Steady volume</span>
           </div>
         </button>
@@ -826,7 +827,7 @@ export function TopUsersClient() {
             Above Avg (&gt;110%)
           </div>
           <div className="mt-1 flex items-baseline justify-between gap-2">
-            <span className="text-xl font-semibold text-emerald-700 tabular-nums">{cohortSummary.above}</span>
+            <span className="text-xl font-semibold text-emerald-700 tabular-nums"><AnimatedMetric value={cohortSummary.above} /></span>
             <span className="text-[11px] text-slate-400 font-medium">Growing volume</span>
           </div>
         </button>
@@ -837,7 +838,7 @@ export function TopUsersClient() {
             Pending CS Call
           </div>
           <div className="mt-1 flex items-baseline justify-between gap-2">
-            <span className="text-xl font-semibold text-[#1A3D33] tabular-nums">{cohortSummary.pendingCalls}</span>
+            <span className="text-xl font-semibold text-[#1A3D33] tabular-nums"><AnimatedMetric value={cohortSummary.pendingCalls} /></span>
             <span className="text-[11px] text-slate-400 font-medium">Not yet called</span>
           </div>
         </div>

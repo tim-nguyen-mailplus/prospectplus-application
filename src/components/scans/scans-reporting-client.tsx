@@ -4,6 +4,7 @@ import React, { useEffect, useState, useMemo } from 'react'
 import { firestore } from '@/lib/firebase'
 import { collection, getDocs, query, where } from 'firebase/firestore'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
+import { AnimatedMetric } from '@/components/ui/animated-number'
 import { Loader } from '@/components/ui/loader'
 import { PercentageLoader } from '@/components/ui/percentage-loader'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from 'recharts'
@@ -894,7 +895,7 @@ export function ScansReportingClient({
                     <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Filtered Packages</p>
                     <SectionHelp content="Total number of scanned packages that match your active filter criteria." />
                   </div>
-                  <div className="text-2xl sm:text-3xl font-black text-slate-900 tabular-nums tracking-tight">{metrics.totalPackages.toLocaleString()}</div>
+                  <div className="text-2xl sm:text-3xl font-black text-slate-900 tabular-nums tracking-tight"><AnimatedMetric value={metrics.totalPackages} /></div>
                   <p className="text-[11px] font-medium text-slate-500">Matched scan records</p>
                 </div>
                 <div className="p-2.5 rounded-xl bg-[#095c7b]/10 text-[#095c7b] group-hover:bg-[#095c7b] group-hover:text-white transition-colors">
@@ -911,7 +912,7 @@ export function ScansReportingClient({
                     <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Missing Real-time Status</p>
                     <SectionHelp content="Packages that have scan records but lack a real-time status update from the courier service." />
                   </div>
-                  <div className="text-2xl sm:text-3xl font-black text-amber-600 tabular-nums tracking-tight">{metrics.missingRealTimeStatusCount.toLocaleString()}</div>
+                  <div className="text-2xl sm:text-3xl font-black text-amber-600 tabular-nums tracking-tight"><AnimatedMetric value={metrics.missingRealTimeStatusCount} /></div>
                   <p className="text-[11px] font-medium text-slate-500">Awaiting courier telemetry</p>
                 </div>
                 <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-600 group-hover:bg-amber-500 group-hover:text-white transition-colors">
@@ -928,7 +929,7 @@ export function ScansReportingClient({
                     <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Status: Not Delivered</p>
                     <SectionHelp content="Packages that are currently in transit, delayed, or otherwise not yet delivered to the destination." />
                   </div>
-                  <div className="text-2xl sm:text-3xl font-black text-rose-600 tabular-nums tracking-tight">{metrics.notDeliveredCount.toLocaleString()}</div>
+                  <div className="text-2xl sm:text-3xl font-black text-rose-600 tabular-nums tracking-tight"><AnimatedMetric value={metrics.notDeliveredCount} /></div>
                   <p className="text-[11px] font-medium text-slate-500">In transit or pending</p>
                 </div>
                 <div className="p-2.5 rounded-xl bg-rose-500/10 text-rose-600 group-hover:bg-rose-600 group-hover:text-white transition-colors">
@@ -945,7 +946,7 @@ export function ScansReportingClient({
                     <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Avg Transit Time</p>
                     <SectionHelp content="Average business days elapsed from the first scan to delivery. Excludes weekends and Australian public holidays." />
                   </div>
-                  <div className="text-2xl sm:text-3xl font-black text-emerald-600 tabular-nums tracking-tight">{metrics.avgTransitDays} {metrics.avgTransitDays !== 'N/A' && <span className="text-base font-bold">days</span>}</div>
+                  <div className="text-2xl sm:text-3xl font-black text-emerald-600 tabular-nums tracking-tight"><AnimatedMetric value={metrics.avgTransitDays} /> {metrics.avgTransitDays !== 'N/A' && <span className="text-base font-bold">days</span>}</div>
                   <p className="text-[11px] font-medium text-slate-500">First scan to delivered</p>
                 </div>
                 <div className="p-2.5 rounded-xl bg-emerald-500/10 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white transition-colors">
@@ -962,7 +963,7 @@ export function ScansReportingClient({
                     <p className="text-xs font-bold uppercase tracking-wider text-slate-500">On-Time Delivery Rate</p>
                     <SectionHelp content="Percentage of delivered packages that arrived within the courier's estimated delivery speed timeframe." />
                   </div>
-                  <div className="text-2xl sm:text-3xl font-black text-teal-700 tabular-nums tracking-tight">{metrics.onTimeRate !== 'N/A' ? `${metrics.onTimeRate}%` : 'N/A'}</div>
+                  <div className="text-2xl sm:text-3xl font-black text-teal-700 tabular-nums tracking-tight"><AnimatedMetric value={metrics.onTimeRate !== 'N/A' ? `${metrics.onTimeRate}%` : 'N/A'} /></div>
                   <p className="text-[11px] font-medium text-slate-500">Within speed benchmark</p>
                 </div>
                 <div className="p-2.5 rounded-xl bg-teal-500/10 text-teal-600 group-hover:bg-teal-600 group-hover:text-white transition-colors">
@@ -981,7 +982,7 @@ export function ScansReportingClient({
                         <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Active Exceptions</p>
                         <SectionHelp content="Count of packages flagged by the courier with status exceptions (such as returned to sender, damaged, or delayed)." />
                       </div>
-                      <div className="text-2xl sm:text-3xl font-black text-rose-600 tabular-nums tracking-tight">{metrics.exceptionCount}</div>
+                      <div className="text-2xl sm:text-3xl font-black text-rose-600 tabular-nums tracking-tight"><AnimatedMetric value={metrics.exceptionCount} /></div>
                       <p className="text-[11px] font-semibold text-rose-600/80 group-hover:underline">Click to inspect exceptions →</p>
                     </div>
                     <div className="p-2.5 rounded-xl bg-rose-500/10 text-rose-600 group-hover:bg-rose-600 group-hover:text-white transition-colors">
@@ -1124,7 +1125,7 @@ export function ScansReportingClient({
               <CardContent className="p-5 flex flex-row items-start justify-between">
                 <div className="space-y-1.5">
                   <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Unique Customers</p>
-                  <div className="text-2xl sm:text-3xl font-black text-slate-900 tabular-nums tracking-tight">{metrics.totalUniqueCustomers}</div>
+                  <div className="text-2xl sm:text-3xl font-black text-slate-900 tabular-nums tracking-tight"><AnimatedMetric value={metrics.totalUniqueCustomers} /></div>
                   <p className="text-[11px] font-medium text-slate-500">
                     {isFranchisee ? 'Active scanning customers' : `${metrics.totalUniqueFranchisees} Franchisees involved`}
                   </p>
@@ -1161,7 +1162,7 @@ export function ScansReportingClient({
                         <div className="p-2 rounded-lg bg-blue-500/10 text-blue-600 mb-0.5">
                           <Activity className="h-5 w-5" />
                         </div>
-                        <div className="text-2xl sm:text-3xl font-black text-slate-900 tabular-nums">{metrics.activeCustomersList.length}</div>
+                        <div className="text-2xl sm:text-3xl font-black text-slate-900 tabular-nums"><AnimatedMetric value={metrics.activeCustomersList.length} /></div>
                         <p className="text-xs font-bold text-slate-600 text-center">Active Customers</p>
                       </CardContent>
                     </Card>
@@ -1212,7 +1213,7 @@ export function ScansReportingClient({
                         <div className="p-2 rounded-lg bg-emerald-500/10 text-emerald-600 mb-0.5">
                           <UserPlus className="h-5 w-5" />
                         </div>
-                        <div className="text-2xl sm:text-3xl font-black text-emerald-600 tabular-nums">{metrics.newCustomersList.length}</div>
+                        <div className="text-2xl sm:text-3xl font-black text-emerald-600 tabular-nums"><AnimatedMetric value={metrics.newCustomersList.length} /></div>
                         <p className="text-xs font-bold text-slate-600 text-center">New Customers</p>
                       </CardContent>
                     </Card>
@@ -1263,7 +1264,7 @@ export function ScansReportingClient({
                         <div className="p-2 rounded-lg bg-rose-500/10 text-rose-600 mb-0.5">
                           <UserMinus className="h-5 w-5" />
                         </div>
-                        <div className="text-2xl sm:text-3xl font-black text-rose-600 tabular-nums">{metrics.droppedCustomersList.length}</div>
+                        <div className="text-2xl sm:text-3xl font-black text-rose-600 tabular-nums"><AnimatedMetric value={metrics.droppedCustomersList.length} /></div>
                         <p className="text-xs font-bold text-slate-600 text-center">Dropped Customers</p>
                       </CardContent>
                     </Card>
@@ -1314,7 +1315,7 @@ export function ScansReportingClient({
                         <div className="p-2 rounded-lg bg-amber-500/10 text-amber-600 mb-0.5">
                           <TrendingDown className="h-5 w-5" />
                         </div>
-                        <div className="text-2xl sm:text-3xl font-black text-amber-600 tabular-nums">{metrics.atRiskCustomersList.length}</div>
+                        <div className="text-2xl sm:text-3xl font-black text-amber-600 tabular-nums"><AnimatedMetric value={metrics.atRiskCustomersList.length} /></div>
                         <p className="text-xs font-bold text-slate-600 text-center">At-Risk Customers</p>
                       </CardContent>
                     </Card>
@@ -1364,7 +1365,7 @@ export function ScansReportingClient({
                     <div className="p-2 rounded-lg bg-[#095c7b]/10 text-[#095c7b] mb-0.5">
                       <TrendingUp className="h-5 w-5" />
                     </div>
-                    <div className="text-2xl sm:text-3xl font-black text-[#095c7b] tabular-nums">{metrics.retentionRate !== 'N/A' ? `${metrics.retentionRate}%` : 'N/A'}</div>
+                    <div className="text-2xl sm:text-3xl font-black text-[#095c7b] tabular-nums"><AnimatedMetric value={metrics.retentionRate !== 'N/A' ? `${metrics.retentionRate}%` : 'N/A'} /></div>
                     <p className="text-xs font-bold text-slate-600 text-center">Retention Rate</p>
                   </CardContent>
                 </Card>
@@ -1375,7 +1376,7 @@ export function ScansReportingClient({
                     <div className="p-2 rounded-lg bg-teal-500/10 text-teal-600 mb-0.5">
                       <Package className="h-5 w-5" />
                     </div>
-                    <div className="text-2xl sm:text-3xl font-black text-teal-700 tabular-nums">{metrics.avgUniqueBarcodesPerActive}</div>
+                    <div className="text-2xl sm:text-3xl font-black text-teal-700 tabular-nums"><AnimatedMetric value={metrics.avgUniqueBarcodesPerActive} /></div>
                     <p className="text-xs font-bold text-slate-600 text-center">Avg Barcodes / Active</p>
                   </CardContent>
                 </Card>

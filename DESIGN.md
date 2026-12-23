@@ -118,6 +118,13 @@ The MailPlus Financial Reporting Design System provides an executive-grade opera
 
 - **Card Containers**: Modern `rounded-2xl` for elevated panels and cards.
 - **Interactive Controls**: `rounded-xl` for segmented switches, dropdown selects, and input boxes.
+
+## Page Loading State (Finalized Standard)
+
+- **Page-Level Loading (`FullScreenLoader` / `UnifiedLoaderCard`):** All initial page loads, route transitions, and auth/permission gates must render the unified white loading card (`@/components/ui/loader`) centered on the `#d0dfcd` sage green canvas.
+- **Honest Progress & Anti-Flash:** Indeterminate loads use a smooth `#095c7b` progress sweep and live elapsed timer with a `150ms` anti-flash delay; never fabricate percentages or ETAs.
+- **Non-Blocking Navigation:** Authenticated page loaders default to content-area inline mode (`min-h-[calc(100vh-4rem)]`) so the sidebar remains clickable.
+- **In-Page Partial Updates:** Localized `<Skeleton>` rows are reserved strictly for already-mounted tables/widgets during filter or pagination refreshes.
 - **Badges & Chips**: `rounded-full` or `rounded-md` with subtle border contrast.
 
 ## Components

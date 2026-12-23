@@ -3,7 +3,7 @@ import FranchiseeLeaveRegisterClient from '@/components/franchisee/franchisee-le
 import { FullScreenLoader } from '@/components/ui/loader';
 
 export const metadata = {
-  title: 'Franchisee Leave Register | MailPlus',
+  title: 'Franchisee Leave Register',
   description:
     'Register planned franchisee leave dates, covering operator/driver contact details, and customer notification status.',
 };

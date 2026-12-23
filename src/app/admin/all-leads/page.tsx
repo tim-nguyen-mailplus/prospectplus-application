@@ -2,7 +2,7 @@ import { Metadata } from "next"
 import { MasterAllLeadsClient } from "./master-all-leads-client"
 
 export const metadata: Metadata = {
-  title: "Master Leads Directory - ProspectPlus",
+  title: 'Master Leads Directory',
   description: "View, filter, bucket push, and export all lead records across the application.",
 }
 

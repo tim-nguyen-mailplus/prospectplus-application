@@ -1,4 +1,9 @@
+import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
+
+export const metadata: Metadata = {
+  title: 'LPO Opportunity Detail',
+};
 
 export default async function LpoOpportunityRedirectPage({
   params,

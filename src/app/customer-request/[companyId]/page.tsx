@@ -1,7 +1,7 @@
 import CustomerRequestClient from './customer-request-client';
 
 export const metadata = {
-  title: 'Customer Service Request | MailPlus',
+  title: 'Customer Service Request',
   description: 'Submit service change or cancellation requests for your MailPlus account.',
 };
 

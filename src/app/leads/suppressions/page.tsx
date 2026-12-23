@@ -1,15 +1,10 @@
-"use client";
+import type { Metadata } from 'next';
+import PageClient from './page-client';
 
-import { useRouter } from 'next/navigation';
-import { useEffect } from 'react';
-import { Loader, FullScreenLoader } from '@/components/ui/loader';
+export const metadata: Metadata = {
+  title: 'Lead Suppressions',
+};
 
-export default function LeadsSuppressionsPage() {
-  const router = useRouter();
-
-  useEffect(() => {
-    router.replace('/admin/marketing/suppressions');
-  }, [router]);
-
-  return <FullScreenLoader />;
+export default function Page() {
+  return <PageClient />;
 }

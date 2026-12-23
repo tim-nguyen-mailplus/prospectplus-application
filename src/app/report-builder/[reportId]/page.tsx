@@ -1,25 +1,10 @@
-'use client';
+import type { Metadata } from 'next';
+import PageClient from './page-client';
 
-import { useParams } from 'next/navigation';
-import { AccessDenied } from '@/components/access-denied';
-import { ReportBuilderWorkspace } from '@/components/report-builder/report-builder-workspace';
-import { FullScreenLoader } from '@/components/ui/loader';
-import { useAuth } from '@/hooks/use-auth';
-import { usePermissions } from '@/hooks/use-permissions';
+export const metadata: Metadata = {
+  title: 'Custom Report View',
+};
 
-export default function ReportBuilderDetailPage() {
-  const params = useParams<{ reportId: string }>();
-  const { loading: authLoading } = useAuth();
-  const { canView, loadingPermissions } = usePermissions();
-
-  if (authLoading || loadingPermissions) {
-    return <FullScreenLoader />;
-  }
-
-  if (!canView('reportBuilder')) {
-    return <AccessDenied />;
-  }
-
-  const reportId = String(params?.reportId || 'new');
-  return <ReportBuilderWorkspace reportId={reportId} />;
+export default function Page() {
+  return <PageClient />;
 }

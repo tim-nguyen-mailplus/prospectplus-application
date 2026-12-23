@@ -2,7 +2,7 @@ import CsOverviewDashboard from '@/components/customer-success/cs-overview-dashb
 import { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'CS Overview | ProspectPlus',
+  title: 'Customer Success Overview',
   description: 'Overview dashboard for Customer Success',
 };
 

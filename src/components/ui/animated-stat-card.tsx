@@ -114,6 +114,7 @@ export function AnimatedStatCard({
                 suffix={suffix}
                 decimals={decimals}
                 formatter={formatter}
+                variant="odometer"
               />
             </div>
 
@@ -154,6 +155,6 @@ export function AnimatedStatCard({
   );
 }
 
-export { AnimatedNumber } from "./animated-number";
+export { AnimatedNumber, OdometerNumber } from "./animated-number";
 export { PulseBadge } from "./pulse-badge";
 

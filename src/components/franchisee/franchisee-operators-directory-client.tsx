@@ -10,6 +10,7 @@ import { Operator, Franchisee } from '@/lib/types';
 import { matchesPhoneSearch } from '@/lib/phone-utils';
 import { auth } from '@/lib/firebase';
 import { FranchiseeSwitcher } from '@/components/franchisee-switcher';
+import { UnifiedLoaderCard } from '@/components/ui/loader';
 import {
   Users,
   UserPlus,
@@ -688,13 +689,15 @@ export default function FranchiseeOperatorsDirectoryClient() {
       </div>
 
       {/* OPERATORS TABLE CONTAINER */}
+      {loading ? (
+        <UnifiedLoaderCard
+          mode="inline"
+          minHeight="min-h-[45vh]"
+          message="Loading territory operators..."
+        />
+      ) : (
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
-        {loading ? (
-          <div className="p-12 flex flex-col items-center justify-center gap-3">
-            <Loader2 className="h-8 w-8 text-[#095c7b] animate-spin" />
-            <p className="text-sm font-semibold text-slate-600">Loading territory operators...</p>
-          </div>
-        ) : filteredOperators.length === 0 ? (
+        {filteredOperators.length === 0 ? (
           <div className="p-12 text-center space-y-3">
             <div className="mx-auto w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-slate-400">
               <Users className="h-6 w-6" />
@@ -852,6 +855,7 @@ export default function FranchiseeOperatorsDirectoryClient() {
           </div>
         )}
       </div>
+      )}
 
       {/* MODAL 1: INACTIVATE OPERATOR CONFIRMATION DIALOG */}
       <Dialog

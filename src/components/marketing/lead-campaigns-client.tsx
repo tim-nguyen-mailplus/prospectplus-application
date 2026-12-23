@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { PageHeader } from '@/components/ui/page-header';
+import { UnifiedLoaderCard } from '@/components/ui/loader';
 import { 
   Plus, 
   Search, 
@@ -351,10 +352,11 @@ export function LeadCampaignsClient() {
 
         <CardContent className="p-0">
           {loading ? (
-            <div className="flex flex-col items-center justify-center p-12 gap-3 text-slate-500">
-              <Loader2 className="h-8 w-8 animate-spin text-[#095c7b]" />
-              <p className="text-sm font-medium">Loading campaign repository...</p>
-            </div>
+            <UnifiedLoaderCard
+              mode="inline"
+              minHeight="min-h-[40vh]"
+              message="Loading campaign repository..."
+            />
           ) : filteredCampaigns.length === 0 ? (
             <div className="flex flex-col items-center justify-center p-12 text-center">
               <Megaphone className="h-10 w-10 text-slate-300 mb-2" />

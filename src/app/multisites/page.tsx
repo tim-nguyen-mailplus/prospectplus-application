@@ -2,7 +2,7 @@ import MultiSitesDashboard from '@/components/account-manager/multisites-dashboa
 import { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'MultiSites | ProspectPlus',
+  title: 'Multi-Site Accounts',
   description: 'MultiSite lead management and parent-child account hierarchy dashboard',
 };
 

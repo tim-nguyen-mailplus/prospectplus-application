@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useMemo } from 'react'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
+import { AnimatedMetric } from '@/components/ui/animated-number'
 import { Loader, FullScreenLoader } from '@/components/ui/loader'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Input } from '@/components/ui/input'
@@ -269,7 +270,7 @@ export function ContactReportClient() {
             </CardTitle>
           </CardHeader>
           <CardContent className="pb-4">
-            <div className="text-3xl font-bold text-slate-900">{contactedStats.total}</div>
+            <div className="text-3xl font-bold text-slate-900"><AnimatedMetric value={contactedStats.total} /></div>
           </CardContent>
         </Card>
 
@@ -280,7 +281,7 @@ export function ContactReportClient() {
             </CardTitle>
           </CardHeader>
           <CardContent className="pb-4">
-            <div className="text-3xl font-bold text-slate-900">{contactedStats.contacted}</div>
+            <div className="text-3xl font-bold text-slate-900"><AnimatedMetric value={contactedStats.contacted} /></div>
           </CardContent>
         </Card>
 
@@ -291,7 +292,7 @@ export function ContactReportClient() {
             </CardTitle>
           </CardHeader>
           <CardContent className="pb-4">
-            <div className="text-3xl font-bold text-slate-900">{contactedStats.notContacted}</div>
+            <div className="text-3xl font-bold text-slate-900"><AnimatedMetric value={contactedStats.notContacted} /></div>
           </CardContent>
         </Card>
 
@@ -302,7 +303,7 @@ export function ContactReportClient() {
             </CardTitle>
           </CardHeader>
           <CardContent className="pb-4">
-            <div className="text-3xl font-bold text-slate-900">{contactedStats.contactRate}%</div>
+            <div className="text-3xl font-bold text-slate-900"><AnimatedMetric value={`${contactedStats.contactRate}%`} /></div>
           </CardContent>
         </Card>
       </div>

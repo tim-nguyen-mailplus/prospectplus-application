@@ -3,7 +3,7 @@ import FranchiseeUpdateDetailsClient from '@/components/franchisee/franchisee-up
 import { FullScreenLoader } from '@/components/ui/loader';
 
 export const metadata = {
-  title: 'Update Contact & 2FA Settings | MailPlus',
+  title: 'Update Contact & 2FA Settings',
   description: 'Update your registered mobile number, personal email, and two-factor authentication preferences.',
 };
 

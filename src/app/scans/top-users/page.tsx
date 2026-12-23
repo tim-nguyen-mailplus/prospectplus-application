@@ -1,28 +1,10 @@
-"use client";
+import type { Metadata } from 'next';
+import PageClient from './page-client';
 
-import { TopUsersClient } from "@/components/scans/top-users-client"
-import { useAuth } from '@/hooks/use-auth';
-import { usePermissions } from '@/hooks/use-permissions';
-import { isFranchiseeRole } from '@/lib/lead-permissions';
-import { FullScreenLoader } from '@/components/ui/loader';
+export const metadata: Metadata = {
+  title: 'Top Parcel Scan Users',
+};
 
-export default function TopUsersPage() {
-  const { userProfile, loading } = useAuth();
-  const { canView } = usePermissions();
-
-  const hasAccess = canView('topBarcodesUsers') || isFranchiseeRole(userProfile);
-  if (loading) {
-    return <FullScreenLoader />;
-  }
-
-  if (!hasAccess) {
-    return (
-      <div className="flex flex-col items-center justify-center h-[60vh] text-center space-y-4">
-        <h2 className="text-2xl font-bold text-destructive">Access Denied</h2>
-        <p className="text-muted-foreground">You do not have permission to view this page. Please contact Ankith Ravindran if you need access.</p>
-      </div>
-    );
-  }
-
-  return <TopUsersClient />
+export default function Page() {
+  return <PageClient />;
 }

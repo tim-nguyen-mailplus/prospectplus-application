@@ -2,7 +2,7 @@ import { Metadata } from "next"
 import { UnassignedLeadsClient } from "./unassigned-leads-client"
 
 export const metadata: Metadata = {
-  title: "Unassigned Leads - ProspectPlus",
+  title: 'Unassigned Leads',
   description: "Manage and assign leads with no bucket assigned.",
 }
 

@@ -22,7 +22,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { Loader, FullScreenLoader } from '@/components/ui/loader';
+import { Loader, FullScreenLoader, UnifiedLoaderCard } from '@/components/ui/loader';
 import {
   Select,
   SelectContent,
@@ -932,10 +932,11 @@ export default function MissedCallsClient() {
 
         {/* Main Content Area */}
         {loading ? (
-          <div className="flex flex-col items-center justify-center py-20 bg-white dark:bg-slate-900 rounded-xl border">
-            <Loader />
-            <p className="text-sm text-slate-500 mt-3 animate-pulse">Syncing call records from Aircall & CRM activities...</p>
-          </div>
+          <UnifiedLoaderCard
+            mode="inline"
+            minHeight="min-h-[45vh]"
+            message="Syncing call records from Aircall & CRM activities..."
+          />
         ) : (
           <div className="flex flex-col gap-6">
             {/* Navigation View Tabs */}

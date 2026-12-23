@@ -2,7 +2,7 @@ import { AMSettingsDashboard } from '@/components/account-manager/am-settings-da
 import { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'AM Settings | ProspectPlus',
+  title: 'Account Manager Settings',
   description: 'Settings dashboard for Account Managers',
 };
 

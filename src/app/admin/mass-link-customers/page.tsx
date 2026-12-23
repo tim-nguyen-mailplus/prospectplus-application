@@ -2,7 +2,7 @@ import { Metadata } from 'next'
 import { MassLinkCustomersClient } from './mass-link-customers-client'
 
 export const metadata: Metadata = {
-  title: 'Mass Link Customers - ProspectPlus',
+  title: 'Mass Link Customer Accounts',
   description: 'Mass link child customer accounts to a parent customer account.',
 }
 

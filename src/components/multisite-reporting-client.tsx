@@ -10,6 +10,7 @@ import { collection, query, where, getDocs, doc, getDoc } from 'firebase/firesto
 import { firestore } from '@/lib/firebase';
 import { Lead, LeadStatus, Activity } from '@/lib/types';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { AnimatedMetric } from '@/components/ui/animated-number';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -1439,7 +1440,7 @@ export function MultiSiteReportingClient() {
               <span className="text-xs font-semibold uppercase tracking-wider">Parent Customers</span>
               <Building2 className="w-4 h-4 text-teal-400 group-hover:scale-110 transition-transform" />
             </div>
-            <div className="mt-2 text-2xl sm:text-3xl font-extrabold">{metrics.totalParents}</div>
+            <div className="mt-2 text-2xl sm:text-3xl font-extrabold"><AnimatedMetric value={metrics.totalParents} /></div>
             <p className="text-xs text-slate-400 mt-1 flex items-center gap-1">Expanding customer bases <ChevronRight className="w-3 h-3 opacity-70" /></p>
           </CardContent>
         </Card>
@@ -1454,7 +1455,7 @@ export function MultiSiteReportingClient() {
               <span className="text-xs font-semibold uppercase tracking-wider">Tagged Child Sites</span>
               <Network className="w-4 h-4 text-teal-600 group-hover:scale-110 transition-transform" />
             </div>
-            <div className="mt-2 text-2xl sm:text-3xl font-extrabold text-teal-700 dark:text-teal-400">{metrics.totalChildBranches}</div>
+            <div className="mt-2 text-2xl sm:text-3xl font-extrabold text-teal-700 dark:text-teal-400"><AnimatedMetric value={metrics.totalChildBranches} /></div>
             <p className="text-xs text-slate-500 mt-1 flex items-center gap-1">Total child branches linked <ChevronRight className="w-3 h-3 opacity-70" /></p>
           </CardContent>
         </Card>
@@ -1469,7 +1470,7 @@ export function MultiSiteReportingClient() {
               <span className="text-xs font-semibold uppercase tracking-wider">Quotes Sent</span>
               <FileText className="w-4 h-4 text-cyan-600 group-hover:scale-110 transition-transform" />
             </div>
-            <div className="mt-2 text-2xl sm:text-3xl font-extrabold text-cyan-600 dark:text-cyan-400">{metrics.totalQuoteSent}</div>
+            <div className="mt-2 text-2xl sm:text-3xl font-extrabold text-cyan-600 dark:text-cyan-400"><AnimatedMetric value={metrics.totalQuoteSent} /></div>
             <p className="text-xs text-slate-500 mt-1 flex items-center gap-1">Pending quote acceptance <ChevronRight className="w-3 h-3 opacity-70" /></p>
           </CardContent>
         </Card>
@@ -1484,7 +1485,7 @@ export function MultiSiteReportingClient() {
               <span className="text-xs font-bold uppercase tracking-wider">Appointments Set</span>
               <Calendar className="w-4 h-4 text-amber-600 dark:text-amber-400 group-hover:scale-110 transition-transform" />
             </div>
-            <div className="mt-2 text-2xl sm:text-3xl font-extrabold text-amber-900 dark:text-amber-300">{metrics.totalSignedAppointments}</div>
+            <div className="mt-2 text-2xl sm:text-3xl font-extrabold text-amber-900 dark:text-amber-300"><AnimatedMetric value={metrics.totalSignedAppointments} /></div>
             <p className="text-xs text-amber-700 dark:text-amber-400 mt-1 flex items-center gap-1">By AM & Sales Managers <ChevronRight className="w-3 h-3 opacity-70" /></p>
           </CardContent>
         </Card>
@@ -1499,7 +1500,7 @@ export function MultiSiteReportingClient() {
               <span className="text-xs font-semibold uppercase tracking-wider">AM/SM Calls Made</span>
               <Phone className="w-4 h-4 text-sky-500 group-hover:scale-110 transition-transform" />
             </div>
-            <div className="mt-2 text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white">{metrics.totalSignedCalls}</div>
+            <div className="mt-2 text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white"><AnimatedMetric value={metrics.totalSignedCalls} /></div>
             <p className="text-xs text-sky-600 dark:text-sky-400 mt-1 flex items-center gap-1">Signed parent & child levels <ChevronRight className="w-3 h-3 opacity-70" /></p>
           </CardContent>
         </Card>
@@ -1514,7 +1515,7 @@ export function MultiSiteReportingClient() {
               <span className="text-xs font-semibold uppercase tracking-wider">Signed AM/SM Activities</span>
               <ActivityIcon className="w-4 h-4 text-emerald-500 group-hover:scale-110 transition-transform" />
             </div>
-            <div className="mt-2 text-2xl sm:text-3xl font-extrabold text-emerald-600 dark:text-emerald-400">{metrics.totalSignedAmActivities}</div>
+            <div className="mt-2 text-2xl sm:text-3xl font-extrabold text-emerald-600 dark:text-emerald-400"><AnimatedMetric value={metrics.totalSignedAmActivities} /></div>
             <p className="text-xs text-slate-500 mt-1 flex items-center gap-1">Calls, Appts, Tasks, Emails, Notes <ChevronRight className="w-3 h-3 opacity-70" /></p>
           </CardContent>
         </Card>
@@ -1529,7 +1530,7 @@ export function MultiSiteReportingClient() {
               <span className="text-xs font-semibold uppercase tracking-wider">Coverage Rate</span>
               <ShieldCheck className="w-4 h-4 text-emerald-400 group-hover:scale-110 transition-transform" />
             </div>
-            <div className="mt-2 text-2xl sm:text-3xl font-extrabold text-emerald-300">{metrics.signedAmTouchpointRate}%</div>
+            <div className="mt-2 text-2xl sm:text-3xl font-extrabold text-emerald-300"><AnimatedMetric value={`${metrics.signedAmTouchpointRate}%`} /></div>
             <p className="text-xs text-teal-200 mt-1 flex items-center gap-1">
               {metrics.signedAccountsWithAmActivity} of {metrics.totalSignedAccounts} signed touched <ChevronRight className="w-3 h-3 opacity-70" />
             </p>

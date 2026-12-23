@@ -2,7 +2,7 @@ import { Metadata } from "next"
 import OperatorsDirectoryClient from "@/components/admin/operators-directory-client"
 
 export const metadata: Metadata = {
-  title: "Operators Directory",
+  title: 'Franchisee Operators Directory',
   description: "View and manage all franchisee operators.",
 }
 

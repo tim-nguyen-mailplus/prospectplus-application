@@ -2,7 +2,7 @@ import CustomerSuccessDashboard from '@/components/customer-success/pipeline-das
 import { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Customer Success Pipeline | ProspectPlus',
+  title: 'Customer Success Pipeline',
   description: 'Pipeline management dashboard for Customer Success',
 };
 

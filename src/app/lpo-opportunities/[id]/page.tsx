@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import React from 'react';
 import { adminDb } from '@/services/firebase-server';
 import { decryptLeadId } from '@/lib/localmile-security';
@@ -33,6 +34,10 @@ function serializeFirestoreData(obj: any): any {
   }
   return res;
 }
+
+export const metadata: Metadata = {
+  title: 'LPO Opportunity Detail',
+};
 
 export default async function LpoOpportunityPage({ params }: { params: Promise<{ id: string }> }) {
   const { id: token } = await params;

@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import { AnimatedMetric } from '@/components/ui/animated-number';
 import { format, subDays } from 'date-fns';
 import {
   AlertTriangle,
@@ -526,7 +527,7 @@ export default function TelcodeCallsClient({
               </div>
               <div className="mt-1.5 flex items-baseline gap-3">
                 <span className="text-3xl font-bold tracking-tight text-slate-900 tabular-nums">
-                  {totalCalls}
+                  <AnimatedMetric value={totalCalls} />
                 </span>
                 <span className="text-xs text-slate-500 tabular-nums">
                   {inboundCalls} in · {outboundCalls} out
@@ -548,7 +549,7 @@ export default function TelcodeCallsClient({
               </div>
               <div className="mt-1.5 flex items-baseline gap-2.5">
                 <span className="text-3xl font-bold tracking-tight text-emerald-700 tabular-nums">
-                  {matchedCalls}
+                  <AnimatedMetric value={matchedCalls} />
                 </span>
                 <span className="text-xs font-medium text-emerald-700/80 tabular-nums">
                   {matchRate}% match rate
@@ -570,7 +571,7 @@ export default function TelcodeCallsClient({
               </div>
               <div className="mt-1.5 flex items-baseline gap-2.5">
                 <span className="text-3xl font-bold tracking-tight text-amber-700 tabular-nums">
-                  {unassignedCalls}
+                  <AnimatedMetric value={unassignedCalls} />
                 </span>
                 <span className="text-xs text-slate-500">
                   {unassignedCalls > 0 ? 'Needs profile link' : 'All matched'}
@@ -594,7 +595,7 @@ export default function TelcodeCallsClient({
                     urgentCalls > 0 ? 'text-rose-700' : 'text-slate-400'
                   )}
                 >
-                  {urgentCalls}
+                  <AnimatedMetric value={urgentCalls} />
                 </span>
                 <span className="text-xs text-slate-500">
                   {urgentCalls > 0 ? 'Requires follow-up' : 'None flagged'}
@@ -625,7 +626,7 @@ export default function TelcodeCallsClient({
                     afterHoursCalls > 0 ? 'text-indigo-700' : 'text-slate-400'
                   )}
                 >
-                  {afterHoursCalls}
+                  <AnimatedMetric value={afterHoursCalls} />
                 </span>
                 <span className="text-xs text-slate-500 tabular-nums">
                   {afterHoursCalls > 0 ? `${afterHoursRate}% of calls` : 'Outside 9–5 M–F'}

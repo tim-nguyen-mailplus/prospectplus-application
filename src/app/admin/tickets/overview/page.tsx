@@ -2,7 +2,7 @@ import CsDeskOverviewDashboard from '@/components/customer-service/cs-desk-overv
 import { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Service Desk Overview | ProspectPlus',
+  title: 'Service Desk Overview',
   description: 'Overview dashboard for Customer Service & Service Desk',
 };
 

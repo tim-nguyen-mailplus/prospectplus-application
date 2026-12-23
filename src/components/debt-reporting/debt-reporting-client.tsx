@@ -6,6 +6,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { useExportAccess } from '@/hooks/use-export-access';
 import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { AnimatedMetric } from '@/components/ui/animated-number';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -19,6 +20,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { SearchableSelect } from '@/components/ui/searchable-select';
+import { UnifiedLoaderCard } from '@/components/ui/loader';
 import { DebtReportingCharts } from './debt-reporting-charts';
 import {
   DebtReportingFilters,
@@ -480,14 +482,11 @@ export default function DebtReportingClient() {
 
       {/* Loading / Error State */}
       {loading && !report ? (
-        <Card className="bg-white border-slate-200/90 shadow-sm rounded-xl">
-          <CardContent className="h-64 flex flex-col items-center justify-center gap-3 text-slate-500">
-            <Loader2 className="h-8 w-8 animate-spin text-[#095c7b]" />
-            <p className="text-sm font-medium">
-              Correlating debtor call logs with paid invoices...
-            </p>
-          </CardContent>
-        </Card>
+        <UnifiedLoaderCard
+          mode="inline"
+          minHeight="min-h-[45vh]"
+          message="Correlating debtor call logs with paid invoices..."
+        />
       ) : error ? (
         <Card className="bg-white border-rose-200 shadow-sm rounded-xl">
           <CardContent className="p-6 text-center space-y-2">
@@ -508,7 +507,7 @@ export default function DebtReportingClient() {
                   <PhoneCall className="h-4 w-4 text-[#095c7b]" />
                 </div>
                 <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">
-                  {kpis.totalPhoneCalls.toLocaleString()}
+                  <AnimatedMetric value={kpis.totalPhoneCalls} />
                 </div>
                 <p className="mt-1 text-[11px] text-slate-500 tabular-nums">
                   +{kpis.digitalOutreachCount} email/SMS reminders
@@ -523,7 +522,7 @@ export default function DebtReportingClient() {
                   <Users className="h-4 w-4 text-sky-600" />
                 </div>
                 <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">
-                  {kpis.contactRatePercent}%
+                  <AnimatedMetric value={`${kpis.contactRatePercent}%`} />
                 </div>
                 <p className="mt-1 text-[11px] text-slate-500 tabular-nums">
                   {kpis.connectedCalls} connected across {kpis.uniqueAccountsTouched} accounts
@@ -538,7 +537,7 @@ export default function DebtReportingClient() {
                   <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                 </div>
                 <div className="mt-2 text-2xl font-bold text-emerald-700 tabular-nums">
-                  {kpis.invoicesPaidPostCallCount.toLocaleString()}
+                  <AnimatedMetric value={kpis.invoicesPaidPostCallCount} />
                 </div>
                 <p className="mt-1 text-[11px] text-slate-500 tabular-nums">
                   {kpis.postCallAccountConversionPercent}% of touched accounts paid
@@ -553,7 +552,7 @@ export default function DebtReportingClient() {
                   <DollarSign className="h-4 w-4 text-emerald-600" />
                 </div>
                 <div className="mt-2 text-2xl font-bold text-emerald-700 tabular-nums">
-                  {formatCurrencyRounded(kpis.dollarsCollectedPostCall)}
+                  <AnimatedMetric value={formatCurrencyRounded(kpis.dollarsCollectedPostCall)} />
                 </div>
                 <p className="mt-1 text-[11px] text-slate-500 tabular-nums">
                   {formatCurrencyRounded(kpis.organicDollarsCollected)} organic ({kpis.organicPaidInvoicesCount} inv)
@@ -568,7 +567,7 @@ export default function DebtReportingClient() {
                   <Clock className="h-4 w-4 text-amber-600" />
                 </div>
                 <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">
-                  {kpis.avgDaysToPayAfterCall}d
+                  <AnimatedMetric value={kpis.avgDaysToPayAfterCall} />d
                 </div>
                 <p className="mt-1 text-[11px] text-slate-500">
                   From debtor call to settlement
@@ -583,7 +582,7 @@ export default function DebtReportingClient() {
                   <ShieldCheck className="h-4 w-4 text-[#095c7b]" />
                 </div>
                 <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">
-                  {kpis.promiseKeptRatePercent}%
+                  <AnimatedMetric value={`${kpis.promiseKeptRatePercent}%`} />
                 </div>
                 <p className="mt-1 text-[11px] text-slate-500 tabular-nums">
                   {kpis.promisesKeptCount} kept / {kpis.promisesBrokenCount} broken

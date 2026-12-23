@@ -7,6 +7,7 @@ import { useExportAccess } from '@/hooks/use-export-access';
 import { ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { useStagedFilters } from '@/hooks/use-staged-filters';
 import { PageHeader } from '@/components/ui/page-header';
+import { AnimatedMetric } from '@/components/ui/animated-number';
 import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox';
@@ -775,7 +776,7 @@ export function InvoicingCompletionClient() {
               </div>
               <div className="mt-2.5 flex items-baseline gap-1.5">
                 <span className="text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">
-                  {isLoading ? '—' : summary.completedCount}
+                  {isLoading ? '—' : <AnimatedMetric value={summary.completedCount} />}
                 </span>
                 <span className="text-xs text-slate-500 tabular-nums">
                   / {isLoading ? '—' : summary.totalActiveFranchisees} active
@@ -790,7 +791,7 @@ export function InvoicingCompletionClient() {
               </div>
               <div className="mt-2.5 flex items-baseline justify-between gap-2">
                 <span className="text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">
-                  {isLoading ? '—' : `${summary.completionRatePct}%`}
+                  {isLoading ? '—' : <AnimatedMetric value={`${summary.completionRatePct}%`} />}
                 </span>
                 <span className="text-xs font-medium text-amber-700 tabular-nums">
                   {isLoading ? '' : `${summary.pendingCount} pending`}
@@ -811,7 +812,7 @@ export function InvoicingCompletionClient() {
               </div>
               <div className="mt-2.5 flex items-baseline gap-1.5">
                 <span className="text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">
-                  {isLoading ? '—' : summary.totalCustomersInvoiced.toLocaleString()}
+                  {isLoading ? '—' : <AnimatedMetric value={summary.totalCustomersInvoiced} />}
                 </span>
                 <span className="text-xs text-slate-500 tabular-nums">
                   {isLoading ? '' : `of ${summary.totalSignedCustomers.toLocaleString()}`}
@@ -834,7 +835,7 @@ export function InvoicingCompletionClient() {
               </div>
               <div className="mt-2.5 flex items-baseline gap-1.5">
                 <span className="text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">
-                  {isLoading ? '—' : summary.totalNoServicesCount.toLocaleString()}
+                  {isLoading ? '—' : <AnimatedMetric value={summary.totalNoServicesCount} />}
                 </span>
                 <span className="text-xs text-slate-500">customers</span>
               </div>
@@ -870,7 +871,7 @@ export function InvoicingCompletionClient() {
                     : 'text-slate-900'
                     }`}
                 >
-                  {isLoading ? '—' : summary.totalCancelledCount.toLocaleString()}
+                  {isLoading ? '—' : <AnimatedMetric value={summary.totalCancelledCount} />}
                 </span>
                 <span className="text-xs text-slate-500">customers</span>
               </div>
@@ -909,13 +910,17 @@ export function InvoicingCompletionClient() {
               </div>
               <div className="mt-2.5">
                 <span className="text-2xl font-semibold tracking-tight text-[#095c7b] tabular-nums">
-                  {isLoading
-                    ? '—'
-                    : formatAud(
-                      gstMode === 'inc'
-                        ? summary.totalInvoicedAmount
-                        : report?.totals.totalValueExGst ?? summary.totalInvoicedAmount / 1.1
-                    )}
+                  {isLoading ? (
+                    '—'
+                  ) : (
+                    <AnimatedMetric
+                      value={formatAud(
+                        gstMode === 'inc'
+                          ? summary.totalInvoicedAmount
+                          : report?.totals.totalValueExGst ?? summary.totalInvoicedAmount / 1.1
+                      )}
+                    />
+                  )}
                 </span>
               </div>
             </div>

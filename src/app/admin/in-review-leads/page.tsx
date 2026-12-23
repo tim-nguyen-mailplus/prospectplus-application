@@ -2,7 +2,7 @@ import { Metadata } from "next"
 import { InReviewLeadsClient } from "@/app/admin/in-review-leads/in-review-leads-client"
 
 export const metadata: Metadata = {
-  title: "In Review Leads - ProspectPlus",
+  title: 'In-Review Leads',
   description: "View, filter, and reassign leads under review across target buckets.",
 }
 

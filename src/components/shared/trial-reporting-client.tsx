@@ -9,6 +9,7 @@ import { getAllFranchisees } from '@/services/firebase';
 import type { Franchisee } from '@/lib/types';
 import { SearchableSelect, SearchableSelectItem } from '@/components/ui/searchable-select';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { AnimatedMetric } from '@/components/ui/animated-number';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -1839,7 +1840,7 @@ ${topReasonsText}`;
                 </span>
                 <Users className="h-5 w-5 text-[#095c7b]" />
               </div>
-              <div className="mt-2 text-3xl font-bold text-slate-900">{kpis.totalInterested}</div>
+              <div className="mt-2 text-3xl font-bold text-slate-900"><AnimatedMetric value={kpis.totalInterested} /></div>
               <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] text-slate-600">
                 <span className="bg-sky-50 text-sky-700 px-1.5 py-0.5 rounded font-medium">
                   Website: {kpis.websiteCount}
@@ -1864,7 +1865,7 @@ ${topReasonsText}`;
                 </span>
                 <PlayCircle className="h-5 w-5 text-indigo-600" />
               </div>
-              <div className="mt-2 text-3xl font-bold text-slate-900">{kpis.started}</div>
+              <div className="mt-2 text-3xl font-bold text-slate-900"><AnimatedMetric value={kpis.started} /></div>
               <div className="mt-2 text-xs text-slate-600">
                 <span className="font-semibold text-indigo-700">{kpis.startRate}%</span> of interested leads started
               </div>
@@ -1884,7 +1885,7 @@ ${topReasonsText}`;
                 </span>
                 <Clock className="h-5 w-5 text-cyan-600" />
               </div>
-              <div className="mt-2 text-3xl font-bold text-slate-900">{kpis.activeTrial}</div>
+              <div className="mt-2 text-3xl font-bold text-slate-900"><AnimatedMetric value={kpis.activeTrial} /></div>
               <div className="mt-2 text-xs text-slate-600">
                 {kpis.notStarted} interested not yet started
               </div>
@@ -1904,7 +1905,7 @@ ${topReasonsText}`;
                 </span>
                 <StopCircle className="h-5 w-5 text-rose-600" />
               </div>
-              <div className="mt-2 text-3xl font-bold text-slate-900">{kpis.ended}</div>
+              <div className="mt-2 text-3xl font-bold text-slate-900"><AnimatedMetric value={kpis.ended} /></div>
               <div className="mt-2 text-xs text-slate-600">
                 <span className="font-semibold text-rose-700">{kpis.endedRate}%</span> of interested stopped/lost
               </div>
@@ -1924,7 +1925,7 @@ ${topReasonsText}`;
                 </span>
                 <CheckCircle2 className="h-5 w-5 text-emerald-600" />
               </div>
-              <div className="mt-2 text-3xl font-bold text-emerald-700">{kpis.signedUp}</div>
+              <div className="mt-2 text-3xl font-bold text-emerald-700"><AnimatedMetric value={kpis.signedUp} /></div>
               <div className="mt-2 text-xs text-slate-600">
                 <span className="font-semibold text-emerald-700">{kpis.signUpFromInterestedRate}%</span> of interested •{' '}
                 <span className="font-semibold text-emerald-700">{kpis.signUpFromStartedRate}%</span> of started

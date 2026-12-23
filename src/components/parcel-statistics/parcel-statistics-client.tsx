@@ -19,7 +19,7 @@ import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filte
 import { SearchableSelect, type SearchableSelectOption } from '@/components/ui/searchable-select';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Skeleton } from '@/components/ui/skeleton';
+import { UnifiedLoaderCard } from '@/components/ui/loader';
 import { cn } from '@/lib/utils';
 import type { ParcelGranularity, ParcelStatisticsResponse } from '@/lib/parcel-statistics-types';
 import { CustomerWrappedCard } from './customer-wrapped-card';
@@ -526,37 +526,13 @@ export function ParcelStatisticsClient() {
           </div>
         )}
 
-        {/* Loading Skeleton */}
+        {/* Unified Loading Card */}
         {isLoading && (
-          <div className="space-y-5">
-            <div className="bg-white rounded-2xl border border-slate-200/90 p-5 space-y-3">
-              <Skeleton className="h-5 w-44" />
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-                {Array.from({ length: 8 }).map((_, i) => (
-                  <Skeleton key={i} className="h-10 rounded-xl" />
-                ))}
-              </div>
-            </div>
-            {[0, 1].map((idx) => (
-              <div
-                key={idx}
-                className="bg-white rounded-2xl border border-slate-200/90 p-6 space-y-4"
-              >
-                <div className="flex items-center gap-3">
-                  <Skeleton className="h-12 w-12 rounded-xl" />
-                  <div className="space-y-2">
-                    <Skeleton className="h-5 w-52" />
-                    <Skeleton className="h-4 w-72" />
-                  </div>
-                </div>
-                <Skeleton className="h-11 w-full rounded-xl" />
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                  <Skeleton className="h-72 rounded-xl" />
-                  <Skeleton className="h-72 rounded-xl" />
-                </div>
-              </div>
-            ))}
-          </div>
+          <UnifiedLoaderCard
+            mode="inline"
+            minHeight="min-h-[45vh]"
+            message="Loading parcel statistics..."
+          />
         )}
 
         {/* Empty State */}

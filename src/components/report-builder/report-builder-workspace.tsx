@@ -25,7 +25,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/ui/page-header';
 import { SearchableSelect } from '@/components/ui/searchable-select';
-import { Skeleton } from '@/components/ui/skeleton';
+import { FullScreenLoader } from '@/components/ui/loader';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '@/hooks/use-auth';
 import { useToast } from '@/hooks/use-toast';
@@ -424,15 +424,7 @@ export function ReportBuilderWorkspace({ reportId }: ReportBuilderWorkspaceProps
   };
 
   if (loadingInit) {
-    return (
-      <div className="min-h-screen bg-[#d0dfcd] p-4 sm:p-6 lg:p-8">
-        <div className="max-w-[1440px] mx-auto space-y-5">
-          <Skeleton className="h-16 w-full bg-white/70" />
-          <Skeleton className="h-24 w-full bg-white/70" />
-          <Skeleton className="h-96 w-full bg-white/70" />
-        </div>
-      </div>
-    );
+    return <FullScreenLoader message="Loading report builder..." />;
   }
 
   if (initError || !definition) {

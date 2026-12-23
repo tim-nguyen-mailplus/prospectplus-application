@@ -3,7 +3,7 @@ import FranchiseeOperatorsDirectoryClient from '@/components/franchisee/franchis
 import { FullScreenLoader } from '@/components/ui/loader';
 
 export const metadata = {
-  title: 'Operators Directory | MailPlus',
+  title: 'My Territory Operators Directory',
   description: 'View and manage operators and drivers across your franchisee territory.',
 };
 

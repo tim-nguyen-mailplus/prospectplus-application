@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { adminDb } from '@/services/firebase-server';
 import { notFound } from 'next/navigation';
 import ScfClient from './scf-client';
@@ -5,6 +6,10 @@ import type { Lead, Contact, ScfRecord } from '@/lib/types';
 
 import { checkHasAmpo, isLpoEntity } from '@/lib/standing-order';
 import { encryptLeadId } from '@/lib/localmile-security';
+
+export const metadata: Metadata = {
+  title: 'Service Change Form',
+};
 
 export default async function ScfPage({ params }: { params: Promise<{ scfId: string }> }) {
   const { scfId } = await params;

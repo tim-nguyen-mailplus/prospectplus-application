@@ -2,7 +2,7 @@ import { TrialReportingClient } from '@/components/shared/trial-reporting-client
 import { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'ShipMate Free Trial Report | ProspectPlus',
+  title: 'ShipMate Free Trial Report',
   description:
     'Management report showing ShipMate Free Trial interest, started trials, ended trials with reasons, and sign-ups across Website and Outbound channels.',
 };

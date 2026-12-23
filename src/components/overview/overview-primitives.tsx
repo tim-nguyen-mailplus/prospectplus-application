@@ -9,43 +9,15 @@ import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { SearchableSelect, type SearchableSelectOption } from '@/components/ui/searchable-select';
 import { PageHeader } from '@/components/ui/page-header';
+import { FullScreenLoader } from '@/components/ui/loader';
 import { cn } from '@/lib/utils';
+import { AnimatedMetric } from '@/components/ui/animated-number';
 
 export const OVERVIEW_CARD_CLASS =
   'bg-white rounded-2xl border border-[#1A3D33]/10 shadow-[0_1px_2px_rgba(26,61,51,0.04),0_10px_28px_-14px_rgba(26,61,51,0.14)] transition-shadow duration-200 hover:shadow-[0_2px_6px_rgba(26,61,51,0.06),0_14px_32px_-14px_rgba(26,61,51,0.18)]';
 
 export function OverviewSkeleton() {
-  return (
-    <div className="min-h-screen bg-[#d0dfcd] text-[#1A3D33]">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6 animate-pulse">
-        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
-          <div className="space-y-2.5">
-            <div className="h-9 w-64 rounded-lg bg-white/70" />
-            <div className="h-4 w-80 rounded bg-white/50" />
-          </div>
-          <div className="flex gap-2.5">
-            <div className="h-9 w-28 rounded-lg bg-white/70" />
-            <div className="h-9 w-36 rounded-lg bg-[#1A3D33]/20" />
-          </div>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="h-32 rounded-2xl bg-white/85 border border-[#1A3D33]/10 p-5 space-y-3">
-              <div className="h-3 w-24 rounded bg-[#d0dfcd]/70" />
-              <div className="h-8 w-32 rounded bg-[#d0dfcd]/80" />
-              <div className="h-3 w-40 rounded bg-[#d0dfcd]/50" />
-            </div>
-          ))}
-        </div>
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <div className="lg:col-span-8 h-80 rounded-2xl bg-white/85 border border-[#1A3D33]/10" />
-          <div className="lg:col-span-4 h-80 rounded-2xl bg-white/85 border border-[#1A3D33]/10" />
-          <div className="lg:col-span-6 h-72 rounded-2xl bg-white/85 border border-[#1A3D33]/10" />
-          <div className="lg:col-span-6 h-72 rounded-2xl bg-white/85 border border-[#1A3D33]/10" />
-        </div>
-      </div>
-    </div>
-  );
+  return <FullScreenLoader message="Loading overview..." />;
 }
 
 interface AdminMimicBannerProps {
@@ -173,7 +145,7 @@ export function OverviewKpiCard({
             {badge}
           </div>
           <div className={cn('text-3xl font-bold mt-2 tracking-[-0.02em] tabular-nums', toneClass)}>
-            {value}
+            <AnimatedMetric value={value} variant="odometer" />
           </div>
         </div>
         <div className="mt-3.5 space-y-2">

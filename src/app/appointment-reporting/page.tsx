@@ -2,7 +2,7 @@ import { Metadata } from 'next';
 import { AppointmentReportingClient } from '@/components/appointment-reporting-client';
 
 export const metadata: Metadata = {
-  title: 'Appointment Reporting | ProspectPlus',
+  title: 'Appointment Reporting',
   description: 'Comprehensive reporting on booked appointments, meeting outcomes, AM performance, original lead buckets, and post-appointment lead status transitions.',
 };
 

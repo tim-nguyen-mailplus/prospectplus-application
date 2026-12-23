@@ -20,6 +20,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { useToast } from '@/hooks/use-toast';
 import { useStagedFilters } from '@/hooks/use-staged-filters';
 import { PageHeader } from '@/components/ui/page-header';
+import { UnifiedLoaderCard } from '@/components/ui/loader';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -488,12 +489,11 @@ export default function MissingFuelSurchargeClient() {
 
       {/* Main Franchisee List */}
       {loading ? (
-        <Card className="bg-white border-slate-200 shadow-sm">
-          <CardContent className="py-16 flex flex-col items-center justify-center text-slate-500 gap-3">
-            <Loader2 className="h-8 w-8 animate-spin text-[#095c7b]" />
-            <p className="text-sm">Scanning invoices &amp; checking live MailPlus surcharge rates...</p>
-          </CardContent>
-        </Card>
+        <UnifiedLoaderCard
+          mode="inline"
+          minHeight="min-h-[45vh]"
+          message="Scanning invoices & checking live MailPlus surcharge rates..."
+        />
       ) : franchisees.length === 0 ? (
         <Card className="bg-white border-slate-200 shadow-sm">
           <CardContent className="py-14 flex flex-col items-center justify-center text-center gap-2">

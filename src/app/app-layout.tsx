@@ -3,6 +3,7 @@
 
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
+import { getHumanizedPageTitle } from "@/lib/page-titles"
 import Image from "next/image"
 import { canViewAllCalls } from "@/lib/telephony"
 import { Button } from "@/components/ui/button"
@@ -1043,14 +1044,10 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
   if (isSigningOut) return <FullScreenLoader message="Signing out..." />;
   if (isSigningIn) return <FullScreenLoader message="Signing in..." />;
-  if (isSwitchingFranchisee) return <FullScreenLoader message="Switching Franchise..." />;
+  if (isSwitchingFranchisee) return <FullScreenLoader mode="fullscreen" message="Switching Franchise..." />;
 
   if (loading || isMobile === null) {
-    return (
-      <div className="flex h-screen items-center justify-center">
-        <FullScreenLoader message="Loading application..." />
-      </div>
-    )
+    return <FullScreenLoader mode="fullscreen" message="Loading application..." />;
   }
 
   const canViewD2D = canView('fieldSalesD2D');
@@ -3338,44 +3335,4 @@ const isCustomPath = (path: string) => {
   return CUSTOM_TIMER_PATHS.some(p => p !== '/leads' && (path === p || path.startsWith(p + '/')));
 };
 
-const getPageNameFromPath = (path: string) => {
-  if (path === '/my-inbound-calls' || path === '/my-calls') return 'My Inbound Calls';
-  if (path === '/franchisee-leads') return 'All Leads';
-  if (path === '/admin/mass-link-customers') return 'Mass Link Customers';
-  if (path === '/admin/in-review-leads') return 'In Review Leads';
-  if (path === '/admin/customer-invoicing/complete') return 'Complete Monthly Invoicing';
-  if (path === '/admin/customer-invoicing') return 'Customer Invoicing';
-  if (path === '/admin/invoicing-completion') return 'Invoicing Completion';
-  if (path === '/admin/invoice-rate-changes') return 'Invoice Rate Changes';
-  if (path === '/admin/invoice-templates') return 'Invoice Templates';
-  if (path === '/admin/invoices') return 'Invoices & Credits';
-  if (path === '/admin/invoice-pdf-requests') return 'Invoice PDF Approvals';
-  if (path === '/approvals') return 'Approvals Center';
-  if (path === '/admin/chart-of-accounts' || path === '/admin/financial-dashboard' || path === '/admin/accounting') return 'Chart of Accounts & GL';
-  if (path === '/admin/franchisee-commission') return 'Franchisee Commission';
-  if (path === '/financial-reporting') return 'Financial Management Report';
-  if (path === '/admin/debt-reporting') return 'Debt Collections Report';
-  if (path === '/admin/debt-management/overview') return 'Debt Overview';
-  if (path === '/admin/debt-management') return 'Debt Management & Collections';
-  if (path === '/admin/accounts-enquiries/reporting') return 'Accounts Enquiries Report';
-  if (path === '/admin/accounts-enquiries') return 'Accounts Enquiries';
-  if (path === '/admin/services') return 'Invoicing Services Catalog';
-  if (path === '/admin/products') return 'Invoicing Products Catalog';
-  if (path === '/admin/surcharges-fees') return 'Surcharges & Fees Catalog';
-  if (path === '/admin/non-customer-items') return 'Non-Customer Items Catalog';
-  if (path === '/leads/archive') return 'Archived Leads';
-  if (path === '/leads/map') return 'Territory Map';
-  if (path.startsWith('/leads/')) return 'Lead Profile';
-  if (path === '/revenue-analysis') return 'Revenue Analysis';
-  if (path === '/tasks') return 'Tasks';
-  if (path === '/appointments') return 'Appointments';
-  if (path === '/appointment-reporting' || path === '/appointments/reporting') return 'Appointment Reporting';
-  if (path === '/calls') return 'Calls';
-  if (path === '/reports/virtual-assistant' || path === '/reports/telcode-calls') return 'Virtual Assistant Calls';
-  if (path === '/visit-notes') return 'Visit Notes';
-  if (path === '/app-tickets') return 'App Tickets';
-  if (path === '/app-tickets/create') return 'Create Ticket';
-  const segment = path.split('/').filter(Boolean).pop() || '';
-  if (!segment) return 'Dashboard';
-  return segment.charAt(0).toUpperCase() + segment.slice(1).replace(/-/g, ' ');
-};
+const getPageNameFromPath = (path: string) => getHumanizedPageTitle(path);

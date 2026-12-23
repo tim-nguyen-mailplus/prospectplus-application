@@ -10,6 +10,7 @@ import { firestore, storage } from '@/lib/firebase';
 import { useAuth } from '@/hooks/use-auth';
 import { useToast } from '@/hooks/use-toast';
 import { PageHeader } from '@/components/ui/page-header';
+import { FullScreenLoader } from '@/components/ui/loader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -1176,17 +1177,7 @@ export function CsRequestDetailWorkspace({ requestId }: { requestId: string }) {
   ]);
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-[#d0dfcd] p-4 sm:p-6 lg:p-8">
-        <div className="max-w-[1440px] mx-auto space-y-6">
-          <div className="h-10 w-64 bg-white/70 rounded-lg animate-pulse" />
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-7 h-96 bg-white rounded-xl border border-slate-200 animate-pulse" />
-            <div className="lg:col-span-5 h-96 bg-white rounded-xl border border-slate-200 animate-pulse" />
-          </div>
-        </div>
-      </div>
-    );
+    return <FullScreenLoader message="Loading request details..." />;
   }
 
   if (loadError || !reqDoc) {

@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { adminDb } from '@/services/firebase-server';
 import { notFound } from 'next/navigation';
 import SofClient from './sof-client';
@@ -5,6 +6,10 @@ import { decryptLeadId } from '@/lib/localmile-security';
 import type { Lead } from '@/lib/types';
 
 import { checkHasAmpo, checkHasAmStreet, checkHasPostalAddress, checkHasStreetAddress, isLpoEntity } from '@/lib/standing-order';
+
+export const metadata: Metadata = {
+  title: 'Service Order Form',
+};
 
 export default async function SofPage({ 
   params,

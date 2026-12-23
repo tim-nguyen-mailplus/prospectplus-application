@@ -10,6 +10,7 @@ import { LeadCampaign, getLeadCampaigns } from '@/services/lead-campaigns';
 import { firestore } from '@/lib/firebase';
 import { collection, query, getDocs, orderBy, where, collectionGroup } from 'firebase/firestore';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { AnimatedMetric } from '@/components/ui/animated-number';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
@@ -573,7 +574,7 @@ export default function CustomerSuccessReportingClient() {
                 <PhoneCall className="h-4 w-4 text-[#095c7b]" />
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-extrabold text-slate-900 dark:text-slate-100">{totalAttempts}</div>
+                <div className="text-2xl font-extrabold text-slate-900 dark:text-slate-100"><AnimatedMetric value={totalAttempts} /></div>
                 <p className="text-[11px] text-muted-foreground mt-1">CS outcomes logged in period</p>
               </CardContent>
             </Card>
@@ -584,7 +585,7 @@ export default function CustomerSuccessReportingClient() {
                 <Users className="h-4 w-4 text-emerald-600" />
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-extrabold text-slate-900 dark:text-slate-100">{uniqueLeadsContacted}</div>
+                <div className="text-2xl font-extrabold text-slate-900 dark:text-slate-100"><AnimatedMetric value={uniqueLeadsContacted} /></div>
                 <p className="text-[11px] text-muted-foreground mt-1">Leads with at least 1 CS call</p>
               </CardContent>
             </Card>
@@ -595,7 +596,7 @@ export default function CustomerSuccessReportingClient() {
                 <Activity className="h-4 w-4 text-indigo-600" />
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-extrabold text-slate-900 dark:text-slate-100">{avgAttemptsPerLead}</div>
+                <div className="text-2xl font-extrabold text-slate-900 dark:text-slate-100"><AnimatedMetric value={avgAttemptsPerLead} /></div>
                 <p className="text-[11px] text-muted-foreground mt-1">Call frequency intensity</p>
               </CardContent>
             </Card>
@@ -606,7 +607,7 @@ export default function CustomerSuccessReportingClient() {
                 <Target className="h-4 w-4 text-sky-600" />
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-extrabold text-slate-900 dark:text-slate-100">{csContactCoverage}%</div>
+                <div className="text-2xl font-extrabold text-slate-900 dark:text-slate-100"><AnimatedMetric value={`${csContactCoverage}%`} /></div>
                 <p className="text-[11px] text-muted-foreground mt-1">{uniqueLeadsContacted} of {totalCsAssignedLeads} CS leads contacted</p>
               </CardContent>
             </Card>

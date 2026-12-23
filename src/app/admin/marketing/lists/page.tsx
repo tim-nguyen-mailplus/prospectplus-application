@@ -2,7 +2,7 @@ import { Metadata } from 'next'
 import MarketingListsClient from '@/components/marketing/marketing-lists-client'
 
 export const metadata: Metadata = {
-  title: 'Marketing Lists | ProspectPlus',
+  title: 'Marketing Lists',
   description: 'View and manage marketing lists.',
 }
 

@@ -2,7 +2,7 @@ import CancellationReportingClient from '@/components/customer-success/cancellat
 import { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Cancellation & Retention Reporting | ProspectPlus',
+  title: 'Customer Cancellation & Retention Report',
   description: 'Analytics and financial impact reporting for customer cancellations, retentions, themes, whys, and reasons.',
 };
 

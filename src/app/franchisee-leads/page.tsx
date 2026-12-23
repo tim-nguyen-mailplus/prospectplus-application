@@ -1,9 +1,10 @@
-"use client";
+import type { Metadata } from 'next';
+import PageClient from './page-client';
 
-import FranchiseeLeadsClientPage from '@/components/franchisee-leads-client';
+export const metadata: Metadata = {
+  title: 'Franchisee Leads',
+};
 
-export default function FranchiseeLeadsPage() {
-  return (
-    <FranchiseeLeadsClientPage />
-  );
+export default function Page() {
+  return <PageClient />;
 }

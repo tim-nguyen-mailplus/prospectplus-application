@@ -1,7 +1,12 @@
+import type { Metadata } from 'next';
 import { adminDb } from '@/services/firebase-server';
 import { notFound } from 'next/navigation';
 import { decryptLeadId } from '@/lib/localmile-security';
 import AcceptTermsClient from './accept-terms-client';
+
+export const metadata: Metadata = {
+  title: 'Accept Terms & Conditions',
+};
 
 export default async function AcceptTermsPage({
   params,

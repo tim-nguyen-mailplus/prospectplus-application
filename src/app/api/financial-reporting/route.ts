@@ -84,6 +84,7 @@ export async function GET(req: NextRequest) {
     ).trim() as FilterOptions['comparisonMode'];
     const fuelSurchargeMode: 'with_fuel' | 'without_fuel' =
       searchParams.get('fuel') === 'without_fuel' ? 'without_fuel' : 'with_fuel';
+    const fastMode = searchParams.get('fast') === '1';
     const forceRefresh = searchParams.get('refresh') === '1';
     const uid = (searchParams.get('uid') || '').trim();
 
@@ -195,7 +196,8 @@ export async function GET(req: NextRequest) {
         ? parsedMonths[parsedMonths.length - 1]
         : new Date().toISOString().slice(0, 7);
     const rolling12Months = getRollingMonths(anchorMonth, 12);
-    const targetMonthsSet = new Set<string>(rolling12Months);
+    const useFastWindow = fastMode && (parsedMonths.length > 0 || hasCustomRange);
+    const targetMonthsSet = new Set<string>(useFastWindow ? [] : rolling12Months);
 
     for (const pm of parsedMonths) {
       targetMonthsSet.add(pm);
@@ -250,7 +252,7 @@ export async function GET(req: NextRequest) {
       scheduledCancellation,
       comparisonMode,
       fuelSurchargeMode,
-      trendMonths: rolling12Months,
+      trendMonths: useFastWindow ? Array.from(targetMonthsSet).sort() : rolling12Months,
       includeInvoices: searchParams.get('includeInvoices') === '1',
     };
 

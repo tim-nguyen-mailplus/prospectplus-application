@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useStagedFilters } from '@/hooks/use-staged-filters';
 import { ApplyFiltersButton } from '@/components/ui/apply-filters-button';
+import { AnimatedMetric } from '@/components/ui/animated-number';
 import {
   DollarSign,
   TrendingUp,
@@ -95,7 +96,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Loader2 } from 'lucide-react';
-import { FullScreenLoader } from '@/components/ui/loader';
+import { FullScreenLoader, UnifiedLoaderCard } from '@/components/ui/loader';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
 import { useExportAccess } from '@/hooks/use-export-access';
@@ -686,7 +687,8 @@ export default function FinancialReportingClient() {
         }
       }
 
-      if (!options?.silent && !readCachedFinancialReport(cacheKey)) {
+      const isInitialBlockingLoad = !options?.silent && !readCachedFinancialReport(cacheKey);
+      if (isInitialBlockingLoad) {
         setLoading(true);
       }
       setIsRefreshing(true);
@@ -702,15 +704,40 @@ export default function FinancialReportingClient() {
         queryParams.set('refresh', '1');
       }
 
+      // Two-phase fast initial load: fetch only selected + comparison months first,
+      // then silently hydrate the full 12-month rolling trend chart in the background.
+      const shouldUseFastPhase = isInitialBlockingLoad && !options?.forceRefresh;
+      const requestParams = new URLSearchParams(queryParams.toString());
+      if (shouldUseFastPhase) {
+        requestParams.set('fast', '1');
+      }
+
       try {
-        const res = await fetch(`/api/financial-reporting?${queryParams.toString()}`, {
+        const res = await fetch(`/api/financial-reporting?${requestParams.toString()}`, {
           signal: controller.signal,
         });
         const json = await res.json();
 
         if (json.success && json.data) {
           setData(json.data);
-          writeCachedFinancialReport(cacheKey, json.data);
+          if (!shouldUseFastPhase) {
+            writeCachedFinancialReport(cacheKey, json.data);
+          } else {
+            // Hydrate full 12-month trend silently in the background
+            fetch(`/api/financial-reporting?${queryParams.toString()}`, {
+              signal: controller.signal,
+            })
+              .then((bgRes) => bgRes.json())
+              .then((bgJson) => {
+                if (bgJson?.success && bgJson?.data && abortControllerRef.current === controller) {
+                  setData(bgJson.data);
+                  writeCachedFinancialReport(cacheKey, bgJson.data);
+                }
+              })
+              .catch(() => {
+                // Ignore background trend abort/errors; fast phase data is already rendered
+              });
+          }
         } else {
           toast({
             title: 'Report Load Failed',
@@ -2445,10 +2472,11 @@ export default function FinancialReportingClient() {
       </div>
 
       {loading && !data ? (
-        <div className="flex flex-col items-center justify-center py-20 bg-white/80 rounded-2xl border border-slate-200 shadow-sm space-y-3">
-          <Loader2 className="w-8 h-8 text-[#095c7b] animate-spin" />
-          <p className="text-sm font-medium text-slate-600">Compiling financial performance data...</p>
-        </div>
+        <UnifiedLoaderCard
+          mode="inline"
+          minHeight="min-h-[45vh]"
+          message="Compiling financial performance data..."
+        />
       ) : data ? (
         <>
           {/* Executive KPI Summary Cards */}
@@ -2500,7 +2528,7 @@ export default function FinancialReportingClient() {
                       </div>
                     </div>
                     <CardTitle className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight tabular-nums pt-1">
-                      ${fmtAud(headlineRev)}
+                      <AnimatedMetric value={`$${fmtAud(headlineRev)}`} />
                     </CardTitle>
                     <CardDescription className="text-xs text-slate-500 font-medium">
                       {useGstInc ? 'Inc GST' : 'Ex GST'} • {data.kpis.totalInvoicesCount.toLocaleString()} invoices
@@ -2546,7 +2574,7 @@ export default function FinancialReportingClient() {
                   </div>
                 </div>
                 <CardTitle className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight tabular-nums pt-1">
-                  ${(useGstInc ? data.kpis.totalCommissionIncGst : data.kpis.totalCommissionExGst).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  <AnimatedMetric value={`$${(useGstInc ? data.kpis.totalCommissionIncGst : data.kpis.totalCommissionExGst).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`} />
                 </CardTitle>
                 <CardDescription className="text-xs text-slate-500 font-medium">
                   {useGstInc ? 'Inc GST' : 'Ex GST'} • Network partner payout
@@ -2601,7 +2629,7 @@ export default function FinancialReportingClient() {
                     </div>
                   </div>
                   <CardTitle className="text-2xl sm:text-3xl font-extrabold text-emerald-700 tracking-tight tabular-nums pt-1">
-                    ${(useGstInc ? Math.round(data.kpis.franchisorRetainedExGst * 1.1 * 100) / 100 : data.kpis.franchisorRetainedExGst).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    <AnimatedMetric value={`$${(useGstInc ? Math.round(data.kpis.franchisorRetainedExGst * 1.1 * 100) / 100 : data.kpis.franchisorRetainedExGst).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`} />
                   </CardTitle>
                   <CardDescription className="text-xs text-slate-500 font-medium">
                     {useGstInc ? 'Inc GST' : 'Ex GST'} • Franchisor retained profit
@@ -2635,7 +2663,7 @@ export default function FinancialReportingClient() {
                   </span>
                 </div>
                 <CardTitle className="text-2xl sm:text-3xl font-extrabold text-[#095c7b] tracking-tight tabular-nums pt-1">
-                  ${(useGstInc ? data.dailyRevenueSummary?.averageDailyRevenueIncGst : data.dailyRevenueSummary?.averageDailyRevenueExGst || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  <AnimatedMetric value={`$${(useGstInc ? data.dailyRevenueSummary?.averageDailyRevenueIncGst : data.dailyRevenueSummary?.averageDailyRevenueExGst || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`} />
                 </CardTitle>
                 <CardDescription className="text-xs text-slate-500 font-medium">
                   {data.dailyRevenueSummary?.totalWorkingDays || 22} business working days
@@ -2670,7 +2698,7 @@ export default function FinancialReportingClient() {
                         : 'text-emerald-700'
                     }`}
                 >
-                  {data.kpis.debtorDays != null ? `${data.kpis.debtorDays.toFixed(1)} days` : '—'}
+                  {data.kpis.debtorDays != null ? <><AnimatedMetric value={data.kpis.debtorDays.toFixed(1)} /> days</> : '—'}
                 </CardTitle>
                 <CardDescription className="text-xs text-slate-500 font-medium">
                   Outstanding / 12m Revenue × 365
@@ -3990,7 +4018,7 @@ export default function FinancialReportingClient() {
                       </span>
                     </div>
                     <CardTitle className="text-2xl sm:text-3xl font-extrabold text-slate-900 pt-1 tracking-tight tabular-nums">
-                      ${(useGstInc ? data.dailyRevenueSummary?.averageDailyRevenueIncGst : data.dailyRevenueSummary?.averageDailyRevenueExGst || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      <AnimatedMetric value={`$${(useGstInc ? data.dailyRevenueSummary?.averageDailyRevenueIncGst : data.dailyRevenueSummary?.averageDailyRevenueExGst || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`} />
                     </CardTitle>
                     <CardDescription className="text-xs text-slate-500 font-medium">
                       {useGstInc ? 'Inc GST' : 'Ex GST'} • Working day run-rate
@@ -4016,7 +4044,7 @@ export default function FinancialReportingClient() {
                       </span>
                     </div>
                     <CardTitle className="text-2xl sm:text-3xl font-extrabold text-emerald-700 pt-1 tracking-tight tabular-nums">
-                      ${(useGstInc ? data.dailyRevenueSummary?.averageDailyRevenuePerCustomerIncGst : data.dailyRevenueSummary?.averageDailyRevenuePerCustomerExGst || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      <AnimatedMetric value={`$${(useGstInc ? data.dailyRevenueSummary?.averageDailyRevenuePerCustomerIncGst : data.dailyRevenueSummary?.averageDailyRevenuePerCustomerExGst || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`} />
                     </CardTitle>
                     <CardDescription className="text-xs text-slate-500 font-medium">
                       {useGstInc ? 'Inc GST' : 'Ex GST'} • Per account per working day
@@ -4042,7 +4070,7 @@ export default function FinancialReportingClient() {
                       </span>
                     </div>
                     <CardTitle className="text-2xl sm:text-3xl font-extrabold text-slate-900 pt-1 tracking-tight tabular-nums">
-                      ${(data.dailyRevenueSummary?.averageDailyCommissionExGst || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      <AnimatedMetric value={`$${(data.dailyRevenueSummary?.averageDailyCommissionExGst || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`} />
                     </CardTitle>
                     <CardDescription className="text-xs text-slate-500 font-medium">
                       Ex GST variable commission per working day

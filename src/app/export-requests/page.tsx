@@ -1,22 +1,10 @@
-'use client';
+import type { Metadata } from 'next';
+import PageClient from './page-client';
 
-import React, { Suspense } from 'react';
-import { useAuth } from '@/hooks/use-auth';
-import { FullScreenLoader } from '@/components/ui/loader';
-import ExportRequestsClient from '@/components/export-requests/export-requests-client';
+export const metadata: Metadata = {
+  title: 'Data Export Requests',
+};
 
-export default function ExportRequestsPage() {
-  const { loading } = useAuth();
-
-  if (loading) {
-    return <FullScreenLoader />;
-  }
-
-  return (
-    <div className="flex-1 w-full min-h-screen bg-[#d0dfcd]">
-      <Suspense fallback={<FullScreenLoader />}>
-        <ExportRequestsClient />
-      </Suspense>
-    </div>
-  );
+export default function Page() {
+  return <PageClient />;
 }

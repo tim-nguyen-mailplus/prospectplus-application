@@ -80,4 +80,34 @@ When creating, updating, or redesigning any page or view in the application, you
    * Every new page must use the shared `<PageHeader />` component (`@/components/ui/page-header`) so the title font, size, weight (`text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]`), subtitle (`text-sm text-[#2A4E43] mt-1.5`), and bottom divider (`border-b border-[#1A3D33]/10`) match the Account Lookup page and the rest of the application.
    * Do not invent custom `<h1>` weights (such as `font-bold` or `font-extrabold`) or custom header spacing on new pages.
 
+## Page Loading Standard (Mandatory & Finalized)
+
+1. **Unified Loading Module/Card for All Page-Level Loads:**
+   * Every page (`page.tsx`, `loading.tsx`, and top-level client views) **must** use `<FullScreenLoader />` or `<UnifiedLoaderCard />` from `@/components/ui/loader` on the `#d0dfcd` sage green canvas for initial page loads, auth/permission gates, and route transitions.
+   * **Never** use page-level `<Skeleton>` screens or custom standalone `Loader2` spinners for initial page loading, and never change this loading pattern when creating new pages.
+   * Do not pass fake/simulated percentages; omit `value` for indeterminate loads (which renders an honest indeterminate progress bar and elapsed timer with a 150ms anti-flash delay) or pass a real `value` (0–100) only for genuine multi-step deterministic progress.
+
+2. **In-Page Partial Refreshes:**
+   * Localized `<Skeleton>` placeholders are permitted **only** inside already-mounted tables, search result lists, or individual dashboard widgets during subsequent filter/pagination refreshes — never as a full-page loading state.
+
+## Page Title & Metadata Standard (Mandatory for Analytics & UX)
+
+Every route (`src/app/**/page.tsx`) **must** define a unique, humanized page title so browser tabs, screen readers, bookmarks, and `AnalyticsTracker` (`page_view` `page_title`) accurately reflect what the page is.
+
+1. **Every `page.tsx` Must Export `metadata` or `generateMetadata`:**
+   * Never leave a `page.tsx` without `metadata` (which causes it to fall back to the generic root title `'ProspectPlus | MailPlus CRM'`).
+   * If a page requires client hooks (`'use client'`), keep `page.tsx` as a Server Component that exports `metadata` (or `generateMetadata`) and renders a separate `*-client.tsx` component.
+   * For dynamic routes (e.g., `/leads/[id]`, `/companies/[id]`, `/admin/tickets/[ticketId]`), use `generateMetadata` (or a descriptive entity-aware title) rather than a generic static string when feasible.
+
+2. **Humanized, Meaningful Titles:**
+   * Write clear, plain-English titles that describe the page's purpose to a user at a glance (e.g., `"Telephony & Phone System Switch"` instead of `"Telephony"`, `"Customer Cancellation & Retention Report"` instead of `"Cancellation Reporting"`).
+   * Avoid raw URL slugs, internal jargon, or unexplained acronyms in the primary title.
+   * Use the consistent format `<Humanized Page Title> | ProspectPlus` (or rely on the root layout's `title.template: '%s | ProspectPlus'` once configured).
+
+3. **1:1 Alignment Between `<title>` and `<PageHeader>` (`<h1>`):**
+   * The browser `<title>` (before `| ProspectPlus`) should match or clearly correspond to the page's `<PageHeader title="..." />` `<h1>` so users switching between browser tabs and screen reader users experience consistent orientation.
+   * On deeply nested pages (3+ levels, e.g. `/admin/settings/telephony`), pair the `<PageHeader>` with an `eyebrow` breadcrumb/back-link showing the parent section.
+
+
+
 

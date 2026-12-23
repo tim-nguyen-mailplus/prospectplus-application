@@ -2,7 +2,7 @@ import AMReportsDashboard from '@/components/account-manager/am-reports-dashboar
 import { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'AM Reports | ProspectPlus',
+  title: 'Account Manager Reports',
   description: 'Reporting dashboard for Account Managers',
 };
 

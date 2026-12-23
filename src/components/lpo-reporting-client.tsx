@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useExportAccess } from '@/hooks/use-export-access';
 import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { AnimatedMetric } from '@/components/ui/animated-number';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -446,7 +447,7 @@ export function LpoReportingClient() {
               <div>
                 <p className="text-xs font-bold tracking-wider text-slate-500 uppercase">Linked LPO Accounts</p>
                 <div className="flex items-baseline gap-2 mt-1">
-                  <span className="text-3xl font-black text-slate-900">{summary?.totalLinkedLpos || 0}</span>
+                  <span className="text-3xl font-black text-slate-900"><AnimatedMetric value={summary?.totalLinkedLpos || 0} /></span>
                   <span className="text-xs font-semibold text-sky-600 bg-sky-100 px-2 py-0.5 rounded-full">
                     {summary?.lposWithLpoPlusAccess || 0} Portal Active
                   </span>
@@ -468,7 +469,7 @@ export function LpoReportingClient() {
               <div>
                 <p className="text-xs font-bold tracking-wider text-slate-500 uppercase">Total Subcustomers</p>
                 <div className="flex items-baseline gap-2 mt-1">
-                  <span className="text-3xl font-black text-slate-900">{summary?.totalSubcustomers || 0}</span>
+                  <span className="text-3xl font-black text-slate-900"><AnimatedMetric value={summary?.totalSubcustomers || 0} /></span>
                   <span className="text-xs font-semibold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
                     {summary?.activeSubcustomers || 0} Active
                   </span>
@@ -492,7 +493,7 @@ export function LpoReportingClient() {
               <div>
                 <p className="text-xs font-bold tracking-wider text-slate-500 uppercase">Total Jobs Created</p>
                 <div className="flex items-baseline gap-2 mt-1">
-                  <span className="text-3xl font-black text-indigo-950">{summary?.totalJobsCreated || 0}</span>
+                  <span className="text-3xl font-black text-indigo-950"><AnimatedMetric value={summary?.totalJobsCreated || 0} /></span>
                   <span className="text-xs font-semibold text-indigo-700 bg-indigo-100 px-2 py-0.5 rounded-full">
                     Manifests & Jobs
                   </span>
@@ -516,7 +517,7 @@ export function LpoReportingClient() {
               <div>
                 <p className="text-xs font-bold tracking-wider text-slate-500 uppercase">Billing Structure</p>
                 <div className="flex items-baseline gap-2 mt-1">
-                  <span className="text-3xl font-black text-purple-950">{summary?.jobsByBilling?.lpoBilled || 0}</span>
+                  <span className="text-3xl font-black text-purple-950"><AnimatedMetric value={summary?.jobsByBilling?.lpoBilled || 0} /></span>
                   <span className="text-xs font-semibold text-purple-700 bg-purple-100 px-2 py-0.5 rounded-full">
                     LPO Billed Jobs
                   </span>

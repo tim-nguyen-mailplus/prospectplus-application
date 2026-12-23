@@ -23,6 +23,7 @@ import {
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { AnimatedMetric } from '@/components/ui/animated-number';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -2800,7 +2801,7 @@ export default function CancellationReportingClient() {
                   Customer Cancellation
                 </Badge>
                 <div className="flex items-baseline gap-1.5">
-                  <h3 className="text-2xl font-extrabold text-rose-700 tabular-nums">{metrics.dualCustomerCount}</h3>
+                  <h3 className="text-2xl font-extrabold text-rose-700 tabular-nums"><AnimatedMetric value={metrics.dualCustomerCount} /></h3>
                   <span className="text-xs font-semibold text-slate-500">Customers</span>
                 </div>
               </div>
@@ -2841,7 +2842,7 @@ export default function CancellationReportingClient() {
                   Entity / Reloc / Wash
                 </Badge>
                 <div className="flex items-baseline gap-1.5">
-                  <h3 className="text-2xl font-extrabold text-slate-800 tabular-nums">{metrics.dualNonTrueCount}</h3>
+                  <h3 className="text-2xl font-extrabold text-slate-800 tabular-nums"><AnimatedMetric value={metrics.dualNonTrueCount} /></h3>
                   <span className="text-xs font-semibold text-slate-500">Customers</span>
                 </div>
               </div>
@@ -2876,7 +2877,7 @@ export default function CancellationReportingClient() {
                   <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
                   Saved Revenue
                 </Badge>
-                <h3 className="text-2xl font-extrabold text-emerald-700 tabular-nums">${metrics.totalMRRSaved.toLocaleString()}/mo</h3>
+                <h3 className="text-2xl font-extrabold text-emerald-700 tabular-nums"><AnimatedMetric value={`$${metrics.totalMRRSaved.toLocaleString()}`} />/mo</h3>
               </div>
               <div className="p-2.5 bg-emerald-50 text-emerald-600 rounded-xl shrink-0">
                 <Smile className="h-5 w-5" aria-hidden="true" />
@@ -2915,7 +2916,7 @@ export default function CancellationReportingClient() {
                   Commission Saves
                 </Badge>
                 <div className="flex items-baseline gap-1.5">
-                  <h3 className="text-2xl font-extrabold text-amber-800 tabular-nums">{metrics.reductionSavesCount}</h3>
+                  <h3 className="text-2xl font-extrabold text-amber-800 tabular-nums"><AnimatedMetric value={metrics.reductionSavesCount} /></h3>
                   <span className="text-xs font-semibold text-slate-500">Customers</span>
                 </div>
               </div>
@@ -2943,7 +2944,7 @@ export default function CancellationReportingClient() {
                   <TrendingUp className="h-3 w-3 text-[#095c7b]" aria-hidden="true" />
                   Retention Rate
                 </Badge>
-                <h3 className="text-2xl font-extrabold text-[#095c7b] tabular-nums">{metrics.saveRate}%</h3>
+                <h3 className="text-2xl font-extrabold text-[#095c7b] tabular-nums"><AnimatedMetric value={`${metrics.saveRate}%`} /></h3>
               </div>
               <div className="p-2.5 bg-sky-50 text-[#095c7b] rounded-xl shrink-0">
                 <TrendingUp className="h-5 w-5" aria-hidden="true" />

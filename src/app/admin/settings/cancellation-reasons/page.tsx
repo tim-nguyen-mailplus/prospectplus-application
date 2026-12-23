@@ -1,7 +1,10 @@
-"use client";
+import type { Metadata } from 'next';
+import PageClient from './page-client';
 
-import CancellationReasonsManager from "@/components/admin/cancellation-reasons-manager";
+export const metadata: Metadata = {
+  title: 'Cancellation Reasons Settings',
+};
 
-export default function CancellationReasonsPage() {
-  return <CancellationReasonsManager />;
+export default function Page() {
+  return <PageClient />;
 }

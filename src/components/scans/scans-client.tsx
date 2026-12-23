@@ -18,6 +18,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
+import { AnimatedMetric } from '@/components/ui/animated-number'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox'
@@ -1013,7 +1014,7 @@ export function ScansClient() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
-              {kpiCounts.total.toLocaleString()}
+              <AnimatedMetric value={kpiCounts.total} />
             </div>
             <p className="text-xs text-slate-500 mt-1 tabular-nums">
               {filteredPackages.length === kpiCounts.total
@@ -1052,7 +1053,7 @@ export function ScansClient() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
-              {kpiCounts.missingStatus.toLocaleString()}
+              <AnimatedMetric value={kpiCounts.missingStatus} />
             </div>
             <p className="text-xs text-slate-500 mt-1">
               Click to {appliedFilters.filterMissingStatus ? 'clear filter' : 'filter'}
@@ -1089,7 +1090,7 @@ export function ScansClient() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
-              {kpiCounts.notDelivered.toLocaleString()}
+              <AnimatedMetric value={kpiCounts.notDelivered} />
             </div>
             <p className="text-xs text-slate-500 mt-1">
               Click to {appliedFilters.filterNotDelivered ? 'clear filter' : 'filter'}
@@ -1106,7 +1107,7 @@ export function ScansClient() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
-              {kpiCounts.delivered.toLocaleString()}
+              <AnimatedMetric value={kpiCounts.delivered} />
             </div>
             <p className="text-xs text-slate-500 mt-1 tabular-nums">
               {kpiCounts.total > 0

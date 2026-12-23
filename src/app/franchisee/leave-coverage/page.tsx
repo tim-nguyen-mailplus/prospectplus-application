@@ -3,7 +3,7 @@ import FranchiseeLeaveCoverageClient from '@/components/franchisee/franchisee-le
 import { FullScreenLoader } from '@/components/ui/loader';
 
 export const metadata = {
-  title: 'Leave & Coverage Tracker | MailPlus',
+  title: 'Franchisee Leave & Coverage Tracker',
   description:
     'Franchisee and operator leave tracker, relief driver coverage matrix, and dispatch timeline for MailPlus Australia.',
 };

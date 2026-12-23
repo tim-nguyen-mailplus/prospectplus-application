@@ -1,7 +1,6 @@
 
 import type { Metadata, Viewport } from 'next'
 import { Inter, Fraunces } from 'next/font/google'
-import Script from "next/script";
 import './globals.css'
 import { AppLayout } from './app-layout'
 import { Toaster } from "@/components/ui/toaster"
@@ -16,6 +15,7 @@ import { OnboardingProvider } from '@/components/onboarding/onboarding-provider'
 import { DialingSessionProvider } from '@/hooks/use-dialing-session'
 import { PerformanceProvider } from '@/hooks/use-performance'
 import { BuildVersionChecker } from '@/components/build-version-checker'
+import { AnalyticsTracker } from '@/components/analytics-tracker'
 
 const inter = Inter({
   subsets: ['latin'],
@@ -35,7 +35,10 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://prospectplus.com.au'),
-  title: 'ProspectPlus | MailPlus CRM',
+  title: {
+    default: 'ProspectPlus | MailPlus CRM',
+    template: '%s | ProspectPlus',
+  },
   description: 'AI-powered CRM for leads management by MailPlus Australia.',
   openGraph: {
     title: 'ProspectPlus | MailPlus Leads CRM',
@@ -68,26 +71,13 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <head>
-        <Script
-          src="https://www.googletagmanager.com/gtag/js?id=G-ECGD82STP1"
-          strategy="afterInteractive"
-        />
-        <Script id="google-analytics" strategy="afterInteractive">
-          {`
-            window.dataLayer = window.dataLayer || [];
-            function gtag(){dataLayer.push(arguments);}
-            gtag('js', new Date());
-
-            gtag('config', 'G-ECGD82STP1');
-          `}
-        </Script>
-      </head>
+      <head />
       <body
         suppressHydrationWarning
         className={`${inter.variable} ${fraunces.variable} font-body antialiased`}
       >
         <AuthProvider>
+          <AnalyticsTracker />
           <LoadingProvider>
             <SidebarProvider>
               <TooltipProvider delayDuration={300} skipDelayDuration={500}>

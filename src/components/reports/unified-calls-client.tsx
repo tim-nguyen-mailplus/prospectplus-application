@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import Link from 'next/link';
+import { AnimatedMetric } from '@/components/ui/animated-number';
 import {
   Phone,
   PhoneCall,
@@ -71,6 +72,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
+import { FullScreenLoader, UnifiedLoaderCard } from '@/components/ui/loader';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   DropdownMenu,
@@ -1565,6 +1567,10 @@ export default function UnifiedCallsClient({
 
   const summary = reportData?.summary;
 
+  if (loading && !reportData) {
+    return <FullScreenLoader message={`Loading ${pageTitle.toLowerCase()}...`} />;
+  }
+
   return (
     <div className="min-h-screen bg-[#d0dfcd] pb-12">
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-6">
@@ -2043,20 +2049,16 @@ export default function UnifiedCallsClient({
         )}
 
         {/* REPORTING MODE */}
-        {viewMode === 'reporting' && (
+        {viewMode === 'reporting' && loading ? (
+          <UnifiedLoaderCard
+            mode="inline"
+            minHeight="min-h-[45vh]"
+            message="Refreshing call intelligence & reporting..."
+          />
+        ) : viewMode === 'reporting' && (
           <div className="space-y-5">
             {/* Executive KPI Strip (Single-row segmented strip: click any metric to scope & scroll to Call Logs) */}
-            {loading ? (
-              <div className={cn(CARD_CLASS, 'grid grid-cols-2 lg:grid-cols-5 divide-y lg:divide-y-0 lg:divide-x divide-slate-100 overflow-hidden')}>
-                {Array.from({ length: 5 }).map((_, i) => (
-                  <div key={i} className="p-4 space-y-2">
-                    <Skeleton className="h-3.5 w-24" />
-                    <Skeleton className="h-7 w-16" />
-                    <Skeleton className="h-3 w-32" />
-                  </div>
-                ))}
-              </div>
-            ) : summary ? (
+            {summary ? (
               (() => {
                 const outboundRate =
                   summary.totalOutbound > 0
@@ -2074,7 +2076,7 @@ export default function UnifiedCallsClient({
                         <PhoneCall className="h-3.5 w-3.5 text-[#095c7b]" />
                       </div>
                       <div className="mt-1.5 text-2xl font-bold text-slate-900 tabular-nums">
-                        {summary.totalCalls.toLocaleString()}
+                        <AnimatedMetric value={summary.totalCalls} />
                       </div>
                       <div className="mt-1 flex items-center justify-between text-xs text-slate-600 tabular-nums whitespace-nowrap">
                         <span>{summary.totalInbound} in · {summary.totalOutbound} out</span>
@@ -2093,7 +2095,7 @@ export default function UnifiedCallsClient({
                       </div>
                       <div className="mt-1.5 flex items-baseline gap-2">
                         <span className="text-2xl font-bold text-slate-900 tabular-nums">
-                          {summary.totalInbound.toLocaleString()}
+                          <AnimatedMetric value={summary.totalInbound} />
                         </span>
                         <Badge
                           variant="outline"
@@ -2119,7 +2121,7 @@ export default function UnifiedCallsClient({
                       </div>
                       <div className="mt-1.5 flex items-baseline gap-2">
                         <span className="text-2xl font-bold text-slate-900 tabular-nums">
-                          {summary.totalOutbound.toLocaleString()}
+                          <AnimatedMetric value={summary.totalOutbound} />
                         </span>
                         <Badge
                           variant="outline"
@@ -2149,7 +2151,7 @@ export default function UnifiedCallsClient({
                           summary.unreturnedCount > 0 ? 'text-rose-600' : 'text-emerald-700'
                         )}
                       >
-                        {summary.unreturnedCount.toLocaleString()}
+                        <AnimatedMetric value={summary.unreturnedCount} />
                       </div>
                       <div className="mt-1 flex items-center justify-between text-xs text-slate-600 tabular-nums whitespace-nowrap">
                         <span>{summary.followupRate}% follow-up · {summary.resolvedCount} resolved</span>
@@ -3302,6 +3304,13 @@ export default function UnifiedCallsClient({
         )}
 
         {/* INDIVIDUAL CALL LOGS (Shared in both Reporting drill-down & Full-Screen Logs mode) */}
+        {viewMode === 'logs' && loading ? (
+          <UnifiedLoaderCard
+            mode="inline"
+            minHeight="min-h-[45vh]"
+            message="Refreshing call logs..."
+          />
+        ) : !loading && (
         <div ref={callLogsRef} id="individual-call-logs" className={cn(CARD_CLASS, 'overflow-hidden scroll-mt-4')}>
           <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -4086,6 +4095,7 @@ export default function UnifiedCallsClient({
                 </Table>
               </div>
             </div>
+        )}
 
       </div>
 

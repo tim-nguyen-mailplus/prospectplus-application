@@ -2,6 +2,7 @@
 import { initializeApp, getApps, getApp, FirebaseApp } from "firebase/app";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, Firestore, getFirestore } from "firebase/firestore";
 import { getStorage, FirebaseStorage } from "firebase/storage";
+import { getAnalytics, isSupported, Analytics } from "firebase/analytics";
 
 // Your web app's Firebase configuration
 // For Firebase JS SDK v7.20.0 and later, measurementId is optional
@@ -12,6 +13,7 @@ const firebaseConfig = {
     apiKey: "AIzaSyBjmbHw0qCZeyZLnTC3k7mpd4-wYscNXBc",
     authDomain: "mailplus-outbound-leads-crm.firebaseapp.com",
     messagingSenderId: "683616418101",
+    measurementId: process.env.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID || "G-ECGD82STP1",
 };
 
 import { getAuth, Auth } from "firebase/auth";
@@ -53,5 +55,21 @@ if (globalWithFirebase._firestoreInstance) {
     globalWithFirebase._firestoreInstance = firestore;
 }
 storage = getStorage(app);
+
+const globalWithAnalytics = globalThis as typeof globalThis & {
+    _analyticsPromise?: Promise<Analytics | null>;
+};
+
+export function getFirebaseAnalytics(): Promise<Analytics | null> {
+    if (typeof window === 'undefined') {
+        return Promise.resolve(null);
+    }
+    if (!globalWithAnalytics._analyticsPromise) {
+        globalWithAnalytics._analyticsPromise = isSupported()
+            .then((supported) => (supported ? getAnalytics(app) : null))
+            .catch(() => null);
+    }
+    return globalWithAnalytics._analyticsPromise;
+}
 
 export { app, firestore, storage, auth };
