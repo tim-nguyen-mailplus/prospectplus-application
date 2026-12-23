@@ -143,22 +143,33 @@ export async function runSalesSnapshotReport(dateString: string, recipients: str
     .select('assignedRoles', 'disabled', 'email', 'firstName', 'lastName', 'displayName')
     .get();
   const amUserIdentifiers = new Set<string>();
+  const amCanonicalNameMap = new Map<string, string>();
   usersSnap.docs.forEach(doc => {
     const u = doc.data() || {};
     const roles = u.assignedRoles || [];
     const isAM = roles.some((r: string) => ['Account Manager', 'Account Managers', 'account managers'].includes(r));
     if (isAM && !u.disabled) {
-      if (u.email) {
-        amUserIdentifiers.add(u.email.toLowerCase().trim());
+      const firstName = (u.firstName || '').trim();
+      const lastName = (u.lastName || '').trim();
+      const fullName = `${firstName} ${lastName}`.trim();
+      const displayName = (u.displayName || '').trim();
+      const email = (u.email || '').trim();
+      const canonicalName = fullName || displayName || email;
+
+      if (email) {
+        const key = email.toLowerCase();
+        amUserIdentifiers.add(key);
+        amCanonicalNameMap.set(key, canonicalName);
       }
-      const firstName = u.firstName || '';
-      const lastName = u.lastName || '';
-      const fullName = `${firstName} ${lastName}`.trim().toLowerCase();
       if (fullName) {
-        amUserIdentifiers.add(fullName);
+        const key = fullName.toLowerCase();
+        amUserIdentifiers.add(key);
+        amCanonicalNameMap.set(key, canonicalName);
       }
-      if (u.displayName) {
-        amUserIdentifiers.add(u.displayName.toLowerCase().trim());
+      if (displayName) {
+        const key = displayName.toLowerCase();
+        amUserIdentifiers.add(key);
+        amCanonicalNameMap.set(key, canonicalName);
       }
     }
   });
@@ -200,6 +211,7 @@ function isManualActivity(act: any): boolean {
   // 1 & 2. Query activities and appointments logged in the target Sydney day in parallel
   const [activitySnap, apptSnap] = await Promise.all([
     db.collectionGroup('activity')
+      .where('type', 'in', ['Call', 'Visit Note', 'Visit', 'Email', 'Meeting', 'CS Call', 'Task', 'Note'])
       .where('date', '>=', startISO)
       .where('date', '<=', endISO)
       .select(
@@ -322,7 +334,8 @@ function isManualActivity(act: any): boolean {
   const agentActivity: Record<string, { calls: number; visits: number; appointments: number; tasks: number; total: number }> = {};
 
   const incrementAgent = (user: string, type: 'calls' | 'visits' | 'appointments' | 'tasks') => {
-    const name = user || 'Unassigned';
+    const rawName = (user || 'Unassigned').trim() || 'Unassigned';
+    const name = amCanonicalNameMap.get(rawName.toLowerCase()) || rawName;
     if (!agentActivity[name]) {
       agentActivity[name] = { calls: 0, visits: 0, appointments: 0, tasks: 0, total: 0 };
     }

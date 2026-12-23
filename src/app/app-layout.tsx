@@ -575,7 +575,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/franchisee-home': { label: 'Franchisee Home', category: 'My Franchise', icon: Home, href: '/franchisee-home' },
     '/my-franchise': { label: 'My Franchise Profile', category: 'My Franchise', icon: Store, href: '/my-franchise' },
     '/franchisee/operators': { label: 'Operators Directory', category: 'My Franchise', icon: Users, href: '/franchisee/operators' },
-    '/franchisee/zone-pricing': { label: 'LocalMile Zone Pricing', category: 'My Franchise', icon: MapPin, href: '/franchisee/zone-pricing' },
     '/franchisee/leave-register': { label: 'Franchisee Leave Register', category: 'Network', icon: CalendarOff, href: '/franchisee/leave-register' },
     '/franchisee/leave-coverage': { label: 'Leave & Coverage Tracker', category: 'Network', icon: ShieldCheck, href: '/franchisee/leave-coverage' },
     '/operations/run-schedules': { label: 'Customer Run Schedules', category: 'Operations & History', icon: Clock, href: '/operations/run-schedules' },
@@ -1192,7 +1191,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           { href: '/franchisee-home', label: 'Franchisee Home', icon: Home },
           { href: '/my-franchise', label: 'My Franchise Profile', icon: Store },
           { href: '/franchisee/operators', label: 'Operators Directory', icon: Users },
-          { href: '/franchisee/zone-pricing', label: 'LocalMile Zone Pricing', icon: MapPin },
           { href: '/franchisee/leave-register', label: 'Leave Register', icon: CalendarOff },
           { href: '/franchisee/update-details', label: 'Contact & 2FA', icon: KeyRound },
         ] : [];

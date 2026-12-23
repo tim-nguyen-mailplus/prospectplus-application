@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { getAuth, onAuthStateChanged, User } from 'firebase/auth';
 import { Autocomplete } from '@react-google-maps/api';
 import { useGoogleMapsScript } from '@/hooks/use-google-maps';
 import { useAuth } from '@/hooks/use-auth';
@@ -124,11 +123,11 @@ function extractPlaceSuburbDetails(place: google.maps.places.PlaceResult) {
 }
 
 export default function FranchiseeZonePricingClient() {
-  const { userProfile, loading: authLoading } = useAuth();
+  const { user: firebaseUser, userProfile, loading: authLoading } = useAuth();
   const { toast } = useToast();
   const { isLoaded: mapsLoaded } = useGoogleMapsScript();
 
-  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const hasInitializedRef = useRef(false);
   const [franchisees, setFranchisees] = useState<Franchisee[]>([]);
   const [selectedFranchiseeId, setSelectedFranchiseeId] = useState<string>('');
   const [loadingPage, setLoadingPage] = useState(true);
@@ -204,12 +203,6 @@ export default function FranchiseeZonePricingClient() {
     normalizedRole.includes('admin') || normalizedRole.includes('super');
   const isFranchiseeUser = normalizedRole === 'franchisee' || normalizedRole.includes('franchisee');
 
-  useEffect(() => {
-    const auth = getAuth();
-    const unsub = onAuthStateChanged(auth, (u) => setFirebaseUser(u));
-    return () => unsub();
-  }, []);
-
   const authFetch = useCallback(
     async (url: string, options: RequestInit = {}) => {
       const token = firebaseUser ? await firebaseUser.getIdToken() : '';
@@ -272,13 +265,16 @@ export default function FranchiseeZonePricingClient() {
   );
 
   useEffect(() => {
-    if (authLoading || !firebaseUser) return;
+    if (authLoading || !firebaseUser || hasInitializedRef.current) return;
+    hasInitializedRef.current = true;
     let active = true;
 
     async function init() {
       try {
-        await loadNationalConfig();
-        const allFran = await getAllFranchisees();
+        const [, allFran] = await Promise.all([
+          loadNationalConfig(),
+          getAllFranchisees(),
+        ]);
         allFran.sort((a, b) =>
           (a.name || '').localeCompare(b.name || '', undefined, { numeric: true })
         );
@@ -289,14 +285,20 @@ export default function FranchiseeZonePricingClient() {
           (userProfile as any)?.franchiseeId || (userProfile as any)?.internalId || ''
         ).trim();
 
-        if (isFranchiseeUser && userFranId) {
-          setSelectedFranchiseeId(userFranId);
-          await loadFranchiseePricing(userFranId);
-        } else if (allFran.length > 0) {
-          const firstId = String(allFran[0].internalId || allFran[0].id || '');
-          setSelectedFranchiseeId(firstId);
-          await loadFranchiseePricing(firstId);
+        const targetId =
+          isFranchiseeUser && userFranId
+            ? userFranId
+            : allFran.length > 0
+              ? String(allFran[0].internalId || allFran[0].id || '')
+              : '';
+
+        if (targetId) {
+          setSelectedFranchiseeId(targetId);
+          setLoadingPage(false);
+          await loadFranchiseePricing(targetId);
         }
+      } catch (err: any) {
+        console.error('[ZonePricing] Init error:', err);
       } finally {
         if (active) setLoadingPage(false);
       }
