@@ -4,7 +4,9 @@ import {
   buildNetSuite1900RequestData,
   formatCommDateForNetSuite1900,
   formatFrequencyForNetSuite1900,
+  isLostStatusForSignUpSync,
   resolveNetSuiteServiceItem,
+  resolvePreferredNumericContactId,
   sanitizeNumericContactId,
 } from './netsuite-1900-helper';
 
@@ -85,6 +87,36 @@ function runTests() {
     operation: 'signCustomerSCF',
     requestParams: { comRegId: '776655' },
   });
+  passed++;
+
+  // 6. Lost status detection for bringing company back to Signed
+  assert.equal(isLostStatusForSignUpSync('Lost Customer'), true);
+  assert.equal(isLostStatusForSignUpSync('Customer - Lost'), true);
+  assert.equal(isLostStatusForSignUpSync('Lost'), true);
+  assert.equal(isLostStatusForSignUpSync('Cancelled'), true);
+  assert.equal(isLostStatusForSignUpSync('Cancellation Requested'), false);
+  assert.equal(isLostStatusForSignUpSync('Signed'), false);
+  assert.equal(isLostStatusForSignUpSync('Won'), false);
+  assert.equal(isLostStatusForSignUpSync(''), false);
+  passed++;
+
+  // 7. Preferred numeric contact ID resolution
+  assert.equal(
+    resolvePreferredNumericContactId([
+      { id: 'legacy-1', isPrimary: true },
+      { id: 'c-2', netsuiteId: '887766', serviceCommencementContact: true },
+    ]),
+    '887766'
+  );
+  assert.equal(
+    resolvePreferredNumericContactId([
+      { id: '991122', isPrimary: true },
+      { id: '334455', sendEmail: true },
+    ]),
+    '334455'
+  );
+  assert.equal(resolvePreferredNumericContactId([], '445566'), '445566');
+  assert.equal(resolvePreferredNumericContactId([], 'non-numeric'), '');
   passed++;
 
   console.log(`All ${passed} NetSuite 1900 helper test groups passed.`);

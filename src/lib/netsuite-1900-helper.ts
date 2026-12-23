@@ -142,6 +142,66 @@ export function sanitizeNumericContactId(contactId?: string | number | null): st
   return /^\d+$/.test(raw) ? raw : '';
 }
 
+/**
+ * Returns true if a status string represents a lost/cancelled customer state
+ * (excluding active "Cancellation Requested" where the customer is still Signed).
+ */
+export function isLostStatusForSignUpSync(status?: unknown): boolean {
+  const s = String(status ?? '').trim().toLowerCase();
+  if (!s) return false;
+  if (s === 'cancellation requested' || s === 'service change requested') return false;
+  return (
+    s === 'lost' ||
+    s === 'lost customer' ||
+    s === 'customer - lost' ||
+    s === 'suspect-lost' ||
+    s === 'cancelled' ||
+    s.includes('lost')
+  );
+}
+
+/**
+ * Resolves the preferred numeric NetSuite contact ID from a list of contact records.
+ */
+export function resolvePreferredNumericContactId(
+  contacts: Array<Record<string, any>> = [],
+  preferredContactId?: string | null
+): string {
+  if (!Array.isArray(contacts) || contacts.length === 0) {
+    return sanitizeNumericContactId(preferredContactId);
+  }
+
+  const extractNumericId = (c?: Record<string, any> | null): string => {
+    if (!c) return '';
+    return (
+      sanitizeNumericContactId(c.netsuiteId) ||
+      sanitizeNumericContactId(c.internalid) ||
+      sanitizeNumericContactId(c.internalId) ||
+      sanitizeNumericContactId(c.id)
+    );
+  };
+
+  if (preferredContactId) {
+    const matched = contacts.find((c) => String(c?.id ?? '') === String(preferredContactId));
+    const num = extractNumericId(matched);
+    if (num) return num;
+  }
+
+  const prioritized = [
+    ...contacts.filter((c) => Boolean(c?.serviceCommencementContact)),
+    ...contacts.filter((c) => Boolean(c?.sendEmail)),
+    ...contacts.filter((c) => Boolean(c?.isPrimary)),
+    ...contacts,
+  ];
+
+  for (const c of prioritized) {
+    const num = extractNumericId(c);
+    if (num) return num;
+  }
+
+  return sanitizeNumericContactId(preferredContactId);
+}
+
 export interface BuildNetSuite1900Params {
   operation: NetSuite1900Operation;
   customerId?: string;

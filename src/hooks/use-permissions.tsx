@@ -80,6 +80,13 @@ export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
   scans: ['superadmin', 'Customer Success', 'Account Managers', 'Account Manager', 'account managers', 'Sales Manager', 'Marketing Manager', 'Marketing Specialist', 'Customer Service', 'Franchisee', 'franchisee'],
   historyAppointments: ['Marketing Manager', 'Marketing Specialist', 'user', 'Outbound Admin', 'Lead Gen Admin', 'Dashback', 'Account Managers', 'Account Manager', 'account managers'], // history but not Field Sales/Franchisee
   historyCallsTranscripts: ['Marketing Manager', 'Marketing Specialist', 'user', 'Outbound Admin', 'Lead Gen Admin', 'Dashback', 'Account Managers', 'Account Manager', 'account managers'], // history but not Field Sales/Franchisee/Field Sales Admin
+  unassignedCalls: [
+    'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'account managers',
+    'Customer Service', 'Customer Success', 'Dashback', 'Data Admin', 'Debt Management',
+    'Dialer', 'dialers', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
+    'Finance Manager', 'Franchisee', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager',
+    'Marketing Specialist', 'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager', 'user',
+  ],
   checkIns: ['Field Sales', 'Field Sales Admin', 'Lead Gen Admin', 'Dashback', 'Marketing Specialist'],
   franchisees: ['Account Managers', 'Account Manager', 'account managers', 'dialers', 'Dialer', 'Marketing Manager', 'Marketing Specialist', 'Customer Success', 'customer success', 'customer_success', 'Customer Service', 'customer service', 'customer_service', 'Sales Manager', 'Operations', 'operations'],
   franchiseeLeaveRegister: [
@@ -564,6 +571,11 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
       const override = userOverrides[userProfile.uid];
       if (override.deny?.includes(feature)) return false;
       if (override.grant?.includes(feature)) return true;
+    }
+
+    // All authenticated users can access Unassigned Calls to link/classify their own calls
+    if (feature === 'unassignedCalls') {
+      return true;
     }
 
     if (!userProfile.activeRole) return false;

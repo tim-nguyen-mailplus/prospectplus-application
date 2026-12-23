@@ -4,8 +4,14 @@
 import {
   AM_SALES_REP_ID_MAP as HELPER_AM_SALES_REP_ID_MAP,
   buildNetSuite1900RequestData,
+  formatCommDateForNetSuite1900,
+  resolveNetSuiteServiceItem,
+  resolvePreferredNumericContactId,
+  type CatalogServiceLike,
   type NetSuite1900Operation,
+  type NetSuite1900ServiceInput,
 } from '@/lib/netsuite-1900-helper';
+import { adminDb } from '@/services/firebase-server';
 
 /**
  * @fileoverview Server action to proxy Services free trial requests to NetSuite.
@@ -346,6 +352,152 @@ export async function reprocessNetSuite1900(
       message: `Network/fetch error calling NetSuite API 1900: ${error?.message || String(error)}`,
       requestUrl: url,
       requestData,
+    };
+  }
+}
+
+export interface SyncCompanySignedToNetSuite1900Params {
+  leadId: string;
+  nsId?: string;
+  commDate?: string;
+  userEmail?: string;
+  createShipMateAccount?: boolean;
+  servicesOverride?: NetSuite1900ServiceInput[];
+}
+
+/**
+ * Calls NetSuite Scriptlet 1900 (`signCustomer`) using the same payload structure
+ * as the sign-up process whenever an existing company's status is brought back to Signed.
+ */
+export async function syncCompanySignedToNetSuite1900(
+  params: SyncCompanySignedToNetSuite1900Params
+): Promise<NetSuiteResponse> {
+  const leadId = String(params.leadId || '').trim();
+  if (!leadId) {
+    return { success: false, message: 'leadId is required for NetSuite 1900 signCustomer sync.' };
+  }
+
+  try {
+    const compRef = adminDb.collection('companies').doc(leadId);
+    const leadRef = adminDb.collection('leads').doc(leadId);
+    const [compSnap, leadSnap, servicesSnap] = await Promise.all([
+      compRef.get(),
+      leadRef.get(),
+      adminDb.collection('services').get().catch(() => null),
+    ]);
+
+    if (!compSnap.exists && !leadSnap.exists) {
+      return { success: false, message: `Company/Lead ${leadId} not found.` };
+    }
+
+    const docData: Record<string, any> = {
+      ...(leadSnap.exists ? leadSnap.data() : {}),
+      ...(compSnap.exists ? compSnap.data() : {}),
+    };
+
+    const customerId = String(
+      params.nsId ||
+      docData.internalid ||
+      docData.netsuiteId ||
+      docData.internalId ||
+      docData.entityId ||
+      (/^\d+$/.test(leadId) ? leadId : '')
+    ).trim();
+
+    if (!customerId) {
+      return {
+        success: false,
+        message: 'No NetSuite Customer ID found for company; skipped NetSuite 1900 signCustomer.',
+      };
+    }
+
+    const contacts: Array<Record<string, any>> = Array.isArray(docData.contacts)
+      ? [...docData.contacts]
+      : [];
+
+    if (contacts.length === 0) {
+      const [compContactsSnap, leadContactsSnap] = await Promise.all([
+        compSnap.exists ? compRef.collection('contacts').get().catch(() => null) : Promise.resolve(null),
+        leadSnap.exists ? leadRef.collection('contacts').get().catch(() => null) : Promise.resolve(null),
+      ]);
+      const seenContactIds = new Set<string>();
+      for (const snap of [compContactsSnap, leadContactsSnap]) {
+        snap?.docs.forEach((d) => {
+          if (!seenContactIds.has(d.id)) {
+            seenContactIds.add(d.id);
+            contacts.push({ id: d.id, ...d.data() });
+          }
+        });
+      }
+    }
+
+    const contactId = resolvePreferredNumericContactId(
+      contacts,
+      docData.serviceCommencementContactId || docData.contactId || null
+    );
+
+    const catalogServices: CatalogServiceLike[] = servicesSnap
+      ? servicesSnap.docs.map((d) => ({ id: d.id, ...d.data() }))
+      : [];
+
+    const rawServices: NetSuite1900ServiceInput[] =
+      Array.isArray(params.servicesOverride) && params.servicesOverride.length > 0
+        ? params.servicesOverride
+        : Array.isArray(docData.services)
+          ? docData.services
+          : [];
+
+    const resolvedServices = rawServices.map((s) => resolveNetSuiteServiceItem(s, catalogServices));
+
+    const accountManagerName = String(
+      docData.accountManagerAssigned || docData.salesRepAssigned || ''
+    ).trim();
+    const salesRepId =
+      (accountManagerName && HELPER_AM_SALES_REP_ID_MAP[accountManagerName]) ||
+      String(docData.salesRepId || docData.accountManagerId || '').trim();
+
+    const todaySydneyYmd = new Date().toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' });
+    const commDate =
+      formatCommDateForNetSuite1900(params.commDate) ||
+      formatCommDateForNetSuite1900(todaySydneyYmd);
+
+    const nsResponse = await submitServiceQuote({
+      operation: 'signCustomer',
+      customerId,
+      contactId,
+      salesRecordId: String(docData.salesRecordInternalId || '').trim(),
+      salesRepId,
+      services: resolvedServices,
+      commDate,
+      accountManagerName: accountManagerName || undefined,
+      userEmail: params.userEmail ? String(params.userEmail).trim() : undefined,
+      createShipMateAccount:
+        params.createShipMateAccount ?? (Boolean(docData.createShipMateAccount) || undefined),
+    });
+
+    if (nsResponse.success) {
+      const syncUpdates: Record<string, any> = {
+        syncedWithNetSuite: true,
+        lastSyncedWithNetSuite: new Date().toISOString(),
+      };
+      if (nsResponse.commRegId) {
+        syncUpdates.commRegId = nsResponse.commRegId;
+      }
+      if (nsResponse.dynamicScfUrl) {
+        syncUpdates.dynamicScfUrl = nsResponse.dynamicScfUrl;
+      }
+      await Promise.all([
+        compSnap.exists ? compRef.update(syncUpdates).catch(() => {}) : Promise.resolve(),
+        leadSnap.exists ? leadRef.update(syncUpdates).catch(() => {}) : Promise.resolve(),
+      ]);
+    }
+
+    return nsResponse;
+  } catch (error: any) {
+    console.error('[syncCompanySignedToNetSuite1900] Error:', error);
+    return {
+      success: false,
+      message: error?.message || 'Unexpected error calling NetSuite 1900 signCustomer.',
     };
   }
 }

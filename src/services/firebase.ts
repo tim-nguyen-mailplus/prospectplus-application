@@ -15,6 +15,8 @@ import { calculateCheckinScore } from '@/lib/checkin-scoring';
 import { generateRandomAlphanumeric } from '@/lib/prospect-plus-id';
 import { deactivateLocalMileAccessForLead } from './localmile-deactivation';
 import { deactivateMailPlusCustomerForLead, changeMailPlusCustomerCompanyNameForLead } from './mailplus-customer-deactivation';
+import { isLostStatusForSignUpSync } from '@/lib/netsuite-1900-helper';
+import { syncCompanySignedToNetSuite1900 } from './netsuite-services-proxy';
 import { REVERSE_OUTCOME_TO_STATUS_MAP } from '@/lib/status-outcome-mapping';
 import { mergeAdditionalAddresses } from '@/lib/address-utils';
 import {
@@ -2562,6 +2564,16 @@ async function updateLeadStatus(
                 });
             } catch (err) {
                 console.error("Failed to duplicate lead to companies on status Won/Signed:", err);
+            }
+
+            const prevStatus = leadData?.customerStatus || leadData?.status || leadData?.netsuiteLeadStatus;
+            if (isLostStatusForSignUpSync(prevStatus)) {
+                syncCompanySignedToNetSuite1900({
+                    leadId,
+                    userEmail: resolvedAuthorEmail || undefined,
+                }).catch(err => {
+                    console.error("Failed to sync company back to Signed via NetSuite API 1900:", err);
+                });
             }
         } else if (isLostStatus || status === 'ShipMate Trial Stopped' || status === 'LocalMile Trial Stopped') {
             const resolvedNsId = String(

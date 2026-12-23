@@ -239,24 +239,7 @@ export default function UnassignedCallsPage() {
       roleLower === "superadmin"
   );
 
-  const hasAccess =
-    isAdminOrSuperAdmin ||
-    Boolean(
-      userProfile?.activeRole &&
-        [
-          "admin",
-          "Marketing Manager",
-          "user",
-          "Outbound Admin",
-          "Lead Gen Admin",
-          "Sales Manager",
-          "Account Manager",
-          "Account Managers",
-          "account managers",
-          "Field Sales",
-          "Field Sales Admin",
-        ].includes(userProfile.activeRole)
-    );
+  const hasAccess = Boolean(user);
 
   // Search state per callId
   const [searchQueries, setSearchQueries] = useState<Record<string, string>>({});

@@ -1393,14 +1393,14 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             icon: Phone,
           });
         }
-        if (canViewHistory || canViewAleynaTraining) {
+        if (canViewHistory || canViewAleynaTraining || canView('unassignedCalls')) {
           if (canViewAleynaTraining) items.push({ href: '/operations/training-appointments', label: 'Franchisee Training', icon: CalendarCheck });
           if (canViewHistoryAppointments) items.push({ href: '/appointments', label: 'All Appointments', icon: Calendar });
-          if (canViewHistoryCallsTranscripts) {
+          if (canView('unassignedCalls')) {
             items.push({ href: '/unassigned-calls', label: 'Unassigned Calls', icon: HelpCircle });
-            if (effectiveUid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2') {
-              items.push({ href: '/transcripts', label: 'All Transcripts', icon: FileText });
-            }
+          }
+          if (canViewHistoryCallsTranscripts && effectiveUid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2') {
+            items.push({ href: '/transcripts', label: 'All Transcripts', icon: FileText });
           }
           if (canViewD2D) items.push({ href: '/check-ins', label: 'Check-ins', icon: CheckSquare });
         }

@@ -9,6 +9,8 @@ import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { uploadAndAcceptManualScfAction } from '@/app/scf/[scfId]/actions';
 import { deactivateLocalMileAccessForLead } from '@/services/localmile-deactivation';
 import { deactivateMailPlusCustomerForLead } from '@/services/mailplus-customer-deactivation';
+import { isLostStatusForSignUpSync } from '@/lib/netsuite-1900-helper';
+import { syncCompanySignedToNetSuite1900 } from '@/services/netsuite-services-proxy';
 import { Lead, CancellationRequest, ServiceSelection, RETENTION_STRATEGIES, RetentionStrategy } from '@/lib/types';
 import { initiateOutboundCall, buildInitiatedCallActivity } from '@/lib/telephony';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -668,6 +670,15 @@ export default function CancellationDashboard() {
         getDoc(saveCompRef),
         getDoc(saveLeadRef)
       ]);
+      const wasCompanyLost =
+        (saveCompSnap.exists() &&
+          (isLostStatusForSignUpSync(saveCompSnap.data()?.customerStatus) ||
+            isLostStatusForSignUpSync(saveCompSnap.data()?.status) ||
+            isLostStatusForSignUpSync(saveCompSnap.data()?.netsuiteLeadStatus))) ||
+        (saveLeadSnap.exists() &&
+          (isLostStatusForSignUpSync(saveLeadSnap.data()?.customerStatus) ||
+            isLostStatusForSignUpSync(saveLeadSnap.data()?.status) ||
+            isLostStatusForSignUpSync(saveLeadSnap.data()?.netsuiteLeadStatus)));
 
       const saveUpdates: any = {
         status: 'Won',
@@ -734,6 +745,17 @@ export default function CancellationDashboard() {
       if (saveLeadSnap.exists()) {
         await updateDoc(saveLeadRef, saveUpdates);
         await logActivity(selectedRequest.leadId, activityPayload, 'leads');
+      }
+
+      if (wasCompanyLost) {
+        await syncCompanySignedToNetSuite1900({
+          leadId: selectedRequest.leadId,
+          commDate: effectiveSavedDate,
+          userEmail: userProfile?.email || undefined,
+          servicesOverride: finalServices,
+        }).catch((err: any) => {
+          console.warn('[handleSaveCustomer] NetSuite 1900 signCustomer warning:', err);
+        });
       }
 
       // 3. Update Cancellation Request document

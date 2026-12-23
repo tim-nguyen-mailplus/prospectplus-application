@@ -12,6 +12,8 @@ import { syncCsOutcomeToAccountsEnquiry } from '@/lib/accounts-enquiry-server';
 import { applyCsFuelSurchargeUpdate } from '@/lib/cs-fuel-surcharge-server';
 import { sendCsFuelSurchargeItEmail } from '@/lib/cs-fuel-surcharge-it-email';
 import { CLEAR_CANCELLATION_FIELDS } from '@/lib/scheduled-cancellation-helper';
+import { isLostStatusForSignUpSync } from '@/lib/netsuite-1900-helper';
+import { syncCompanySignedToNetSuite1900 } from '@/services/netsuite-services-proxy';
 import { RETENTION_STRATEGIES } from '@/lib/types';
 
 const ALLOWED_ROLES = new Set([
@@ -194,6 +196,14 @@ export async function POST(req: NextRequest) {
     }
 
     const existingDocData = (compSnap.exists ? compSnap.data() : leadSnap.data()) || {};
+    const isDocLost = (d?: Record<string, any> | null) =>
+      Boolean(d) &&
+      (isLostStatusForSignUpSync(d!.customerStatus) ||
+        isLostStatusForSignUpSync(d!.status) ||
+        isLostStatusForSignUpSync(d!.netsuiteLeadStatus));
+    const wasCompanyLost =
+      isDocLost(compSnap.exists ? compSnap.data() : null) ||
+      isDocLost(leadSnap.exists ? leadSnap.data() : null);
     const resolvedNsId = String(
       existingDocData.netsuiteId ||
       existingDocData.internalid ||
@@ -492,6 +502,17 @@ export async function POST(req: NextRequest) {
 
       if (isFuture && wasLost) {
         await runReactivationIfNeeded();
+        const ns1900Res = await syncCompanySignedToNetSuite1900({
+          leadId,
+          nsId: resolvedNsId || undefined,
+          userEmail: data.userEmail || undefined,
+        }).catch((err: any) => ({
+          success: false,
+          message: err?.message || 'Unknown error',
+        }));
+        if (!ns1900Res.success) {
+          warnings.push(`NetSuite 1900 signCustomer: ${ns1900Res.message}`);
+        }
       } else if (!isFuture && !wasLost) {
         await runImmediateDeactivation(targetDate, {
           themeName,
@@ -572,6 +593,22 @@ export async function POST(req: NextRequest) {
           : '');
 
       const accessSummary = await runReactivationIfNeeded(data.reactivateAccess);
+      if (wasCompanyLost) {
+        const ns1900Res = await syncCompanySignedToNetSuite1900({
+          leadId,
+          nsId: resolvedNsId || undefined,
+          commDate: savedDateStr,
+          userEmail: data.userEmail || undefined,
+          createShipMateAccount: Boolean(data.reactivateAccess?.shipmate) || undefined,
+          servicesOverride: hasServicesPayload ? data.services : undefined,
+        }).catch((err: any) => ({
+          success: false,
+          message: err?.message || 'Unknown error',
+        }));
+        if (!ns1900Res.success) {
+          warnings.push(`NetSuite 1900 signCustomer: ${ns1900Res.message}`);
+        }
+      }
       const fullActNote =
         accessSummary.length > 0
           ? `${actNote}\nAccess Reactivated: ${accessSummary.join(' | ')}`
