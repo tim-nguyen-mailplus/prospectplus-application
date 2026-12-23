@@ -271,12 +271,8 @@ async function handleUpdateServices(
     monthlyValue: calculatedMrr,
     mrr: calculatedMrr,
     estimatedMrr: calculatedMrr,
-    serviceChangeRequested: false,
     updatedAt: FieldValue.serverTimestamp()
   };
-  if (existingData?.customerStatus === 'Service Change Requested') {
-    primaryUpdates.customerStatus = 'Signed';
-  }
   const targetCollection = companyRef.path.startsWith('leads/') ? 'leads' : 'companies';
   await recordServiceSnapshotServer({
     companyId: companyDocId,
@@ -304,18 +300,13 @@ async function handleUpdateServices(
     const matchingCompanyRef = db.collection('companies').doc(companyDocId);
     const matchingCompanySnap = await matchingCompanyRef.get();
     if (matchingCompanySnap.exists) {
-      const mData = matchingCompanySnap.data();
       const mUpdates: any = {
         services: finalServices,
         monthlyValue: calculatedMrr,
         mrr: calculatedMrr,
         estimatedMrr: calculatedMrr,
-        serviceChangeRequested: false,
         updatedAt: FieldValue.serverTimestamp()
       };
-      if (mData?.customerStatus === 'Service Change Requested') {
-        mUpdates.customerStatus = 'Signed';
-      }
       await matchingCompanyRef.update(mUpdates);
     }
   } else {
@@ -323,43 +314,15 @@ async function handleUpdateServices(
     const matchingLeadRef = db.collection('leads').doc(companyDocId);
     const matchingLeadSnap = await matchingLeadRef.get();
     if (matchingLeadSnap.exists) {
-      const mData = matchingLeadSnap.data();
       const mUpdates: any = {
         services: finalServices,
         monthlyValue: calculatedMrr,
         mrr: calculatedMrr,
         estimatedMrr: calculatedMrr,
-        serviceChangeRequested: false,
         updatedAt: FieldValue.serverTimestamp()
       };
-      if (mData?.customerStatus === 'Service Change Requested') {
-        mUpdates.customerStatus = 'Signed';
-      }
       await matchingLeadRef.update(mUpdates);
     }
-  }
-
-  // Auto-complete any pending change_of_service requests for this company
-  try {
-    const pendingCsRequests = await db.collection('cs_requests')
-      .where('leadId', '==', companyDocId)
-      .where('status', '==', 'Pending')
-      .where('requestType', '==', 'change_of_service')
-      .get();
-
-    for (const docSnap of pendingCsRequests.docs) {
-      await docSnap.ref.update({
-        status: 'Completed',
-        updatedServices: finalServices,
-        newMRR: calculatedMrr,
-        savedMRR: calculatedMrr,
-        processedBy: 'API Service Update',
-        processedAt: now,
-        updatedAt: FieldValue.serverTimestamp()
-      });
-    }
-  } catch (csErr) {
-    console.warn('[Services Route] Error auto-completing cs_requests:', csErr);
   }
 
   // Log activity
