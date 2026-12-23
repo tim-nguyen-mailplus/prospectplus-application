@@ -182,16 +182,18 @@ export function hasValidSpecialAccountRef(value: unknown): boolean {
 }
 
 /**
- * Returns true if a company is a Secure Cash End Customer based on its `linkedSpecialAccountId`
- * pointing to a Secure Cash Parent Company in the provided lookup map/record.
+ * Returns true if a company is a linked End Customer for a given Special Customer type
+ * based on its own special customer markers or its `linkedSpecialAccountId` pointing to
+ * a Parent Company (or `NP -` prefixed account for NeoPost) in `lookupById`.
  */
-export function isLinkedSecureCashEndCustomer(
-  leadOrCompany?: Partial<Lead> | any,
+function isLinkedSpecialEndCustomer(
+  leadOrCompany: Partial<Lead> | any | undefined,
+  targetType: SpecialCustomerType,
   lookupById?: Map<string, Partial<Lead> | any> | Record<string, Partial<Lead> | any>
 ): boolean {
   if (!leadOrCompany || !lookupById) return false;
   const specInfo = resolveSpecialCustomerInfo(leadOrCompany);
-  if (specInfo.isSpecial && specInfo.type === 'Secure Cash') {
+  if (specInfo.isSpecial && specInfo.type === targetType) {
     return !(
       leadOrCompany.specialBillingRole === 'Parent Company' ||
       specInfo.role === 'Parent Company'
@@ -204,18 +206,44 @@ export function isLinkedSecureCashEndCustomer(
     lookupById instanceof Map ? lookupById.get(linkedId) : lookupById[linkedId];
   if (!linkedRecord) return false;
 
+  if (targetType === 'NeoPost' && isNpPrefixedCustomer(linkedRecord)) {
+    return true;
+  }
+
   const linkedInfo = resolveSpecialCustomerInfo(linkedRecord);
   return Boolean(
     linkedInfo.isSpecial &&
-      linkedInfo.type === 'Secure Cash' &&
+      linkedInfo.type === targetType &&
       (linkedRecord.specialBillingRole === 'Parent Company' ||
         linkedInfo.role === 'Parent Company')
   );
 }
 
 /**
+ * Returns true if a company is a Secure Cash End Customer based on its `linkedSpecialAccountId`
+ * pointing to a Secure Cash Parent Company in the provided lookup map/record.
+ */
+export function isLinkedSecureCashEndCustomer(
+  leadOrCompany?: Partial<Lead> | any,
+  lookupById?: Map<string, Partial<Lead> | any> | Record<string, Partial<Lead> | any>
+): boolean {
+  return isLinkedSpecialEndCustomer(leadOrCompany, 'Secure Cash', lookupById);
+}
+
+/**
+ * Returns true if a company is a NeoPost (NP) End Customer (MailPlus account) based on its
+ * `linkedSpecialAccountId` pointing to an NP / NeoPost Parent Company in the provided lookup map/record.
+ */
+export function isLinkedNeoPostEndCustomer(
+  leadOrCompany?: Partial<Lead> | any,
+  lookupById?: Map<string, Partial<Lead> | any> | Record<string, Partial<Lead> | any>
+): boolean {
+  return isLinkedSpecialEndCustomer(leadOrCompany, 'NeoPost', lookupById);
+}
+
+/**
  * Returns true if a company should appear in the Customer Invoicing list.
- * Excludes companies whose name begins with "NP -" (their linked MailPlus accounts remain),
+ * Excludes companies whose name begins with "NP -" as well as their linked NeoPost MailPlus accounts,
  * and for Secure Cash only includes Parent Company accounts.
  */
 export function isEligibleForCustomerInvoicingList(
@@ -233,7 +261,13 @@ export function isEligibleForCustomerInvoicingList(
       specInfo.role === 'Parent Company'
     );
   }
-  if (isLinkedSecureCashEndCustomer(leadOrCompany, lookupById)) {
+  if (specInfo.isSpecial && specInfo.type === 'NeoPost') {
+    return false;
+  }
+  if (
+    isLinkedSecureCashEndCustomer(leadOrCompany, lookupById) ||
+    isLinkedNeoPostEndCustomer(leadOrCompany, lookupById)
+  ) {
     return false;
   }
   return true;

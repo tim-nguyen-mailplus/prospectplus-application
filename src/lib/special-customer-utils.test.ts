@@ -5,6 +5,7 @@ import {
   isEligibleForCustomerInvoicingList,
   isEligibleOrNpCustomerForInvoicing,
   isLinkedSecureCashEndCustomer,
+  isLinkedNeoPostEndCustomer,
   resolvePartnerProgramBucket,
   isPartnerProgramAccount,
 } from './special-customer-utils';
@@ -155,5 +156,63 @@ describe('partner program buckets, AM quote restrictions, and Dashback commissio
     assert.equal(isExcludedCommissionCustomer({ specialCustomerType: 'Dashback', companyName: 'Hotel X' }), true);
     assert.equal(isExcludedCommissionCustomer({ companyName: 'Dashback - Hilton' }), true);
     assert.equal(isExcludedCommissionCustomer({ bucket: 'account_manager', companyName: 'Regular Co' }), false);
+  });
+});
+
+describe('special-customer-utils NeoPost (NP) invoicing eligibility', () => {
+  it('excludes NeoPost MailPlus account when linkedSpecialAccountName has NP - prefix', () => {
+    const mailPlusAccount = {
+      id: '3001',
+      companyName: 'Acme Dental Pty Ltd',
+      linkedSpecialAccountId: '4001',
+      linkedSpecialAccountName: 'NP - Acme Dental Pty Ltd',
+    };
+
+    assert.equal(isEligibleForCustomerInvoicingList(mailPlusAccount), false);
+    assert.equal(isEligibleOrNpCustomerForInvoicing(mailPlusAccount), false);
+  });
+
+  it('excludes NeoPost MailPlus account via linkedSpecialAccountId lookup even without linkedSpecialAccountName', () => {
+    const npParent = {
+      id: '4001',
+      companyName: 'NP - Acme Dental Pty Ltd',
+    };
+    const mailPlusAccount = {
+      id: '3001',
+      companyName: 'Acme Dental Pty Ltd',
+      linkedSpecialAccountId: '4001',
+    };
+
+    const lookup = new Map<string, any>([
+      ['4001', npParent],
+      ['3001', mailPlusAccount],
+    ]);
+
+    assert.equal(isLinkedNeoPostEndCustomer(mailPlusAccount, lookup), true);
+    assert.equal(isEligibleForCustomerInvoicingList(mailPlusAccount, lookup), false);
+    assert.equal(isEligibleOrNpCustomerForInvoicing(mailPlusAccount, lookup), false);
+
+    // NP - parent remains excluded from standard list, but allowed in isEligibleOrNpCustomerForInvoicing
+    assert.equal(isEligibleForCustomerInvoicingList(npParent, lookup), false);
+    assert.equal(isEligibleOrNpCustomerForInvoicing(npParent, lookup), true);
+  });
+
+  it('excludes NeoPost MailPlus account identified by specialCustomerType or bucket', () => {
+    const byType = {
+      id: '3002',
+      companyName: 'Beta Legal',
+      specialCustomerType: 'NeoPost',
+      specialBillingRole: 'End Customer',
+    };
+    const byBucket = {
+      id: '3003',
+      companyName: 'Gamma Health',
+      bucket: 'neopost',
+    };
+
+    assert.equal(isEligibleForCustomerInvoicingList(byType), false);
+    assert.equal(isEligibleOrNpCustomerForInvoicing(byType), false);
+    assert.equal(isEligibleForCustomerInvoicingList(byBucket), false);
+    assert.equal(isEligibleOrNpCustomerForInvoicing(byBucket), false);
   });
 });
