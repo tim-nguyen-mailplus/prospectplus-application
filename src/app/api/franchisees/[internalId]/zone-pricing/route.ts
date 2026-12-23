@@ -31,6 +31,11 @@ function isAdminOrSuperAdmin(user: { role?: string; tier?: string }): boolean {
   return tier === 'tier1_super_admin' || tier === 'tier2_admin';
 }
 
+function canEditCustomRates(user: { role?: string; tier?: string }): boolean {
+  const tier = user.tier || getRoleTier(user.role);
+  return tier === 'tier1_super_admin' || tier === 'tier2_admin' || tier === 'tier6_finance';
+}
+
 function canAccessFranchisee(
   user: { uid: string; email?: string; role?: string; tier?: string; franchiseeId?: string },
   fData: Record<string, any>,
@@ -183,6 +188,7 @@ export async function PUT(
     }
 
     const adminCaller = isAdminOrSuperAdmin(authResult.user);
+    const rateEditor = canEditCustomRates(authResult.user);
     const submitForReview = Boolean(body.submitForReview);
     const approveImmediately = Boolean(body.approveImmediately) && adminCaller;
 
@@ -193,7 +199,7 @@ export async function PUT(
         : 'draft';
 
     const requestedTier =
-      adminCaller && (body.zonePricingTier === 'custom' || body.zonePricingTier === 'national_standard')
+      rateEditor && (body.zonePricingTier === 'custom' || body.zonePricingTier === 'national_standard')
         ? body.zonePricingTier
         : fData.zonePricingTier || 'national_standard';
 
@@ -204,9 +210,11 @@ export async function PUT(
         : DEFAULT_NATIONAL_ZONE_PRICING_CONFIG;
 
     const resolvedConfig: ZonePricingConfig =
-      requestedTier === 'custom' && adminCaller && body.zonePricingConfig
+      requestedTier === 'custom' && rateEditor && body.zonePricingConfig
         ? body.zonePricingConfig
-        : nationalConfig;
+        : requestedTier === 'custom' && fData.zonePricingConfig
+          ? fData.zonePricingConfig
+          : nationalConfig;
 
     const nowIso = new Date().toISOString();
     const actor = authResult.user.email || authResult.user.uid;
@@ -234,6 +242,8 @@ export async function PUT(
     batch.set(franSnap.ref.collection('zone_pricing_history').doc(), {
       status: nextStatus,
       tier: requestedTier,
+      customRateReason: body.customRateReason ? String(body.customRateReason).trim() : null,
+      configVersion: resolvedConfig.version || 1,
       suburbCount: entries.length,
       servicedCount: entries.filter((e) => e.serviced).length,
       changedByUid: authResult.user.uid,
