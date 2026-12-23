@@ -291,7 +291,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     if (path.startsWith('/franchisee/leave-register') || path.startsWith('/franchisee/leave-coverage')) {
       return 'network-group';
     }
-    if (path.startsWith('/my-franchise') || path.startsWith('/franchisee-home') || path.startsWith('/franchisee/update-details') || path.startsWith('/franchisee/operators') || path.startsWith('/franchisee/zone-pricing')) {
+    if (path.startsWith('/my-franchise') || path.startsWith('/franchisee-home') || path.startsWith('/franchisee/update-details') || path.startsWith('/franchisee/operators')) {
       return 'my-franchise-group';
     }
     if (path.startsWith('/admin/franchisees') || path.startsWith('/operations/franchise-prospects') || path.startsWith('/admin/partner-locations')) {

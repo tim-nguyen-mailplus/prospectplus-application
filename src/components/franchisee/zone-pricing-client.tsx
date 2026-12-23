@@ -128,6 +128,13 @@ export default function FranchiseeZonePricingClient() {
   const { isLoaded: mapsLoaded } = useGoogleMapsScript();
 
   const hasInitializedRef = useRef(false);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const [franchisees, setFranchisees] = useState<Franchisee[]>([]);
   const [selectedFranchiseeId, setSelectedFranchiseeId] = useState<string>('');
   const [loadingPage, setLoadingPage] = useState(true);
@@ -267,18 +274,18 @@ export default function FranchiseeZonePricingClient() {
   useEffect(() => {
     if (authLoading || !firebaseUser || hasInitializedRef.current) return;
     hasInitializedRef.current = true;
-    let active = true;
 
     async function init() {
       try {
-        const [, allFran] = await Promise.all([
+        const [, franResult] = await Promise.allSettled([
           loadNationalConfig(),
           getAllFranchisees(),
         ]);
+        const allFran = franResult.status === 'fulfilled' ? [...franResult.value] : [];
         allFran.sort((a, b) =>
           (a.name || '').localeCompare(b.name || '', undefined, { numeric: true })
         );
-        if (!active) return;
+        if (!mountedRef.current) return;
         setFranchisees(allFran);
 
         const userFranId = String(
@@ -300,15 +307,13 @@ export default function FranchiseeZonePricingClient() {
       } catch (err: any) {
         console.error('[ZonePricing] Init error:', err);
       } finally {
-        if (active) setLoadingPage(false);
+        if (mountedRef.current) setLoadingPage(false);
       }
     }
 
     init();
-    return () => {
-      active = false;
-    };
-  }, [authLoading, firebaseUser, isFranchiseeUser, loadFranchiseePricing, loadNationalConfig, userProfile]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authLoading, firebaseUser]);
 
   const franchiseeOptions: SearchableSelectOption[] = useMemo(() => {
     return franchisees
