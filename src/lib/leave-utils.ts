@@ -59,3 +59,81 @@ export function canAssignToAm(user: UserProfile): boolean {
   return true;
 }
 
+export interface AmCandidate {
+  id: string;
+  data: UserProfile;
+}
+
+export interface ResolvedAmResult {
+  id: string;
+  data: UserProfile;
+  usedBackup: boolean;
+  originalName?: string;
+}
+
+/**
+ * Returns a consistent display name for a UserProfile.
+ */
+export function getUserDisplayName(user: Partial<UserProfile>): string {
+  return (
+    user.displayName ||
+    [user.firstName, user.lastName].filter(Boolean).join(' ') ||
+    ''
+  ).trim();
+}
+
+/**
+ * Resolves an Account Manager candidate, redirecting to their configured Backup AM
+ * if the target AM is actively on leave with stopAssignment enabled.
+ * Returns null if the target AM cannot be assigned and no available backup exists.
+ */
+export function resolveAmWithBackup(
+  targetAm: AmCandidate,
+  allAms: AmCandidate[]
+): ResolvedAmResult | null {
+  if (canAssignToAm(targetAm.data)) {
+    return { ...targetAm, usedBackup: false };
+  }
+
+  const backupName = targetAm.data.leaveProfile?.backupAmName?.trim();
+  if (backupName) {
+    const normalizedBackup = backupName.toLowerCase();
+    const backupCandidate = allAms.find(
+      (u) => getUserDisplayName(u.data).toLowerCase() === normalizedBackup
+    );
+    if (backupCandidate && canAssignToAm(backupCandidate.data)) {
+      return {
+        ...backupCandidate,
+        usedBackup: true,
+        originalName: getUserDisplayName(targetAm.data) || targetAm.id,
+      };
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Option A assignment: picks randomly from the full AM pool (including AMs on leave)
+ * so an on-leave AM's share is redirected to their Backup AM when available,
+ * falling back to any other available AM if no backup is available.
+ */
+export function selectAmWithOptionA(
+  poolAms: AmCandidate[],
+  backupLookupPool: AmCandidate[] = poolAms
+): ResolvedAmResult | null {
+  if (poolAms.length === 0) return null;
+
+  const picked = poolAms[Math.floor(Math.random() * poolAms.length)];
+  const resolved = resolveAmWithBackup(picked, backupLookupPool);
+  if (resolved) return resolved;
+
+  const available = poolAms.filter((u) => canAssignToAm(u.data));
+  if (available.length > 0) {
+    const fallback = available[Math.floor(Math.random() * available.length)];
+    return { ...fallback, usedBackup: false };
+  }
+
+  return null;
+}
+

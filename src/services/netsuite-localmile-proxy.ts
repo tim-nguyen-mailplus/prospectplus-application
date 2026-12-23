@@ -241,6 +241,13 @@ async function provisionSignedLocalMileAccessWithoutNetSuite(
 		}, { merge: true });
 	}
 
+	try {
+		const { syncLocalMileCompanyFranchisee } = await import('@/services/localmile-franchisee-sync');
+		await syncLocalMileCompanyFranchisee({ companyId: String(leadId) });
+	} catch (zpErr) {
+		console.warn('[NetSuite LocalMile Proxy] Zone pricing sync skipped:', zpErr);
+	}
+
 	let securityCode: string | undefined;
 	let localMilePlusAuthLink: string | undefined;
 

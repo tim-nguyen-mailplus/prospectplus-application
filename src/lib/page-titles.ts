@@ -40,6 +40,7 @@ const EXACT_PAGE_TITLES: Record<string, string> = {
   '/admin/franchisees/operators': 'Franchisee Operators Directory',
   '/admin/franchisees/presales': 'Franchisee Presales & Onboarding',
   '/admin/franchisees/suburb-mapping': 'Franchisee Suburb Mapping',
+  '/franchisee/zone-pricing': 'LocalMile H2H Zone Pricing',
   '/admin/franchisees/territory-map': 'Franchisee Territory Map',
   '/admin/import-lpos': 'Import LPO Locations',
   '/admin/in-review-leads': 'In-Review Leads',

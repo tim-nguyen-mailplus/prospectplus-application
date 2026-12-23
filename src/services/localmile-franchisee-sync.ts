@@ -1,5 +1,12 @@
 import { adminApp } from '@/lib/firebase-admin';
 import { getLocalMilePlusDb } from '@/lib/localmile-db';
+import {
+  buildSuburbZoneMap,
+  DEFAULT_NATIONAL_ZONE_PRICING_CONFIG,
+  isCustomerEligibleForZonePricingSync,
+  normalizeSuburbKey,
+} from '@/lib/localmile-zone-pricing';
+import type { SuburbZoneEntry, ZonePricingConfig } from '@/lib/types';
 
 export interface SyncLocalMileFranchiseeParams {
   companyId: string;
@@ -160,21 +167,21 @@ export async function syncLocalMileCompanyFranchisee(
 
   let targetFranchiseeId = String(params.franchiseeId || '').trim();
   let targetFranchiseeName = String(params.franchiseeName || '').trim();
+  let ppData: Record<string, any> = {};
 
-  if (!targetFranchiseeId || !targetFranchiseeName) {
-    const [ppCompSnap, ppLeadSnap] = await Promise.all([
-      adminDb.collection('companies').doc(companyId).get(),
-      adminDb.collection('leads').doc(companyId).get(),
-    ]);
-    const ppData = (ppCompSnap.exists ? ppCompSnap.data() : ppLeadSnap.data()) || {};
-    if (!targetFranchiseeId) {
-      targetFranchiseeId = String(
-        ppData.franchisee_id || ppData.franchiseeId || ppData.franchiseeInternalId || ''
-      ).trim();
-    }
-    if (!targetFranchiseeName) {
-      targetFranchiseeName = String(ppData.franchisee || ppData.franchiseeName || '').trim();
-    }
+  const [ppCompSnap, ppLeadSnap] = await Promise.all([
+    adminDb.collection('companies').doc(companyId).get(),
+    adminDb.collection('leads').doc(companyId).get(),
+  ]);
+  ppData = (ppCompSnap.exists ? ppCompSnap.data() : ppLeadSnap.data()) || {};
+
+  if (!targetFranchiseeId) {
+    targetFranchiseeId = String(
+      ppData.franchisee_id || ppData.franchiseeId || ppData.franchiseeInternalId || ''
+    ).trim();
+  }
+  if (!targetFranchiseeName) {
+    targetFranchiseeName = String(ppData.franchisee || ppData.franchiseeName || '').trim();
   }
 
   const franSnap = await resolveFranchiseeDoc(adminDb, targetFranchiseeId, targetFranchiseeName);
@@ -205,6 +212,56 @@ export async function syncLocalMileCompanyFranchisee(
     ...apFields,
     updatedAt: nowIso,
   };
+
+  // Sync H2H Zone Pricing ONLY if customer has LocalMile access, H2H services, and franchisee has approved tier
+  const eligibility = isCustomerEligibleForZonePricingSync(ppData, fData);
+  if (eligibility.eligible) {
+    const tier = fData.zonePricingTier || 'national_standard';
+    const nationalSnap = await adminDb.doc('app_settings/localmile_zone_pricing').get().catch(() => null);
+    const nationalConfig: ZonePricingConfig =
+      nationalSnap?.exists && nationalSnap.data()?.config
+        ? (nationalSnap.data()!.config as ZonePricingConfig)
+        : DEFAULT_NATIONAL_ZONE_PRICING_CONFIG;
+    const activeConfig: ZonePricingConfig =
+      tier === 'custom' && fData.zonePricingConfig ? fData.zonePricingConfig : nationalConfig;
+    const entries: SuburbZoneEntry[] = Array.isArray(fData.suburbZoneEntries) ? fData.suburbZoneEntries : [];
+    const suburbZoneMap = buildSuburbZoneMap(entries);
+
+    await lmDb
+      .collection('franchisee_zone_pricing')
+      .doc(resolvedId)
+      .set(
+        {
+          franchiseeId: resolvedId,
+          franchiseeName: resolvedName,
+          tierId: tier,
+          pricingVersion: activeConfig.version || 1,
+          config: activeConfig,
+          cbdHub: fData.zonePricingCbdHub || null,
+          suburbZoneMap,
+          suburbCount: entries.length,
+          syncedAt: nowIso,
+        },
+        { merge: true }
+      );
+
+    const pickupSuburb = String(ppData.address?.city || ppData.city || ppData.suburb || '')
+      .trim()
+      .toUpperCase();
+    const pickupPostcode = String(ppData.address?.zip || ppData.zip || ppData.postcode || '').trim();
+    const matchedPickup = suburbZoneMap[normalizeSuburbKey(pickupSuburb, pickupPostcode)];
+
+    lmUpdates.localMileZonePricing = {
+      enabled: true,
+      franchiseeId: resolvedId,
+      tierId: tier,
+      pricingVersion: activeConfig.version || 1,
+      pickupSuburb,
+      pickupPostcode,
+      pickupZone: matchedPickup?.zone ?? null,
+      syncedAt: nowIso,
+    };
+  }
 
   await lmCompRef.set(lmUpdates, { merge: true });
 

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-import { canAssignToAm } from '@/lib/leave-utils';
+import { canAssignToAm, selectAmWithOptionA, resolveAmWithBackup, getUserDisplayName, type AmCandidate } from '@/lib/leave-utils';
 import { MULTISITE_ACCOUNT_MANAGER_UID, isMultisiteCampaign, isMultiSiteBucket } from '@/lib/constants';
 import { resolveMultisiteAccountManagerAdmin } from '@/lib/multisite-server';
 
@@ -140,18 +140,23 @@ export async function POST(req: NextRequest) {
     } else {
       try {
         const usersRef = db.collection('users');
+        const allAmSnap = await usersRef.where('assignedRoles', 'array-contains-any', ['Account Manager', 'Account Managers']).get();
+        const allAmCandidates: AmCandidate[] = allAmSnap.docs.map(docSnap => ({ id: docSnap.id, data: docSnap.data() as any }));
+        const poolCandidates = allAmCandidates.filter(u =>
+          Array.isArray(u.data.assignedRoles) && u.data.assignedRoles.includes('Account Manager')
+        );
+
         if (!assignedAccountManager) {
-          const amQuery = usersRef.where('assignedRoles', 'array-contains', 'Account Manager');
-          const amSnap = await amQuery.get();
-          if (!amSnap.empty) {
-            const amUsers = amSnap.docs.map(docSnap => ({ id: docSnap.id, data: docSnap.data() })).filter(u => canAssignToAm(u.data as any));
-            if (amUsers.length > 0) {
-              const randomAm = amUsers[Math.floor(Math.random() * amUsers.length)];
-              assignedAccountManager = randomAm.id;
-              accountManagerName = randomAm.data.displayName || `${randomAm.data.firstName || ''} ${randomAm.data.lastName || ''}`.trim() || 'Unknown';
-              accountManagerCalendly = randomAm.data.calendlyLink || randomAm.data.calendly || null;
-              accountManagerEmail = randomAm.data.email || null;
-              routingNote += ` Randomly assigned Account Manager: ${accountManagerName}.`;
+          if (poolCandidates.length > 0) {
+            const resolved = selectAmWithOptionA(poolCandidates, allAmCandidates);
+            if (resolved) {
+              assignedAccountManager = resolved.id;
+              accountManagerName = getUserDisplayName(resolved.data) || 'Unknown';
+              accountManagerCalendly = (resolved.data as any).calendlyLink || (resolved.data as any).calendly || null;
+              accountManagerEmail = resolved.data.email || null;
+              routingNote += resolved.usedBackup
+                ? ` Assigned Backup Account Manager: ${accountManagerName} (covering for ${resolved.originalName}).`
+                : ` Randomly assigned Account Manager: ${accountManagerName}.`;
             } else {
               routingNote += ` No active Account Managers found in system for assignment.`;
             }
@@ -159,24 +164,40 @@ export async function POST(req: NextRequest) {
             routingNote += ` No Account Managers found in system for assignment.`;
           }
         } else {
-          const amDoc = await db.collection('users').doc(assignedAccountManager).get();
-          if (amDoc.exists) {
-            const data = amDoc.data()!;
-            accountManagerName = data.displayName || `${data.firstName || ''} ${data.lastName || ''}`.trim() || 'Unknown';
-            accountManagerCalendly = data.calendlyLink || data.calendly || null;
-            accountManagerEmail = data.email || null;
-          } else {
-            const nameQuery = usersRef.where('displayName', '==', assignedAccountManager).limit(1);
-            const nameSnap = await nameQuery.get();
-            if (!nameSnap.empty) {
-              const data = nameSnap.docs[0].data();
-              assignedAccountManager = nameSnap.docs[0].id;
-              accountManagerName = data.displayName || `${data.firstName || ''} ${data.lastName || ''}`.trim() || 'Unknown';
-              accountManagerCalendly = data.calendlyLink || data.calendly || null;
-              accountManagerEmail = data.email || null;
+          let targetCandidate = allAmCandidates.find(u => u.id === assignedAccountManager)
+            || allAmCandidates.find(u => getUserDisplayName(u.data).toLowerCase() === String(assignedAccountManager).trim().toLowerCase());
+
+          if (!targetCandidate) {
+            const amDoc = await db.collection('users').doc(assignedAccountManager).get();
+            if (amDoc.exists) {
+              targetCandidate = { id: amDoc.id, data: amDoc.data() as any };
             } else {
-              accountManagerName = assignedAccountManager;
+              const nameSnap = await usersRef.where('displayName', '==', assignedAccountManager).limit(1).get();
+              if (!nameSnap.empty) {
+                targetCandidate = { id: nameSnap.docs[0].id, data: nameSnap.docs[0].data() as any };
+              }
             }
+          }
+
+          if (targetCandidate) {
+            const resolved = resolveAmWithBackup(targetCandidate, allAmCandidates)
+              || selectAmWithOptionA(poolCandidates, allAmCandidates);
+            if (resolved) {
+              assignedAccountManager = resolved.id;
+              accountManagerName = getUserDisplayName(resolved.data) || 'Unknown';
+              accountManagerCalendly = (resolved.data as any).calendlyLink || (resolved.data as any).calendly || null;
+              accountManagerEmail = resolved.data.email || null;
+              if (resolved.usedBackup) {
+                routingNote += ` Assigned Backup Account Manager: ${accountManagerName} (covering for ${resolved.originalName}).`;
+              }
+            } else {
+              assignedAccountManager = targetCandidate.id;
+              accountManagerName = getUserDisplayName(targetCandidate.data) || 'Unknown';
+              accountManagerCalendly = (targetCandidate.data as any).calendlyLink || (targetCandidate.data as any).calendly || null;
+              accountManagerEmail = targetCandidate.data.email || null;
+            }
+          } else {
+            accountManagerName = assignedAccountManager;
           }
         }
       } catch (err) {

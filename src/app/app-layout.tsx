@@ -291,7 +291,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     if (path.startsWith('/franchisee/leave-register') || path.startsWith('/franchisee/leave-coverage')) {
       return 'network-group';
     }
-    if (path.startsWith('/my-franchise') || path.startsWith('/franchisee-home') || path.startsWith('/franchisee/update-details') || path.startsWith('/franchisee/operators')) {
+    if (path.startsWith('/my-franchise') || path.startsWith('/franchisee-home') || path.startsWith('/franchisee/update-details') || path.startsWith('/franchisee/operators') || path.startsWith('/franchisee/zone-pricing')) {
       return 'my-franchise-group';
     }
     if (path.startsWith('/admin/franchisees') || path.startsWith('/operations/franchise-prospects') || path.startsWith('/admin/partner-locations')) {
@@ -575,6 +575,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/franchisee-home': { label: 'Franchisee Home', category: 'My Franchise', icon: Home, href: '/franchisee-home' },
     '/my-franchise': { label: 'My Franchise Profile', category: 'My Franchise', icon: Store, href: '/my-franchise' },
     '/franchisee/operators': { label: 'Operators Directory', category: 'My Franchise', icon: Users, href: '/franchisee/operators' },
+    '/franchisee/zone-pricing': { label: 'LocalMile Zone Pricing', category: 'My Franchise', icon: MapPin, href: '/franchisee/zone-pricing' },
     '/franchisee/leave-register': { label: 'Franchisee Leave Register', category: 'Network', icon: CalendarOff, href: '/franchisee/leave-register' },
     '/franchisee/leave-coverage': { label: 'Leave & Coverage Tracker', category: 'Network', icon: ShieldCheck, href: '/franchisee/leave-coverage' },
     '/operations/run-schedules': { label: 'Customer Run Schedules', category: 'Operations & History', icon: Clock, href: '/operations/run-schedules' },
@@ -1191,6 +1192,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           { href: '/franchisee-home', label: 'Franchisee Home', icon: Home },
           { href: '/my-franchise', label: 'My Franchise Profile', icon: Store },
           { href: '/franchisee/operators', label: 'Operators Directory', icon: Users },
+          { href: '/franchisee/zone-pricing', label: 'LocalMile Zone Pricing', icon: MapPin },
           { href: '/franchisee/leave-register', label: 'Leave Register', icon: CalendarOff },
           { href: '/franchisee/update-details', label: 'Contact & 2FA', icon: KeyRound },
         ] : [];
@@ -1462,6 +1464,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         if (!isFranchiseeRole) {
           if (canViewTerritoryMap) items.push({ href: '/admin/franchisees/territory-map', label: 'Franchisee Territory Map', icon: Map });
           items.push({ href: '/admin/franchisees/suburb-mapping', label: 'Suburb & Lodgement Mapping', icon: MapPin });
+          items.push({ href: '/franchisee/zone-pricing', label: 'LocalMile Zone Pricing', icon: DollarSign });
         }
         return items;
       }

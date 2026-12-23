@@ -495,6 +495,7 @@ export const DEFAULT_MENU_CATALOG: DefaultMenuCatalogItem[] = [
   { id: '/franchisee-home', defaultLabel: 'Franchisee Home', defaultHref: '/franchisee-home', defaultGroup: 'my-franchise-group', iconName: 'Home' },
   { id: '/my-franchise', defaultLabel: 'My Franchise Profile', defaultHref: '/my-franchise', defaultGroup: 'my-franchise-group', iconName: 'Store' },
   { id: '/franchisee/operators', defaultLabel: 'Operators Directory', defaultHref: '/franchisee/operators', defaultGroup: 'my-franchise-group', iconName: 'Users' },
+  { id: '/franchisee/zone-pricing', defaultLabel: 'LocalMile Zone Pricing', defaultHref: '/franchisee/zone-pricing', defaultGroup: 'my-franchise-group', iconName: 'MapPin' },
   { id: '/franchisee/update-details', defaultLabel: 'Contact & 2FA', defaultHref: '/franchisee/update-details', defaultGroup: 'my-franchise-group', iconName: 'KeyRound' },
 ];
 

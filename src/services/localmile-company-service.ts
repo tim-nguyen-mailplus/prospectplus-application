@@ -1149,6 +1149,12 @@ export async function syncLocalMileCompanyAddress(
 
       await lmDb.collection('companies').doc(companyId).set(lmUpdates, { merge: true });
       localMileCompanyUpdated = true;
+      try {
+        const { syncLocalMileCompanyFranchisee } = await import('@/services/localmile-franchisee-sync');
+        await syncLocalMileCompanyFranchisee({ companyId });
+      } catch (zpErr) {
+        console.warn('[LocalMile Address Sync] Zone pricing sync skipped:', zpErr);
+      }
     } else {
       // Even if the company doc was not yet created, check if we should create/merge if LocalMile is enabled on the lead
       const hasLmContext =

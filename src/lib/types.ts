@@ -1412,6 +1412,57 @@ export interface PartnerLocation {
   updatedAt: string;
 }
 
+export type ZoneNumber = 1 | 2 | 3 | 4 | 5 | 6;
+export type ZoneAssignment = ZoneNumber | 'quote';
+export type LocalMileServiceLevel = 'MPND' | 'MPEX' | 'MPLA';
+
+export interface ZonePricingZoneDef {
+  zone: ZoneNumber;
+  name: string;
+  distanceBand: string;
+  nextDayBase: number;
+}
+
+export interface ZonePricingConfig {
+  version: number;
+  zones: Record<ZoneNumber, ZonePricingZoneDef>;
+  multipliers: Record<LocalMileServiceLevel, number>;
+  fuelSurchargePct: number;
+  includedWeightKg: number;
+  extraWeightStepKg: number;
+  extraWeightRate: number;
+  currency: 'AUD';
+  gstExcluded: true;
+  updatedAt?: string;
+  updatedByEmail?: string;
+}
+
+export interface ZonePricingHistoryEntry {
+  id?: string;
+  version: number;
+  effectiveFrom: string;
+  changedByUid: string;
+  changedByEmail: string;
+  changeReason: string;
+  scope: 'national_standard' | 'franchisee';
+  franchiseeId?: string;
+  previousConfig: ZonePricingConfig;
+  newConfig: ZonePricingConfig;
+}
+
+export interface SuburbZoneEntry {
+  suburb: string;
+  postcode: string;
+  state: string;
+  distanceKm?: number;
+  suggestedZone?: ZoneNumber;
+  zone: ZoneAssignment;
+  serviced: boolean;
+  overrideReason?: string;
+  lat?: number;
+  lng?: number;
+}
+
 export interface FranchiseeAgreementRecord {
   id: string;
   fileName: string;
@@ -1486,6 +1537,22 @@ export interface Franchisee {
   paymentCycle?: string | number | null;
   starTrackLodgementPoints?: any[] | string;
   mpExpressLodgementPoints?: any[] | string;
+  zonePricingTier?: 'national_standard' | 'custom';
+  zonePricingStatus?: 'draft' | 'pending_review' | 'approved';
+  zonePricingConfig?: ZonePricingConfig;
+  suburbZoneEntries?: SuburbZoneEntry[];
+  zonePricingCbdHub?: {
+    label: string;
+    suburb: string;
+    postcode: string;
+    state: string;
+    lat: number;
+    lng: number;
+  };
+  zonePricingUpdatedAt?: string;
+  zonePricingUpdatedBy?: string;
+  zonePricingApprovedAt?: string;
+  zonePricingApprovedBy?: string;
   currentOwnerUserId?: string;
   linkedUserIds?: string[];
   linkedUserEmail?: string;
