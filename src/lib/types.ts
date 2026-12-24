@@ -2659,4 +2659,71 @@ export interface ClassifiedPhoneNumber {
   lastCallAt?: string;
 }
 
+export type SharedMailboxMessageDirection = 'inbound' | 'outbound';
+export type SharedMailboxMessageStatus = 'open' | 'replied' | 'resolved' | 'ignored' | 'error';
+export type EmailUrgency = 'High' | 'Medium' | 'Low';
+export type EmailSentiment = 'Positive' | 'Neutral' | 'Frustrated';
+
+export interface SharedMailbox {
+  id: string;
+  email: string;
+  displayName: string;
+  department?: string;
+  playbookContext?: string;
+  assignedUserIds: string[];
+  assignedRoles?: string[];
+  isActive: boolean;
+  graphUserId?: string;
+  subscriptionId?: string;
+  subscriptionResource?: string;
+  subscriptionExpiration?: string;
+  subscriptionStatus?: 'active' | 'expired' | 'none' | 'error';
+  lastSyncError?: string;
+  createdAt: string;
+  updatedAt: string;
+  createdBy?: string;
+}
+
+export interface SharedMailboxMessage {
+  id: string;
+  mailboxId: string;
+  mailboxEmail: string;
+  mailboxDisplayName?: string;
+  direction: SharedMailboxMessageDirection;
+  senderEmail: string;
+  senderName?: string;
+  recipientEmail: string;
+  ccEmails?: string[];
+  subject: string;
+  bodyHtml: string;
+  bodyPreview?: string;
+  receivedAt: string;
+  conversationId?: string;
+  internetMessageId?: string;
+  graphMessageId?: string;
+  status: SharedMailboxMessageStatus;
+  assignedToUid?: string;
+  assignedToName?: string;
+  repliedAt?: string;
+  repliedByUid?: string;
+  repliedByName?: string;
+  // Linked CRM context
+  leadId?: string;
+  companyId?: string;
+  franchiseeId?: string;
+  companyName?: string;
+  leadName?: string;
+  matchedEntityType?: 'lead' | 'company' | 'franchisee' | 'unknown';
+  // AI Classification
+  intent?: string;
+  category?: string;
+  urgency?: EmailUrgency;
+  sentiment?: EmailSentiment;
+  keyQuestions?: string[];
+  suggestedAction?: string;
+  suggestedStatus?: string;
+  reasoning?: string;
+  error?: string;
+}
+
 

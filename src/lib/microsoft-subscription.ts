@@ -319,3 +319,174 @@ export async function deleteGraphMailboxSubscription(subId: string): Promise<boo
   await db.collection('outlook_integrations').doc('active_subscription').delete();
   return true;
 }
+
+/**
+ * Resolves a Microsoft 365 user or Shared Mailbox email to its Graph user ID / UPN.
+ * Shared Mailboxes often have a different UPN (e.g. .onmicrosoft.com) than their primary SMTP address.
+ */
+export async function resolveGraphMailboxUser(
+  mailboxEmail: string,
+  accessToken: string
+): Promise<{ id: string; userPrincipalName: string; displayName?: string; mail?: string }> {
+  const cleanEmail = mailboxEmail.trim().toLowerCase();
+
+  // First try direct lookup
+  const directRes = await fetch(
+    `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(cleanEmail)}?$select=id,displayName,mail,userPrincipalName`,
+    { headers: { Authorization: `Bearer ${accessToken}` } }
+  );
+  if (directRes.ok) {
+    return await directRes.json();
+  }
+
+  // Fallback: OData filter by mail or userPrincipalName (common for M365 Shared Mailboxes)
+  const filterUrl = `https://graph.microsoft.com/v1.0/users?$filter=mail eq '${cleanEmail}' or userPrincipalName eq '${cleanEmail}'&$select=id,displayName,mail,userPrincipalName`;
+  const filterRes = await fetch(filterUrl, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (filterRes.ok) {
+    const data = await filterRes.json();
+    if (data.value && data.value.length > 0) {
+      return data.value[0];
+    }
+  }
+
+  throw new Error(`Mailbox '${cleanEmail}' was not found in Microsoft 365 / Entra ID.`);
+}
+
+export async function createSharedMailboxSubscription(
+  mailboxId: string,
+  mailboxEmail: string,
+  options?: { webhookUrl?: string }
+): Promise<any> {
+  const { accessToken, roles } = await getMicrosoftGraphAppToken();
+
+  const hasMailRead = roles.includes('Mail.Read') || roles.includes('Mail.ReadWrite');
+  if (!hasMailRead) {
+    throw new Error(
+      `Azure AD Application Permission 'Mail.Read' is required. Currently assigned roles: [${roles.length > 0 ? roles.join(', ') : 'None'}].`
+    );
+  }
+
+  const resolvedUser = await resolveGraphMailboxUser(mailboxEmail, accessToken);
+  const graphIdentifier = resolvedUser.id || resolvedUser.userPrincipalName || mailboxEmail;
+
+  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://prospectplus.com.au';
+  const notificationUrl = options?.webhookUrl || `${baseUrl}/api/integrations/microsoft/webhook`;
+  const expirationDateTime = new Date(Date.now() + 4200 * 60 * 1000).toISOString();
+
+  const subPayload = {
+    changeType: 'created',
+    notificationUrl,
+    resource: `users/${graphIdentifier}/mailFolders('Inbox')/messages`,
+    expirationDateTime,
+    clientState: `prospectplus-shared-mailbox:${mailboxId}`,
+  };
+
+  const res = await fetch('https://graph.microsoft.com/v1.0/subscriptions', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(subPayload),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text();
+    await db.collection('shared_mailboxes').doc(mailboxId).set(
+      {
+        subscriptionStatus: 'error',
+        lastSyncError: errText,
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true }
+    );
+    throw new Error(`Microsoft Graph rejected subscription for ${mailboxEmail}: ${errText}`);
+  }
+
+  const createdSub = await res.json();
+
+  await db.collection('shared_mailboxes').doc(mailboxId).set(
+    {
+      graphUserId: graphIdentifier,
+      subscriptionId: createdSub.id,
+      subscriptionResource: createdSub.resource,
+      subscriptionExpiration: createdSub.expirationDateTime,
+      subscriptionStatus: 'active',
+      lastSyncError: null,
+      updatedAt: new Date().toISOString(),
+    },
+    { merge: true }
+  );
+
+  return createdSub;
+}
+
+export async function renewSharedMailboxSubscription(
+  mailboxId: string,
+  subscriptionId: string
+): Promise<any> {
+  const { accessToken } = await getMicrosoftGraphAppToken();
+  const newExpiration = new Date(Date.now() + 4200 * 60 * 1000).toISOString();
+
+  const res = await fetch(`https://graph.microsoft.com/v1.0/subscriptions/${subscriptionId}`, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ expirationDateTime: newExpiration }),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Failed to renew subscription ${subscriptionId}: ${errText}`);
+  }
+
+  const updatedSub = await res.json();
+
+  await db.collection('shared_mailboxes').doc(mailboxId).set(
+    {
+      subscriptionId: updatedSub.id,
+      subscriptionExpiration: updatedSub.expirationDateTime,
+      subscriptionStatus: 'active',
+      lastSyncError: null,
+      updatedAt: new Date().toISOString(),
+    },
+    { merge: true }
+  );
+
+  return updatedSub;
+}
+
+export async function deleteSharedMailboxSubscription(
+  mailboxId: string,
+  subscriptionId?: string
+): Promise<boolean> {
+  if (subscriptionId) {
+    const { accessToken } = await getMicrosoftGraphAppToken();
+    const res = await fetch(`https://graph.microsoft.com/v1.0/subscriptions/${subscriptionId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+
+    if (!res.ok && res.status !== 404) {
+      const errText = await res.text();
+      throw new Error(`Failed to delete subscription ${subscriptionId}: ${errText}`);
+    }
+  }
+
+  await db.collection('shared_mailboxes').doc(mailboxId).set(
+    {
+      subscriptionId: null,
+      subscriptionResource: null,
+      subscriptionExpiration: null,
+      subscriptionStatus: 'none',
+      updatedAt: new Date().toISOString(),
+    },
+    { merge: true }
+  );
+
+  return true;
+}

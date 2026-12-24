@@ -30,6 +30,9 @@ export async function POST(request: Request) {
       trackingCategory,
       includedAcceptTermsButton,
       authorName,
+      sharedMailboxId,
+      replyToMessageId,
+      conversationId,
     } = body;
 
     if (!to || !subject || !html) {
@@ -320,6 +323,48 @@ export async function POST(request: Request) {
           notes: `Sent email: '${subject}' to ${to}.${tncNote}${attachmentNote}`,
           author: authorName || customFrom || 'Account Manager'
         });
+      }
+      // Log outbound message in shared_mailbox_messages if sent from a Shared Mailbox
+      if (sharedMailboxId) {
+        const mbSnap = await db.collection('shared_mailboxes').doc(sharedMailboxId).get();
+        const mbData = mbSnap.exists ? mbSnap.data() : null;
+        const senderAddr = mbData?.email || (finalCustomFrom ? finalCustomFrom : 'campaigns@mailplus.com.au');
+        const senderProf = authResult.user.userProfile || {};
+        const repName =
+          authorName ||
+          senderProf.displayName ||
+          senderProf.name ||
+          `${senderProf.firstName || ''} ${senderProf.lastName || ''}`.trim() ||
+          authResult.user.email ||
+          'Team Member';
+
+        await db.collection('shared_mailbox_messages').add({
+          mailboxId: sharedMailboxId,
+          mailboxEmail: String(senderAddr).toLowerCase(),
+          mailboxDisplayName: mbData?.displayName || senderAddr,
+          direction: 'outbound',
+          senderEmail: String(senderAddr).toLowerCase(),
+          senderName: repName,
+          recipientEmail: String(to).toLowerCase(),
+          subject,
+          bodyHtml: formattedHtml,
+          bodyPreview: formattedHtml.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200),
+          receivedAt: nowStr,
+          conversationId: conversationId || null,
+          status: 'replied',
+          repliedByUid: authResult.user.uid,
+          repliedByName: repName,
+          leadId: leadId || null,
+        });
+
+        if (replyToMessageId) {
+          await db.collection('shared_mailbox_messages').doc(replyToMessageId).update({
+            status: 'replied',
+            repliedAt: nowStr,
+            repliedByUid: authResult.user.uid,
+            repliedByName: repName,
+          }).catch(() => {});
+        }
       }
     } catch (dbErr) {
       console.error('[Send Custom Email DB Logging Exception]:', dbErr);
