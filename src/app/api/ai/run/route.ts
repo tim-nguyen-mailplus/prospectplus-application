@@ -18,6 +18,8 @@ import { generateNextBestAction } from '@/ai/flows/next-best-action';
 import { gatherCompanyInsights } from '@/ai/flows/gather-company-insights';
 import { analyzeBusinessCard } from '@/ai/flows/analyze-business-card';
 import { generateMarketingAsset } from '@/ai/flows/generate-marketing-asset';
+import { assessChurnRisk } from '@/ai/flows/assess-churn-risk-flow';
+import { runCancellationRetentionCoach } from '@/ai/flows/cancellation-retention-coach-flow';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,6 +41,8 @@ const FLOW_HANDLERS: Record<string, FlowHandler> = {
   gatherCompanyInsights: (input) => gatherCompanyInsights(input),
   analyzeBusinessCard: (input) => analyzeBusinessCard(input),
   generateMarketingAsset: (input) => generateMarketingAsset(input),
+  assessChurnRisk: (input) => assessChurnRisk(input),
+  runCancellationRetentionCoach: (input) => runCancellationRetentionCoach(input),
 };
 
 export async function POST(request: NextRequest) {

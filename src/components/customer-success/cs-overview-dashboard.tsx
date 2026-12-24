@@ -311,6 +311,13 @@ export default function CsOverviewDashboard() {
                 variant="outline"
                 className="bg-white border-[#1A3D33]/15 text-[#1A3D33] hover:bg-white/90 shadow-sm"
               >
+                <Link href="/customer-success/churn-risk">Churn-Risk Queue</Link>
+              </Button>
+              <Button
+                asChild
+                variant="outline"
+                className="bg-white border-[#1A3D33]/15 text-[#1A3D33] hover:bg-white/90 shadow-sm"
+              >
                 <Link href="/customer-success/requests">CS Requests</Link>
               </Button>
               <Button

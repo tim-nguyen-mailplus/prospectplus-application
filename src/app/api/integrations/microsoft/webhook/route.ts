@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import { classifyEmailIntent } from '@/ai/flows/classify-email-intent';
+import { fetchMailboxFolderMap, MailboxFolderInfo } from '@/lib/microsoft-subscription';
 
 const db = getFirestore(adminApp);
 
@@ -105,6 +106,8 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      const folderMapCache = new Map<string, Map<string, MailboxFolderInfo>>();
+
       for (const notification of payload.value) {
         if (notification.resource && accessToken) {
           try {
@@ -138,6 +141,25 @@ export async function POST(req: NextRequest) {
                 activeConfig?.senderEmail ||
                 'campaigns@mailplus.com.au';
 
+              // Resolve Outlook folder name & skip noise folders (Deleted, Drafts, Junk)
+              let folderName = 'Inbox';
+              const folderId = message.parentFolderId;
+              const graphId = matchedMailbox?.data?.graphUserId || matchedMailbox?.data?.email;
+              if (graphId && folderId) {
+                let fMap = folderMapCache.get(graphId);
+                if (!fMap) {
+                  fMap = await fetchMailboxFolderMap(graphId, accessToken);
+                  folderMapCache.set(graphId, fMap);
+                }
+                const fInfo = fMap.get(folderId);
+                if (fInfo?.ignored) {
+                  continue;
+                }
+                if (fInfo?.displayName) {
+                  folderName = fInfo.displayName;
+                }
+              }
+
               if (senderEmail) {
                 const result = await processEmail({
                   senderEmail,
@@ -152,6 +174,8 @@ export async function POST(req: NextRequest) {
                   mailboxId: matchedMailbox?.id,
                   mailboxDisplayName: matchedMailbox?.data?.displayName,
                   mailboxPlaybook: matchedMailbox?.data?.playbookContext,
+                  folderId,
+                  folderName,
                 });
                 logs.push(result);
               }
@@ -220,6 +244,8 @@ interface ProcessEmailParams {
   mailboxId?: string;
   mailboxDisplayName?: string;
   mailboxPlaybook?: string;
+  folderId?: string;
+  folderName?: string;
 }
 
 async function processEmail({
@@ -235,9 +261,24 @@ async function processEmail({
   mailboxId,
   mailboxDisplayName,
   mailboxPlaybook,
+  folderId,
+  folderName,
 }: ProcessEmailParams) {
   const now = new Date().toISOString();
   const searchEmail = senderEmail.toLowerCase().trim();
+
+  // Deduplicate if this Graph messageId was already synced
+  if (mailboxId && messageId) {
+    const dupSnap = await db
+      .collection('shared_mailbox_messages')
+      .where('mailboxId', '==', mailboxId)
+      .where('graphMessageId', '==', messageId)
+      .limit(1)
+      .get();
+    if (!dupSnap.empty) {
+      return { status: 'duplicate', sharedMessageId: dupSnap.docs[0].id };
+    }
+  }
 
   // 1. Locate Lead Contact, Company, or Franchisee by Email
   let leadRef: FirebaseFirestore.DocumentReference | null = null;
@@ -390,6 +431,8 @@ async function processEmail({
     bodyHtml: body,
     bodyPreview: bodyPreview || plainBody.slice(0, 200),
     receivedAt: now,
+    folderId: folderId || null,
+    folderName: folderName || 'Inbox',
     conversationId: conversationId || null,
     internetMessageId: internetMessageId || null,
     graphMessageId: messageId,

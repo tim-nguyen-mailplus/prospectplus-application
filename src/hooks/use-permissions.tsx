@@ -103,6 +103,7 @@ export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
   customerSuccessOnboarding: ['Customer Success', 'Marketing Manager', 'superadmin', 'admin'],
   multisiteReporting: ['admin', 'superadmin', 'Marketing Manager', 'Marketing Specialist', 'Customer Success', 'customer success', 'customer_success', 'Account Managers', 'Account Manager', 'account managers', 'Sales Manager'],
   cancellationReporting: ['admin', 'superadmin', 'Marketing Manager', 'marketing manager', 'Customer Success', 'customer success', 'customer_success', 'Customer Service', 'customer service'],
+  churnRiskWarning: ['admin', 'superadmin', 'super user', 'Customer Success', 'customer success', 'customer_success', 'Customer Service', 'customer service', 'Account Manager', 'Account Managers', 'account managers', 'Sales Manager', 'Marketing Manager', 'Franchisee', 'franchisee'],
   posthogReporting: ['admin', 'superadmin', 'Marketing Manager', 'marketing manager'],
   revenueAnalysis: ['admin', 'superadmin', 'super user', 'Sales Manager', 'sales manager', 'sales_manager', 'Account Managers', 'Account Manager', 'account managers', 'Marketing Specialist'],
   customerInvoicing: ['admin', 'superadmin', 'Finance', 'Debt Management', 'Finance Manager', 'Finanace Manager', 'finance', 'debt management', 'finance manager'],

@@ -378,7 +378,7 @@ export async function createSharedMailboxSubscription(
   const subPayload = {
     changeType: 'created',
     notificationUrl,
-    resource: `users/${graphIdentifier}/mailFolders('Inbox')/messages`,
+    resource: `users/${graphIdentifier}/messages`,
     expirationDateTime,
     clientState: `prospectplus-shared-mailbox:${mailboxId}`,
   };
@@ -489,4 +489,81 @@ export async function deleteSharedMailboxSubscription(
   );
 
   return true;
+}
+
+const IGNORED_FOLDER_NAMES = new Set([
+  'deleted items',
+  'drafts',
+  'junk email',
+  'outbox',
+  'conversation history',
+  'sync issues',
+]);
+
+export interface MailboxFolderInfo {
+  id: string;
+  displayName: string;
+  ignored: boolean;
+  isSentItems: boolean;
+}
+
+/**
+ * Fetches top-level and child mail folders for a Microsoft 365 mailbox so incoming/synced
+ * messages can be tagged with their folder name and noise folders (Deleted, Drafts, Junk) skipped.
+ */
+export async function fetchMailboxFolderMap(
+  graphIdentifier: string,
+  accessToken: string
+): Promise<Map<string, MailboxFolderInfo>> {
+  const folderMap = new Map<string, MailboxFolderInfo>();
+
+  try {
+    const res = await fetch(
+      `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(graphIdentifier)}/mailFolders?$top=100`,
+      { headers: { Authorization: `Bearer ${accessToken}` } }
+    );
+    if (!res.ok) return folderMap;
+
+    const data = await res.json();
+    const topFolders: any[] = data.value || [];
+
+    for (const f of topFolders) {
+      const nameLower = String(f.displayName || '').trim().toLowerCase();
+      const ignored = IGNORED_FOLDER_NAMES.has(nameLower);
+      const isSentItems = nameLower === 'sent items';
+      folderMap.set(f.id, {
+        id: f.id,
+        displayName: f.displayName || 'Inbox',
+        ignored,
+        isSentItems,
+      });
+
+      if (f.childFolderCount && f.childFolderCount > 0) {
+        try {
+          const childRes = await fetch(
+            `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(graphIdentifier)}/mailFolders/${encodeURIComponent(f.id)}/childFolders?$top=50`,
+            { headers: { Authorization: `Bearer ${accessToken}` } }
+          );
+          if (childRes.ok) {
+            const childData = await childRes.json();
+            for (const cf of childData.value || []) {
+              const cName = `${f.displayName}/${cf.displayName}`;
+              folderMap.set(cf.id, {
+                id: cf.id,
+                displayName: cName,
+                ignored,
+                isSentItems,
+              });
+            }
+          }
+        } catch {
+          // Ignore child folder fetch errors
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[fetchMailboxFolderMap] Failed:', err);
+  }
+
+  return folderMap;
 }

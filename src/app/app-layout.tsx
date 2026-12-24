@@ -604,6 +604,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/customer-success/cancellations': { label: 'CS Requests', category: 'Customer Success', icon: ListTodo, href: '/customer-success/requests' },
     '/customer-success/reporting': { label: 'CS Reporting', category: 'Customer Success', icon: BarChart3, href: '/customer-success/reporting' },
     '/customer-success/cancellation-reporting': { label: 'Cancellation Reporting', category: 'Customer Success', icon: TrendingDown, href: '/customer-success/cancellation-reporting' },
+    '/customer-success/churn-risk': { label: 'Churn-Risk Early Warning', category: 'Customer Success', icon: ShieldAlert, href: '/customer-success/churn-risk' },
 
     // Field & Logistics
     '/field-sales': { label: 'Door-to-Door', category: 'Field & Logistics', icon: Briefcase, href: '/field-sales' },
@@ -1089,6 +1090,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const canViewCustomerSuccessOnboarding = canView('customerSuccessOnboarding') || effectiveUid === 'Uh71ctLejpg8dietKngBQwnqivI2';
   const canViewScans = canView('scans');
   const canViewCancellationReporting = canView('cancellationReporting');
+  const canViewChurnRisk = canView('churnRiskWarning');
   const canViewPostHogReporting = canView('posthogReporting');
   const canViewMissedCallsReport = canView('missedCallsReport');
   const hasLinkedAircallNumber = !isFranchiseeRole && Boolean(
@@ -1297,6 +1299,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         items.push({ href: '/customer-success/pipeline', label: 'CS Pipeline', icon: ListTodo });
         items.push({ href: '/customer-success/requests', label: 'CS Requests', icon: ListTodo });
         items.push({ href: '/customer-success/reporting', label: 'CS Reporting', icon: BarChart3 });
+        if (canViewChurnRisk) items.push({ href: '/customer-success/churn-risk', label: 'Churn-Risk Early Warning', icon: ShieldAlert });
         if (canViewCancellationReporting) items.push({ href: '/customer-success/cancellation-reporting', label: 'Cancellation Reporting', icon: TrendingDown });
         if (canAccessAccountsEnquiriesReport) items.push({ href: '/admin/accounts-enquiries/reporting', label: 'Accounts Enquiries Report', icon: BarChart3 });
         return items;

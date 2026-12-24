@@ -24,6 +24,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { LossReasonPicker } from '@/components/loss-reason-picker';
+import { RetentionCoachPanel } from '@/components/customer-success/retention-coach-panel';
 import { useAuth } from '@/hooks/use-auth';
 import { useToast } from '@/hooks/use-toast';
 import { firestore, storage } from '@/lib/firebase';
@@ -653,6 +654,21 @@ export function ManageCancellationDialog({
         </DialogHeader>
 
         <div className="space-y-5 py-2">
+          <RetentionCoachPanel
+            leadId={leadId}
+            companyName={companyName}
+            notes={notes}
+            existingThemeId={themeId}
+            existingWhyId={whyId}
+            existingReasonId={reasonId}
+            onApplySuggestions={({ themeId: t, whyId: w, reasonId: r, saveStrategy: s }) => {
+              if (t) setThemeId(t);
+              if (w) setWhyId(w);
+              if (r) setReasonId(r);
+              if (s) setSaveStrategy(s);
+            }}
+          />
+
           {/* Segmented Mode Switcher */}
           <div
             role="tablist"

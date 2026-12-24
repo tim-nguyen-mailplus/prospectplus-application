@@ -3561,7 +3561,7 @@ export default function CancellationReportingClient() {
                                 variant="ghost"
                                 size="icon"
                                 onClick={() => setManageTarget({ req, status: 'Cancelled' })}
-                                title="Edit cancellation date, reason, or mark as Saved"
+                                title="Edit cancellation date, reason, AI Retention Coach, or mark as Saved"
                                 aria-label={`Manage cancellation for ${group.companyName}`}
                                 className="h-7 w-7 text-slate-500 hover:text-[#095c7b] hover:bg-sky-50"
                               >

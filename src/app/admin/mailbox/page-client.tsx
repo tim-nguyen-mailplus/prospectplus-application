@@ -55,6 +55,8 @@ import {
   UserCheck,
   Trash2,
   Radio,
+  Folder,
+  DownloadCloud,
 } from 'lucide-react';
 import Link from 'next/link';
 import { authFetch } from '@/lib/auth-fetch';
@@ -106,8 +108,10 @@ export default function MailboxPage() {
   const [messages, setMessages] = useState<SharedMailboxMessage[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [syncing, setSyncing] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [filterMode, setFilterMode] = useState<string>('all');
+  const [folderFilter, setFolderFilter] = useState<string>('all');
   const [selectedMessage, setSelectedMessage] = useState<SharedMailboxMessage | null>(null);
 
   // Compose / Reply Modal States
@@ -209,10 +213,54 @@ export default function MailboxPage() {
 
   const handleSelectMailbox = (mbId: string) => {
     setSelectedMailboxId(mbId);
+    setFolderFilter('all');
     if (mbId !== 'all') {
       setComposeFromMailboxId(mbId);
     }
     fetchMailboxData(mbId, false);
+  };
+
+  const handleSyncEmails = async () => {
+    setSyncing(true);
+    try {
+      const res = await authFetch('/api/mailbox/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mailboxId: selectedMailboxId, limit: 25 }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        toast({
+          title: 'Mailbox Sync Complete',
+          description:
+            data.syncedCount > 0
+              ? `Synced & AI-classified ${data.syncedCount} email(s).`
+              : 'Inbox & folders are already up to date.',
+        });
+        if (Array.isArray(data.errors) && data.errors.length > 0) {
+          toast({
+            variant: 'destructive',
+            title: 'Partial Sync Warning',
+            description: data.errors[0],
+          });
+        }
+        await fetchMailboxData(selectedMailboxId, false);
+      } else {
+        toast({
+          variant: 'destructive',
+          title: 'Sync Failed',
+          description: data.error || 'Could not sync emails from Microsoft Graph.',
+        });
+      }
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Sync Error',
+        description: err.message || 'Network error syncing emails.',
+      });
+    } finally {
+      setSyncing(false);
+    }
   };
 
   useEffect(() => {
@@ -498,8 +546,20 @@ export default function MailboxPage() {
     }
   };
 
+  const availableFolders = useMemo(() => {
+    const set = new Set<string>();
+    for (const m of messages) {
+      if (m.folderName) set.add(m.folderName);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [messages]);
+
   const filteredMessages = useMemo(() => {
     return messages.filter((m) => {
+      if (folderFilter !== 'all' && (m.folderName || 'Inbox') !== folderFilter) {
+        return false;
+      }
+
       const q = searchQuery.toLowerCase();
       const preview = getCleanPreview(m.bodyPreview, m.bodyHtml).toLowerCase();
       const matchesSearch =
@@ -523,7 +583,7 @@ export default function MailboxPage() {
       if (filterMode === 'replied') return m.status === 'replied' || m.status === 'resolved';
       return true;
     });
-  }, [messages, searchQuery, filterMode]);
+  }, [messages, searchQuery, filterMode, folderFilter]);
 
   const openCountsByMailbox = useMemo(() => {
     const counts: Record<string, number> = { all: 0 };
@@ -593,6 +653,15 @@ export default function MailboxPage() {
               >
                 <Plus className="h-4 w-4" />
                 Compose Email
+              </Button>
+              <Button
+                onClick={handleSyncEmails}
+                disabled={syncing || mailboxes.length === 0}
+                variant="outline"
+                className="bg-white border-[#1A3D33]/15 text-[#1A3D33] hover:bg-white/90 gap-1.5 h-9 text-xs font-medium whitespace-nowrap shadow-sm"
+              >
+                <DownloadCloud className={`h-3.5 w-3.5 text-[#095c7b] ${syncing ? 'animate-pulse' : ''}`} />
+                {syncing ? 'Syncing...' : 'Sync Emails'}
               </Button>
               <Button
                 onClick={() => fetchMailboxData(selectedMailboxId, false)}
@@ -722,13 +791,40 @@ export default function MailboxPage() {
                     </button>
                   ))}
                 </div>
+                {availableFolders.length > 1 && (
+                  <div className="flex items-center gap-2 pt-0.5">
+                    <Folder className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                    <select
+                      value={folderFilter}
+                      onChange={(e) => setFolderFilter(e.target.value)}
+                      className="w-full text-xs border border-slate-200 bg-white h-8 px-2 rounded-md text-slate-700 focus:outline-none focus:ring-1 focus:ring-[#095c7b]"
+                    >
+                      <option value="all">All Outlook Folders ({availableFolders.length})</option>
+                      {availableFolders.map((f) => (
+                        <option key={f} value={f}>
+                          {f}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
 
               <div className="flex-1 overflow-y-auto divide-y divide-slate-100 p-2 space-y-1">
                 {filteredMessages.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center py-16 text-slate-400 gap-2 px-4 text-center">
+                  <div className="flex flex-col items-center justify-center py-14 text-slate-400 gap-3 px-4 text-center">
                     <Inbox className="h-8 w-8 text-slate-300" />
                     <span className="text-xs font-medium text-slate-500">No matching messages found.</span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleSyncEmails}
+                      disabled={syncing}
+                      className="text-xs h-8 border-slate-200 text-[#095c7b] gap-1.5"
+                    >
+                      <DownloadCloud className="h-3.5 w-3.5" />
+                      {syncing ? 'Syncing from M365...' : 'Sync Recent Emails'}
+                    </Button>
                   </div>
                 ) : (
                   filteredMessages.map((msg) => {
@@ -783,6 +879,12 @@ export default function MailboxPage() {
                           <Badge variant="outline" className={`text-[10px] font-semibold px-2 py-0 ${getCategoryBadge(msg.category || msg.intent)}`}>
                             {msg.category || msg.intent || (isOutbound ? 'Outbound Reply' : 'Unclassified')}
                           </Badge>
+                          {msg.folderName && msg.folderName !== 'Inbox' && (
+                            <Badge variant="outline" className="text-[10px] font-medium px-2 py-0 bg-slate-50 text-slate-600 border-slate-200 gap-1">
+                              <Folder className="h-2.5 w-2.5" />
+                              {msg.folderName}
+                            </Badge>
+                          )}
                           {!isOutbound && msg.urgency && (
                             <Badge variant="outline" className={`text-[10px] font-semibold px-2 py-0 ${getUrgencyBadge(msg.urgency)}`}>
                               {msg.urgency}

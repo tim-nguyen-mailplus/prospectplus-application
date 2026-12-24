@@ -16,7 +16,9 @@ export type AiFlowName =
   | 'generateNextBestAction'
   | 'gatherCompanyInsights'
   | 'analyzeBusinessCard'
-  | 'generateMarketingAsset';
+  | 'generateMarketingAsset'
+  | 'assessChurnRisk'
+  | 'runCancellationRetentionCoach';
 
 /**
  * Invokes an internal server-side AI flow via the authenticated `/api/ai/run` endpoint,

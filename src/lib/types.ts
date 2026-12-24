@@ -2698,6 +2698,8 @@ export interface SharedMailboxMessage {
   bodyHtml: string;
   bodyPreview?: string;
   receivedAt: string;
+  folderId?: string;
+  folderName?: string;
   conversationId?: string;
   internetMessageId?: string;
   graphMessageId?: string;
