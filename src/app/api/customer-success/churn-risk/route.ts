@@ -95,8 +95,12 @@ export async function GET(request: NextRequest) {
   const thirtyDaysAgoIso = new Date(now - 30 * 86400 * 1000).toISOString();
   const sixtyDaysAgoIso = new Date(now - 60 * 86400 * 1000).toISOString();
 
-  // Fetch companies, recent 60d packages, tickets, and invoices in parallel
-  const [companiesSnap, packagesSnap, ticketsSnap, invoicesSnap] = await Promise.all([
+  let packagesError: string | null = null;
+  let ticketsError: string | null = null;
+  let invoicesError: string | null = null;
+
+  // Fetch companies, recent tickets, and open/overdue invoices in parallel; stream 60d packages
+  const [companiesSnap, ticketsSnap, openInvoicesSnap, overdueInvoicesSnap] = await Promise.all([
     db
       .collection('companies')
       .select(
@@ -120,59 +124,88 @@ export async function GET(request: NextRequest) {
       )
       .get(),
     db
+      .collection('tickets')
+      .select('companyId', 'companyName', 'customerCompany', 'customerName', 'customerAccountNumber', 'status', 'enquiryType', 'category', 'createdAt')
+      .limit(3000)
+      .get()
+      .catch((err: any) => {
+        ticketsError = err?.message || 'Tickets query failed';
+        return null;
+      }),
+    db
+      .collectionGroup('invoices')
+      .where('status', '==', 'Open')
+      .select('companyId', 'status', 'amountRemaining', 'total', 'dueDate')
+      .get()
+      .catch((err: any) => {
+        invoicesError = err?.message || 'Open invoices query failed';
+        return null;
+      }),
+    db
+      .collectionGroup('invoices')
+      .where('status', '==', 'Overdue')
+      .select('companyId', 'status', 'amountRemaining', 'total', 'dueDate')
+      .get()
+      .catch((err: any) => {
+        if (!invoicesError) invoicesError = err?.message || 'Overdue invoices query failed';
+        return null;
+      }),
+  ]);
+
+  // Aggregate scans per company via streaming (avoids loading huge 60d packages snapshot into memory)
+  const scanCounts = new Map<string, { recent: number; prior: number }>();
+  const scanCountsByName = new Map<string, { recent: number; prior: number }>();
+  let packagesScanned = 0;
+
+  try {
+    const pkgStream = db
       .collection('packages')
       .where('latest_scan_at', '>=', sixtyDaysAgoIso)
       .select('customerInternalId', 'customer_name', 'company_id', 'companyId', 'company_name', 'companyName', 'latest_scan_at', 'scans')
-      .get()
-      .catch(() => null),
-    db
-      .collection('tickets')
-      .select('companyId', 'companyName', 'customerCompany', 'customerName', 'customerAccountNumber', 'status', 'enquiryType', 'category', 'createdAt')
-      .get()
-      .catch(() => null),
-    db
-      .collectionGroup('invoices')
-      .select('companyId', 'status', 'amountRemaining', 'total', 'dueDate')
-      .get()
-      .catch(() => null),
-  ]);
+      .stream();
 
-  // Aggregate scans per company (by NetSuite/internal ID or company name)
-  const scanCounts = new Map<string, { recent: number; prior: number }>();
-  const scanCountsByName = new Map<string, { recent: number; prior: number }>();
+    for await (const doc of pkgStream as AsyncIterable<FirebaseFirestore.QueryDocumentSnapshot>) {
+      packagesScanned += 1;
+      const d = doc.data();
+      const rawTs = d.latest_scan_at;
+      const ts =
+        typeof rawTs === 'string'
+          ? rawTs
+          : rawTs?.toDate
+            ? rawTs.toDate().toISOString()
+            : '';
+      const isRecent = ts >= thirtyDaysAgoIso;
+      const scansArr: any[] = Array.isArray(d.scans) ? d.scans : [];
+      const latestScan = scansArr.length > 0 ? scansArr[scansArr.length - 1] : null;
+      const cid = String(
+        d.customerInternalId ||
+          latestScan?.customer_ns_id ||
+          d.company_id ||
+          d.companyId ||
+          ''
+      ).trim();
+      const cname = String(
+        d.customer_name || d.company_name || d.companyName || ''
+      )
+        .trim()
+        .toLowerCase();
 
-  packagesSnap?.forEach((doc) => {
-    const d = doc.data();
-    const ts = String(d.latest_scan_at || '');
-    const isRecent = ts >= thirtyDaysAgoIso;
-    const scansArr: any[] = Array.isArray(d.scans) ? d.scans : [];
-    const latestScan = scansArr.length > 0 ? scansArr[scansArr.length - 1] : null;
-    const cid = String(
-      d.customerInternalId ||
-        latestScan?.customer_ns_id ||
-        d.company_id ||
-        d.companyId ||
-        ''
-    ).trim();
-    const cname = String(
-      d.customer_name || d.company_name || d.companyName || ''
-    )
-      .trim()
-      .toLowerCase();
-
-    if (cid) {
-      const curr = scanCounts.get(cid) || { recent: 0, prior: 0 };
-      if (isRecent) curr.recent += 1;
-      else curr.prior += 1;
-      scanCounts.set(cid, curr);
+      if (cid) {
+        const curr = scanCounts.get(cid) || { recent: 0, prior: 0 };
+        if (isRecent) curr.recent += 1;
+        else curr.prior += 1;
+        scanCounts.set(cid, curr);
+      }
+      if (cname) {
+        const curr = scanCountsByName.get(cname) || { recent: 0, prior: 0 };
+        if (isRecent) curr.recent += 1;
+        else curr.prior += 1;
+        scanCountsByName.set(cname, curr);
+      }
     }
-    if (cname) {
-      const curr = scanCountsByName.get(cname) || { recent: 0, prior: 0 };
-      if (isRecent) curr.recent += 1;
-      else curr.prior += 1;
-      scanCountsByName.set(cname, curr);
-    }
-  });
+  } catch (err: any) {
+    packagesError = err?.message || 'Packages stream failed';
+  }
 
   // Aggregate tickets per company (supports both companyId/companyName and customerCompany/customerAccountNumber)
   const ticketStats = new Map<string, { open: number; negative: number }>();
@@ -211,8 +244,11 @@ export async function GET(request: NextRequest) {
   // Aggregate overdue invoices per company
   const invoiceStats = new Map<string, { count: number; amount: number }>();
   const nowIso = new Date().toISOString().slice(0, 10);
+  const seenInvoiceIds = new Set<string>();
 
-  invoicesSnap?.forEach((doc) => {
+  const processInvoiceDoc = (doc: FirebaseFirestore.QueryDocumentSnapshot) => {
+    if (seenInvoiceIds.has(doc.ref.path)) return;
+    seenInvoiceIds.add(doc.ref.path);
     const inv = doc.data();
     const parentCompanyId = doc.ref.parent.parent?.id;
     const cid = String(inv.companyId || parentCompanyId || '').trim();
@@ -231,7 +267,10 @@ export async function GET(request: NextRequest) {
     curr.count += 1;
     curr.amount += amount;
     invoiceStats.set(cid, curr);
-  });
+  };
+
+  openInvoicesSnap?.forEach(processInvoiceDoc);
+  overdueInvoicesSnap?.forEach(processInvoiceDoc);
 
   const rawInputs: RawChurnSignalInput[] = [];
   const franchiseeSet = new Set<string>();
@@ -319,6 +358,15 @@ export async function GET(request: NextRequest) {
     items: filtered.slice(0, 200),
     kpis,
     franchisees,
+    diagnostics: {
+      companiesLoaded: companiesSnap.size,
+      packagesScanned,
+      ticketsLoaded: ticketsSnap?.size ?? 0,
+      invoicesLoaded: seenInvoiceIds.size,
+      packagesError,
+      ticketsError,
+      invoicesError,
+    },
   });
 }
 

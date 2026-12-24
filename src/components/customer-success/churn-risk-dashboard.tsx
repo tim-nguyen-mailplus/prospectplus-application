@@ -104,6 +104,15 @@ export function ChurnRiskDashboard() {
     mrrAtRisk: 0,
     actionedCount: 0,
   });
+  const [diagnostics, setDiagnostics] = useState<{
+    companiesLoaded: number;
+    packagesScanned: number;
+    ticketsLoaded: number;
+    invoicesLoaded: number;
+    packagesError?: string | null;
+    ticketsError?: string | null;
+    invoicesError?: string | null;
+  } | null>(null);
 
   // Playbook modal state
   const [selectedAccount, setSelectedAccount] = useState<ChurnSignalSnapshot | null>(null);
@@ -139,6 +148,9 @@ export function ChurnRiskDashboard() {
         );
         if (Array.isArray(data.franchisees)) {
           setFranchisees(data.franchisees);
+        }
+        if (data.diagnostics) {
+          setDiagnostics(data.diagnostics);
         }
       } catch (err: any) {
         toast({
@@ -422,8 +434,20 @@ export function ChurnRiskDashboard() {
           </CardHeader>
           <CardContent>
             {items.length === 0 ? (
-              <div className="py-12 text-center text-sm text-slate-500">
-                No active accounts match the current churn-risk filters.
+              <div className="py-12 text-center text-sm text-slate-500 space-y-2">
+                <div>No active accounts match the current churn-risk filters.</div>
+                {diagnostics && (
+                  <div className="text-xs text-slate-400">
+                    Scanned {diagnostics.companiesLoaded} companies · {diagnostics.packagesScanned} recent packages · {diagnostics.ticketsLoaded} tickets · {diagnostics.invoicesLoaded} open/overdue invoices
+                    {(diagnostics.packagesError || diagnostics.ticketsError || diagnostics.invoicesError) && (
+                      <span className="block text-amber-600 mt-1">
+                        {[diagnostics.packagesError, diagnostics.ticketsError, diagnostics.invoicesError]
+                          .filter(Boolean)
+                          .join(' | ')}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             ) : (
               <div className="overflow-x-auto">
