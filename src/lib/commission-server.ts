@@ -316,7 +316,41 @@ async function getOrFetchMonthlySummaries(
     months.push(doc.id);
   });
 
-  const availableMonths = months.sort((a, b) => b.localeCompare(a)); // Descending: 2026-11, 2026-10...
+  months.sort((a, b) => b.localeCompare(a)); // Descending: 2026-11, 2026-10...
+  const latestSummaryMonth = months[0] || '';
+
+  // Detect any newer billing months present in `franchisee_bills` that have not yet been
+  // pre-aggregated into `franchisee_commission_summaries` (e.g., current month 2026-12).
+  const newerBillsQuery: FirebaseFirestore.Query = latestSummaryMonth
+    ? db.collection('franchisee_bills').where('billingMonth', '>', latestSummaryMonth)
+    : db.collection('franchisee_bills');
+  const newerSnap = await newerBillsQuery.get().catch(() => null);
+
+  if (newerSnap && !newerSnap.empty) {
+    const billsByMonth = new Map<string, FranchiseeBill[]>();
+    newerSnap.docs.forEach((doc) => {
+      const data = doc.data() as FranchiseeBill;
+      if (isBillVoided(data)) return;
+      const m = String(data.billingMonth || '').trim();
+      if (!/^\d{4}-\d{2}$/.test(m) || summaries.has(m)) return;
+      const list = billsByMonth.get(m) || [];
+      list.push({ ...data, id: doc.id });
+      billsByMonth.set(m, list);
+    });
+
+    for (const [m, monthBills] of billsByMonth.entries()) {
+      const summary = computeMonthlyCommissionSummary(monthBills, m, 'all');
+      const leagueRows = buildFranchiseeLeagueRows(monthBills, m);
+      summaries.set(m, {
+        ...summary,
+        leagueRows,
+        isLiveFallback: true,
+      });
+      months.push(m);
+    }
+  }
+
+  const availableMonths = months.sort((a, b) => b.localeCompare(a));
 
   cachedSummaries = {
     timestamp: Date.now(),

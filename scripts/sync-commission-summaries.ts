@@ -43,9 +43,22 @@ export async function recalculateAllCommissionSummaries(): Promise<{
   console.log('🚀 RECALCULATING FRANCHISEE COMMISSION SUMMARIES');
   console.log('='.repeat(70));
 
-  // 1. Get all distinct billing months from existing summaries or bills
-  const summarySnap = await db.collection('franchisee_commission_summaries').get();
-  let availableMonths = summarySnap.docs.map((d) => d.id).sort();
+  // 1. Get all distinct billing months from existing summaries AND live franchisee_bills
+  const [summarySnap, billsMonthsSnap] = await Promise.all([
+    db.collection('franchisee_commission_summaries').get(),
+    db.collection('franchisee_bills').select('billingMonth').get(),
+  ]);
+
+  const monthSet = new Set<string>();
+  summarySnap.docs.forEach((d) => {
+    if (/^\d{4}-\d{2}$/.test(d.id)) monthSet.add(d.id);
+  });
+  billsMonthsSnap.docs.forEach((d) => {
+    const m = String(d.data()?.billingMonth || '').trim();
+    if (/^\d{4}-\d{2}$/.test(m)) monthSet.add(m);
+  });
+
+  let availableMonths = Array.from(monthSet).sort();
 
   if (availableMonths.length === 0) {
     // Fallback default range
