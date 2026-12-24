@@ -67,6 +67,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { Skeleton } from '@/components/ui/skeleton';
 import { FullScreenLoader } from '@/components/ui/loader';
+import { CompactMultiSelect, type MultiSelectOption } from '@/components/ui/compact-multi-select';
 
 import {
   getCompaniesFromFirebase,
@@ -127,7 +128,7 @@ import { useAuth } from '@/hooks/use-auth';
 import type { Lead, Invoice, Franchisee } from '@/lib/types';
 import { buildFranchiseeLookup, resolveFranchiseeDisplayName } from '@/lib/franchisee-resolver';
 import { SearchableSelect, SearchableSelectItem } from '@/components/ui/searchable-select';
-import { safeFormatDate } from '@/lib/utils';
+import { safeFormatDate, getInvoiceLineItems } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
 import { useExportAccess } from '@/hooks/use-export-access';
 import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
@@ -154,7 +155,7 @@ export interface FilterState {
   invoiceId: string;
   invoiceStatus: 'all' | 'not_invoiced_for_month' | 'invoiced_for_month';
   invoiceType: string;
-  partnerProgram: string;
+  partnerPrograms: string[];
   invoiceSource: 'all' | InvoiceOriginKey;
   createdInProspectPlus: 'all' | 'yes' | 'no';
   invoiceCreatedFrom: string;
@@ -169,12 +170,20 @@ const DEFAULT_FILTERS: FilterState = {
   invoiceId: '',
   invoiceStatus: 'all',
   invoiceType: 'all',
-  partnerProgram: 'all',
+  partnerPrograms: [],
   invoiceSource: 'all',
   createdInProspectPlus: 'all',
   invoiceCreatedFrom: '',
   invoiceCreatedTo: '',
 };
+
+const PARTNER_PROGRAM_OPTIONS: MultiSelectOption[] = [
+  { value: 'Secure Cash', label: 'Secure Cash (SC)' },
+  { value: 'NeoPost', label: 'NeoPost (NP)' },
+  { value: 'Iron Mountain', label: 'Iron Mountain (IM)' },
+  { value: 'Dashback', label: 'Dashback' },
+  { value: 'Standard (BAU)', label: 'Standard / Direct (BAU)' },
+];
 
 const VALID_INVOICE_SOURCES: ReadonlyArray<FilterState['invoiceSource']> = [
   'all',
@@ -261,8 +270,25 @@ export function readPersistedInvoicingState(
   const rawInvoiceType = searchParams?.get('invoiceType') ?? storedFilters.invoiceType ?? 'all';
   const invoiceType = String(rawInvoiceType || 'all').trim() || 'all';
 
-  const rawPartnerProgram = searchParams?.get('partnerProgram') ?? storedFilters.partnerProgram ?? 'all';
-  const partnerProgram = String(rawPartnerProgram || 'all').trim() || 'all';
+  const rawUrlPartnerProgram = searchParams?.get('partnerProgram') || '';
+  const urlPartnerPrograms: string[] = rawUrlPartnerProgram
+    ? rawUrlPartnerProgram
+        .split(',')
+        .map((v) => v.trim())
+        .filter((v) => v && v !== 'all')
+    : [];
+  const storedPartnerPrograms: string[] = Array.isArray((storedFilters as any).partnerPrograms)
+    ? ((storedFilters as any).partnerPrograms as unknown[])
+        .map((v) => String(v || '').trim())
+        .filter((v) => v && v !== 'all')
+    : typeof (storedFilters as any).partnerProgram === 'string' &&
+        (storedFilters as any).partnerProgram.trim() !== '' &&
+        (storedFilters as any).partnerProgram.trim() !== 'all'
+      ? [(storedFilters as any).partnerProgram.trim()]
+      : [];
+  const partnerPrograms: string[] = Array.from(
+    new Set(urlPartnerPrograms.length > 0 ? urlPartnerPrograms : storedPartnerPrograms)
+  );
 
   const rawInvoiceSource = searchParams?.get('invoiceSource') ?? storedFilters.invoiceSource ?? 'all';
   const invoiceSource: FilterState['invoiceSource'] = VALID_INVOICE_SOURCES.includes(
@@ -311,7 +337,7 @@ export function readPersistedInvoicingState(
       invoiceId,
       invoiceStatus,
       invoiceType,
-      partnerProgram,
+      partnerPrograms,
       invoiceSource,
       createdInProspectPlus,
       invoiceCreatedFrom,
@@ -367,8 +393,8 @@ export function buildCustomerInvoicingQueryString(
     if (filters.invoiceType && filters.invoiceType !== 'all') {
       params.set('invoiceType', filters.invoiceType);
     }
-    if (filters.partnerProgram && filters.partnerProgram !== 'all') {
-      params.set('partnerProgram', filters.partnerProgram);
+    if (Array.isArray(filters.partnerPrograms) && filters.partnerPrograms.length > 0) {
+      params.set('partnerProgram', filters.partnerPrograms.join(','));
     }
     if (filters.invoiceSource && filters.invoiceSource !== 'all') {
       params.set('invoiceSource', filters.invoiceSource);
@@ -1501,11 +1527,17 @@ export function CustomerInvoicingClient() {
     if (filters.invoiceType !== 'all') {
       list = list.filter((c) => getMatchingMonthInvoicesForType(c.id, filters.invoiceType).length > 0);
     }
-    if (filters.partnerProgram !== 'all') {
+    if (filters.partnerPrograms.length > 0) {
       list = list.filter((c) => {
+        const monthInvs = getMatchingMonthInvoicesForType(c.id, filters.invoiceType);
+        if (monthInvs.length > 0) {
+          return monthInvs.some((inv) =>
+            filters.partnerPrograms.includes(resolveInvoicedPartnerProgram(c, inv))
+          );
+        }
         const monthInv = monthInvoicesMap[c.id];
         if (!monthInv) return false;
-        return resolveInvoicedPartnerProgram(c, monthInv) === filters.partnerProgram;
+        return filters.partnerPrograms.includes(resolveInvoicedPartnerProgram(c, monthInv));
       });
     }
     if (filters.invoiceSource !== 'all') {
@@ -1558,7 +1590,7 @@ export function CustomerInvoicingClient() {
   }, [
     searchFilteredCompanies,
     filters.invoiceType,
-    filters.partnerProgram,
+    filters.partnerPrograms,
     filters.invoiceSource,
     filters.createdInProspectPlus,
     filters.invoiceCreatedFrom,
@@ -1642,13 +1674,13 @@ export function CustomerInvoicingClient() {
       .filter((item) => item && item.count > 0);
 
     const activeTotalAmount =
-      filters.partnerProgram === 'all'
+      filters.partnerPrograms.length === 0
         ? allTotalAmount
-        : totals[filters.partnerProgram]?.totalAmount ?? 0;
+        : filters.partnerPrograms.reduce((sum, p) => sum + (totals[p]?.totalAmount ?? 0), 0);
     const activeTotalCount =
-      filters.partnerProgram === 'all'
+      filters.partnerPrograms.length === 0
         ? allCount
-        : totals[filters.partnerProgram]?.count ?? 0;
+        : filters.partnerPrograms.reduce((sum, p) => sum + (totals[p]?.count ?? 0), 0);
 
     return {
       items,
@@ -1662,7 +1694,7 @@ export function CustomerInvoicingClient() {
     baseFilteredCompanies,
     monthInvoicesMap,
     resolveInvoicedPartnerProgram,
-    filters.partnerProgram,
+    filters.partnerPrograms,
     filters.invoiceType,
     getMatchingMonthInvoicesForType,
   ]);
@@ -1677,11 +1709,11 @@ export function CustomerInvoicingClient() {
     let allTypesCount = 0;
     let allTypesTotalAmount = 0;
 
-    // Aggregate across baseFilteredCompanies (and active partnerProgram if set)
+    // Aggregate across baseFilteredCompanies (and active partnerPrograms if set)
     for (const c of baseFilteredCompanies) {
-      if (filters.partnerProgram !== 'all') {
+      if (filters.partnerPrograms.length > 0) {
         const monthInv = monthInvoicesMap[c.id];
-        if (!monthInv || resolveInvoicedPartnerProgram(c, monthInv) !== filters.partnerProgram) {
+        if (!monthInv || !filters.partnerPrograms.includes(resolveInvoicedPartnerProgram(c, monthInv))) {
           continue;
         }
       }
@@ -1733,7 +1765,7 @@ export function CustomerInvoicingClient() {
   }, [
     baseFilteredCompanies,
     filters.invoiceType,
-    filters.partnerProgram,
+    filters.partnerPrograms,
     monthInvoicesMap,
     resolveInvoicedPartnerProgram,
     getMatchingMonthInvoicesForType,
@@ -1762,7 +1794,10 @@ export function CustomerInvoicingClient() {
     for (const c of baseFilteredCompanies) {
       const monthInv = monthInvoicesMap[c.id];
       if (!monthInv) continue;
-      if (filters.partnerProgram !== 'all' && resolveInvoicedPartnerProgram(c, monthInv) !== filters.partnerProgram) {
+      if (
+        filters.partnerPrograms.length > 0 &&
+        !filters.partnerPrograms.includes(resolveInvoicedPartnerProgram(c, monthInv))
+      ) {
         continue;
       }
 
@@ -1810,7 +1845,7 @@ export function CustomerInvoicingClient() {
   }, [
     baseFilteredCompanies,
     monthInvoicesMap,
-    filters.partnerProgram,
+    filters.partnerPrograms,
     filters.invoiceType,
     filters.invoiceSource,
     resolveInvoicedPartnerProgram,
@@ -1832,20 +1867,19 @@ export function CustomerInvoicingClient() {
     }
   }, [loading, loadingInvoices, filters.invoiceType, invoiceTypeBreakdown.items]);
 
-  // Reset partnerProgram filter to 'all' if the selected program has 0 invoiced items in the current month/scope
+  // Prune any selected partnerPrograms that have 0 invoiced items in the current month/scope
   useEffect(() => {
-    if (
-      !loading &&
-      !loadingInvoices &&
-      filters.partnerProgram !== 'all' &&
-      !partnerProgramBreakdown.items.some((item) => item.program === filters.partnerProgram)
-    ) {
+    if (loading || loadingInvoices || filters.partnerPrograms.length === 0) return;
+    const valid = filters.partnerPrograms.filter((p) =>
+      partnerProgramBreakdown.items.some((item) => item.program === p)
+    );
+    if (valid.length !== filters.partnerPrograms.length) {
       applyFilters((prev) => ({
         ...prev,
-        filters: { ...prev.filters, partnerProgram: 'all' },
+        filters: { ...prev.filters, partnerPrograms: valid },
       }));
     }
-  }, [loading, loadingInvoices, filters.partnerProgram, partnerProgramBreakdown.items]);
+  }, [loading, loadingInvoices, filters.partnerPrograms, partnerProgramBreakdown.items]);
 
   // Sort filtered companies when a column header sort is active
   const sortedCompanies = useMemo(() => {
@@ -2430,7 +2464,7 @@ export function CustomerInvoicingClient() {
         invoiceId: '',
         invoiceStatus: 'all',
         invoiceType: 'all',
-        partnerProgram: 'all',
+        partnerPrograms: [],
         invoiceSource: 'all',
         createdInProspectPlus: 'all',
         invoiceCreatedFrom: '',
@@ -2449,7 +2483,7 @@ export function CustomerInvoicingClient() {
     filters.invoiceId.trim() !== '' ||
     filters.invoiceStatus !== 'all' ||
     filters.invoiceType !== 'all' ||
-    filters.partnerProgram !== 'all' ||
+    filters.partnerPrograms.length > 0 ||
     filters.invoiceSource !== 'all' ||
     (!isFranchisee && filters.createdInProspectPlus !== 'all') ||
     (canSeeInvoiceCreationDate &&
@@ -2535,7 +2569,12 @@ export function CustomerInvoicingClient() {
           const t = normalizeInvoiceTypeLabel(
             inv.invoiceType || (inv as any).type || (inv as any).invoice_type
           );
-          return t === filters.invoiceType;
+          if (t !== filters.invoiceType) return false;
+        }
+        if (filters.partnerPrograms.length > 0) {
+          if (!filters.partnerPrograms.includes(resolveInvoicedPartnerProgram(company, inv))) {
+            return false;
+          }
         }
         return true;
       });
@@ -2706,10 +2745,222 @@ export function CustomerInvoicingClient() {
     selectedMonthLabel,
     groupedInvoices,
     filters.invoiceType,
+    filters.partnerPrograms,
     monthInvoicesMap,
     lastInvoicesMap,
     reconciliationByCompanyId,
     activeFranchiseeName,
+    resolveInvoicedPartnerProgram,
+    franchisees,
+    toast,
+  ]);
+
+  const handleExportLineItemsCsv = useCallback(() => {
+    if (sortedCompanies.length === 0) {
+      toast({
+        title: 'No Data to Export',
+        description: 'There are no customer records matching your current filters.',
+        variant: 'destructive',
+      });
+      return;
+    }
+    const grant = exportAccess.getApprovedGrant('Customer Invoicing Line Items CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Customer Invoicing Line Items CSV', `Month: ${selectedMonthLabel}`);
+      return;
+    }
+
+    const headers = [
+      'Company ID',
+      'Company Name',
+      'ABN',
+      'Suburb / City',
+      'State',
+      'Postcode',
+      'Franchisee',
+      'Partner Program',
+      'Billing Period',
+      'Invoice Number',
+      'Invoice Internal ID',
+      'Invoice Type',
+      'Invoice Status',
+      'Invoice Date',
+      ...(canSeeInvoiceCreationDate ? ['Invoice Created'] : []),
+      'Invoice Total ($)',
+      'Line #',
+      'Line Item',
+      'Line Details',
+      'Quantity',
+      'Unit Rate ($)',
+      'Line Amount ($)',
+      'GST Applicable',
+    ];
+
+    const rows: string[] = [];
+
+    for (const company of sortedCompanies) {
+      const companyMonthInvoices = (groupedInvoices[company.id] || []).filter((inv) => {
+        if (hasExcludedCustomerInvoicingLineItems(inv)) return false;
+        if (!extractInvoiceYearMonth(inv).includes(selectedMonth)) return false;
+        if (filters.invoiceType !== 'all') {
+          const t = normalizeInvoiceTypeLabel(
+            inv.invoiceType || (inv as any).type || (inv as any).invoice_type
+          );
+          if (t !== filters.invoiceType) return false;
+        }
+        if (filters.partnerPrograms.length > 0) {
+          if (!filters.partnerPrograms.includes(resolveInvoicedPartnerProgram(company, inv))) {
+            return false;
+          }
+        }
+        return true;
+      });
+
+      if (companyMonthInvoices.length === 0) continue;
+
+      const primaryId =
+        company.entityId ||
+        company.prospectPlusId ||
+        company.internalId ||
+        company.internalid ||
+        company.id;
+      const suburb = company.address?.city || (company.address as any)?.suburb || '';
+      const state = company.address?.state || '';
+      const postcode = company.address?.zip || (company.address as any)?.postcode || '';
+      const franchiseeLabel =
+        resolveFranchiseeDisplayName(company.franchisee, company, franchisees) || 'Unassigned';
+
+      for (const inv of companyMonthInvoices) {
+        const partnerProgram = resolveInvoicedPartnerProgram(company, inv);
+        const invoiceNumber = String(
+          inv.invoiceDocumentID || inv.documentId || inv.id || inv.invoiceInternalID || 'INV'
+        );
+        const invoiceInternalId = String(inv.invoiceInternalID || '');
+        const invoiceTypeLabel = normalizeInvoiceTypeLabel(
+          inv.invoiceType || (inv as any).type || (inv as any).invoice_type
+        );
+        const invoiceStatusLabel = String(inv.invoiceStatus || (inv as any).status || '');
+        const invoiceDateRaw = inv.invoiceDate || (inv as any).tranDate || (inv as any).createdAt;
+        const invoiceDateStr = invoiceDateRaw ? safeFormatDate(invoiceDateRaw) : '';
+        const invoiceCreatedRaw = getInvoiceCreationDateRaw(inv);
+        const invoiceCreatedStr = invoiceCreatedRaw
+          ? safeFormatDate(invoiceCreatedRaw, 'MMM d, yyyy h:mm a')
+          : '';
+        const invoiceTotalStr = parseInvoiceAmount(inv).toFixed(2);
+
+        const lineItems = getInvoiceLineItems(inv);
+
+        if (lineItems.length === 0) {
+          rows.push(
+            [
+              escapeCsvCell(primaryId),
+              escapeCsvCell(company.companyName || ''),
+              escapeCsvCell(company.abn || ''),
+              escapeCsvCell(suburb),
+              escapeCsvCell(state),
+              escapeCsvCell(postcode),
+              escapeCsvCell(franchiseeLabel),
+              escapeCsvCell(partnerProgram),
+              escapeCsvCell(selectedMonthLabel),
+              escapeCsvCell(invoiceNumber),
+              escapeCsvCell(invoiceInternalId),
+              escapeCsvCell(invoiceTypeLabel),
+              escapeCsvCell(invoiceStatusLabel),
+              escapeCsvCell(invoiceDateStr),
+              ...(canSeeInvoiceCreationDate ? [escapeCsvCell(invoiceCreatedStr)] : []),
+              escapeCsvCell(invoiceTotalStr),
+              escapeCsvCell(''),
+              escapeCsvCell('(No line item breakdown)'),
+              escapeCsvCell(''),
+              escapeCsvCell(''),
+              escapeCsvCell(''),
+              escapeCsvCell(invoiceTotalStr),
+              escapeCsvCell(''),
+            ].join(',')
+          );
+          continue;
+        }
+
+        lineItems.forEach((item, idx) => {
+          rows.push(
+            [
+              escapeCsvCell(primaryId),
+              escapeCsvCell(company.companyName || ''),
+              escapeCsvCell(company.abn || ''),
+              escapeCsvCell(suburb),
+              escapeCsvCell(state),
+              escapeCsvCell(postcode),
+              escapeCsvCell(franchiseeLabel),
+              escapeCsvCell(partnerProgram),
+              escapeCsvCell(selectedMonthLabel),
+              escapeCsvCell(invoiceNumber),
+              escapeCsvCell(invoiceInternalId),
+              escapeCsvCell(invoiceTypeLabel),
+              escapeCsvCell(invoiceStatusLabel),
+              escapeCsvCell(invoiceDateStr),
+              ...(canSeeInvoiceCreationDate ? [escapeCsvCell(invoiceCreatedStr)] : []),
+              escapeCsvCell(invoiceTotalStr),
+              escapeCsvCell(idx + 1),
+              escapeCsvCell(item.service || ''),
+              escapeCsvCell(item.itemDetails || ''),
+              escapeCsvCell(item.qty),
+              escapeCsvCell(item.rate.toFixed(2)),
+              escapeCsvCell(item.totalAmount.toFixed(2)),
+              escapeCsvCell(item.gstApplicable || ''),
+            ].join(',')
+          );
+        });
+      }
+    }
+
+    if (rows.length === 0) {
+      toast({
+        title: 'No Invoice Line Items to Export',
+        description: `No invoiced records with line items matched your filters for ${selectedMonthLabel}.`,
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    const csvContent = [headers.map((h) => escapeCsvCell(h)).join(','), ...rows].join('\n');
+    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const scopeSlug = (activeFranchiseeName || 'all')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    const fileName = `customer_invoicing_line_items_${selectedMonth}_${scopeSlug || 'all'}_${format(
+      new Date(),
+      'yyyy-MM-dd'
+    )}.csv`;
+
+    link.href = url;
+    link.setAttribute('download', fileName);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+
+    toast({
+      title: 'Line Items CSV Exported',
+      description: `Exported ${rows.length.toLocaleString()} line ${rows.length === 1 ? 'item' : 'items'} across matching invoices for ${selectedMonthLabel}.`,
+    });
+    if (grant) {
+      void exportAccess.consumeGrant(grant.id);
+    }
+  }, [
+    exportAccess,
+    sortedCompanies,
+    canSeeInvoiceCreationDate,
+    selectedMonth,
+    selectedMonthLabel,
+    groupedInvoices,
+    filters.invoiceType,
+    filters.partnerPrograms,
+    activeFranchiseeName,
+    resolveInvoicedPartnerProgram,
+    franchisees,
     toast,
   ]);
 
@@ -2900,13 +3151,28 @@ export function CustomerInvoicingClient() {
                 onClick={handleExportCsv}
                 disabled={loading || loadingInvoices || filteredCompanies.length === 0}
                 className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium text-[#1A3D33] hover:bg-slate-50 disabled:opacity-50 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#095c7b]"
-                title="Export filtered customer invoicing records to CSV"
+                title="Export filtered customer invoicing summary to CSV"
               >
                 <Download className="h-3.5 w-3.5 text-[#2A4E43]" aria-hidden="true" />
                 <span>
                   {exportAccess.canExport || exportAccess.getApprovedGrant('Customer Invoicing CSV')
                     ? 'Export CSV'
                     : 'Request Export'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleExportLineItemsCsv}
+                disabled={loading || loadingInvoices || filteredCompanies.length === 0}
+                className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium text-[#095c7b] hover:bg-slate-50 disabled:opacity-50 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#095c7b]"
+                title="Export each line item per invoice per customer to CSV"
+              >
+                <Download className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
+                <span>
+                  {exportAccess.canExport || exportAccess.getApprovedGrant('Customer Invoicing Line Items CSV')
+                    ? 'Export Line Items'
+                    : 'Request Line Items'}
                 </span>
               </button>
 
@@ -3665,9 +3931,9 @@ export function CustomerInvoicingClient() {
                     Type: {filters.invoiceType}
                   </span>
                 )}
-                {filters.partnerProgram !== 'all' && (
+                {filters.partnerPrograms.length > 0 && (
                   <span className="inline-flex items-center rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-                    Program: {filters.partnerProgram}
+                    Programs: {filters.partnerPrograms.join(', ')}
                   </span>
                 )}
                 {filters.invoiceSource !== 'all' && (
@@ -3783,12 +4049,12 @@ export function CustomerInvoicingClient() {
                           onClick={() => {
                             applyFilters((prev) => ({
                               ...prev,
-                              filters: { ...prev.filters, partnerProgram: 'all' },
+                              filters: { ...prev.filters, partnerPrograms: [] },
                             }));
                             setCurrentPage(1);
                           }}
                           className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors tabular-nums ${
-                            filters.partnerProgram === 'all'
+                            filters.partnerPrograms.length === 0
                               ? 'border-emerald-700 bg-emerald-700 text-white'
                               : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                           }`}
@@ -3800,20 +4066,26 @@ export function CustomerInvoicingClient() {
                         </button>
 
                         {partnerProgramBreakdown.items.map((item) => {
-                          const isSelected = filters.partnerProgram === item.program;
+                          const isSelected = filters.partnerPrograms.includes(item.program);
                           const isDashbackItem = item.program === 'Dashback';
                           return (
                             <button
                               key={item.program}
                               type="button"
                               onClick={() => {
-                                applyFilters((prev) => ({
-                                  ...prev,
-                                  filters: {
-                                    ...prev.filters,
-                                    partnerProgram: prev.filters.partnerProgram === item.program ? 'all' : item.program,
-                                  },
-                                }));
+                                applyFilters((prev) => {
+                                  const current = prev.filters.partnerPrograms || [];
+                                  const next = current.includes(item.program)
+                                    ? current.filter((p) => p !== item.program)
+                                    : [...current, item.program];
+                                  return {
+                                    ...prev,
+                                    filters: {
+                                      ...prev.filters,
+                                      partnerPrograms: next,
+                                    },
+                                  };
+                                });
                                 setCurrentPage(1);
                               }}
                               title={
@@ -4017,7 +4289,9 @@ export function CustomerInvoicingClient() {
           {/* Primary Filter Row (Single, Focused Row) */}
           <div
             className={`grid grid-cols-1 gap-3.5 items-end ${
-              isFranchisee ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-2 lg:grid-cols-5'
+              isFranchisee
+                ? 'sm:grid-cols-2 lg:grid-cols-5'
+                : 'sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6'
             }`}
           >
             {/* 1. Billing Month Switcher */}
@@ -4219,6 +4493,29 @@ export function CustomerInvoicingClient() {
                   </SelectItem>
                 </SelectContent>
               </Select>
+            </div>
+
+            {/* 6. Partner Programs (Multi-Select, Searchable) */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <ShieldCheck className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                Partner Programs
+              </label>
+              <CompactMultiSelect
+                label="Partner Program"
+                placeholder="All Programs"
+                options={PARTNER_PROGRAM_OPTIONS}
+                selected={draftInvoicingState.filters.partnerPrograms}
+                onChange={(vals) => {
+                  setDraftInvoicingState((prev) => ({
+                    ...prev,
+                    filters: { ...prev.filters, partnerPrograms: vals },
+                  }));
+                }}
+                searchable={true}
+                triggerClassName="w-full h-9 bg-white border-slate-200 text-xs"
+                popoverWidth="w-64"
+              />
             </div>
           </div>
 
@@ -4575,28 +4872,32 @@ export function CustomerInvoicingClient() {
                   </button>
                 </Badge>
               )}
-              {filters.partnerProgram !== 'all' && (
+              {filters.partnerPrograms.map((program) => (
                 <Badge
+                  key={program}
                   variant="secondary"
                   className="bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-medium gap-1.5 pr-1.5"
                 >
-                  <span>Partner Program: {filters.partnerProgram}</span>
+                  <span>Partner Program: {program}</span>
                   <button
                     type="button"
                     onClick={() => {
                       applyFilters((prev) => ({
                         ...prev,
-                        filters: { ...prev.filters, partnerProgram: 'all' },
+                        filters: {
+                          ...prev.filters,
+                          partnerPrograms: prev.filters.partnerPrograms.filter((p) => p !== program),
+                        },
                       }));
                       setCurrentPage(1);
                     }}
                     className="hover:bg-emerald-200/60 rounded-full p-0.5"
-                    aria-label="Remove partner program filter"
+                    aria-label={`Remove ${program} filter`}
                   >
                     <X className="h-3 w-3" />
                   </button>
                 </Badge>
-              )}
+              ))}
               {filters.invoiceSource !== 'all' && (
                 <Badge
                   variant="secondary"
@@ -4729,6 +5030,20 @@ export function CustomerInvoicingClient() {
               {exportAccess.canExport || exportAccess.getApprovedGrant('Customer Invoicing CSV')
                 ? `Export CSV (${filteredCompanies.length.toLocaleString()})`
                 : `Request Export (${filteredCompanies.length.toLocaleString()})`}
+            </Button>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleExportLineItemsCsv}
+              disabled={loading || loadingInvoices || filteredCompanies.length === 0}
+              className="h-8 text-xs font-semibold border-[#095c7b]/30 bg-[#095c7b]/5 text-[#095c7b] hover:bg-[#095c7b]/15 gap-1.5"
+              title="Export each line item per invoice per customer to CSV"
+            >
+              <Download className="h-3.5 w-3.5 text-[#095c7b]" />
+              {exportAccess.canExport || exportAccess.getApprovedGrant('Customer Invoicing Line Items CSV')
+                ? 'Export Line Items (CSV)'
+                : 'Request Line Items (CSV)'}
             </Button>
 
             <div className="flex items-center gap-2 text-xs text-slate-600">
