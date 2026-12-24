@@ -548,11 +548,18 @@ export default function MailboxPage() {
 
   const availableFolders = useMemo(() => {
     const set = new Set<string>();
+    for (const mb of mailboxes) {
+      if (selectedMailboxId === 'all' || mb.id === selectedMailboxId) {
+        for (const f of mb.folders || []) {
+          set.add(f);
+        }
+      }
+    }
     for (const m of messages) {
       if (m.folderName) set.add(m.folderName);
     }
     return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [messages]);
+  }, [messages, mailboxes, selectedMailboxId]);
 
   const filteredMessages = useMemo(() => {
     return messages.filter((m) => {

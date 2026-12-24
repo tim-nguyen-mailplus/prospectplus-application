@@ -25,15 +25,17 @@ import { ApplyFiltersButton } from "@/components/ui/apply-filters-button";
 import { getQuickDateRange } from "@/lib/utils";
 import { endOfDay, format, startOfDay } from "date-fns";
 import type { DateRange } from "react-day-picker";
-import { Phone, PhoneIncoming, PhoneOutgoing, Search, Link as LinkIcon, Building2, User, Store, UserCheck, Loader2, Trash2, ChevronDown, ChevronUp, Calendar as CalendarIcon, X, RotateCcw, SkipForward, PhoneOff, Undo2 } from "lucide-react";
+import { Phone, PhoneIncoming, PhoneOutgoing, Search, Link as LinkIcon, Building2, User, Store, UserCheck, Loader2, Trash2, ChevronDown, ChevronUp, Calendar as CalendarIcon, X, RotateCcw, SkipForward, PhoneOff, Undo2, UserPlus, Sparkles } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import { CallRecordingActions } from "@/components/call-recording-actions";
 import { authFetch } from "@/lib/auth-fetch";
 import { getClassificationMeta } from "@/lib/call-classification";
 import type { CallClassificationType, UnassignedCallResolutionStatus } from "@/lib/types";
 import { ClassifyCallPopover } from "@/components/calls/classify-call-popover";
 import { ClassifiedNumbersDialog } from "@/components/calls/classified-numbers-dialog";
+import { CreateLeadFromCallDialog } from "@/components/calls/create-lead-from-call-dialog";
 
 type LinkTargetType = "leads" | "companies" | "franchisees" | "operators";
 
@@ -252,6 +254,8 @@ export default function UnassignedCallsPage() {
   const [classifyingCallId, setClassifyingCallId] = useState<string | null>(null);
   const [statusTab, setStatusTab] = useState<"pending" | "resolved" | "all">("pending");
   const [showClassifiedNumbers, setShowClassifiedNumbers] = useState(false);
+  const [createLeadCall, setCreateLeadCall] = useState<UnassignedCall | null>(null);
+  const [savePhoneToContact, setSavePhoneToContact] = useState(true);
 
   const [filterMode, setFilterMode] = useState<"all" | "my">("all");
 
@@ -495,6 +499,7 @@ export default function UnassignedCallsPage() {
           targetId,
           targetName,
           callData: call,
+          savePhoneToContact,
         }),
       });
 
@@ -868,6 +873,17 @@ export default function UnassignedCallsPage() {
                                 </dd>
                               </div>
                             </dl>
+                            {(call as any).aiTriageLabel && (
+                              <div className="pt-0.5">
+                                <Badge
+                                  variant="outline"
+                                  className="text-[10px] font-medium bg-violet-50 text-violet-700 border-violet-200 gap-1 px-1.5 py-0.5"
+                                >
+                                  <Sparkles className="h-2.5 w-2.5 shrink-0" />
+                                  {(call as any).aiTriageLabel}
+                                </Badge>
+                              </div>
+                            )}
                             {(call.recordingUrl || call.recordingAssetUrl || (call as any).eightByEightRecordingObjectId) && (
                               <div className="pt-1">
                                 <CallRecordingActions
@@ -897,6 +913,14 @@ export default function UnassignedCallsPage() {
 
                           <TableCell className="py-4">
                             <div className="space-y-2 max-w-xs">
+                              <label className="flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer select-none">
+                                <Checkbox
+                                  checked={savePhoneToContact}
+                                  onCheckedChange={(checked) => setSavePhoneToContact(Boolean(checked))}
+                                  className="h-3.5 w-3.5"
+                                />
+                                <span>Save number to contact</span>
+                              </label>
                               <div className="relative">
                                 <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
                                 <Input
@@ -1017,6 +1041,16 @@ export default function UnassignedCallsPage() {
                                   </Button>
                                 ) : (
                                   <>
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      className="h-7 px-2 text-xs text-[#095c7b] border-[#095c7b]/30 hover:bg-sky-50 gap-1 bg-white"
+                                      onClick={() => setCreateLeadCall(call)}
+                                    >
+                                      <UserPlus className="h-3 w-3" />
+                                      Create Lead
+                                    </Button>
                                     <ClassifyCallPopover
                                       callId={call.callId}
                                       phoneNumber={call.phoneNumber}
@@ -1168,6 +1202,16 @@ export default function UnassignedCallsPage() {
                           </Button>
                         ) : (
                           <div className="flex items-center gap-1.5">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-7 px-2 text-xs text-[#095c7b] border-[#095c7b]/30 hover:bg-sky-50 gap-1 bg-white"
+                              onClick={() => setCreateLeadCall(call)}
+                            >
+                              <UserPlus className="h-3 w-3" />
+                              Create Lead
+                            </Button>
                             <ClassifyCallPopover
                               callId={call.callId}
                               phoneNumber={call.phoneNumber}
@@ -1273,6 +1317,12 @@ export default function UnassignedCallsPage() {
           )}
         </CardContent>
       </Card>
+
+      <CreateLeadFromCallDialog
+        call={createLeadCall}
+        isOpen={Boolean(createLeadCall)}
+        onClose={() => setCreateLeadCall(null)}
+      />
     </div>
   );
 }

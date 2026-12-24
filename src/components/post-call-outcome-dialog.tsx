@@ -34,7 +34,7 @@ import { useAuth } from '@/hooks/use-auth'
 import { Loader } from './ui/loader'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
-import { CheckCircle, Info, BookOpen, ThumbsUp, Clock, XCircle, AlertTriangle, ChevronDown, ChevronRight, ChevronLeft, Folder, FileText, Check, Mail, Building, Building2, Lock } from 'lucide-react'
+import { CheckCircle, Info, BookOpen, ThumbsUp, Clock, XCircle, AlertTriangle, ChevronDown, ChevronRight, ChevronLeft, Folder, FileText, Check, Mail, Building, Building2, Lock, Sparkles } from 'lucide-react'
 import { logCallActivity, logActivity, addTaskToLead, updateTaskInLead, updateContactSendEmail, updateContactInLead, updateLeadDetails, logBucketChange, isLostLeadStatus, getPendingItemsForLead, resolvePendingItemsForLead, updateLeadStatus } from '@/services/firebase'
 import { ResolvePendingItemsModal, type AppointmentResolution, type TaskResolution } from '@/components/resolve-pending-items-modal'
 import { isAccountManagerUser } from '@/lib/lead-permissions'
@@ -343,6 +343,33 @@ const DEFAULT_NO_ANSWER_SHIPMATE_HTML = `<!DOCTYPE html>
   </table>
 </body>
 </html>`;
+
+function getAiSummaryNotesFromActivity(callActivity?: Activity | null): string {
+  if (!callActivity) return '';
+  const anyAct = callActivity as any;
+  if (typeof anyAct.aiSummaryNotes === 'string' && anyAct.aiSummaryNotes.trim()) {
+    return anyAct.aiSummaryNotes.trim();
+  }
+  const analysis = anyAct.transcriptAnalysis;
+  if (!analysis || typeof analysis !== 'object') return '';
+  const lines: string[] = [];
+  if (typeof analysis.summary === 'string' && analysis.summary.trim()) {
+    lines.push(`• Summary: ${analysis.summary.trim()}`);
+  }
+  if (Array.isArray(analysis.keyTopics) && analysis.keyTopics.length > 0) {
+    lines.push(`• Key Topics: ${analysis.keyTopics.filter(Boolean).slice(0, 3).join(', ')}`);
+  }
+  if (Array.isArray(analysis.actionItems) && analysis.actionItems.length > 0) {
+    lines.push(`• Next Steps: ${analysis.actionItems.filter(Boolean).slice(0, 3).join('; ')}`);
+  }
+  return lines.join('\n');
+}
+
+function isBoilerplateCallNotes(notes?: string | null): boolean {
+  const trimmed = String(notes || '').trim();
+  if (!trimmed) return true;
+  return /^(Initiated call to |Inbound call \(|Outbound call \()/i.test(trimmed);
+}
 
 export function PostCallOutcomeDialog({ lead, lpoConnectActive = true, callActivity, isOpen, onClose, onOutcomeLogged, onSessionNext, isSessionActive, processMode = false, initialOutcome = '' }: PostCallOutcomeDialogProps) {
   const [wizardStep, setWizardStep] = useState<1 | 2>(1);
@@ -722,9 +749,16 @@ export function PostCallOutcomeDialog({ lead, lpoConnectActive = true, callActiv
         }
         setRegisterServiceType('Adhoc');
         setRegisterRate('15');
+        const aiSummaryNotes = getAiSummaryNotesFromActivity(callActivity);
+        const initialNotes =
+          aiSummaryNotes && isBoilerplateCallNotes(callActivity?.notes)
+            ? aiSummaryNotes
+            : callActivity?.notes || aiSummaryNotes || '';
+        setIsAiPreFilled(Boolean(aiSummaryNotes && initialNotes === aiSummaryNotes));
+
         form.reset({
             outcome: initialOutcome || '',
-            notes: callActivity?.notes || '',
+            notes: initialNotes,
             targetEmail: '',
             targetPhone: '',
             sendEmail: true,
@@ -755,6 +789,8 @@ export function PostCallOutcomeDialog({ lead, lpoConnectActive = true, callActiv
   }, [isOpen, callActivity, form, lead.status]);
 
   const [franchiseeDetails, setFranchiseeDetails] = useState<any | null>(null);
+  const [isAiPreFilled, setIsAiPreFilled] = useState(false);
+  const availableAiSummaryNotes = useMemo(() => getAiSummaryNotesFromActivity(callActivity), [callActivity]);
 
   useEffect(() => {
     const fetchFranchisee = async () => {
@@ -2911,7 +2947,30 @@ export function PostCallOutcomeDialog({ lead, lpoConnectActive = true, callActiv
                       name="notes"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel className="text-xs font-semibold">Notes</FormLabel>
+                          <div className="flex items-center justify-between gap-2">
+                            <FormLabel className="text-xs font-semibold">Notes</FormLabel>
+                            {availableAiSummaryNotes && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-6 px-2 text-[11px] text-violet-700 hover:text-violet-900 hover:bg-violet-50 gap-1"
+                                onClick={() => {
+                                  field.onChange(availableAiSummaryNotes);
+                                  setIsAiPreFilled(true);
+                                }}
+                              >
+                                <Sparkles className="h-3 w-3" />
+                                Fill from AI Summary
+                              </Button>
+                            )}
+                          </div>
+                          {isAiPreFilled && (
+                            <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-violet-50 border border-violet-200 text-[11px] text-violet-800">
+                              <Sparkles className="h-3.5 w-3.5 shrink-0 text-violet-600" />
+                              <span>Pre-filled from AI call summary — please review before saving.</span>
+                            </div>
+                          )}
                           <FormControl>
                             <Textarea placeholder="Add any notes from the interaction..." {...field} className="text-xs min-h-[80px]" />
                           </FormControl>

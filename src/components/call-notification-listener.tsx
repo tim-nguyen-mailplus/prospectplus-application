@@ -1,21 +1,28 @@
 
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/hooks/use-auth';
 import { useToast } from '@/hooks/use-toast';
+import { ToastAction } from '@/components/ui/toast';
 import { firestore } from '@/lib/firebase';
 import { collection, query, where, onSnapshot, orderBy, limit } from 'firebase/firestore';
+import {
+    Resolve8x8MissedCallDialog,
+    type MissedCallAlertPayload,
+} from '@/components/calls/resolve-8x8-missed-call-dialog';
 
 /**
  * Real-time listener that displays a pop-up toast when a new notification is added.
- * Optimized to only toast notifications created within the current user session.
+ * Optimized to only toast notifications created within the current user session,
+ * and surfaces a 1-click "Call Back & Resolve" action for 8x8 missed-call alerts.
  */
 export function CallNotificationListener() {
     const { user } = useAuth();
     const { toast } = useToast();
     const lastToastId = useRef<string | null>(null);
     const sessionStartTime = useRef<string>(new Date().toISOString());
+    const [activeMissedCall, setActiveMissedCall] = useState<MissedCallAlertPayload | null>(null);
 
     useEffect(() => {
         if (!user?.uid) return;
@@ -49,10 +56,37 @@ export function CallNotificationListener() {
 
                     lastToastId.current = id;
 
+                    const isMissedCall = data.type === 'missed_call' && Boolean(data.phoneNumber);
+
                     toast({
                         title: data.title || "New Alert",
                         description: data.message,
-                        variant: 'default',
+                        variant: isMissedCall ? 'destructive' : 'default',
+                        ...(isMissedCall
+                            ? {
+                                action: (
+                                    <ToastAction
+                                        altText="Call Back & Resolve"
+                                        onClick={() =>
+                                            setActiveMissedCall({
+                                                notificationId: id,
+                                                callId: data.callId,
+                                                phoneNumber: data.phoneNumber,
+                                                recordId: data.recordId,
+                                                recordCollection: data.recordCollection,
+                                                recordName: data.recordName,
+                                                activityDocPath: data.activityDocPath,
+                                                taskPath: data.taskPath,
+                                                href: data.href,
+                                                createdAt: data.createdAt,
+                                            })
+                                        }
+                                    >
+                                        Call Back &amp; Resolve
+                                    </ToastAction>
+                                ),
+                            }
+                            : {}),
                     });
                 }
             });
@@ -67,5 +101,11 @@ export function CallNotificationListener() {
         return () => unsubscribe();
     }, [user?.uid, toast]);
 
-    return null;
+    return (
+        <Resolve8x8MissedCallDialog
+            missedCall={activeMissedCall}
+            isOpen={Boolean(activeMissedCall)}
+            onClose={() => setActiveMissedCall(null)}
+        />
+    );
 }

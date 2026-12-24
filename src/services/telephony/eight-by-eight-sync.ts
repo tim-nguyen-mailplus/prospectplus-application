@@ -5,6 +5,7 @@ import { lookupCallerByPhoneServer } from '@/services/telephony/caller-lookup';
 import { lookupClassifiedPhoneNumber, recordClassifiedPhoneHit } from '@/lib/call-classification-server';
 import { logTranscriptActivityServer } from '@/services/firebase-server';
 import { getTelephonySettingsServer } from '@/services/telephony-server';
+import { autoTranscribeAndAnalyze8x8Call } from '@/services/telephony/eight-by-eight-ai';
 import {
   enrich8x8CdrsWithCallLegs,
   fetch8x8CallDetails,
@@ -227,6 +228,10 @@ async function enrichCallFromDetails(
     pbxId?: string;
     apiKey?: string;
     apiSecret?: string;
+    talkTimeSeconds?: number;
+    isInternal?: boolean;
+    direction?: 'inbound' | 'outbound';
+    sourceLabel?: string;
   }
 ): Promise<boolean> {
   const details = await fetch8x8CallDetails(callId, {
@@ -394,7 +399,174 @@ async function enrichCallFromDetails(
     );
   }
 
+  const talkSeconds =
+    typeof options.talkTimeSeconds === 'number'
+      ? options.talkTimeSeconds
+      : typeof details?.durationSeconds === 'number'
+        ? details.durationSeconds
+        : 0;
+
+  if (!options.isInternal && talkSeconds >= 30 && (recordingUrl || recordingObjectId || details?.transcriptText)) {
+    await autoTranscribeAndAnalyze8x8Call({
+      callId,
+      recordingUrl,
+      objectId: recordingObjectId,
+      region: storageRegion,
+      talkTimeSeconds: talkSeconds,
+      isInternal: options.isInternal,
+      direction: options.direction,
+      recordCollection: options.recordCollection,
+      recordId: options.recordId,
+      activityDocPath: options.activityDocPath,
+      secondaryActivityDocPaths: options.secondaryActivityDocPaths,
+      unassignedDocPath: options.unassignedDocPath,
+      intentRef: options.intentRef,
+      phoneNumber: options.phoneNumber,
+      author: handlingName || options.author || '8x8 Work',
+      callDate: details?.startTime,
+      existingTranscriptText: details?.transcriptText,
+      sourceLabel: options.sourceLabel,
+    }).catch((err) => {
+      console.warn('[8x8 Sync] Background auto-transcribe/analyze failed (non-fatal):', err);
+    });
+  }
+
   return true;
+}
+
+function buildCrmRecordHref(collectionName: string, recordId: string): string {
+  if (collectionName === 'companies') return `/companies/${recordId}`;
+  if (collectionName === 'leads') return `/leads/${recordId}`;
+  if (collectionName === 'franchisees') return `/franchisees/${recordId}`;
+  if (collectionName === 'operators') return `/operators`;
+  if (collectionName === 'cs_requests') return `/customer-success?requestId=${recordId}`;
+  if (collectionName === 'tickets') return `/admin/tickets/${recordId}`;
+  return '/account-lookup';
+}
+
+async function resolveUidByRepIdentifier(identifier?: string | null): Promise<string | null> {
+  const raw = String(identifier || '').trim();
+  if (!raw) return null;
+  if (raw.includes('@')) {
+    const byEmail = await db.collection('users').where('email', '==', raw).limit(1).get();
+    if (!byEmail.empty) return byEmail.docs[0].id;
+  }
+  const byDisplay = await db.collection('users').where('displayName', '==', raw).limit(1).get();
+  if (!byDisplay.empty) return byDisplay.docs[0].id;
+  const directSnap = await db.collection('users').doc(raw).get();
+  if (directSnap.exists) return directSnap.id;
+  return null;
+}
+
+const MISSED_CALL_DEDUPE_WINDOW_MS = 15 * 60 * 1000;
+
+async function handleMissedInboundCdr(options: {
+  cdr: EightByEightCdrRecord;
+  targetCollection: EightByEightRecordCollection;
+  targetId: string;
+  customerPhone: string;
+  repUid: string | null;
+  activityDocPath: string | null;
+  intentRef: FirebaseFirestore.DocumentReference;
+}) {
+  try {
+    const recordSnap = await db.collection(options.targetCollection).doc(options.targetId).get();
+    const recordData = recordSnap.exists ? recordSnap.data() || {} : {};
+    const entityName =
+      String(
+        recordData.companyName ||
+          recordData.name ||
+          recordData.businessName ||
+          recordData.franchiseeName ||
+          options.customerPhone
+      ).trim() || options.customerPhone;
+
+    let targetUid = options.repUid;
+    if (!targetUid) {
+      const ownerCandidate =
+        recordData.dialerAssignedUid ||
+        recordData.ownerUid ||
+        recordData.assignedToUid ||
+        recordData.dialerAssigned ||
+        recordData.ownerEmail ||
+        recordData.assignedTo;
+      targetUid = await resolveUidByRepIdentifier(ownerCandidate);
+    }
+
+    let taskPath: string | null = null;
+    if (options.targetCollection === 'leads' || options.targetCollection === 'companies') {
+      const tasksRef = db.collection(options.targetCollection).doc(options.targetId).collection('tasks');
+      const openTasksSnap = await tasksRef
+        .where('source', '==', '8x8_missed_call')
+        .where('isCompleted', '==', false)
+        .limit(10)
+        .get();
+
+      const cutoffMs = Date.now() - MISSED_CALL_DEDUPE_WINDOW_MS;
+      const existingRecent = openTasksSnap.docs.find((d) => {
+        const data = d.data() || {};
+        if (data.phoneNumber && data.phoneNumber !== options.customerPhone) return false;
+        const createdMs = data.createdAt ? Date.parse(String(data.createdAt)) : NaN;
+        return !Number.isNaN(createdMs) && createdMs >= cutoffMs;
+      });
+
+      if (existingRecent) {
+        taskPath = existingRecent.ref.path;
+      } else {
+        const nowIso = new Date().toISOString();
+        const taskRef = await tasksRef.add({
+          title: `Missed Call Callback: ${entityName} (${options.customerPhone})`,
+          dueDate: nowIso,
+          author: '8x8 Missed Call Alert',
+          leadName: entityName,
+          dialerAssigned: recordData.dialerAssigned || null,
+          isCompleted: false,
+          createdAt: nowIso,
+          source: '8x8_missed_call',
+          callId: options.cdr.callId,
+          phoneNumber: options.customerPhone,
+          activityDocPath: options.activityDocPath,
+        });
+        taskPath = taskRef.path;
+      }
+    }
+
+    const missedPatch = {
+      missedCallStatus: 'pending',
+      missedCallTaskPath: taskPath,
+      recordName: entityName,
+      ...(targetUid ? { assignedUid: targetUid } : {}),
+    };
+
+    if (options.activityDocPath) {
+      await db.doc(options.activityDocPath).set(missedPatch, { merge: true }).catch(() => {});
+    }
+    await options.intentRef.set(missedPatch, { merge: true }).catch(() => {});
+
+    if (targetUid) {
+      await db
+        .collection('users')
+        .doc(targetUid)
+        .collection('notifications')
+        .add({
+          title: `Missed Call from ${entityName}`,
+          message: `${options.customerPhone} — Callback task created. Click to call back & resolve.`,
+          type: 'missed_call',
+          isRead: false,
+          createdAt: new Date().toISOString(),
+          callId: options.cdr.callId,
+          phoneNumber: options.customerPhone,
+          recordId: options.targetId,
+          recordCollection: options.targetCollection,
+          recordName: entityName,
+          activityDocPath: options.activityDocPath,
+          taskPath,
+          href: buildCrmRecordHref(options.targetCollection, options.targetId),
+        });
+    }
+  } catch (err) {
+    console.warn('[8x8 Sync] Missed call notification/task creation failed (non-fatal):', err);
+  }
 }
 
 async function createMatchedOrUnassignedCall(
@@ -496,6 +668,23 @@ async function createMatchedOrUnassignedCall(
     status: 'cdr_matched',
   });
 
+  if (
+    direction === 'inbound' &&
+    (cdr.missed === true || cdr.abandoned === true) &&
+    targetCollection &&
+    targetId
+  ) {
+    await handleMissedInboundCdr({
+      cdr,
+      targetCollection,
+      targetId,
+      customerPhone,
+      repUid: rep?.uid || null,
+      activityDocPath,
+      intentRef,
+    });
+  }
+
   const enriched = await enrichCallFromDetails(cdr.callId, {
     intentRef,
     activityDocPath,
@@ -507,6 +696,9 @@ async function createMatchedOrUnassignedCall(
     pbxId: cfg.pbxId,
     apiKey: cfg.apiKey,
     apiSecret: cfg.apiSecret,
+    talkTimeSeconds: cdr.talkTime ?? cdr.duration ?? cdr.callTime ?? 0,
+    isInternal: cdr.isInternal,
+    direction,
   }).catch(() => false);
 
   return {
@@ -681,6 +873,10 @@ export async function pollAndCorrelate8x8Cdrs(options?: {
             pbxId: cfg.pbxId,
             apiKey: cfg.apiKey,
             apiSecret: cfg.apiSecret,
+            talkTimeSeconds: cdr.talkTime ?? cdr.duration ?? cdr.callTime ?? 0,
+            isInternal: cdr.isInternal,
+            direction: 'outbound',
+            sourceLabel: intentData.sourceLabel,
           }).catch(() => false);
           if (enriched) result.enrichedCount++;
         } else {
@@ -811,6 +1007,9 @@ export async function syncSpecific8x8Activity(options: {
     pbxId: cfg.pbxId,
     apiKey: cfg.apiKey,
     apiSecret: cfg.apiSecret,
+    talkTimeSeconds: bestCdr.talkTime ?? bestCdr.duration ?? bestCdr.callTime ?? 0,
+    isInternal: bestCdr.isInternal,
+    direction: String(bestCdr.direction || '').toLowerCase().includes('in') ? 'inbound' : 'outbound',
   }).catch(() => false);
 
   return { callId: bestCdr.callId, enriched };

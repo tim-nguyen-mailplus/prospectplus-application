@@ -4,6 +4,7 @@ import { adminApp } from '@/lib/firebase-admin';
 import { requireUser } from '@/lib/api-auth';
 import { transcribe8x8Recording } from '@/ai/flows/transcribe-8x8-recording-flow';
 import { analyzeTranscript } from '@/ai/flows/analyze-transcript-flow';
+import { deriveUnassignedTriageTag, formatAiCallSummaryNotes } from '@/services/telephony/eight-by-eight-ai';
 import type { TranscriptAnalysis } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -190,6 +191,7 @@ export async function POST(req: NextRequest) {
       analysis = analyzed.analysis;
 
       // Persist summary on activity/callLogs or unassigned_calls as well
+      const aiSummaryNotes = formatAiCallSummaryNotes(analysis);
       if (recordId && collectionType && callId) {
         const actCollection = collectionType === 'tickets' ? 'callLogs' : 'activity';
         const actSnap = await db
@@ -201,7 +203,11 @@ export async function POST(req: NextRequest) {
           .get();
         if (!actSnap.empty) {
           await actSnap.docs[0].ref.set(
-            { transcriptSummary: analysis.summary || plainText.slice(0, 500) },
+            {
+              transcriptAnalysis: analysis,
+              aiSummaryNotes,
+              transcriptSummary: analysis.summary || plainText.slice(0, 500),
+            },
             { merge: true }
           );
         }
@@ -212,10 +218,14 @@ export async function POST(req: NextRequest) {
           .limit(1)
           .get();
         if (!uSnap.empty) {
+          const triage = deriveUnassignedTriageTag(analysis, plainText);
           await uSnap.docs[0].ref.set(
             {
               transcriptAnalysis: analysis,
+              aiSummaryNotes,
               transcriptSummary: analysis.summary || plainText.slice(0, 500),
+              aiTriageTag: triage.tag,
+              aiTriageLabel: triage.label,
             },
             { merge: true }
           );

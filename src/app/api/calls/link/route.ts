@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
+import { normalizeToE164AU } from '@/lib/phone-utils';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,12 +33,14 @@ export async function POST(req: NextRequest) {
       targetId,
       targetName,
       callData,
+      savePhoneToContact = true,
     } = body as {
       callId: string;
       targetCollection: TargetCollection;
       targetId: string;
       targetName?: string;
       callData?: Record<string, any>;
+      savePhoneToContact?: boolean;
     };
 
     const cleanCallId = String(callId || '').trim();
@@ -101,12 +104,39 @@ export async function POST(req: NextRequest) {
         {
           lastCallId: cleanCallId,
           recentCallIds: FieldValue.arrayUnion(cleanCallId),
+          ...(savePhoneToContact && source.phoneNumber && !targetSnap.data()?.customerPhone
+            ? { customerPhone: normalizeToE164AU(source.phoneNumber) || String(source.phoneNumber).trim() }
+            : {}),
         },
         { merge: true }
       )
       .catch((err) => {
         console.warn('[API /calls/link] Non-fatal target metadata update error:', err);
       });
+
+    if (savePhoneToContact && source.phoneNumber && (targetCollection === 'leads' || targetCollection === 'companies')) {
+      const normalizedPhone = normalizeToE164AU(source.phoneNumber) || String(source.phoneNumber).trim();
+      if (normalizedPhone) {
+        const existingContacts = await targetRef
+          .collection('contacts')
+          .where('phone', '==', normalizedPhone)
+          .limit(1)
+          .get()
+          .catch(() => null);
+        if (!existingContacts || existingContacts.empty) {
+          await targetRef
+            .collection('contacts')
+            .add({
+              name: source.callerName || 'Additional Contact',
+              phone: normalizedPhone,
+              title: 'Added from Unassigned Call',
+              source: 'unassigned_call_link',
+              createdAt: nowIso,
+            })
+            .catch(() => {});
+        }
+      }
+    }
 
     if (unassignedSnap.exists) {
       await unassignedRef.delete();

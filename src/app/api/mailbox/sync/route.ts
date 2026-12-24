@@ -85,67 +85,74 @@ export async function POST(req: NextRequest) {
         }
 
         const folderMap = await fetchMailboxFolderMap(graphId, accessToken);
+        const activeFolders = Array.from(folderMap.values()).filter((f) => !f.ignored);
+        const folderNames = activeFolders.map((f) => f.displayName).sort((a, b) => a.localeCompare(b));
 
-        const msgsUrl = `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(
-          graphId
-        )}/messages?$top=${topCount}&$orderby=receivedDateTime desc&$select=id,subject,body,bodyPreview,receivedDateTime,sender,from,toRecipients,parentFolderId,conversationId,internetMessageId`;
+        await db.collection('shared_mailboxes').doc(mb.id).set(
+          { folders: folderNames, updatedAt: new Date().toISOString() },
+          { merge: true }
+        );
 
-        const msgsRes = await fetch(msgsUrl, {
-          headers: { Authorization: `Bearer ${accessToken}` },
-        });
+        const perFolderTop = Math.min(Math.max(Number(body.perFolderLimit) || 15, 1), 25);
 
-        if (!msgsRes.ok) {
-          const errText = await msgsRes.text();
-          errors.push(`${mb.email}: ${errText}`);
-          continue;
-        }
+        for (const folderInfo of activeFolders) {
+          const msgsUrl = `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(
+            graphId
+          )}/mailFolders/${encodeURIComponent(
+            folderInfo.id
+          )}/messages?$top=${perFolderTop}&$orderby=receivedDateTime desc&$select=id,subject,body,bodyPreview,receivedDateTime,sender,from,toRecipients,parentFolderId,conversationId,internetMessageId`;
 
-        const msgsData = await msgsRes.json();
-        const messages: any[] = msgsData.value || [];
-
-        for (const msg of messages) {
-          const folderInfo = msg.parentFolderId ? folderMap.get(msg.parentFolderId) : undefined;
-          if (folderInfo?.ignored) {
-            skippedCount++;
-            continue;
-          }
-
-          const senderEmail =
-            msg.sender?.emailAddress?.address || msg.from?.emailAddress?.address || '';
-          const senderName =
-            msg.sender?.emailAddress?.name || msg.from?.emailAddress?.name || '';
-          const recipientEmail =
-            msg.toRecipients?.[0]?.emailAddress?.address || mb.email;
-
-          if (!senderEmail) {
-            skippedCount++;
-            continue;
-          }
-
-          const direction = folderInfo?.isSentItems ? 'outbound' : undefined;
-
-          const result = await ingestSharedMailboxMessage({
-            mailboxId: mb.id,
-            mailboxEmail: mb.email,
-            mailboxDisplayName: mb.displayName,
-            mailboxPlaybook: mb.playbookContext,
-            graphMessageId: msg.id,
-            internetMessageId: msg.internetMessageId,
-            conversationId: msg.conversationId,
-            senderEmail,
-            senderName,
-            recipientEmail,
-            subject: msg.subject || '(No Subject)',
-            bodyHtml: msg.body?.content || msg.bodyPreview || '',
-            bodyPreview: msg.bodyPreview || '',
-            receivedAt: msg.receivedDateTime || new Date().toISOString(),
-            folderId: msg.parentFolderId,
-            folderName: folderInfo?.displayName || 'Inbox',
-            direction,
+          const msgsRes = await fetch(msgsUrl, {
+            headers: { Authorization: `Bearer ${accessToken}` },
           });
 
-          if (result.status === 'created') syncedCount++;
-          else skippedCount++;
+          if (!msgsRes.ok) {
+            const errText = await msgsRes.text();
+            errors.push(`${mb.email} (${folderInfo.displayName}): ${errText}`);
+            continue;
+          }
+
+          const msgsData = await msgsRes.json();
+          const messages: any[] = msgsData.value || [];
+
+          for (const msg of messages) {
+            const senderEmail =
+              msg.sender?.emailAddress?.address || msg.from?.emailAddress?.address || '';
+            const senderName =
+              msg.sender?.emailAddress?.name || msg.from?.emailAddress?.name || '';
+            const recipientEmail =
+              msg.toRecipients?.[0]?.emailAddress?.address || mb.email;
+
+            if (!senderEmail) {
+              skippedCount++;
+              continue;
+            }
+
+            const direction = folderInfo.isSentItems ? 'outbound' : undefined;
+
+            const result = await ingestSharedMailboxMessage({
+              mailboxId: mb.id,
+              mailboxEmail: mb.email,
+              mailboxDisplayName: mb.displayName,
+              mailboxPlaybook: mb.playbookContext,
+              graphMessageId: msg.id,
+              internetMessageId: msg.internetMessageId,
+              conversationId: msg.conversationId,
+              senderEmail,
+              senderName,
+              recipientEmail,
+              subject: msg.subject || '(No Subject)',
+              bodyHtml: msg.body?.content || msg.bodyPreview || '',
+              bodyPreview: msg.bodyPreview || '',
+              receivedAt: msg.receivedDateTime || new Date().toISOString(),
+              folderId: msg.parentFolderId || folderInfo.id,
+              folderName: folderInfo.displayName,
+              direction,
+            });
+
+            if (result.status === 'created') syncedCount++;
+            else skippedCount++;
+          }
         }
       } catch (mbErr: any) {
         errors.push(`${mb.email}: ${mbErr.message}`);

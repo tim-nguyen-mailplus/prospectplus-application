@@ -2672,6 +2672,7 @@ export interface SharedMailbox {
   playbookContext?: string;
   assignedUserIds: string[];
   assignedRoles?: string[];
+  folders?: string[];
   isActive: boolean;
   graphUserId?: string;
   subscriptionId?: string;
