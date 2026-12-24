@@ -11,7 +11,8 @@ import { isEligibleOrNpCustomerForInvoicing } from '@/lib/special-customer-utils
 import { isEligibleCustomerForBillingMonth } from '@/lib/service-period-proration';
 import { hasOutgoingTerritoryOverlapInMonth } from '@/lib/customer-territory-transfer';
 import { getInvoiceLineItems } from '@/lib/utils';
-import { matchesInvoiceIdQuery } from '@/lib/customer-invoicing-utils';
+import { matchesInvoiceIdQuery, resolveDefaultInvoiceBillingMonth } from '@/lib/customer-invoicing-utils';
+import { runAutoLockIfDue } from '@/lib/invoice-period-lock-server';
 import {
   filterInvoicesByOwnershipPeriod,
   isUnrestrictedInvoiceViewer,
@@ -669,7 +670,15 @@ export async function GET(request: NextRequest) {
 
     // Mode 1: Single-company workbench fetch (/companies/[id]/invoices/create)
     if (companyIdParam) {
-      let docSnap = await db.collection('companies').doc(companyIdParam).get();
+      const includeContext = searchParams.get('includeContext') === 'true';
+      const needsPeriodLock = includeContext || !billingMonthParam;
+
+      const [initialCompanySnap, periodLockResult] = await Promise.all([
+        db.collection('companies').doc(companyIdParam).get(),
+        needsPeriodLock ? runAutoLockIfDue(db).catch(() => null) : Promise.resolve(null),
+      ]);
+
+      let docSnap = initialCompanySnap;
       let colName: 'companies' | 'leads' = 'companies';
       if (!docSnap.exists) {
         docSnap = await db.collection('leads').doc(companyIdParam).get();
@@ -683,14 +692,53 @@ export async function GET(request: NextRequest) {
         );
       }
 
+      const periodLockPolicy = periodLockResult?.policy
+        ? {
+            lockedUpToMonth: periodLockResult.policy.lockedUpToMonth,
+            unlockedOverrides: periodLockResult.policy.unlockedOverrides,
+          }
+        : null;
+
+      const resolvedBillingMonth =
+        billingMonthParam ||
+        (includeContext
+          ? resolveDefaultInvoiceBillingMonth(
+              periodLockPolicy
+                ? {
+                    lockedUpToMonth: periodLockPolicy.lockedUpToMonth,
+                    unlockedOverrides: periodLockPolicy.unlockedOverrides,
+                  }
+                : undefined
+            ).yearMonth
+          : '');
+
       const rawData = docSnap.data() || {};
       const company = mapDocToCompanyLead(docSnap.id, rawData, true);
 
-      const [contactsSnap, invoicesSnap, addressesSnap, scfsSnap] = await Promise.all([
+      const completionDocKey =
+        includeContext && company.franchisee && resolvedBillingMonth
+          ? `${String(company.franchisee || 'all')
+              .trim()
+              .toLowerCase()
+              .replace(/[^a-z0-9_-]/g, '_')}_${resolvedBillingMonth}`
+          : '';
+
+      const [
+        contactsSnap,
+        invoicesSnap,
+        addressesSnap,
+        scfsSnap,
+        completionSnap,
+        viewerProfile,
+      ] = await Promise.all([
         db.collection(colName).doc(companyIdParam).collection('contacts').get().catch(() => null),
         db.collection(colName).doc(companyIdParam).collection('invoices').get().catch(() => null),
         db.collection(colName).doc(companyIdParam).collection('addresses').get().catch(() => null),
         db.collection(colName).doc(companyIdParam).collection('scfs').get().catch(() => null),
+        completionDocKey
+          ? db.collection('franchisee_invoicing_completions').doc(completionDocKey).get().catch(() => null)
+          : Promise.resolve(null),
+        getViewerProfileForVisibility(),
       ]);
 
       let contacts: Contact[] = (contactsSnap?.docs || []).map(
@@ -736,7 +784,6 @@ export async function GET(request: NextRequest) {
           return String(b.id || '').localeCompare(String(a.id || ''));
         });
 
-      const viewerProfile = await getViewerProfileForVisibility();
       const allInvoices: Invoice[] =
         viewerProfile && !isUnrestrictedInvoiceViewer(viewerProfile)
           ? filterInvoicesByOwnershipPeriod(
@@ -764,17 +811,17 @@ export async function GET(request: NextRequest) {
       const eligibleInvoices = allInvoices.filter(
         (inv) => !isExcludedCustomerInvoicingInvoice(inv)
       );
-      const monthInvoice = billingMonthParam
+      const monthInvoice = resolvedBillingMonth
         ? eligibleInvoices.find((inv) =>
-            extractInvoiceYearMonth(inv).includes(billingMonthParam)
+            extractInvoiceYearMonth(inv).includes(resolvedBillingMonth)
           ) || null
         : null;
-      const lastInvoice = billingMonthParam
+      const lastInvoice = resolvedBillingMonth
         ? eligibleInvoices.find((inv) => {
             if (inv === monthInvoice) return false;
             const yms = extractInvoiceYearMonth(inv);
-            if (yms.includes(billingMonthParam)) return false;
-            return yms.length === 0 || yms.some((ym) => ym < billingMonthParam);
+            if (yms.includes(resolvedBillingMonth)) return false;
+            return yms.length === 0 || yms.some((ym) => ym < resolvedBillingMonth);
           }) || null
         : eligibleInvoices[0] || null;
 
@@ -783,6 +830,13 @@ export async function GET(request: NextRequest) {
         company,
         monthInvoice,
         lastInvoice,
+        ...(includeContext
+          ? {
+              billingMonth: resolvedBillingMonth,
+              periodLockPolicy,
+              monthCompleted: Boolean(completionSnap?.exists),
+            }
+          : {}),
       });
     }
 

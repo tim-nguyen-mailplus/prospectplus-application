@@ -32,6 +32,7 @@ import { usePermissions } from '@/hooks/use-permissions';
 import {
   CreateInvoiceWorkbench,
   CustomerQueueItem,
+  type InvoicePeriodLockPolicySnapshot,
 } from '@/components/create-invoice-dialog';
 import {
   INVOICING_QUEUE_STORAGE_KEY,
@@ -54,6 +55,8 @@ export default function CreateCompanyInvoicePage() {
   const [company, setCompany] = useState<Lead | null>(null);
   const [existingMonthInvoice, setExistingMonthInvoice] = useState<Invoice | null>(null);
   const [isMonthLocked, setIsMonthLocked] = useState(false);
+  const [periodLockPolicy, setPeriodLockPolicy] = useState<InvoicePeriodLockPolicySnapshot | null>(null);
+  const [loadedFromServerApi, setLoadedFromServerApi] = useState(false);
   const [customerQueue, setCustomerQueue] = useState<CustomerQueueItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -61,32 +64,7 @@ export default function CreateCompanyInvoicePage() {
 
   const paramMonth = searchParams?.get('month');
   const hasExplicitMonthParam = Boolean(paramMonth && /^\d{4}-\d{2}$/.test(paramMonth));
-  const [resolvedDefaultMonth, setResolvedDefaultMonth] = useState<string | null>(() =>
-    hasExplicitMonthParam ? null : null
-  );
-
-  useEffect(() => {
-    if (hasExplicitMonthParam) return;
-    let cancelled = false;
-    fetch('/api/invoices/period-lock', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (cancelled) return;
-        const resolved = resolveDefaultInvoiceBillingMonth({
-          lockedUpToMonth: data?.success ? data?.policy?.lockedUpToMonth : null,
-          unlockedOverrides: data?.success ? data?.policy?.unlockedOverrides : null,
-        });
-        setResolvedDefaultMonth(resolved.yearMonth);
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setResolvedDefaultMonth(resolveDefaultInvoiceBillingMonth().yearMonth);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [hasExplicitMonthParam]);
+  const [resolvedDefaultMonth, setResolvedDefaultMonth] = useState<string | null>(null);
 
   const activeMonth = useMemo(() => {
     if (hasExplicitMonthParam && paramMonth) {
@@ -125,14 +103,14 @@ export default function CreateCompanyInvoicePage() {
       return;
     }
     if (authLoading || loadingPermissions || !userProfile) return;
-    if (!hasExplicitMonthParam && !resolvedDefaultMonth) return;
 
     if (!hasAccess) {
       setLoading(false);
       return;
     }
 
-    const contextKey = `${id}::${activeMonth}::${requestedInvoiceId}`;
+    const targetMonthKey = hasExplicitMonthParam && paramMonth ? paramMonth : 'default';
+    const contextKey = `${id}::${targetMonthKey}::${requestedInvoiceId}`;
     if (loadedContextKeyRef.current === contextKey && company?.id === id) {
       return;
     }
@@ -144,13 +122,20 @@ export default function CreateCompanyInvoicePage() {
         setLoading(true);
         let companyData: Lead | null = null;
         let monthInv: Invoice | null = null;
+        let effectiveMonth = hasExplicitMonthParam && paramMonth ? paramMonth : '';
+        let serverPeriodLockPolicy: InvoicePeriodLockPolicySnapshot | null = null;
+        let serverMonthCompleted: boolean | null = null;
+        let fromServerApi = false;
 
-        // Primary: fetch company + monthly invoice via server-side API to avoid client WebChannel stalls
+        // Primary: fetch company + monthly invoice + period-lock + completion in a single server round-trip
         try {
           const companyApiParams = new URLSearchParams({
             companyId: id,
-            billingMonth: activeMonth,
+            includeContext: 'true',
           });
+          if (effectiveMonth) {
+            companyApiParams.set('billingMonth', effectiveMonth);
+          }
           if (userProfile?.uid) {
             companyApiParams.set('uid', userProfile.uid);
           }
@@ -163,10 +148,49 @@ export default function CreateCompanyInvoicePage() {
             if (payload?.success && payload.company) {
               companyData = payload.company;
               monthInv = payload.monthInvoice || null;
+              fromServerApi = true;
+              if (payload.billingMonth && /^\d{4}-\d{2}$/.test(payload.billingMonth)) {
+                effectiveMonth = payload.billingMonth;
+              }
+              if (payload.periodLockPolicy) {
+                serverPeriodLockPolicy = payload.periodLockPolicy;
+              }
+              if (typeof payload.monthCompleted === 'boolean') {
+                serverMonthCompleted = payload.monthCompleted;
+              }
             }
           }
         } catch (apiErr) {
           console.warn('Server API company fetch fallback:', apiErr);
+        }
+
+        if (!effectiveMonth) {
+          if (!serverPeriodLockPolicy) {
+            try {
+              const plRes = await fetch('/api/invoices/period-lock', { cache: 'no-store' });
+              if (plRes.ok) {
+                const plData = await plRes.json();
+                if (plData?.success && plData?.policy) {
+                  serverPeriodLockPolicy = {
+                    lockedUpToMonth: String(plData.policy.lockedUpToMonth || ''),
+                    unlockedOverrides: Array.isArray(plData.policy.unlockedOverrides)
+                      ? plData.policy.unlockedOverrides.map(String)
+                      : [],
+                  };
+                }
+              }
+            } catch {}
+          }
+          effectiveMonth = resolveDefaultInvoiceBillingMonth(
+            serverPeriodLockPolicy || undefined
+          ).yearMonth;
+        }
+
+        if (!hasExplicitMonthParam && isMounted) {
+          setResolvedDefaultMonth(effectiveMonth);
+        }
+        if (serverPeriodLockPolicy && isMounted) {
+          setPeriodLockPolicy(serverPeriodLockPolicy);
         }
 
         if (!companyData) {
@@ -178,7 +202,7 @@ export default function CreateCompanyInvoicePage() {
             if (isMounted) setError(true);
             return;
           }
-          const invRes = await getInvoiceForCompanyByMonth(id, activeMonth);
+          const invRes = await getInvoiceForCompanyByMonth(id, effectiveMonth);
           monthInv = invRes.monthInvoice;
         }
 
@@ -216,16 +240,17 @@ export default function CreateCompanyInvoicePage() {
 
         if (!isMounted) return;
         loadedContextKeyRef.current = contextKey;
+        setLoadedFromServerApi(fromServerApi);
         setCompany(companyData);
         setExistingMonthInvoice(monthInv);
 
-        let locked = Boolean((monthInv as any)?.isLocked);
-        if (!locked && companyData.franchisee) {
+        let locked = Boolean((monthInv as any)?.isLocked) || Boolean(serverMonthCompleted);
+        if (!locked && serverMonthCompleted === null && companyData.franchisee) {
           try {
             const compRes = await fetch(
               `/api/invoices/complete-month?franchisee=${encodeURIComponent(
                 companyData.franchisee
-              )}&billingMonth=${encodeURIComponent(activeMonth)}`,
+              )}&billingMonth=${encodeURIComponent(effectiveMonth)}`,
               { cache: 'no-store' }
             );
             if (compRes.ok) {
@@ -245,11 +270,11 @@ export default function CreateCompanyInvoicePage() {
             const parsed = JSON.parse(rawStored);
             if (
               parsed &&
-              parsed.billingMonth === activeMonth &&
+              parsed.billingMonth === effectiveMonth &&
               Array.isArray(parsed.customers) &&
               parsed.customers.some((c: any) => c.id === id)
             ) {
-              const freshItem = buildCustomerQueueItem(companyData, Boolean(monthInv), activeMonth);
+              const freshItem = buildCustomerQueueItem(companyData, Boolean(monthInv), effectiveMonth);
               loadedQueue = parsed.customers
                 .map((c: any) => (c.id === id ? { ...c, ...freshItem } : c))
                 .filter((c: any) => {
@@ -290,7 +315,7 @@ export default function CreateCompanyInvoicePage() {
                 if (userProfile?.uid) qParams.set('uid', userProfile.uid);
                 if (userProfile?.email) qParams.set('email', userProfile.email);
                 qParams.set('franchisee', targetFranchisee);
-                qParams.set('billingMonth', activeMonth);
+                qParams.set('billingMonth', effectiveMonth);
                 qParams.set(
                   'isFranchisee',
                   isFranchiseeRole(userProfile) && !isSuperAdmin ? 'true' : 'false'
@@ -310,7 +335,7 @@ export default function CreateCompanyInvoicePage() {
                     const prelimSigned = qData.companies
                       .filter(
                         (c: Lead) =>
-                          isEligibleCustomerForBillingMonth(c, activeMonth) &&
+                          isEligibleCustomerForBillingMonth(c, effectiveMonth) &&
                           isEligibleForCustomerInvoicingList(c) &&
                           !isNpPrefixedCustomer(c)
                       )
@@ -320,7 +345,7 @@ export default function CreateCompanyInvoicePage() {
                     const resolved = resolveInvoicesForMonthFromGrouped(
                       qData.groupedInvoices || {},
                       prelimSigned.map((c: Lead) => c.id),
-                      activeMonth
+                      effectiveMonth
                     );
                     monthInvoicesMap = resolved.monthInvoicesMap;
                     signed = isFranUser
@@ -338,7 +363,7 @@ export default function CreateCompanyInvoicePage() {
                   });
                   if (!isMounted) return;
                   signed = allComps.filter((c) =>
-                    isEligibleCustomerForBillingMonth(c, activeMonth)
+                    isEligibleCustomerForBillingMonth(c, effectiveMonth)
                   );
                   if (isFranchiseeRole(userProfile) && !isSuperAdmin) {
                     signed = signed.filter((c) => canFranchiseeAccessLead(c, userProfile));
@@ -351,7 +376,7 @@ export default function CreateCompanyInvoicePage() {
                   );
                   const invMaps = await getInvoicesForCompaniesByMonth(
                     signed.map((c) => c.id),
-                    activeMonth
+                    effectiveMonth
                   );
                   monthInvoicesMap = invMaps.monthInvoicesMap;
                   if (isFranUser) {
@@ -363,7 +388,7 @@ export default function CreateCompanyInvoicePage() {
 
                 if (!isMounted) return;
                 const builtQueue: CustomerQueueItem[] = signed.map((c) =>
-                  buildCustomerQueueItem(c, Boolean(monthInvoicesMap[c.id]), activeMonth)
+                  buildCustomerQueueItem(c, Boolean(monthInvoicesMap[c.id]), effectiveMonth)
                 );
 
                 setCustomerQueue(builtQueue);
@@ -371,7 +396,7 @@ export default function CreateCompanyInvoicePage() {
                   sessionStorage.setItem(
                     INVOICING_QUEUE_STORAGE_KEY,
                     JSON.stringify({
-                      billingMonth: activeMonth,
+                      billingMonth: effectiveMonth,
                       franchisee: targetFranchisee,
                       customers: builtQueue,
                       updatedAt: Date.now(),
@@ -404,7 +429,8 @@ export default function CreateCompanyInvoicePage() {
     authLoading,
     loadingPermissions,
     hasAccess,
-    activeMonth,
+    hasExplicitMonthParam,
+    paramMonth,
     requestedInvoiceId,
   ]);
 
@@ -560,6 +586,8 @@ export default function CreateCompanyInvoicePage() {
       isMonthLocked={isMonthLocked || (isFranchiseeUser && (isNpCustomer || isDashbackAccount))}
       initialEditMode={initialEditMode}
       customerQueue={customerQueue}
+      initialPeriodLockPolicy={periodLockPolicy}
+      skipInitialLiveDocFetch={loadedFromServerApi}
       onNavigateCustomer={handleNavigateCustomer}
       onBackToInvoicingHub={handleBackToInvoicingHub}
       onCompleteMonthlyInvoicing={handleCompleteMonthlyInvoicing}

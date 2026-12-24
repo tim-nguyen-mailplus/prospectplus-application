@@ -248,7 +248,7 @@ interface InvoiceLineDraft {
 
 export type { CustomerQueueItem };
 
-interface InvoicePeriodLockPolicySnapshot {
+export interface InvoicePeriodLockPolicySnapshot {
   lockedUpToMonth: string;
   unlockedOverrides: string[];
 }
@@ -309,6 +309,8 @@ export interface CreateInvoiceWorkbenchProps {
   onNavigateCustomer?: (customerId: string) => void;
   onBackToInvoicingHub?: () => void;
   onCompleteMonthlyInvoicing?: () => void;
+  initialPeriodLockPolicy?: InvoicePeriodLockPolicySnapshot | null;
+  skipInitialLiveDocFetch?: boolean;
 }
 
 export type CreateInvoiceDialogProps = CreateInvoiceWorkbenchProps;
@@ -636,6 +638,8 @@ export function CreateInvoiceWorkbench({
   onNavigateCustomer,
   onBackToInvoicingHub,
   onCompleteMonthlyInvoicing,
+  initialPeriodLockPolicy = null,
+  skipInitialLiveDocFetch = false,
 }: CreateInvoiceWorkbenchProps) {
   const { user, userProfile, isSuperAdmin } = useAuth();
   const { toast } = useToast();
@@ -791,12 +795,25 @@ export function CreateInvoiceWorkbench({
 
   const [franchiseesList, setFranchiseesList] = useState<Franchisee[]>([]);
   const [periodLockPolicy, setPeriodLockPolicy] = useState<InvoicePeriodLockPolicySnapshot | null>(
-    () => cachedPeriodLockPolicy
+    () => {
+      if (initialPeriodLockPolicy) {
+        cachedPeriodLockPolicy = initialPeriodLockPolicy;
+        return initialPeriodLockPolicy;
+      }
+      return cachedPeriodLockPolicy;
+    }
   );
   const hasUserEditedDatesRef = useRef<boolean>(false);
 
   useEffect(() => {
-    if (!open) return;
+    if (initialPeriodLockPolicy) {
+      cachedPeriodLockPolicy = initialPeriodLockPolicy;
+      setPeriodLockPolicy(initialPeriodLockPolicy);
+    }
+  }, [initialPeriodLockPolicy]);
+
+  useEffect(() => {
+    if (!open || initialPeriodLockPolicy || cachedPeriodLockPolicy) return;
     let cancelled = false;
     fetch('/api/invoices/period-lock', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
@@ -815,7 +832,7 @@ export function CreateInvoiceWorkbench({
     return () => {
       cancelled = true;
     };
-  }, [open]);
+  }, [open, initialPeriodLockPolicy]);
 
   const isHeadOfficeOwned = useMemo(() => {
     const franId = String((company as any)?.franchiseeId || '').trim();
@@ -2479,7 +2496,8 @@ export function CreateInvoiceWorkbench({
     }
 
     // 2b. Always fetch live document from Firestore in parallel to guarantee fresh franchisee_id & customer details
-    if (company?.id) {
+    // (Skip when the standalone page just loaded the full company record from the server API.)
+    if (company?.id && !skipInitialLiveDocFetch) {
       const loadLiveDoc = async () => {
         try {
           let snap = await getDoc(doc(firestore, 'companies', company.id));
