@@ -90,13 +90,14 @@ async function loadAccountContext(leadId: string) {
     if (ticketSnippets.length === 0 && companyData?.companyName) {
       const byNameSnap = await db
         .collection('tickets')
-        .where('companyName', '==', companyData.companyName)
+        .where('customerCompany', '==', companyData.companyName)
         .limit(5)
         .get();
       byNameSnap.forEach((doc) => {
         const t = doc.data();
+        const enquiry = Array.isArray(t.enquiryType) ? t.enquiryType.join(', ') : (t.enquiryType || t.category || 'Support');
         ticketSnippets.push(
-          `[${t.status || 'Open'} | ${t.enquiryType || t.category || 'Support'}] ${t.subject || t.description || 'Ticket'}`
+          `[${t.status || 'Open'} | ${enquiry}] ${t.subject || t.description || 'Ticket'}`
         );
       });
     }

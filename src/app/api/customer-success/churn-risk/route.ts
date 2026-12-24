@@ -95,14 +95,18 @@ export async function GET(request: NextRequest) {
   const thirtyDaysAgoIso = new Date(now - 30 * 86400 * 1000).toISOString();
   const sixtyDaysAgoIso = new Date(now - 60 * 86400 * 1000).toISOString();
 
-  // Fetch companies, recent 60d packages, tickets, and overdue invoices in parallel
-  const [companiesSnap, packagesSnap, ticketsSnap, overdueInvoicesSnap] = await Promise.all([
+  // Fetch companies, recent 60d packages, tickets, and invoices in parallel
+  const [companiesSnap, packagesSnap, ticketsSnap, invoicesSnap] = await Promise.all([
     db
       .collection('companies')
       .select(
         'companyName',
         'name',
+        'internalid',
+        'internalId',
+        'entityId',
         'franchisee',
+        'franchiseeName',
         'franchisee_id',
         'franchiseeId',
         'linkedFranchisees',
@@ -118,23 +122,22 @@ export async function GET(request: NextRequest) {
     db
       .collection('packages')
       .where('latest_scan_at', '>=', sixtyDaysAgoIso)
-      .select('company_id', 'companyId', 'company_name', 'companyName', 'latest_scan_at')
+      .select('customerInternalId', 'customer_name', 'company_id', 'companyId', 'company_name', 'companyName', 'latest_scan_at', 'scans')
       .get()
       .catch(() => null),
     db
       .collection('tickets')
-      .select('companyId', 'companyName', 'status', 'enquiryType', 'category', 'createdAt')
+      .select('companyId', 'companyName', 'customerCompany', 'customerName', 'customerAccountNumber', 'status', 'enquiryType', 'category', 'createdAt')
       .get()
       .catch(() => null),
     db
       .collectionGroup('invoices')
-      .where('status', 'in', ['Overdue', 'Past Due', 'Open', 'Unpaid'])
       .select('companyId', 'status', 'amountRemaining', 'total', 'dueDate')
       .get()
       .catch(() => null),
   ]);
 
-  // Aggregate scans per company
+  // Aggregate scans per company (by NetSuite/internal ID or company name)
   const scanCounts = new Map<string, { recent: number; prior: number }>();
   const scanCountsByName = new Map<string, { recent: number; prior: number }>();
 
@@ -142,15 +145,28 @@ export async function GET(request: NextRequest) {
     const d = doc.data();
     const ts = String(d.latest_scan_at || '');
     const isRecent = ts >= thirtyDaysAgoIso;
-    const cid = String(d.company_id || d.companyId || '').trim();
-    const cname = String(d.company_name || d.companyName || '').trim().toLowerCase();
+    const scansArr: any[] = Array.isArray(d.scans) ? d.scans : [];
+    const latestScan = scansArr.length > 0 ? scansArr[scansArr.length - 1] : null;
+    const cid = String(
+      d.customerInternalId ||
+        latestScan?.customer_ns_id ||
+        d.company_id ||
+        d.companyId ||
+        ''
+    ).trim();
+    const cname = String(
+      d.customer_name || d.company_name || d.companyName || ''
+    )
+      .trim()
+      .toLowerCase();
 
     if (cid) {
       const curr = scanCounts.get(cid) || { recent: 0, prior: 0 };
       if (isRecent) curr.recent += 1;
       else curr.prior += 1;
       scanCounts.set(cid, curr);
-    } else if (cname) {
+    }
+    if (cname) {
       const curr = scanCountsByName.get(cname) || { recent: 0, prior: 0 };
       if (isRecent) curr.recent += 1;
       else curr.prior += 1;
@@ -158,26 +174,33 @@ export async function GET(request: NextRequest) {
     }
   });
 
-  // Aggregate tickets per company
+  // Aggregate tickets per company (supports both companyId/companyName and customerCompany/customerAccountNumber)
   const ticketStats = new Map<string, { open: number; negative: number }>();
   const ticketStatsByName = new Map<string, { open: number; negative: number }>();
 
   ticketsSnap?.forEach((doc) => {
     const t = doc.data();
     const status = String(t.status || '').toLowerCase();
-    const isOpen = !['closed', 'resolved', 'archived'].includes(status);
-    const type = String(t.enquiryType || t.category || '').toLowerCase();
-    const isNeg = NEGATIVE_TICKET_TYPES.has(type) || status === 'escalated';
+    const isOpen = !['closed', 'resolved', 'archived', 'complete', 'completed'].includes(status);
+    const rawTypes = Array.isArray(t.enquiryType)
+      ? t.enquiryType
+      : [t.enquiryType || t.category || ''];
+    const isNeg =
+      status === 'escalated' ||
+      rawTypes.some((val: any) => NEGATIVE_TICKET_TYPES.has(String(val || '').toLowerCase().trim()));
 
-    const cid = String(t.companyId || '').trim();
-    const cname = String(t.companyName || '').trim().toLowerCase();
+    const cid = String(t.companyId || t.customerAccountNumber || '').trim();
+    const cname = String(t.customerCompany || t.companyName || t.customerName || '')
+      .trim()
+      .toLowerCase();
 
     if (cid) {
       const curr = ticketStats.get(cid) || { open: 0, negative: 0 };
       if (isOpen) curr.open += 1;
       if (isNeg) curr.negative += 1;
       ticketStats.set(cid, curr);
-    } else if (cname) {
+    }
+    if (cname) {
       const curr = ticketStatsByName.get(cname) || { open: 0, negative: 0 };
       if (isOpen) curr.open += 1;
       if (isNeg) curr.negative += 1;
@@ -189,13 +212,14 @@ export async function GET(request: NextRequest) {
   const invoiceStats = new Map<string, { count: number; amount: number }>();
   const nowIso = new Date().toISOString().slice(0, 10);
 
-  overdueInvoicesSnap?.forEach((doc) => {
+  invoicesSnap?.forEach((doc) => {
     const inv = doc.data();
     const parentCompanyId = doc.ref.parent.parent?.id;
     const cid = String(inv.companyId || parentCompanyId || '').trim();
     if (!cid) return;
 
     const status = String(inv.status || '').toLowerCase();
+    if (['paid', 'void', 'voided', 'cancelled', 'draft'].includes(status)) return;
     const dueDate = String(inv.dueDate || '');
     const isOverdue = status === 'overdue' || status === 'past due' || (dueDate && dueDate < nowIso);
     if (!isOverdue) return;
@@ -220,14 +244,28 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const franchisee = String(c.franchisee || 'Unassigned').trim();
+    const franchisee = String(c.franchisee || c.franchiseeName || 'Unassigned').trim();
     if (franchisee) franchiseeSet.add(franchisee);
 
     const companyName = String(c.companyName || c.name || 'Unknown Company');
     const nameKey = companyName.trim().toLowerCase();
-    const scans = scanCounts.get(doc.id) || scanCountsByName.get(nameKey) || { recent: 0, prior: 0 };
-    const tickets = ticketStats.get(doc.id) || ticketStatsByName.get(nameKey) || { open: 0, negative: 0 };
-    const invoices = invoiceStats.get(doc.id) || { count: 0, amount: 0 };
+    const nsInternalId = String(c.internalid || c.internalId || '').trim();
+    const entityId = String(c.entityId || '').trim();
+
+    const scans =
+      scanCounts.get(doc.id) ||
+      (nsInternalId ? scanCounts.get(nsInternalId) : undefined) ||
+      scanCountsByName.get(nameKey) ||
+      { recent: 0, prior: 0 };
+    const tickets =
+      ticketStats.get(doc.id) ||
+      (entityId ? ticketStats.get(entityId) : undefined) ||
+      ticketStatsByName.get(nameKey) ||
+      { open: 0, negative: 0 };
+    const invoices =
+      invoiceStats.get(doc.id) ||
+      (nsInternalId ? invoiceStats.get(nsInternalId) : undefined) ||
+      { count: 0, amount: 0 };
 
     rawInputs.push({
       companyId: doc.id,

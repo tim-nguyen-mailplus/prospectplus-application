@@ -251,7 +251,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     if (path.startsWith('/admin/chart-of-accounts') || path.startsWith('/admin/financial-dashboard') || path.startsWith('/admin/accounting') || path.startsWith('/admin/services') || path.startsWith('/admin/products') || path.startsWith('/admin/surcharges-fees') || path.startsWith('/admin/non-customer-items') || path.startsWith('/financial-reporting') || path.startsWith('/admin/debt-reporting') || path.startsWith('/admin/customer-invoicing') || path.startsWith('/admin/invoicing-completion') || path.startsWith('/admin/invoice-rate-changes') || path.startsWith('/admin/invoice-templates') || path.startsWith('/admin/invoices')) {
       return 'finance-accounting';
     }
-    if (path.startsWith('/admin/dashboard') || path.startsWith('/admin/mailbox')) {
+    if (path.startsWith('/admin/dashboard') || path.startsWith('/admin/mailbox') || path.startsWith('/approvals')) {
       return 'dashboards';
     }
     if (path.startsWith('/account-lookup') || path.startsWith('/ask')) {
@@ -294,7 +294,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     if (path.startsWith('/my-franchise') || path.startsWith('/franchisee-home') || path.startsWith('/franchisee/update-details') || path.startsWith('/franchisee/operators')) {
       return 'my-franchise-group';
     }
-    if (path.startsWith('/admin/franchisees') || path.startsWith('/operations/franchise-prospects') || path.startsWith('/admin/partner-locations')) {
+    if (path.startsWith('/admin/franchisees') || path.startsWith('/operations/franchise-prospects') || path.startsWith('/admin/partner-locations') || path.startsWith('/franchisee/zone-pricing')) {
       return 'network-group';
     }
     return null;
@@ -303,14 +303,14 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const ALL_NAV_GROUPS = [
     'pinned',
     'my-franchise-group',
-    'dashboards',
-    'finance-accounting',
-    'debt-management',
     'search-ai',
+    'dashboards',
     'sales-crm',
     'customer-success-group',
     'field-logistics',
     'marketing-group',
+    'finance-accounting',
+    'debt-management',
     'partners-group',
     'products-usage',
     'service-desk',
@@ -551,8 +551,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/admin/dashboard': { label: 'Executive Dashboard', category: 'Dashboards', icon: LayoutDashboard, href: '/admin/dashboard' },
     '/approvals': { label: 'Approvals Center', category: 'Dashboards', icon: ShieldCheck, href: '/approvals' },
     '/admin/chart-of-accounts': { label: 'Chart of Accounts & GL', category: 'Finance & Accounting', icon: BookOpen, href: '/admin/chart-of-accounts' },
-    '/admin/financial-dashboard': { label: 'Chart of Accounts & GL', category: 'Finance & Accounting', icon: BookOpen, href: '/admin/chart-of-accounts' },
-    '/admin/accounting': { label: 'Chart of Accounts & GL', category: 'Finance & Accounting', icon: BookOpen, href: '/admin/chart-of-accounts' },
     '/admin/franchisee-commission': { label: 'Franchisee Commission', category: 'Finance & Accounting', icon: Receipt, href: '/admin/franchisee-commission' },
     '/financial-reporting': { label: 'Financial Management Report', category: 'Finance & Accounting', icon: TrendingUp, href: '/financial-reporting' },
     '/admin/debt-reporting': { label: 'Debt Collections Report', category: 'Finance & Accounting', icon: BarChart3, href: '/admin/debt-reporting' },
@@ -578,7 +576,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/franchisee/leave-register': { label: 'Franchisee Leave Register', category: 'Network', icon: CalendarOff, href: '/franchisee/leave-register' },
     '/franchisee/leave-coverage': { label: 'Leave & Coverage Tracker', category: 'Network', icon: ShieldCheck, href: '/franchisee/leave-coverage' },
     '/operations/run-schedules': { label: 'Customer Run Schedules', category: 'Operations & History', icon: Clock, href: '/operations/run-schedules' },
-    '/franchisee/update-details': { label: 'Contact & 2FA Settings', category: 'My Franchise', icon: KeyRound, href: '/franchisee/update-details' },
+    '/franchisee/update-details': { label: 'Contact & 2FA', category: 'My Franchise', icon: KeyRound, href: '/franchisee/update-details' },
     '/admin/marketing/import-leads': { label: 'Import Leads', category: 'Sales & CRM', icon: PlusCircle, href: '/admin/marketing/import-leads' },
     '/franchisee-lead-verification': { label: 'Franchisee Lead Review', category: 'Sales & CRM', icon: UserCheck, href: '/franchisee-lead-verification' },
     '/admin/in-review-leads': { label: 'In Review Leads', category: 'Sales & CRM', icon: ClipboardCheck, href: '/admin/in-review-leads' },
@@ -590,7 +588,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/account-manager/pipeline': { label: 'AM Pipeline', category: 'Sales & CRM', icon: ListTodo, href: '/account-manager/pipeline' },
     '/account-manager/escalations': { label: 'AM Escalations', category: 'Sales & CRM', icon: UserCheck, href: '/account-manager/escalations' },
     '/multisites': { label: 'MultiSites', category: 'Sales & CRM', icon: Network, href: '/multisites' },
-    '/account-manager/multisites': { label: 'MultiSites', category: 'Sales & CRM', icon: Network, href: '/account-manager/multisites' },
     '/signed-customers': { label: 'Signed Customers', category: 'Sales & CRM', icon: Star, href: '/signed-customers' },
     '/sales-commission': { label: 'Sales Commission Signups', category: 'Sales & CRM', icon: DollarSign, href: '/sales-commission' },
     '/lost-customers': { label: 'Lost Customers', category: 'Sales & CRM', icon: UserX, href: '/lost-customers' },
@@ -600,8 +597,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/customer-success/onboarding': { label: 'Onboarding Requests', category: 'Customer Success', icon: CalendarCheck, href: '/customer-success/onboarding' },
     '/customer-success/pipeline': { label: 'CS Pipeline', category: 'Customer Success', icon: ListTodo, href: '/customer-success/pipeline' },
     '/customer-success/requests': { label: 'CS Requests', category: 'Customer Success', icon: ListTodo, href: '/customer-success/requests' },
-    '/customer-success/cs-requests': { label: 'CS Requests', category: 'Customer Success', icon: ListTodo, href: '/customer-success/requests' },
-    '/customer-success/cancellations': { label: 'CS Requests', category: 'Customer Success', icon: ListTodo, href: '/customer-success/requests' },
     '/customer-success/reporting': { label: 'CS Reporting', category: 'Customer Success', icon: BarChart3, href: '/customer-success/reporting' },
     '/customer-success/cancellation-reporting': { label: 'Cancellation Reporting', category: 'Customer Success', icon: TrendingDown, href: '/customer-success/cancellation-reporting' },
     '/customer-success/churn-risk': { label: 'Churn-Risk Early Warning', category: 'Customer Success', icon: ShieldAlert, href: '/customer-success/churn-risk' },
@@ -626,13 +621,12 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/admin/marketing/analytics': { label: 'Real-Time Analytics', category: 'Marketing', icon: BarChart3, href: '/admin/marketing/analytics' },
     '/admin/marketing/lists': { label: 'Marketing Lists', category: 'Marketing', icon: ListFilter, href: '/admin/marketing/lists' },
     '/admin/marketing/suppressions': { label: 'Opt-Outs & Suppressions', category: 'Marketing', icon: ShieldAlert, href: '/admin/marketing/suppressions' },
-    '/leads/suppressions': { label: 'Opt-Outs & Suppressions', category: 'Marketing', icon: ShieldAlert, href: '/admin/marketing/suppressions' },
     '/admin/brand-bot': { label: 'Brand Bot', category: 'Marketing', icon: Settings, href: '/admin/brand-bot' },
 
     // Partners
     '/lpo-leads': { label: 'Participating LPOs', category: 'Partners', icon: Building, href: '/lpo-leads' },
     '/lpo-opportunities': { label: 'Shared Opportunities', category: 'Partners', icon: ArrowUpRight, href: '/lpo-opportunities' },
-    '/lpo-reporting': { label: 'LPO Plus Reporting', category: 'Partners', icon: BarChart3, href: '/lpo-reporting' },
+    '/lpo-reporting': { label: 'LPO.Plus Reporting', category: 'Partners', icon: BarChart3, href: '/lpo-reporting' },
 
     // Products & Usage
     '/scans': { label: 'Scan Events', category: 'Products & Usage', icon: Package, href: '/scans' },
@@ -655,7 +649,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/my-inbound-calls': { label: 'My Inbound Calls', category: 'Operations & History', icon: PhoneIncoming, href: '/my-inbound-calls' },
     '/calls': { label: 'All Calls', category: 'Operations & History', icon: Phone, href: '/calls' },
     '/reports/virtual-assistant': { label: 'Virtual Assistant Calls', category: 'Operations & History', icon: PhoneCall, href: '/reports/virtual-assistant' },
-    '/reports/telcode-calls': { label: 'Virtual Assistant Calls', category: 'Operations & History', icon: PhoneCall, href: '/reports/virtual-assistant' },
     '/unassigned-calls': { label: 'Unassigned Calls', category: 'Operations & History', icon: HelpCircle, href: '/unassigned-calls' },
     '/transcripts': { label: 'All Transcripts', category: 'Operations & History', icon: FileText, href: '/transcripts' },
     '/check-ins': { label: 'Check-ins', category: 'Operations & History', icon: CheckSquare, href: '/check-ins' },
@@ -667,7 +660,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/appointment-reporting': { label: 'Appointment Reporting', category: 'Analytics & Reports', icon: CalendarCheck, href: '/appointment-reporting' },
     '/outbound-dialer-performance': { label: 'Outbound Dialer Performance', category: 'Analytics & Reports', icon: Users, href: '/outbound-dialer-performance' },
     '/inbound-reporting': { label: 'Inbound Reporting', category: 'Analytics & Reports', icon: Inbox, href: '/inbound-reporting' },
-    '/reports/missed-calls': { label: 'Missed Calls', category: 'Analytics & Reports', icon: PhoneMissed, href: '/reports/missed-calls' },
+    '/reports/missed-calls': { label: 'Missed Calls Report', category: 'Analytics & Reports', icon: PhoneMissed, href: '/reports/missed-calls' },
     '/multisite-reporting': { label: 'MultiSite Reporting', category: 'Analytics & Reports', icon: Network, href: '/multisite-reporting' },
     '/localmile-trial-reporting': { label: 'LocalMile Trial Report', category: 'Analytics & Reports', icon: Activity, href: '/localmile-trial-reporting' },
     '/shipmate-trial-reporting': { label: 'ShipMate Trial Report', category: 'Analytics & Reports', icon: Activity, href: '/shipmate-trial-reporting' },
@@ -675,7 +668,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/revenue-analysis': { label: 'Revenue Analysis', category: 'Analytics & Reports', icon: DollarSign, href: '/revenue-analysis' },
     '/admin/tickets/reporting': { label: 'Ticket Reporting', category: 'Analytics & Reports', icon: BarChart2, href: '/admin/tickets/reporting' },
     '/scans/report': { label: 'Scan Reporting', category: 'Analytics & Reports', icon: BarChart2, href: '/scans/report' },
-    '/field-activity-report': { label: 'Field Activity', category: 'Analytics & Reports', icon: BarChart3, href: '/field-activity-report' },
+    '/field-activity-report': { label: 'Field Activity Report', category: 'Analytics & Reports', icon: BarChart3, href: '/field-activity-report' },
     '/admin/deployments': { label: 'Deployment History', category: 'Analytics & Reports', icon: MapPin, href: '/admin/deployments' },
     '/admin/franchisee-invoicing': { label: 'Franchisee Invoicing', category: 'Analytics & Reports', icon: DollarSign, href: '/admin/franchisee-invoicing' },
     '/admin/accounts-enquiries/reporting': { label: 'Accounts Enquiries Report', category: 'Analytics & Reports', icon: BarChart3, href: '/admin/accounts-enquiries/reporting' },
@@ -702,52 +695,27 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (pathname) {
-      if (pathname.startsWith('/leads') || pathname.startsWith('/inbound-leads') || pathname.startsWith('/franchisee-leads') || pathname.startsWith('/admin/marketing/import-leads') || pathname.startsWith('/admin/in-review-leads')) {
-        setExpandedStates(prev => ({ ...prev, 'leads-group': true }));
-      }
-      if (pathname.startsWith('/admin/marketing') && !pathname.startsWith('/admin/marketing/import-leads')) {
-        setExpandedStates(prev => ({ ...prev, 'marketing': true }));
-      }
-      if (pathname.startsWith('/capture-visit') || pathname.startsWith('/visit-notes')) {
-        setExpandedStates(prev => ({ ...prev, 'field-visits': true }));
-      }
-      if (pathname.startsWith('/saved-routes') || pathname.startsWith('/prospecting-areas') || pathname.startsWith('/completed-routes') || pathname.startsWith('/field-sales/schedules')) {
-        setExpandedStates(prev => ({ ...prev, 'routes-coverage': true }));
-      }
-      if (pathname.startsWith('/admin/franchisees')) {
-        setExpandedStates(prev => ({ ...prev, 'franchisees': true }));
-      }
-      if (pathname.startsWith('/appointments') || pathname.startsWith('/calls') || pathname.startsWith('/reports/telcode-calls') || pathname.startsWith('/reports/virtual-assistant') || pathname.startsWith('/unassigned_calls') || pathname.startsWith('/unassigned-calls') || pathname.startsWith('/transcripts') || pathname.startsWith('/check-ins')) {
-        setExpandedStates(prev => ({ ...prev, 'history': true }));
-      }
-      if (pathname.startsWith('/admin/tickets')) {
-        setExpandedStates(prev => ({ ...prev, 'tickets': true }));
-      }
-      if (pathname.startsWith('/customer-success') && !pathname.includes('/reporting')) {
-        setExpandedStates(prev => ({ ...prev, 'customer-success': true }));
-      }
-      if (pathname.startsWith('/lpo-leads') || pathname.startsWith('/lpo-opportunities')) {
-        setExpandedStates(prev => ({ ...prev, 'lpo-plus': true }));
-      }
-      if (pathname.startsWith('/signed-customers') || pathname.startsWith('/lost-customers')) {
-        setExpandedStates(prev => ({ ...prev, 'customers': true }));
-      }
-      if (pathname.startsWith('/sales-snapshot') || pathname.startsWith('/reports') || pathname.startsWith('/outbound-dialer-performance') || pathname.startsWith('/inbound-reporting') || pathname.startsWith('/multisite-reporting') || pathname.startsWith('/localmile-trial-reporting') || pathname.startsWith('/shipmate-trial-reporting')) {
-        setExpandedStates(prev => ({ ...prev, 'sales-reports': true }));
-      }
-      if (pathname.startsWith('/account-manager/reports') || pathname.startsWith('/revenue-analysis') || pathname.startsWith('/customer-success/reporting') || pathname.startsWith('/field-activity-report') || pathname.startsWith('/admin/deployments')) {
-        setExpandedStates(prev => ({ ...prev, 'op-reports': true }));
-      }
       if (pathname.startsWith('/admin/settings') || pathname.startsWith('/admin/services') || pathname.startsWith('/admin/products') || pathname.startsWith('/admin/login-report') || pathname.startsWith('/admin/app-tickets') || pathname.startsWith('/admin/api-logs') || pathname.startsWith('/admin/data') || pathname.startsWith('/admin/locations/import')) {
         setExpandedStates(prev => ({ ...prev, 'admin-settings': true }));
       }
-      setExpandedStates(prev => ({ ...prev, 'reporting': false }));
     }
   }, [pathname]);
 
+  const EXACT_ACTIVE_PATHS = new Set([
+    '/leads',
+    '/admin/tickets',
+    '/admin/debt-management',
+    '/admin/marketing',
+    '/scans',
+    '/scans/top-users',
+    '/admin/accounts-enquiries',
+    '/reports',
+    '/admin/settings',
+  ]);
+
   const isActive = (path: string) => {
-    if (path === '/leads') {
-      return pathname === '/leads';
+    if (EXACT_ACTIVE_PATHS.has(path)) {
+      return pathname === path;
     }
     return pathname === path || pathname.startsWith(`${path}/`);
   }
@@ -1092,7 +1060,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const canViewCancellationReporting = canView('cancellationReporting');
   const canViewChurnRisk = canView('churnRiskWarning');
   const canViewPostHogReporting = canView('posthogReporting');
-  const canViewMissedCallsReport = canView('missedCallsReport');
   const hasLinkedAircallNumber = !isFranchiseeRole && Boolean(
     (userProfile?.telcodePhoneNumber && userProfile.telcodePhoneNumber.trim().length > 0) ||
     (userProfile?.dialpadPhoneNumber && userProfile.dialpadPhoneNumber.trim().length > 0) ||
@@ -1298,10 +1265,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         if (canViewCustomerSuccessOnboarding) items.push({ href: '/customer-success/onboarding', label: 'Onboarding Requests', icon: CalendarCheck });
         items.push({ href: '/customer-success/pipeline', label: 'CS Pipeline', icon: ListTodo });
         items.push({ href: '/customer-success/requests', label: 'CS Requests', icon: ListTodo });
-        items.push({ href: '/customer-success/reporting', label: 'CS Reporting', icon: BarChart3 });
         if (canViewChurnRisk) items.push({ href: '/customer-success/churn-risk', label: 'Churn-Risk Early Warning', icon: ShieldAlert });
-        if (canViewCancellationReporting) items.push({ href: '/customer-success/cancellation-reporting', label: 'Cancellation Reporting', icon: TrendingDown });
-        if (canAccessAccountsEnquiriesReport) items.push({ href: '/admin/accounts-enquiries/reporting', label: 'Accounts Enquiries Report', icon: BarChart3 });
         return items;
       }
       case 'field-logistics': {
@@ -1424,7 +1388,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         }
         if (canViewAppointmentReporting) items.push({ href: '/appointment-reporting', label: 'Appointment Reporting', icon: CalendarCheck });
         if (canViewInboundReporting && !isFranchiseeRole) items.push({ href: '/inbound-reporting', label: 'Inbound Reporting', icon: Inbox });
-        if (canViewMissedCallsReport) items.push({ href: '/reports/missed-calls', label: 'Missed Calls Report', icon: PhoneMissed });
         if (canViewPostHogReporting && !isFranchiseeRole) items.push({ href: '/posthog-analytics', label: 'PostHog Analytics', icon: BarChart2 });
         if (canViewMultiSiteReporting && !isFranchiseeRole) items.push({ href: '/multisite-reporting', label: 'MultiSite Reporting', icon: Network });
         if (canViewReporting && !isFranchiseeRole) {
@@ -1441,8 +1404,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         if (canAccessAccountsEnquiriesReport) items.push({ href: '/admin/accounts-enquiries/reporting', label: 'Accounts Enquiries Report', icon: BarChart3 });
         if (canViewTickets) items.push({ href: '/admin/tickets/reporting', label: 'Ticket Reporting', icon: BarChart2 });
         if (canViewScans && !isMarketingSpecialist) items.push({ href: '/scans/report', label: 'Scan Reporting', icon: BarChart2 });
-        if (canView('parcelStatistics') || canViewScans || isFranchiseeRole) items.push({ href: '/scans/parcel-insights', label: 'Parcel Statistics', icon: BarChart3 });
-        if (canView('fieldActivityReport') && !isFranchiseeRole) items.push({ href: '/field-activity-report', label: 'Field Activity', icon: BarChart3 });
+        if (canView('fieldActivityReport') && !isFranchiseeRole) items.push({ href: '/field-activity-report', label: 'Field Activity Report', icon: BarChart3 });
         if (canView('deploymentHistory')) items.push({ href: '/admin/deployments', label: 'Deployment History', icon: MapPin });
         return items;
       }
@@ -1460,8 +1422,10 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           if (canViewFranchiseProspects) items.push({ href: '/operations/franchise-prospects', label: 'Franchise Prospects', icon: UserCheck });
           items.push({ href: '/admin/franchisees/operators', label: 'Operators Directory', icon: Users });
         }
-        if (canViewFranchiseeLeaveRegister) items.push({ href: '/franchisee/leave-register', label: 'Franchisee Leave Register', icon: CalendarOff });
-        if (canViewFranchiseeLeaveRegister) items.push({ href: '/franchisee/leave-coverage', label: 'Leave & Coverage Tracker', icon: ShieldCheck });
+        if (!isFranchiseeRole && canViewFranchiseeLeaveRegister) {
+          items.push({ href: '/franchisee/leave-register', label: 'Franchisee Leave Register', icon: CalendarOff });
+          items.push({ href: '/franchisee/leave-coverage', label: 'Leave & Coverage Tracker', icon: ShieldCheck });
+        }
         if (!isFranchiseeRole) {
           if (canViewTerritoryMap) items.push({ href: '/admin/franchisees/territory-map', label: 'Franchisee Territory Map', icon: Map });
           items.push({ href: '/admin/franchisees/suburb-mapping', label: 'Suburb & Lodgement Mapping', icon: MapPin });
@@ -1753,26 +1717,20 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           }
         }}
         className={cn(
-          "cursor-pointer transition-all flex items-center justify-between select-none group/glabel",
-          hasActivePage && collapsed && "bg-white/10 text-white shadow-[inset_3px_0_0_0_#eaf143,0_1px_2px_rgba(0,0,0,0.12)]",
+          "cursor-pointer transition-all flex items-center justify-between select-none group/glabel rounded-lg px-2 py-1.5",
+          hasActivePage && collapsed && "bg-white/[0.12] text-white shadow-[inset_3px_0_0_0_#eaf143]",
           hasActivePage && !collapsed && "bg-white/[0.08] text-white shadow-[inset_2px_0_0_0_#eaf143]",
           !hasActivePage && !collapsed && "bg-white/[0.05] text-white"
         )}
       >
         <span className={cn(
-          "flex items-center gap-2 font-bold text-[10.5px] uppercase tracking-wide truncate",
+          "flex items-center gap-2 font-bold text-[10.5px] uppercase tracking-[0.04em] truncate",
           hasActivePage ? "text-[#eaf143]" : "text-white/85 group-hover/glabel:text-white"
         )}>
-          <span className={cn(
-            "flex h-5 w-5 items-center justify-center rounded-md transition-colors shrink-0",
-            hasActivePage
-              ? "bg-[#eaf143]/20 text-[#eaf143]"
-              : !collapsed
-                ? "bg-white/12 text-white"
-                : "bg-white/[0.06] text-white/75 group-hover/glabel:bg-white/12 group-hover/glabel:text-white"
-          )}>
-            <IconComp className={cn("h-3.5 w-3.5", hasActivePage ? "text-[#eaf143]" : "text-current")} />
-          </span>
+          <IconComp className={cn(
+            "h-3.5 w-3.5 shrink-0 transition-colors",
+            hasActivePage ? "text-[#eaf143]" : "text-white/70 group-hover/glabel:text-white"
+          )} />
           <span className="truncate">{label}</span>
           {badge}
         </span>
@@ -1780,29 +1738,20 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           {hasActivePage && collapsed && (
             <span
               title="Contains active page"
-              className="relative flex h-2 w-2 mr-0.5"
+              className="h-1.5 w-1.5 rounded-full bg-[#eaf143] mr-0.5"
               aria-label="Contains active page"
-            >
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#eaf143] opacity-75" />
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-[#eaf143]" />
-            </span>
+            />
           )}
           {!hasActivePage && collapsed && itemCount > 0 && (
-            <span className="text-[10px] font-semibold text-white/45 group-hover/glabel:text-white/80 tabular-nums transition-colors">
+            <span className="text-[10px] font-medium text-white/55 group-hover/glabel:text-white/85 tabular-nums transition-colors">
               {itemCount}
             </span>
           )}
-          {collapsed ? (
-            <ChevronRight className={cn(
-              "h-3.5 w-3.5 transition-transform duration-200",
-              hasActivePage ? "text-[#eaf143]" : "text-white/50 group-hover/glabel:text-white"
-            )} />
-          ) : (
-            <ChevronDown className={cn(
-              "h-3.5 w-3.5 transition-transform duration-200",
-              hasActivePage ? "text-[#eaf143]" : "text-white/60 group-hover/glabel:text-white"
-            )} />
-          )}
+          <ChevronDown className={cn(
+            "h-3.5 w-3.5 transition-transform duration-200",
+            collapsed ? "-rotate-90" : "rotate-0",
+            hasActivePage ? "text-[#eaf143]" : "text-white/55 group-hover/glabel:text-white"
+          )} />
         </div>
       </SidebarGroupLabel>
     );
@@ -1875,27 +1824,16 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           color: #ffffff !important;
         }
         .sidebar-nav-theme [data-sidebar="menu-button"][data-active="true"] {
-          background: linear-gradient(90deg, rgba(234, 241, 67, 0.18) 0%, rgba(255, 255, 255, 0.12) 100%) !important;
+          background-color: rgba(255, 255, 255, 0.13) !important;
           color: #ffffff !important;
           font-weight: 600 !important;
-          box-shadow: inset 3px 0 0 0 #eaf143, 0 1px 2px rgba(0, 0, 0, 0.12) !important;
+          box-shadow: inset 3px 0 0 0 #eaf143 !important;
         }
         .sidebar-nav-theme [data-sidebar="menu-sub-button"][data-active="true"] {
-          background: linear-gradient(90deg, rgba(234, 241, 67, 0.16) 0%, rgba(255, 255, 255, 0.10) 100%) !important;
+          background-color: rgba(255, 255, 255, 0.12) !important;
           color: #ffffff !important;
           font-weight: 600 !important;
-          box-shadow: inset 0 0 0 1px rgba(234, 241, 67, 0.28), 0 1px 2px rgba(0, 0, 0, 0.12) !important;
-        }
-        .sidebar-nav-theme [data-sidebar="menu-sub-button"][data-active="true"]::before {
-          content: "";
-          position: absolute;
-          left: 0;
-          top: 5px;
-          bottom: 5px;
-          width: 3px;
-          border-radius: 0 3px 3px 0;
-          background-color: #eaf143;
-          box-shadow: 0 0 6px rgba(234, 241, 67, 0.5);
+          box-shadow: inset 3px 0 0 0 #eaf143 !important;
         }
         .sidebar-nav-theme [data-active="true"] span {
           color: #ffffff !important;
@@ -2019,103 +1957,134 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               </SidebarGroupLabel>
               <SidebarGroupContent>
                 <SidebarMenu>
-                  {Object.values(PINNABLE_ITEMS)
-                    .filter((item) => {
-                      if (isBlockedForUserRole(item.href, userProfile?.activeRole, isSuperAdmin, userProfile, effectiveUid, canView, isExplicitUserGrant)) return false;
-                      if (isFranchiseeRole && (item.category === "Network" || item.category === "Field & Logistics" || item.href.startsWith("/admin/franchisees") || item.href === "/scans/top-users/contact-report")) return false;
-                      const q = navFilter.toLowerCase().trim();
-                      return item.label.toLowerCase().includes(q) || item.category.toLowerCase().includes(q);
-                    })
-                    .map((item) => {
+                  {(() => {
+                    const q = navFilter.toLowerCase().trim();
+                    const seenHrefs = new Set<string>();
+                    const matches: Array<{ href: string; label: string; icon: React.ElementType; groupLabel: string }> = [];
+                    ALL_NAV_GROUPS.filter((g) => g !== 'pinned').forEach((gId) => {
+                      const groupLabel = GROUP_LABELS[gId] || gId;
+                      const groupItems = getFlyoutItemsForGroup(gId);
+                      groupItems.forEach((item) => {
+                        if (seenHrefs.has(item.href)) return;
+                        if (item.label.toLowerCase().includes(q) || groupLabel.toLowerCase().includes(q)) {
+                          seenHrefs.add(item.href);
+                          matches.push({ href: item.href, label: item.label, icon: item.icon, groupLabel });
+                        }
+                      });
+                    });
+
+                    if (matches.length === 0) {
+                      return (
+                        <div className="px-3 py-6 text-center text-xs text-white/65">
+                          No matching pages for &ldquo;{navFilter.trim()}&rdquo;
+                        </div>
+                      );
+                    }
+
+                    return matches.map((item) => {
                       const ItemIcon = item.icon;
+                      const isExternal = item.href.startsWith('http://') || item.href.startsWith('https://');
                       return (
                         <SidebarMenuItem key={item.href}>
                           <SidebarMenuButton
                             asChild
-                            isActive={isActive(item.href)}
+                            isActive={!isExternal && isActive(item.href)}
                             tooltip={item.label}
                             onClick={() => {
                               setNavFilter("");
                               setOpenMobile(false);
                             }}
                           >
-                            <Link href={item.href} className="flex items-center justify-between w-full">
-                              <span className="flex items-center gap-2 truncate">
-                                <ItemIcon className="h-4 w-4 shrink-0" />
-                                <span className="truncate">{item.label}</span>
-                              </span>
-                              <span className="text-[10px] text-white/55 font-normal ml-2 shrink-0">
-                                {item.category}
-                              </span>
-                            </Link>
+                            {isExternal ? (
+                              <a href={item.href} target="_blank" rel="noopener noreferrer" className="flex items-center justify-between w-full">
+                                <span className="flex items-center gap-2 truncate">
+                                  <ItemIcon className="h-4 w-4 shrink-0" />
+                                  <span className="truncate">{item.label}</span>
+                                </span>
+                                <span className="text-[10px] text-white/60 font-normal ml-2 shrink-0">
+                                  {item.groupLabel}
+                                </span>
+                              </a>
+                            ) : (
+                              <Link href={item.href} className="flex items-center justify-between w-full">
+                                <span className="flex items-center gap-2 truncate">
+                                  <ItemIcon className="h-4 w-4 shrink-0" />
+                                  <span className="truncate">{item.label}</span>
+                                </span>
+                                <span className="text-[10px] text-white/60 font-normal ml-2 shrink-0">
+                                  {item.groupLabel}
+                                </span>
+                              </Link>
+                            )}
                           </SidebarMenuButton>
                         </SidebarMenuItem>
                       );
-                    })}
+                    });
+                  })()}
                 </SidebarMenu>
               </SidebarGroupContent>
             </SidebarGroup>
           ) : state === "collapsed" && !isMobile ? (
-            <SidebarMenu className="py-2 gap-1.5">
+            <SidebarMenu className="py-2 gap-1">
               {/* MY FRANCHISE PROFILE (Top for Franchisee Role) */}
               {getFlyoutItemsForGroup('my-franchise-group').length > 0 && renderCollapsedFlyoutItem('my-franchise-group', 'My Franchise', Store)}
 
               {/* Pinned */}
               {renderCollapsedFlyoutItem('pinned', 'Pinned Shortcuts', Star, 'fill-amber-300 text-amber-300')}
 
-              {/* Group 1: DASHBOARDS */}
-              {getFlyoutItemsForGroup('dashboards').length > 0 &&
-                renderCollapsedFlyoutItem('dashboards', 'Dashboards', LayoutDashboard)}
-
-              {/* Group 1B: FINANCE & ACCOUNTING */}
-              {getFlyoutItemsForGroup('finance-accounting').length > 0 &&
-                renderCollapsedFlyoutItem('finance-accounting', 'Finance & Accounting', DollarSign)}
-
-              {/* Group 1C: DEBT MANAGEMENT */}
-              {getFlyoutItemsForGroup('debt-management').length > 0 &&
-                renderCollapsedFlyoutItem('debt-management', 'Debt Management', PhoneCall)}
-
-              {/* Group 2: SEARCH & AI */}
+              {/* Search & AI */}
               {getFlyoutItemsForGroup('search-ai').length > 0 &&
                 renderCollapsedFlyoutItem('search-ai', 'Search & AI', Sparkles)}
 
-              {/* Group 3: SALES & CRM */}
+              {/* Dashboards */}
+              {getFlyoutItemsForGroup('dashboards').length > 0 &&
+                renderCollapsedFlyoutItem('dashboards', 'Dashboards', LayoutDashboard)}
+
+              {/* Sales & CRM */}
               {getFlyoutItemsForGroup('sales-crm').length > 0 &&
                 renderCollapsedFlyoutItem('sales-crm', 'Sales & CRM', Briefcase)}
 
-              {/* Group 4: CUSTOMER SUCCESS */}
+              {/* Customer Success */}
               {getFlyoutItemsForGroup('customer-success-group').length > 0 &&
-                renderCollapsedFlyoutItem('customer-success-group', 'Customer Success', Users)}
+                renderCollapsedFlyoutItem('customer-success-group', 'Customer Success', CheckCircle2)}
 
-              {/* Group 5: FIELD & LOGISTICS */}
+              {/* Field & Logistics */}
               {getFlyoutItemsForGroup('field-logistics').length > 0 &&
-                renderCollapsedFlyoutItem('field-logistics', 'Field & Logistics', Map)}
+                renderCollapsedFlyoutItem('field-logistics', 'Field & Logistics', Route)}
 
-              {/* Group 6: MARKETING */}
+              {/* Marketing */}
               {getFlyoutItemsForGroup('marketing-group').length > 0 &&
                 renderCollapsedFlyoutItem('marketing-group', 'Marketing', Mail)}
 
-              {/* Group 7: PARTNERS */}
+              {/* Finance & Accounting */}
+              {getFlyoutItemsForGroup('finance-accounting').length > 0 &&
+                renderCollapsedFlyoutItem('finance-accounting', 'Finance & Accounting', DollarSign)}
+
+              {/* Debt Management */}
+              {getFlyoutItemsForGroup('debt-management').length > 0 &&
+                renderCollapsedFlyoutItem('debt-management', 'Debt Management', PhoneCall)}
+
+              {/* Partners */}
               {getFlyoutItemsForGroup('partners-group').length > 0 &&
                 renderCollapsedFlyoutItem('partners-group', 'Partners', Building)}
 
-              {/* Group 8: PRODUCTS & USAGE */}
+              {/* Products & Usage */}
               {getFlyoutItemsForGroup('products-usage').length > 0 &&
                 renderCollapsedFlyoutItem('products-usage', 'Products & Usage', Package)}
 
-              {/* Group 9: SERVICE DESK */}
+              {/* Service Desk */}
               {getFlyoutItemsForGroup('service-desk').length > 0 &&
                 renderCollapsedFlyoutItem('service-desk', 'Service Desk', Ticket)}
 
-              {/* Group 10: OPERATIONS & HISTORY */}
+              {/* Operations & History */}
               {getFlyoutItemsForGroup('ops-history').length > 0 &&
                 renderCollapsedFlyoutItem('ops-history', 'Operations & History', History)}
 
-              {/* Group 11: ANALYTICS & REPORTS */}
+              {/* Analytics & Reports */}
               {getFlyoutItemsForGroup('analytics-reports').length > 0 &&
                 renderCollapsedFlyoutItem('analytics-reports', 'Analytics & Reports', BarChart2)}
 
-              {/* Group 12: NETWORK */}
+              {/* Network */}
               {getFlyoutItemsForGroup('network-group').length > 0 &&
                 renderCollapsedFlyoutItem('network-group', 'Network', Globe)}
             </SidebarMenu>
@@ -2224,241 +2193,294 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 )}
               </SidebarGroup>
 
+              {renderExpandedGroup('search-ai', 'Search & AI', Sparkles, <span className="ml-1 px-1.5 py-0.2 rounded text-[9.5px] font-bold tracking-normal uppercase bg-white/10 text-white/80 border border-white/10">AI</span>)}
               {renderExpandedGroup('dashboards', 'Dashboards', LayoutDashboard)}
-              {renderExpandedGroup('finance-accounting', 'Finance & Accounting', DollarSign)}
-              {renderExpandedGroup('debt-management', 'Debt Management', PhoneCall)}
-              {renderExpandedGroup('search-ai', 'Search & AI', Sparkles, <span className="ml-1.5 px-1.5 py-0.2 rounded text-[10px] font-bold tracking-normal uppercase bg-white/10 text-white/70 border border-white/10">AI</span>)}
+              <div className="my-1 border-t border-white/[0.08]" aria-hidden="true" />
               {renderExpandedGroup('sales-crm', 'Sales & CRM', Briefcase)}
               {renderExpandedGroup('customer-success-group', 'Customer Success', CheckCircle2)}
               {renderExpandedGroup('field-logistics', 'Field & Logistics', Route)}
               {renderExpandedGroup('marketing-group', 'Marketing', Mail)}
+              <div className="my-1 border-t border-white/[0.08]" aria-hidden="true" />
+              {renderExpandedGroup('finance-accounting', 'Finance & Accounting', DollarSign)}
+              {renderExpandedGroup('debt-management', 'Debt Management', PhoneCall)}
+              <div className="my-1 border-t border-white/[0.08]" aria-hidden="true" />
               {renderExpandedGroup('partners-group', 'Partners', Building)}
               {renderExpandedGroup('products-usage', 'Products & Usage', Package)}
               {renderExpandedGroup('service-desk', 'Service Desk', Ticket)}
               {renderExpandedGroup('ops-history', 'Operations & History', History)}
+              <div className="my-1 border-t border-white/[0.08]" aria-hidden="true" />
               {renderExpandedGroup('analytics-reports', 'Analytics & Reports', BarChart2)}
               {renderExpandedGroup('network-group', 'Network', Globe)}
             </>
           )}
         </SidebarContent>
         <SidebarFooter className="p-2 border-t border-white/10 bg-black/15">
-          {(isSuperAdmin || isRealAdmin || isMarketingSpecialist || userProfile?.activeRole === 'Sales Manager' || canAccessLoginReport || canAccessAccounting || canAccessInvoicingCatalogItems) && (
+          {(isSuperAdmin || isRealAdmin || isMarketingSpecialist || userProfile?.activeRole === 'Sales Manager' || canAccessLoginReport) && (
             <SidebarMenu>
               <SidebarMenuItem>
-                <SidebarMenuButton
-                  tooltip="Admin & System Config"
-                  onClick={() => {
-                    if (state === "collapsed" && !isMobile) {
-                      setExpandedStates(prev => ({ ...prev, "admin-settings": true }));
-                      toggleSidebar();
-                    } else {
-                      toggleExpand("admin-settings");
-                    }
-                  }}
-                  className={cn(
-                    "font-semibold transition-all",
-                    expandedStates["admin-settings"] ? "bg-white/10 text-white" : "text-white/90"
-                  )}
-                >
-                  <Settings className={cn("h-4 w-4 transition-colors", expandedStates["admin-settings"] ? "text-[#eaf143]" : "text-white/90")} aria-hidden="true" />
-                  <span className="font-bold tracking-tight">Admin &amp; System Config</span>
-                  <ChevronDown
-                    className={cn(
-                      "ml-auto h-3.5 w-3.5 text-white/75 transition-transform duration-200",
-                      expandedStates["admin-settings"] ? "rotate-0 text-[#eaf143]" : "-rotate-90"
-                    )}
-                    aria-hidden="true"
-                  />
-                </SidebarMenuButton>
-                {expandedStates["admin-settings"] && (
-                  <SidebarMenuSub className="ml-2.5 mr-0.5 pl-2.5 pr-0.5 py-1.5 mt-1.5 border-l border-white/20 space-y-1 max-h-[48vh] overflow-y-auto hide-scrollbar">
-                    {/* Group: Platform & Security */}
-                    {(canAccessLoginReport || isSuperAdmin || isRealAdmin || isMarketingSpecialist) && (
-                      <div className="space-y-0.5">
-                        <div className="px-2.5 py-0.5 text-[9.5px] font-bold uppercase tracking-widest text-[#eaf143]/75 select-none">
-                          Platform &amp; Access
-                        </div>
+                {state === "collapsed" && !isMobile ? (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <SidebarMenuButton
+                        tooltip="Admin & System Config"
+                        className="hover:bg-white/12 text-white/90 transition-all"
+                      >
+                        <Settings className="h-4 w-4 text-white/85" aria-hidden="true" />
+                        <span>Admin &amp; System Config</span>
+                      </SidebarMenuButton>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent
+                      side="right"
+                      align="end"
+                      sideOffset={10}
+                      className="w-60 rounded-xl border border-white/15 bg-[#074760] p-1.5 text-white shadow-2xl backdrop-blur-md"
+                    >
+                      <DropdownMenuLabel className="flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-extrabold uppercase tracking-wide text-white">
+                        <Settings className="h-3.5 w-3.5 text-[#eaf143]" />
+                        <span>Admin &amp; System Config</span>
+                      </DropdownMenuLabel>
+                      <DropdownMenuSeparator className="bg-white/10 my-1" />
+                      <div className="max-h-[65vh] overflow-y-auto space-y-0.5 pr-0.5 hide-scrollbar">
                         {canAccessLoginReport && (
-                          <SidebarMenuSubItem>
-                            <SidebarMenuSubButton asChild isActive={isActive('/admin/login-report')}>
-                              <Link href="/admin/login-report" title="Login Activity">
-                                <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>Login Activity</span>
-                              </Link>
-                            </SidebarMenuSubButton>
-                          </SidebarMenuSubItem>
+                          <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-white/85 hover:bg-white/10 hover:text-white focus:bg-white/15 focus:text-white">
+                            <Link href="/admin/login-report" className="flex items-center gap-2.5">
+                              <Clock className="h-3.5 w-3.5 text-white/75" />
+                              <span>Login Activity</span>
+                            </Link>
+                          </DropdownMenuItem>
                         )}
                         {(isSuperAdmin || isRealAdmin || isMarketingSpecialist) && (
                           <>
-                            <SidebarMenuSubItem>
-                              <SidebarMenuSubButton asChild isActive={pathname === '/admin/settings'}>
-                                <Link href="/admin/settings" title="User & Role Settings">
-                                  <User className="h-3.5 w-3.5" aria-hidden="true" />
-                                  <span>User &amp; Role Settings</span>
-                                </Link>
-                              </SidebarMenuSubButton>
-                            </SidebarMenuSubItem>
+                            <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-white/85 hover:bg-white/10 hover:text-white focus:bg-white/15 focus:text-white">
+                              <Link href="/admin/settings" className="flex items-center gap-2.5">
+                                <User className="h-3.5 w-3.5 text-white/75" />
+                                <span>User &amp; Role Settings</span>
+                              </Link>
+                            </DropdownMenuItem>
                             {canAccessMenuAndPageAccess(userProfile, isSuperAdmin, effectiveUid) && (
-                              <SidebarMenuSubItem>
-                                <SidebarMenuSubButton asChild isActive={isActive('/admin/settings/roles')}>
-                                  <Link href="/admin/settings/roles" title="Menu Links & Page Access">
-                                    <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                                    <span>Menu &amp; Page Access</span>
-                                  </Link>
-                                </SidebarMenuSubButton>
-                              </SidebarMenuSubItem>
+                              <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-white/85 hover:bg-white/10 hover:text-white focus:bg-white/15 focus:text-white">
+                                <Link href="/admin/settings/roles" className="flex items-center gap-2.5">
+                                  <ShieldCheck className="h-3.5 w-3.5 text-white/75" />
+                                  <span>Menu &amp; Page Access</span>
+                                </Link>
+                              </DropdownMenuItem>
                             )}
                           </>
                         )}
                         {isSuperAdmin && !isMarketingSpecialist && (
                           <>
-                            <SidebarMenuSubItem>
-                              <SidebarMenuSubButton asChild isActive={isActive('/admin/app-tickets')}>
-                                <Link href="/admin/app-tickets" title="App Tickets & Feedback">
-                                  <Ticket className="h-3.5 w-3.5" aria-hidden="true" />
-                                  <span>App Tickets</span>
-                                </Link>
-                              </SidebarMenuSubButton>
-                            </SidebarMenuSubItem>
-                            <SidebarMenuSubItem>
-                              <SidebarMenuSubButton asChild isActive={isActive('/admin/api-logs')}>
-                                <Link href="/admin/api-logs" title="API & Webhook Logs">
-                                  <Activity className="h-3.5 w-3.5" aria-hidden="true" />
-                                  <span>API &amp; Webhook Logs</span>
-                                </Link>
-                              </SidebarMenuSubButton>
-                            </SidebarMenuSubItem>
+                            <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-white/85 hover:bg-white/10 hover:text-white focus:bg-white/15 focus:text-white">
+                              <Link href="/admin/app-tickets" className="flex items-center gap-2.5">
+                                <Ticket className="h-3.5 w-3.5 text-white/75" />
+                                <span>App Tickets</span>
+                              </Link>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-white/85 hover:bg-white/10 hover:text-white focus:bg-white/15 focus:text-white">
+                              <Link href="/admin/api-logs" className="flex items-center gap-2.5">
+                                <Activity className="h-3.5 w-3.5 text-white/75" />
+                                <span>API &amp; Webhook Logs</span>
+                              </Link>
+                            </DropdownMenuItem>
                           </>
                         )}
-                      </div>
-                    )}
-
-                    {/* Group: Sales & CS Config */}
-                    {((isSuperAdmin && !isMarketingSpecialist) || userProfile?.activeRole === 'Sales Manager') && (
-                      <div className="space-y-0.5 pt-1 border-t border-white/10">
-                        <div className="px-2.5 py-0.5 text-[9.5px] font-bold uppercase tracking-widest text-[#eaf143]/75 select-none">
-                          Sales &amp; CS Config
-                        </div>
-                        {canAccessAmCalendars(userProfile, isSuperAdmin, effectiveUid) && (
-                          <SidebarMenuSubItem>
-                            <SidebarMenuSubButton asChild isActive={isActive('/admin/settings/am-calendar')}>
-                              <Link href="/admin/settings/am-calendar" title="AM Calendars">
-                                <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>AM Calendars</span>
-                              </Link>
-                            </SidebarMenuSubButton>
-                          </SidebarMenuSubItem>
-                        )}
-                        {canAccessAmLeaveSettings(userProfile, isSuperAdmin, effectiveUid) && (
-                          <SidebarMenuSubItem>
-                            <SidebarMenuSubButton asChild isActive={isActive('/admin/settings/am-leave')}>
-                              <Link href="/admin/settings/am-leave" title="AM Leave Settings">
-                                <CalendarOff className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>AM Leave Settings</span>
-                              </Link>
-                            </SidebarMenuSubButton>
-                          </SidebarMenuSubItem>
-                        )}
-                        <SidebarMenuSubItem>
-                          <SidebarMenuSubButton asChild isActive={isActive('/admin/settings/cancellation-reasons')}>
-                            <Link href="/admin/settings/cancellation-reasons" title="Cancellation Hierarchy">
-                              <ListTree className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Cancellation Reasons</span>
-                            </Link>
-                          </SidebarMenuSubButton>
-                        </SidebarMenuSubItem>
-                      </div>
-                    )}
-
-                    {/* Group: Finance & Billing */}
-                    {(canAccessAccounting || canAccessInvoicingCatalogItems) && (
-                      <div className="space-y-0.5 pt-1 border-t border-white/10">
-                        <div className="px-2.5 py-0.5 text-[9.5px] font-bold uppercase tracking-widest text-[#eaf143]/75 select-none">
-                          Finance &amp; Catalog
-                        </div>
-                        {canAccessAccounting && (
-                          <SidebarMenuSubItem>
-                            <SidebarMenuSubButton
-                              asChild
-                              isActive={
-                                isActive('/admin/chart-of-accounts') ||
-                                isActive('/admin/financial-dashboard') ||
-                                isActive('/admin/accounting')
-                              }
-                            >
-                              <Link href="/admin/chart-of-accounts" title="Chart of Accounts & GL">
-                                <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>Chart of Accounts &amp; GL</span>
-                              </Link>
-                            </SidebarMenuSubButton>
-                          </SidebarMenuSubItem>
-                        )}
-                        {canAccessInvoicingCatalogItems && (
+                        {((isSuperAdmin && !isMarketingSpecialist) || userProfile?.activeRole === 'Sales Manager') && (
                           <>
-                            <SidebarMenuSubItem>
-                              <SidebarMenuSubButton asChild isActive={isActive('/admin/services')}>
-                                <Link href="/admin/services" title="Customer Invoicing Services">
-                                  <Package className="h-3.5 w-3.5" aria-hidden="true" />
-                                  <span>Invoicing Services</span>
+                            <DropdownMenuSeparator className="bg-white/10 my-1" />
+                            {canAccessAmCalendars(userProfile, isSuperAdmin, effectiveUid) && (
+                              <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-white/85 hover:bg-white/10 hover:text-white focus:bg-white/15 focus:text-white">
+                                <Link href="/admin/settings/am-calendar" className="flex items-center gap-2.5">
+                                  <Calendar className="h-3.5 w-3.5 text-white/75" />
+                                  <span>AM Calendars</span>
                                 </Link>
-                              </SidebarMenuSubButton>
-                            </SidebarMenuSubItem>
-                            <SidebarMenuSubItem>
-                              <SidebarMenuSubButton asChild isActive={isActive('/admin/products')}>
-                                <Link href="/admin/products" title="Customer Invoicing Products">
-                                  <Box className="h-3.5 w-3.5" aria-hidden="true" />
-                                  <span>Invoicing Products</span>
+                              </DropdownMenuItem>
+                            )}
+                            {canAccessAmLeaveSettings(userProfile, isSuperAdmin, effectiveUid) && (
+                              <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-white/85 hover:bg-white/10 hover:text-white focus:bg-white/15 focus:text-white">
+                                <Link href="/admin/settings/am-leave" className="flex items-center gap-2.5">
+                                  <CalendarOff className="h-3.5 w-3.5 text-white/75" />
+                                  <span>AM Leave Settings</span>
                                 </Link>
-                              </SidebarMenuSubButton>
-                            </SidebarMenuSubItem>
-                            <SidebarMenuSubItem>
-                              <SidebarMenuSubButton asChild isActive={isActive('/admin/surcharges-fees')}>
-                                <Link href="/admin/surcharges-fees" title="Auto-Calculated Surcharges & Fees">
-                                  <Percent className="h-3.5 w-3.5" aria-hidden="true" />
-                                  <span>Surcharges &amp; Fees</span>
+                              </DropdownMenuItem>
+                            )}
+                            <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-white/85 hover:bg-white/10 hover:text-white focus:bg-white/15 focus:text-white">
+                              <Link href="/admin/settings/cancellation-reasons" className="flex items-center gap-2.5">
+                                <ListTree className="h-3.5 w-3.5 text-white/75" />
+                                <span>Cancellation Reasons</span>
+                              </Link>
+                            </DropdownMenuItem>
+                          </>
+                        )}
+                        {(isSuperAdmin || isMarketingSpecialist) && (
+                          <>
+                            <DropdownMenuSeparator className="bg-white/10 my-1" />
+                            <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-white/85 hover:bg-white/10 hover:text-white focus:bg-white/15 focus:text-white">
+                              <Link href="/admin/data" className="flex items-center gap-2.5">
+                                <Database className="h-3.5 w-3.5 text-white/75" />
+                                <span>Data Management</span>
+                              </Link>
+                            </DropdownMenuItem>
+                            {canAccessLocationsImport(userProfile, isSuperAdmin, effectiveUid) && (
+                              <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-white/85 hover:bg-white/10 hover:text-white focus:bg-white/15 focus:text-white">
+                                <Link href="/admin/locations/import" className="flex items-center gap-2.5">
+                                  <MapPin className="h-3.5 w-3.5 text-white/75" />
+                                  <span>Locations Import</span>
                                 </Link>
-                              </SidebarMenuSubButton>
-                            </SidebarMenuSubItem>
-                            <SidebarMenuSubItem>
-                              <SidebarMenuSubButton asChild isActive={isActive('/admin/non-customer-items')}>
-                                <Link href="/admin/non-customer-items" title="Non-Customer & Internal GL Items">
-                                  <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
-                                  <span>Non-Customer Items</span>
-                                </Link>
-                              </SidebarMenuSubButton>
-                            </SidebarMenuSubItem>
+                              </DropdownMenuItem>
+                            )}
                           </>
                         )}
                       </div>
-                    )}
-
-                    {/* Group: System & Data */}
-                    {(isSuperAdmin || isMarketingSpecialist) && (
-                      <div className="space-y-0.5 pt-1 border-t border-white/10">
-                        <div className="px-2.5 py-0.5 text-[9.5px] font-bold uppercase tracking-widest text-[#eaf143]/75 select-none">
-                          Data &amp; Imports
-                        </div>
-                        <SidebarMenuSubItem>
-                          <SidebarMenuSubButton asChild isActive={isActive('/admin/data')}>
-                            <Link href="/admin/data" title="Data Management">
-                              <Database className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Data Management</span>
-                            </Link>
-                          </SidebarMenuSubButton>
-                        </SidebarMenuSubItem>
-                        {canAccessLocationsImport(userProfile, isSuperAdmin, effectiveUid) && (
-                          <SidebarMenuSubItem>
-                            <SidebarMenuSubButton asChild isActive={isActive('/admin/locations/import')}>
-                              <Link href="/admin/locations/import" title="Locations Import">
-                                <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>Locations Import</span>
-                              </Link>
-                            </SidebarMenuSubButton>
-                          </SidebarMenuSubItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                ) : (
+                  <>
+                    <SidebarMenuButton
+                      tooltip="Admin & System Config"
+                      onClick={() => toggleExpand("admin-settings")}
+                      className={cn(
+                        "font-semibold transition-all",
+                        expandedStates["admin-settings"] ? "bg-white/10 text-white" : "text-white/90"
+                      )}
+                    >
+                      <Settings className={cn("h-4 w-4 transition-colors", expandedStates["admin-settings"] ? "text-[#eaf143]" : "text-white/90")} aria-hidden="true" />
+                      <span className="font-bold tracking-tight">Admin &amp; System Config</span>
+                      <ChevronDown
+                        className={cn(
+                          "ml-auto h-3.5 w-3.5 text-white/75 transition-transform duration-200",
+                          expandedStates["admin-settings"] ? "rotate-0 text-[#eaf143]" : "-rotate-90"
                         )}
-                      </div>
+                        aria-hidden="true"
+                      />
+                    </SidebarMenuButton>
+                    {expandedStates["admin-settings"] && (
+                      <SidebarMenuSub className="ml-2.5 mr-0.5 pl-2.5 pr-0.5 py-1.5 mt-1.5 border-l border-white/20 space-y-1 max-h-[48vh] overflow-y-auto hide-scrollbar">
+                        {/* Group: Platform & Security */}
+                        {(canAccessLoginReport || isSuperAdmin || isRealAdmin || isMarketingSpecialist) && (
+                          <div className="space-y-0.5">
+                            <div className="px-2.5 py-0.5 text-[9.5px] font-bold uppercase tracking-widest text-[#eaf143]/75 select-none">
+                              Platform &amp; Access
+                            </div>
+                            {canAccessLoginReport && (
+                              <SidebarMenuSubItem>
+                                <SidebarMenuSubButton asChild isActive={isActive('/admin/login-report')}>
+                                  <Link href="/admin/login-report" title="Login Activity">
+                                    <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                                    <span>Login Activity</span>
+                                  </Link>
+                                </SidebarMenuSubButton>
+                              </SidebarMenuSubItem>
+                            )}
+                            {(isSuperAdmin || isRealAdmin || isMarketingSpecialist) && (
+                              <>
+                                <SidebarMenuSubItem>
+                                  <SidebarMenuSubButton asChild isActive={pathname === '/admin/settings'}>
+                                    <Link href="/admin/settings" title="User & Role Settings">
+                                      <User className="h-3.5 w-3.5" aria-hidden="true" />
+                                      <span>User &amp; Role Settings</span>
+                                    </Link>
+                                  </SidebarMenuSubButton>
+                                </SidebarMenuSubItem>
+                                {canAccessMenuAndPageAccess(userProfile, isSuperAdmin, effectiveUid) && (
+                                  <SidebarMenuSubItem>
+                                    <SidebarMenuSubButton asChild isActive={isActive('/admin/settings/roles')}>
+                                      <Link href="/admin/settings/roles" title="Menu Links & Page Access">
+                                        <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                                        <span>Menu &amp; Page Access</span>
+                                      </Link>
+                                    </SidebarMenuSubButton>
+                                  </SidebarMenuSubItem>
+                                )}
+                              </>
+                            )}
+                            {isSuperAdmin && !isMarketingSpecialist && (
+                              <>
+                                <SidebarMenuSubItem>
+                                  <SidebarMenuSubButton asChild isActive={isActive('/admin/app-tickets')}>
+                                    <Link href="/admin/app-tickets" title="App Tickets & Feedback">
+                                      <Ticket className="h-3.5 w-3.5" aria-hidden="true" />
+                                      <span>App Tickets</span>
+                                    </Link>
+                                  </SidebarMenuSubButton>
+                                </SidebarMenuSubItem>
+                                <SidebarMenuSubItem>
+                                  <SidebarMenuSubButton asChild isActive={isActive('/admin/api-logs')}>
+                                    <Link href="/admin/api-logs" title="API & Webhook Logs">
+                                      <Activity className="h-3.5 w-3.5" aria-hidden="true" />
+                                      <span>API &amp; Webhook Logs</span>
+                                    </Link>
+                                  </SidebarMenuSubButton>
+                                </SidebarMenuSubItem>
+                              </>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Group: Sales & CS Config */}
+                        {((isSuperAdmin && !isMarketingSpecialist) || userProfile?.activeRole === 'Sales Manager') && (
+                          <div className="space-y-0.5 pt-1 border-t border-white/10">
+                            <div className="px-2.5 py-0.5 text-[9.5px] font-bold uppercase tracking-widest text-[#eaf143]/75 select-none">
+                              Sales &amp; CS Config
+                            </div>
+                            {canAccessAmCalendars(userProfile, isSuperAdmin, effectiveUid) && (
+                              <SidebarMenuSubItem>
+                                <SidebarMenuSubButton asChild isActive={isActive('/admin/settings/am-calendar')}>
+                                  <Link href="/admin/settings/am-calendar" title="AM Calendars">
+                                    <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
+                                    <span>AM Calendars</span>
+                                  </Link>
+                                </SidebarMenuSubButton>
+                              </SidebarMenuSubItem>
+                            )}
+                            {canAccessAmLeaveSettings(userProfile, isSuperAdmin, effectiveUid) && (
+                              <SidebarMenuSubItem>
+                                <SidebarMenuSubButton asChild isActive={isActive('/admin/settings/am-leave')}>
+                                  <Link href="/admin/settings/am-leave" title="AM Leave Settings">
+                                    <CalendarOff className="h-3.5 w-3.5" aria-hidden="true" />
+                                    <span>AM Leave Settings</span>
+                                  </Link>
+                                </SidebarMenuSubButton>
+                              </SidebarMenuSubItem>
+                            )}
+                            <SidebarMenuSubItem>
+                              <SidebarMenuSubButton asChild isActive={isActive('/admin/settings/cancellation-reasons')}>
+                                <Link href="/admin/settings/cancellation-reasons" title="Cancellation Hierarchy">
+                                  <ListTree className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span>Cancellation Reasons</span>
+                                </Link>
+                              </SidebarMenuSubButton>
+                            </SidebarMenuSubItem>
+                          </div>
+                        )}
+
+                        {/* Group: System & Data */}
+                        {(isSuperAdmin || isMarketingSpecialist) && (
+                          <div className="space-y-0.5 pt-1 border-t border-white/10">
+                            <div className="px-2.5 py-0.5 text-[9.5px] font-bold uppercase tracking-widest text-[#eaf143]/75 select-none">
+                              Data &amp; Imports
+                            </div>
+                            <SidebarMenuSubItem>
+                              <SidebarMenuSubButton asChild isActive={isActive('/admin/data')}>
+                                <Link href="/admin/data" title="Data Management">
+                                  <Database className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span>Data Management</span>
+                                </Link>
+                              </SidebarMenuSubButton>
+                            </SidebarMenuSubItem>
+                            {canAccessLocationsImport(userProfile, isSuperAdmin, effectiveUid) && (
+                              <SidebarMenuSubItem>
+                                <SidebarMenuSubButton asChild isActive={isActive('/admin/locations/import')}>
+                                  <Link href="/admin/locations/import" title="Locations Import">
+                                    <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+                                    <span>Locations Import</span>
+                                  </Link>
+                                </SidebarMenuSubButton>
+                              </SidebarMenuSubItem>
+                            )}
+                          </div>
+                        )}
+                      </SidebarMenuSub>
                     )}
-                  </SidebarMenuSub>
+                  </>
                 )}
               </SidebarMenuItem>
             </SidebarMenu>

@@ -6,6 +6,7 @@ import {
   BarChart3,
   Barcode,
   BookOpen,
+  Bookmark,
   Box,
   Briefcase,
   Building,
@@ -124,6 +125,7 @@ export const NAV_GROUP_OPTIONS: Array<{ id: string; label: string }> = [
 
 export const NAV_ICON_MAP: Record<string, LucideIcon> = {
   LayoutDashboard,
+  Bookmark,
   Sparkles,
   DollarSign,
   BookOpen,
@@ -362,6 +364,7 @@ export const DEFAULT_MENU_CATALOG: DefaultMenuCatalogItem[] = [
   { id: '/admin/customer-invoicing', defaultLabel: 'Customer Invoicing', defaultHref: '/admin/customer-invoicing', defaultGroup: 'finance-accounting', iconName: 'FileText', featureId: 'customerInvoicing' },
   { id: '/admin/invoicing-completion', defaultLabel: 'Invoicing Completion', defaultHref: '/admin/invoicing-completion', defaultGroup: 'finance-accounting', iconName: 'CheckCircle2', featureId: 'invoicingCompletion' },
   { id: '/admin/invoice-rate-changes', defaultLabel: 'Invoice Rate Changes', defaultHref: '/admin/invoice-rate-changes', defaultGroup: 'finance-accounting', iconName: 'History', featureId: 'invoiceRateChanges' },
+  { id: '/admin/invoice-templates', defaultLabel: 'Invoice Templates', defaultHref: '/admin/invoice-templates', defaultGroup: 'finance-accounting', iconName: 'Bookmark' },
   { id: '/admin/invoices', defaultLabel: 'Invoices & Credits', defaultHref: '/admin/invoices', defaultGroup: 'finance-accounting', iconName: 'Receipt', featureId: 'invoicesAndCredits' },
   { id: '/admin/missing-fuel-surcharge', defaultLabel: 'Missing Fuel Surcharge', defaultHref: '/admin/missing-fuel-surcharge', defaultGroup: 'finance-accounting', iconName: 'Percent', featureId: 'missingFuelSurcharge' },
   { id: '/admin/invoice-pdf-requests', defaultLabel: 'Invoice PDF Approvals', defaultHref: '/admin/invoice-pdf-requests', defaultGroup: 'finance-accounting', iconName: 'ShieldCheck', featureId: 'invoicePdfRequests' },
@@ -399,8 +402,9 @@ export const DEFAULT_MENU_CATALOG: DefaultMenuCatalogItem[] = [
   { id: '/customer-success/onboarding', defaultLabel: 'Onboarding Requests', defaultHref: '/customer-success/onboarding', defaultGroup: 'customer-success-group', iconName: 'CalendarCheck', featureId: 'customerSuccessOnboarding' },
   { id: '/customer-success/pipeline', defaultLabel: 'CS Pipeline', defaultHref: '/customer-success/pipeline', defaultGroup: 'customer-success-group', iconName: 'ListTodo', featureId: 'customerSuccessPipeline' },
   { id: '/customer-success/requests', defaultLabel: 'CS Requests', defaultHref: '/customer-success/requests', defaultGroup: 'customer-success-group', iconName: 'ListTodo', featureId: 'customerSuccessRequests' },
-  { id: '/customer-success/reporting', defaultLabel: 'CS Reporting', defaultHref: '/customer-success/reporting', defaultGroup: 'customer-success-group', iconName: 'BarChart3', featureId: 'customerSuccessReporting' },
-  { id: '/customer-success/cancellation-reporting', defaultLabel: 'Cancellation Reporting', defaultHref: '/customer-success/cancellation-reporting', defaultGroup: 'customer-success-group', iconName: 'TrendingDown', featureId: 'cancellationReporting' },
+  { id: '/customer-success/churn-risk', defaultLabel: 'Churn-Risk Early Warning', defaultHref: '/customer-success/churn-risk', defaultGroup: 'customer-success-group', iconName: 'ShieldAlert' },
+  { id: '/customer-success/reporting', defaultLabel: 'CS Reporting', defaultHref: '/customer-success/reporting', defaultGroup: 'analytics-reports', iconName: 'BarChart3', featureId: 'customerSuccessReporting' },
+  { id: '/customer-success/cancellation-reporting', defaultLabel: 'Cancellation Reporting', defaultHref: '/customer-success/cancellation-reporting', defaultGroup: 'analytics-reports', iconName: 'TrendingDown', featureId: 'cancellationReporting' },
 
   // Field & Logistics
   { id: '/field-sales', defaultLabel: 'Door-to-Door', defaultHref: '/field-sales', defaultGroup: 'field-logistics', iconName: 'Briefcase', featureId: 'fieldSalesD2D' },
@@ -461,7 +465,6 @@ export const DEFAULT_MENU_CATALOG: DefaultMenuCatalogItem[] = [
   { id: '/outbound-dialer-performance', defaultLabel: 'Outbound Dialer Performance', defaultHref: '/outbound-dialer-performance', defaultGroup: 'analytics-reports', iconName: 'Users', featureId: 'outboundDialerPerformance' },
   { id: '/appointment-reporting', defaultLabel: 'Appointment Reporting', defaultHref: '/appointment-reporting', defaultGroup: 'analytics-reports', iconName: 'CalendarCheck', featureId: 'appointmentReporting' },
   { id: '/inbound-reporting', defaultLabel: 'Inbound Reporting', defaultHref: '/inbound-reporting', defaultGroup: 'analytics-reports', iconName: 'Inbox', featureId: 'inboundReporting' },
-  { id: '/reports/missed-calls', defaultLabel: 'Missed Calls Report', defaultHref: '/reports/missed-calls', defaultGroup: 'analytics-reports', iconName: 'PhoneMissed', featureId: 'missedCallsReport' },
   { id: '/posthog-analytics', defaultLabel: 'PostHog Analytics', defaultHref: '/posthog-analytics', defaultGroup: 'analytics-reports', iconName: 'BarChart2', featureId: 'posthogReporting' },
   { id: '/multisite-reporting', defaultLabel: 'MultiSite Reporting', defaultHref: '/multisite-reporting', defaultGroup: 'analytics-reports', iconName: 'Network', featureId: 'multisiteReporting' },
   { id: '/localmile-trial-reporting', defaultLabel: 'LocalMile Trial Report', defaultHref: '/localmile-trial-reporting', defaultGroup: 'analytics-reports', iconName: 'Activity', featureId: 'reporting' },
@@ -470,8 +473,7 @@ export const DEFAULT_MENU_CATALOG: DefaultMenuCatalogItem[] = [
   { id: '/revenue-analysis', defaultLabel: 'Revenue Analysis', defaultHref: '/revenue-analysis', defaultGroup: 'analytics-reports', iconName: 'DollarSign', featureId: 'revenueAnalysis' },
   { id: '/admin/tickets/reporting', defaultLabel: 'Ticket Reporting', defaultHref: '/admin/tickets/reporting', defaultGroup: 'analytics-reports', iconName: 'BarChart2', featureId: 'ticketsReporting' },
   { id: '/scans/report', defaultLabel: 'Scan Reporting', defaultHref: '/scans/report', defaultGroup: 'analytics-reports', iconName: 'BarChart2', featureId: 'scanReporting' },
-  { id: '/scans/parcel-insights-analytics', defaultLabel: 'Parcel Statistics', defaultHref: '/scans/parcel-insights', defaultGroup: 'analytics-reports', iconName: 'BarChart3', featureId: 'parcelStatistics' },
-  { id: '/field-activity-report', defaultLabel: 'Field Activity', defaultHref: '/field-activity-report', defaultGroup: 'analytics-reports', iconName: 'BarChart3', featureId: 'fieldActivityReport' },
+  { id: '/field-activity-report', defaultLabel: 'Field Activity Report', defaultHref: '/field-activity-report', defaultGroup: 'analytics-reports', iconName: 'BarChart3', featureId: 'fieldActivityReport' },
   { id: '/admin/deployments', defaultLabel: 'Deployment History', defaultHref: '/admin/deployments', defaultGroup: 'analytics-reports', iconName: 'MapPin', featureId: 'deploymentHistory' },
 
   // Network
