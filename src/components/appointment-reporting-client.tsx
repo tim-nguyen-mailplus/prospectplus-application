@@ -11,6 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFoo
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { UserBadge } from '@/components/ui/user-badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -2123,11 +2124,8 @@ export function AppointmentReportingClient() {
 
                                             {/* Who Booked */}
                                             <TableCell className="py-2.5 font-medium text-slate-800 dark:text-slate-200">
-                                              <div className="flex flex-col gap-0.5">
-                                                <div className="flex items-center gap-1">
-                                                  <User className="h-3 w-3 text-slate-400" />
-                                                  <span>{appt.bookedBy}</span>
-                                                </div>
+                                              <div className="flex flex-col gap-1">
+                                                <UserBadge name={appt.bookedBy} />
                                                 {appt.bookedByRole && (
                                                   <div>
                                                     <Badge 
@@ -2149,11 +2147,8 @@ export function AppointmentReportingClient() {
                                             </TableCell>
 
                                             {/* Booked With */}
-                                            <TableCell className="py-2.5 font-bold text-indigo-700 dark:text-indigo-300">
-                                              <div className="flex items-center gap-1">
-                                                <span className="h-2 w-2 rounded-full bg-indigo-500" />
-                                                <span>{appt.bookedWith}</span>
-                                              </div>
+                                            <TableCell className="py-2.5">
+                                              <UserBadge name={appt.bookedWith} />
                                             </TableCell>
 
                                             {/* Original Bucket & Booking Nature */}

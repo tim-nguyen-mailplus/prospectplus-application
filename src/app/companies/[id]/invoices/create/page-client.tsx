@@ -41,6 +41,7 @@ import {
   buildCustomerInvoicingQueryString,
 } from '@/components/admin/customer-invoicing-client';
 import { resolveDefaultInvoiceBillingMonth } from '@/lib/customer-invoicing-utils';
+import { setHeaderBreadcrumb } from '@/lib/breadcrumb-events';
 import { useToast } from '@/hooks/use-toast';
 import { toast as sonnerToast } from 'sonner';
 
@@ -61,6 +62,16 @@ export default function CreateCompanyInvoicePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const loadedContextKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (company?.companyName) {
+      setHeaderBreadcrumb({
+        entityName: company.companyName,
+        entityHref: company.id ? `/companies/${company.id}` : undefined,
+      });
+    }
+    return () => setHeaderBreadcrumb(null);
+  }, [company?.companyName, company?.id]);
 
   const paramMonth = searchParams?.get('month');
   const hasExplicitMonthParam = Boolean(paramMonth && /^\d{4}-\d{2}$/.test(paramMonth));

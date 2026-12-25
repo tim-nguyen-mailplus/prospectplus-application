@@ -4,6 +4,8 @@
 import { useEffect, useState, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { PageHeader } from '@/components/ui/page-header';
+import { UserBadge } from '@/components/ui/user-badge';
+import { getUserColor } from '@/lib/user-colors';
 import Link from 'next/link';
 import { useAuth } from '@/hooks/use-auth';
 import { useExportAccess } from '@/hooks/use-export-access';
@@ -1140,7 +1142,7 @@ export default function FieldActivityReportPage() {
               <CardHeader><CardTitle className="flex items-center gap-2"><ImageIcon className="h-5 w-5" /> Total Visits by Rep</CardTitle></CardHeader>
               <CardContent>
                   <ChartContainer config={{}} className="h-[300px] w-full">
-                      <BarChart data={stats.visitsByUserData} layout="vertical"><CartesianGrid strokeDasharray="3 3" /><XAxis type="number" /><YAxis dataKey="name" type="category" width={100} fontSize={12} /><Tooltip /><Bar dataKey="visits" fill="hsl(var(--primary))" name="Visits"><LabelList dataKey="visits" position="right" style={{ fontSize: '12px', fontWeight: 'bold' }} /></Bar></BarChart>
+                      <BarChart data={stats.visitsByUserData} layout="vertical"><CartesianGrid strokeDasharray="3 3" /><XAxis type="number" /><YAxis dataKey="name" type="category" width={100} fontSize={12} /><Tooltip /><Bar dataKey="visits" fill="hsl(var(--primary))" name="Visits"><LabelList dataKey="visits" position="right" style={{ fontSize: '12px', fontWeight: 'bold' }} />{stats.visitsByUserData.map((entry, index) => (<Cell key={`visit-user-${index}`} fill={getUserColor(entry.name).bg} />))}</Bar></BarChart>
                   </ChartContainer>
               </CardContent>
           </Card>
@@ -1643,8 +1645,8 @@ export default function FieldActivityReportPage() {
                                             {appt.appointmentStatus || 'Pending'}
                                         </Badge>
                                     </TableCell>
-                                    <TableCell>{(appt as any).capturedBy || 'N/A'}</TableCell>
-                                    <TableCell>{appt.assignedTo || 'N/A'}</TableCell>
+                                    <TableCell><UserBadge name={(appt as any).capturedBy} /></TableCell>
+                                    <TableCell><UserBadge name={appt.assignedTo} /></TableCell>
                                     <TableCell>{appt.duedate && isValid(new Date(appt.duedate)) ? format(new Date(appt.duedate), 'PP') : 'N/A'}</TableCell>
                                     <TableCell className="whitespace-nowrap">
                                         {appt.starttime && isValid(new Date(appt.starttime)) ? format(new Date(appt.starttime), 'p') : 'N/A'}

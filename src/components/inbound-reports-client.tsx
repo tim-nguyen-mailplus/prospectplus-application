@@ -9,6 +9,7 @@ import { usePerformance } from '@/hooks/use-performance';
 import { usePermissions } from '@/hooks/use-permissions';
 import type { Lead, Activity, LeadStatus, UserProfile, Appointment, DiscoveryData, ReviewCategory, VisitNote } from '@/lib/types';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from '@/components/ui/card';
+import { UserBadge } from '@/components/ui/user-badge';
 import { AnimatedMetric } from '@/components/ui/animated-number';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 
@@ -4661,7 +4662,7 @@ export default function InboundReportsClientPage({
                                     <TableBody>
                                         {stats.teamPerformanceData.map(dialer => (
                                             <TableRow key={dialer.name}>
-                                                <TableCell className="font-medium">{dialer.name}</TableCell>
+                                                <TableCell className="font-medium"><UserBadge name={dialer.name} /></TableCell>
                                                 <TableCell
                                                     className="text-right font-semibold text-foreground cursor-pointer hover:underline"
                                                     onClick={() => {

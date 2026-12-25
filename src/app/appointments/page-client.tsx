@@ -1,6 +1,7 @@
 "use client"
 
 import { PageHeader } from '@/components/ui/page-header';
+import { UserBadge } from '@/components/ui/user-badge';
 import { useExportAccess } from '@/hooks/use-export-access';
 import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import {
@@ -767,16 +768,10 @@ export default function AllAppointmentsPage() {
                         )}
                        </TableCell>
                        <TableCell>
-                        <div className="flex items-center gap-2">
-                          <User className="h-4 w-4 text-muted-foreground" />
-                          {appointment.dialerAssigned || 'Unassigned'}
-                        </div>
+                        <UserBadge name={appointment.dialerAssigned} />
                       </TableCell>
                       <TableCell>
-                        <div className="flex items-center gap-2">
-                          <User className="h-4 w-4 text-muted-foreground" />
-                          {appointment.assignedTo || 'Unassigned'}
-                        </div>
+                        <UserBadge name={appointment.assignedTo} />
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center gap-2">

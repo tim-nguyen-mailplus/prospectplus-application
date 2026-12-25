@@ -10,6 +10,8 @@ import { FullScreenLoader } from "@/components/ui/loader";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { AnimatedMetric } from "@/components/ui/animated-number";
 import { Badge } from "@/components/ui/badge";
+import { UserBadge } from "@/components/ui/user-badge";
+import { getUserColor } from "@/lib/user-colors";
 import { Button } from "@/components/ui/button";
 import {
   Ticket,
@@ -1284,16 +1286,17 @@ export default function TicketReportingPage() {
                     isSelected ? "bg-[#095c7b]/10" : "hover:bg-slate-50"
                   }`}
                 >
-                  <div className="flex justify-between text-xs font-semibold text-slate-700 gap-2">
-                    <span className="truncate">{creator}</span>
+                  <div className="flex justify-between items-center text-xs font-semibold text-slate-700 gap-2">
+                    <UserBadge name={creator} />
                     <span className="tabular-nums font-bold shrink-0">{count.toLocaleString()} ({pct}%)</span>
                   </div>
                   <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
                     <div
-                      className={`h-full rounded-full transition-all duration-300 ${
-                        creator === "Website" ? "bg-sky-600" : "bg-[#095c7b]"
-                      }`}
-                      style={{ width: `${pct}%` }}
+                      className="h-full rounded-full transition-all duration-300"
+                      style={{
+                        width: `${pct}%`,
+                        backgroundColor: creator === "Website" ? "#0284c7" : getUserColor(creator).bg,
+                      }}
                     />
                   </div>
                 </button>
@@ -1726,14 +1729,17 @@ export default function TicketReportingPage() {
                     onClick={() => applyFilters((prev) => ({ ...prev, selectedAssignee: prev.selectedAssignee === name ? "all" : name }))}
                     className={`w-full text-left space-y-1.5 p-1.5 -mx-1.5 rounded-lg transition-colors cursor-pointer ${isSelected ? "bg-[#095c7b]/10" : "hover:bg-slate-50"}`}
                   >
-                    <div className="flex justify-between text-xs font-semibold text-slate-700 gap-2">
-                      <span className="truncate">{name}</span>
+                    <div className="flex justify-between items-center text-xs font-semibold text-slate-700 gap-2">
+                      <UserBadge name={name} />
                       <span className="tabular-nums font-bold shrink-0">{count} ({pct}%)</span>
                     </div>
                     <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
                       <div
-                        className="bg-[#095c7b] h-full rounded-full transition-all duration-300"
-                        style={{ width: `${pct}%` }}
+                        className="h-full rounded-full transition-all duration-300"
+                        style={{
+                          width: `${pct}%`,
+                          backgroundColor: name === "Unassigned" ? "#94a3b8" : getUserColor(name).bg,
+                        }}
                       />
                     </div>
                   </button>

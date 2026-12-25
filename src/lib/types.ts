@@ -720,6 +720,7 @@ export interface UserProfile {
   firstName?: string
   lastName?: string
   displayName?: string
+  avatarColor?: string
   assignedRoles?: UserRole[]
   defaultRole?: UserRole
   activeRole?: UserRole

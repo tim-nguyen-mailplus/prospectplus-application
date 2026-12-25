@@ -14,6 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { useStagedFilters } from "@/hooks/use-staged-filters";
 import { ApplyFiltersButton } from "@/components/ui/apply-filters-button";
+import { getUserColor } from "@/lib/user-colors";
 import { 
   MessageSquare, 
   AlertCircle, 
@@ -960,7 +961,7 @@ export default function AdminAppTicketsPage() {
                       <Tooltip contentStyle={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '8px', fontSize: '10px' }} />
                       <Bar dataKey="count" fill="#095c7b" radius={[0, 4, 4, 0]} maxBarSize={20}>
                         {userData.map((entry, index) => (
-                          <Cell key={`cell-${index}`} fill={index === 0 ? '#095c7b' : index === 1 ? '#0d9488' : index === 2 ? '#0891b2' : '#0284c7'} />
+                          <Cell key={`cell-${index}`} fill={getUserColor(entry.name).bg} />
                         ))}
                       </Bar>
                     </BarChart>

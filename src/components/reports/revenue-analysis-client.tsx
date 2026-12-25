@@ -28,6 +28,8 @@ import { Input } from '@/components/ui/input';
 import type { DateRange } from 'react-day-picker';
 import { cn, parseDateString, isManualActivity, isTestLeadOrCompany, isParentSuffixLeadOrCompany } from '@/lib/utils';
 import { buildFranchiseeLookup, buildFranchiseeFilterOptions } from '@/lib/franchisee-resolver';
+import { getUserColor } from '@/lib/user-colors';
+import { UserBadge } from '@/components/ui/user-badge';
 import { isPartnerProgramAccount } from '@/lib/special-customer-utils';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
@@ -2920,7 +2922,7 @@ export default function RevenueAnalysisClient() {
                   >
                     <LabelList dataKey="leadCount" position="top" style={{ fontSize: '10px', fontWeight: 600, fill: '#475569' }} formatter={(val: any) => `${val} lead${val === 1 ? '' : 's'}`} />
                     {amChartData.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={entry.fill} />
+                      <Cell key={`cell-${index}`} fill={getUserColor(entry.am).bg} />
                     ))}
                   </Bar>
                 </BarChart>
@@ -3111,6 +3113,9 @@ export default function RevenueAnalysisClient() {
                         }}
                       >
                         <LabelList dataKey="count" position="top" style={{ fontSize: '10px', fontWeight: 600, fill: '#64748b' }} formatter={(val: any) => `${val} lead${val === 1 ? '' : 's'}`} />
+                        {quotesSentLeadsData.byAm.map((entry, index) => (
+                          <Cell key={`quote-am-${index}`} fill={getUserColor(entry.am).bg} />
+                        ))}
                       </Bar>
                     </BarChart>
                   </ResponsiveContainer>
@@ -3367,6 +3372,9 @@ export default function RevenueAnalysisClient() {
                         }}
                       >
                         <LabelList dataKey="count" position="top" style={{ fontSize: '10px', fontWeight: 600, fill: '#64748b' }} formatter={(val: any) => `${val} lead${val === 1 ? '' : 's'}`} />
+                        {signedLeadsData.byAm.map((entry, index) => (
+                          <Cell key={`signed-am-${index}`} fill={getUserColor(entry.am).bg} />
+                        ))}
                       </Bar>
                     </BarChart>
                   </ResponsiveContainer>
@@ -3663,7 +3671,7 @@ export default function RevenueAnalysisClient() {
                           <TableCell className="py-3 pr-3 align-middle min-w-[205px]">
                             <div className="flex flex-col gap-1">
                               <div className="flex items-center gap-1.5 whitespace-nowrap">
-                                <span className="font-semibold text-slate-800">{item.accountManager}</span>
+                                <UserBadge name={item.accountManager} variant="compact" />
                                 {sourceLabel && (
                                   <span className={cn(
                                     "text-[10px] font-semibold px-1.5 py-0.5 rounded border whitespace-nowrap",
@@ -4065,6 +4073,9 @@ export default function RevenueAnalysisClient() {
                         }}
                       >
                         <LabelList dataKey="count" position="top" style={{ fontSize: '10px', fontWeight: 600, fill: '#64748b' }} formatter={(val: any) => `${val} lead${val === 1 ? '' : 's'}`} />
+                        {lostLeadsData.byAm.map((entry, index) => (
+                          <Cell key={`lost-am-${index}`} fill={getUserColor(entry.am).bg} />
+                        ))}
                       </Bar>
                     </BarChart>
                   </ResponsiveContainer>
@@ -4135,7 +4146,7 @@ export default function RevenueAnalysisClient() {
                           <TableCell className="py-3 pr-3 align-middle min-w-[200px]">
                             <div className="flex flex-col gap-1">
                               <div className="flex items-center gap-1.5 whitespace-nowrap">
-                                <span className="font-semibold text-slate-800">{item.accountManager}</span>
+                                <UserBadge name={item.accountManager} variant="compact" />
                                 {sourceLabel && (
                                   <span className={cn(
                                     "text-[10px] font-semibold px-1.5 py-0.5 rounded border whitespace-nowrap",

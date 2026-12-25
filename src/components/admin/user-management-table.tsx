@@ -8,6 +8,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useExportAccess } from '@/hooks/use-export-access';
 import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { Badge } from '../ui/badge';
+import { UserBadge } from '@/components/ui/user-badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox';
@@ -2510,16 +2511,13 @@ export function UserManagementTable({
                       {/* User Identity Cell */}
                       <TableCell className="py-3">
                         <div className="flex items-center gap-2.5 min-w-[160px]">
-                          <div className={cn(
-                            "h-8 w-8 rounded-full font-bold text-xs flex items-center justify-center shrink-0 border",
-                            user.disabled
-                              ? "bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400"
-                              : isFranchiseeUser(user)
-                                ? "bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300"
-                                : "bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/20 dark:bg-[#38bdf8]/15 dark:text-[#38bdf8]"
-                          )}>
-                            {getUserInitials(user.displayName, user.email)}
-                          </div>
+                          {user.disabled ? (
+                            <div className="h-8 w-8 rounded-full font-bold text-xs flex items-center justify-center shrink-0 border bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400">
+                              {getUserInitials(user.displayName, user.email)}
+                            </div>
+                          ) : (
+                            <UserBadge name={user.displayName} email={user.email} customColor={user.avatarColor} variant="avatar" size="md" />
+                          )}
                           <div className="flex flex-col min-w-0">
                             <span className="font-semibold text-sm text-foreground truncate max-w-[190px]">
                               {user.displayName || 'Unnamed User'}

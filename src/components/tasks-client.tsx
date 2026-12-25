@@ -1,6 +1,7 @@
 "use client";
 
 import { useExportAccess } from '@/hooks/use-export-access';
+import { UserBadge } from '@/components/ui/user-badge';
 import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 
 import {
@@ -492,13 +493,7 @@ export default function TasksClientPage({ initialTasks, initialUser }: TasksClie
         </div>
       </TableCell>
       <TableCell>
-        <p className="text-xs text-muted-foreground">
-          {(task as any).dialerAssigned ? (
-            <span className="font-medium text-slate-700">{(task as any).dialerAssigned}</span>
-          ) : (
-            task.author || 'Unassigned'
-          )}
-        </p>
+        <UserBadge name={(task as any).dialerAssigned || task.author} />
       </TableCell>
       <TableCell className="text-right">
         <div className="flex items-center justify-end gap-1">

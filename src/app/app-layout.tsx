@@ -38,18 +38,20 @@ import {
 } from "@/components/ui/sidebar"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Briefcase, LogOut, Archive, FileText, BarChart2, User, UserCheck, ChevronsUpDown, ChevronsDownUp, Phone, PhoneCall, PhoneMissed, PhoneIncoming, ListTodo, Calendar, CalendarOff, CalendarCheck, PlusCircle, Map, Star, Route, History, BarChart3, LayoutDashboard, Settings, Database, CheckSquare, Save, CheckCircle2, ClipboardCheck, LayoutGrid, Clock, MapPin, AlertCircle, Inbox, Mail, ShieldAlert, ShieldCheck, Percent, ChevronRight, ChevronDown, Building, ListFilter, ScanLine, Package, Box, Users, Ticket, HelpCircle, Activity, DollarSign, Sparkles, Laptop, Search, PanelLeft, Layers, UserX, ArrowUpRight, ArrowUp, XCircle, Tag, Plus, X, Globe, Network, TrendingUp, TrendingDown, Store, Home, KeyRound, ListTree, Eye, Menu, Barcode, Receipt, BookOpen, Bookmark } from "lucide-react"
+import { Briefcase, LogOut, Archive, FileText, BarChart2, User, UserCheck, ChevronsUpDown, ChevronsDownUp, Phone, PhoneCall, PhoneMissed, PhoneIncoming, ListTodo, Calendar, CalendarOff, CalendarCheck, PlusCircle, Map, Star, Route, History, BarChart3, LayoutDashboard, Settings, Database, Check, CheckSquare, Save, CheckCircle2, ClipboardCheck, LayoutGrid, Clock, MapPin, AlertCircle, Inbox, Mail, ShieldAlert, ShieldCheck, Percent, ChevronRight, ChevronDown, Building, ListFilter, ScanLine, Package, Box, Users, Ticket, HelpCircle, Activity, DollarSign, Sparkles, Laptop, Search, PanelLeft, Layers, UserX, ArrowUpRight, ArrowUp, XCircle, Tag, Plus, X, Globe, Network, TrendingUp, TrendingDown, Store, Home, KeyRound, ListTree, Eye, Menu, Barcode, Receipt, BookOpen, Bookmark } from "lucide-react"
 import { useAuth } from "@/hooks/use-auth"
 import { useToast } from "@/hooks/use-toast"
 import { usePermissions } from "@/hooks/use-permissions"
 import { useSidebar } from "@/components/ui/sidebar"
-import { useEffect, useState, useRef } from "react"
+import { Fragment, useEffect, useState, useRef } from "react"
 import { AccessDenied } from "@/components/access-denied"
 import { Loader, FullScreenLoader } from "@/components/ui/loader"
 import { NotificationCenter } from "@/components/notification-center"
 import { FranchiseeSwitcher } from "@/components/franchisee-switcher"
 import { UniversalSearch } from "@/components/universal-search"
 import { CommandPalette } from "@/components/command-palette"
+import { getUserColor, getUserInitials, USER_COLOR_SWATCHES, generateDefaultUserColor, registerUserColor } from "@/lib/user-colors"
+import { HEADER_BREADCRUMB_EVENT, type HeaderBreadcrumbDetail } from "@/lib/breadcrumb-events"
 import { salesReps, ALLOWED_ASK_UIDS, EXCLUDED_LOGIN_ACTIVITY_UIDS, canAccessLoginActivity } from "@/lib/constants"
 import { DailyAreaLogDialog } from "@/components/daily-area-log-dialog"
 import { UnassignedCallDialog } from "@/components/unassigned-call-dialog"
@@ -209,7 +211,23 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const [hasMissingDeployment, setHasMissingDeployment] = useState(false);
   const [expandedStates, setExpandedStates] = useState<Record<string, boolean>>({});
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
-  const [navFilter, setNavFilter] = useState("");
+  const [navFilter, setNavFilter] = useState("")
+  const [dynamicBreadcrumb, setDynamicBreadcrumb] = useState<HeaderBreadcrumbDetail | null>(null)
+  const persistedAvatarColorForUidRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (!userProfile?.uid) return;
+    if (userProfile.avatarColor) {
+      registerUserColor(userProfile.displayName, userProfile.email, userProfile.avatarColor);
+      return;
+    }
+    if (!isImpersonating && updateUserProfile && persistedAvatarColorForUidRef.current !== userProfile.uid) {
+      persistedAvatarColorForUidRef.current = userProfile.uid;
+      const defaultColor = generateDefaultUserColor(userProfile.uid, userProfile.displayName, userProfile.email);
+      registerUserColor(userProfile.displayName, userProfile.email, defaultColor);
+      updateUserProfile({ avatarColor: defaultColor }).catch(() => {});
+    }
+  }, [userProfile?.uid, userProfile?.avatarColor, userProfile?.displayName, userProfile?.email, isImpersonating, updateUserProfile]);;
 
   const GROUP_LABELS: Record<string, string> = {
     'my-franchise-group': 'My Franchise',
@@ -227,15 +245,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     'ops-history': 'Operations & History',
     'analytics-reports': 'Analytics & Reports',
     'network-group': 'Network',
-  };
-
-  const getUserInitials = (name?: string | null, email?: string | null) => {
-    const source = (name || email || 'U').trim();
-    const parts = source.split(/\s+/).filter(Boolean);
-    if (parts.length >= 2) {
-      return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-    }
-    return source.slice(0, 2).toUpperCase();
   };
 
   const getActiveGroupForPath = (path: string): string | null => {
@@ -298,6 +307,93 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       return 'network-group';
     }
     return null;
+  };
+
+  useEffect(() => {
+    setDynamicBreadcrumb(null);
+  }, [pathname]);
+
+  useEffect(() => {
+    const handleBreadcrumb = (e: Event) => {
+      const customEvent = e as CustomEvent<HeaderBreadcrumbDetail | null>;
+      setDynamicBreadcrumb(customEvent.detail || null);
+    };
+    window.addEventListener(HEADER_BREADCRUMB_EVENT, handleBreadcrumb);
+    return () => window.removeEventListener(HEADER_BREADCRUMB_EVENT, handleBreadcrumb);
+  }, []);
+
+  const getBreadcrumbTrail = (path: string): Array<{ label: string; href?: string }> => {
+    const trail: Array<{ label: string; href?: string }> = [];
+    const activeGroupKey = getActiveGroupForPath(path);
+    let groupTitle = activeGroupKey ? GROUP_LABELS[activeGroupKey] : (PINNABLE_ITEMS[path]?.category || null);
+    const currentTitle = PINNABLE_ITEMS[path]?.label || pageName || getPageNameFromPath(path);
+
+    // Dynamic route parent mapping so detail & sub-pages show full context
+    if (/^\/companies\/[^/]+\/invoices(\/|$)/.test(path)) {
+      groupTitle = 'Finance & Accounting';
+      trail.push({ label: groupTitle });
+      trail.push({ label: 'Customer Invoicing', href: '/admin/customer-invoicing' });
+      if (dynamicBreadcrumb?.entityName) {
+        trail.push({ label: dynamicBreadcrumb.entityName, href: dynamicBreadcrumb.entityHref });
+      }
+      trail.push({ label: currentTitle });
+      return trail;
+    }
+
+    if (/^\/companies\/[^/]+$/.test(path)) {
+      groupTitle = groupTitle || 'Accounts & Customers';
+      trail.push({ label: groupTitle });
+      trail.push({ label: 'Companies', href: '/companies' });
+      trail.push({ label: dynamicBreadcrumb?.entityName || currentTitle });
+      return trail;
+    }
+
+    if (/^\/leads\/[^/]+$/.test(path)) {
+      groupTitle = groupTitle || 'Sales & Pipeline';
+      trail.push({ label: groupTitle });
+      trail.push({ label: 'Leads', href: '/leads' });
+      trail.push({ label: dynamicBreadcrumb?.entityName || currentTitle });
+      return trail;
+    }
+
+    if (/^\/admin\/tickets\/[^/]+$/.test(path)) {
+      groupTitle = groupTitle || 'Service Desk';
+      trail.push({ label: groupTitle });
+      trail.push({ label: 'Tickets', href: '/admin/tickets' });
+      trail.push({ label: dynamicBreadcrumb?.entityName || currentTitle });
+      return trail;
+    }
+
+    if (groupTitle && groupTitle.toLowerCase() !== currentTitle.toLowerCase()) {
+      trail.push({ label: groupTitle });
+    }
+
+    const segments = path.split('/').filter(Boolean);
+    if (segments.length >= 2) {
+      let accumulated = '';
+      for (let i = 0; i < segments.length - 1; i++) {
+        accumulated += `/${segments[i]}`;
+        const known = PINNABLE_ITEMS[accumulated];
+        if (known?.label) {
+          const alreadyAdded = trail.some((item) => item.label.toLowerCase() === known.label.toLowerCase());
+          if (!alreadyAdded && known.label.toLowerCase() !== currentTitle.toLowerCase()) {
+            trail.push({ label: known.label, href: accumulated });
+          }
+        }
+      }
+    }
+
+    if (dynamicBreadcrumb?.entityName && dynamicBreadcrumb.entityName.toLowerCase() !== currentTitle.toLowerCase()) {
+      trail.push({ label: dynamicBreadcrumb.entityName, href: dynamicBreadcrumb.entityHref });
+    }
+
+    if (path !== '/' && currentTitle) {
+      trail.push({ label: currentTitle });
+    } else if (path === '/') {
+      trail.push({ label: 'Dashboard' });
+    }
+
+    return trail;
   };
 
   const ALL_NAV_GROUPS = [
@@ -1849,18 +1945,28 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       `}</style>
       <DailyAreaLogDialog isOpen={showAreaLog} onOpenChange={setShowAreaLog} />
       <Sidebar collapsible="icon" className="sidebar-nav-theme border-r border-white/10 shadow-xl">
-        <SidebarHeader className="flex flex-col gap-2.5 px-3 pt-3 pb-2.5 border-b border-white/[0.08] bg-black/[0.08] overflow-hidden">
-          <div className={cn("flex items-center h-8", state === "collapsed" && !isMobile ? "justify-center" : "justify-between")}>
-            <Link href="/" className="flex items-center gap-2 min-w-0" onClick={() => setOpenMobile(false)}>
-              <div className="logo-text !text-2xl leading-none whitespace-nowrap">
-                {state === "collapsed" && !isMobile ? (
-                  <span>p<span className="logo-plus">+</span></span>
-                ) : (
-                  <span>prospect<span className="logo-plus">.plus</span></span>
-                )}
+        <SidebarHeader className="flex flex-col gap-2 px-3 pt-3 pb-2.5 border-b border-white/[0.08] bg-black/[0.08] overflow-hidden">
+          {state === "collapsed" && !isMobile ? (
+            !userProfile?.sidebarAlwaysOpen && (
+              <div className="flex justify-center py-0.5">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={toggleSidebar}
+                  title="Expand Sidebar (⌘B)"
+                  aria-label="Expand Sidebar"
+                  className="h-8 w-8 rounded-lg bg-white/[0.08] text-white/75 hover:bg-white/[0.16] hover:text-white transition-colors"
+                >
+                  <PanelLeft className="h-4 w-4" aria-hidden="true" />
+                </Button>
               </div>
-            </Link>
-            {(state === "expanded" || isMobile) && (
+            )
+          ) : (
+            <div className="flex items-center justify-between h-6">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-white/45 select-none pl-0.5">
+                Navigation
+              </span>
               <div className="flex items-center gap-0.5">
                 <Button
                   type="button"
@@ -1873,7 +1979,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                   className={cn(
                     "h-7 w-7 rounded-[6px] transition-colors",
                     singleExpandMode
-                      ? "bg-white/[0.12] text-white hover:bg-white/[0.18]"
+                      ? "bg-white/[0.14] text-white hover:bg-white/[0.2]"
                       : "text-white/50 hover:bg-white/[0.08] hover:text-white"
                   )}
                 >
@@ -1894,20 +2000,34 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                     <ChevronsDownUp className="h-3.5 w-3.5" />
                   )}
                 </Button>
-                {isMobile && (
+                {isMobile ? (
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-8 w-8 rounded-[6px] text-white/75 hover:bg-white/[0.1] hover:text-white ml-0.5"
+                    className="h-7 w-7 rounded-[6px] text-white/75 hover:bg-white/[0.1] hover:text-white ml-0.5"
                     onClick={() => setOpenMobile(false)}
                     title="Close Navigation"
                   >
                     <X className="h-4 w-4" />
                   </Button>
+                ) : (
+                  !userProfile?.sidebarAlwaysOpen && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={toggleSidebar}
+                      title="Collapse Sidebar (⌘B)"
+                      aria-label="Collapse Sidebar"
+                      className="h-7 w-7 rounded-[6px] text-white/50 hover:bg-white/[0.08] hover:text-white transition-colors"
+                    >
+                      <PanelLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Button>
+                  )
                 )}
               </div>
-            )}
-          </div>
+            </div>
+          )}
           {(state === "expanded" || isMobile) && (
             <div className="relative flex items-center">
               <Search className="h-3.5 w-3.5 text-white/65 absolute left-2.5 pointer-events-none" aria-hidden="true" />
@@ -2526,52 +2646,64 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           </div>
         )}
         <header className={cn(
-          "flex h-14 items-center justify-between gap-2 sm:gap-4 border-b bg-sidebar/95 backdrop-blur-md text-sidebar-foreground px-2.5 sm:px-5 sticky z-30 transition-[box-shadow,border-color,background-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]",
+          "flex h-12 items-center justify-between gap-2 sm:gap-4 border-b bg-sidebar/95 md:bg-[#d0dfcd]/85 backdrop-blur-md text-sidebar-foreground md:text-[#1A3D33] px-2.5 sm:px-5 sticky z-30 transition-[box-shadow,border-color,background-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]",
           isHeaderScrolled
-            ? "border-white/20 shadow-[0_6px_24px_-4px_rgba(0,0,0,0.28)] bg-sidebar/98"
-            : "border-white/10 shadow-xs",
+            ? "border-white/20 md:border-[#1A3D33]/15 shadow-[0_6px_24px_-4px_rgba(0,0,0,0.28)] md:shadow-[0_4px_20px_-4px_rgba(26,61,51,0.08)] bg-sidebar/98 md:bg-[#d0dfcd]/95"
+            : "border-white/10 md:border-[#1A3D33]/10 shadow-xs md:shadow-none",
           isImpersonating ? "top-[41px]" : "top-0"
         )}>
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <SidebarTrigger />
-            <div className="h-4 w-px bg-white/15 hidden md:block shrink-0" aria-hidden="true" />
-            <Link href="/" className="md:hidden flex items-center gap-1 shrink-0">
-              <span className="logo-text text-lg font-bold text-white tracking-tight">
+          {/* Left: Mobile Trigger + Logo, or Unboxed Breadcrumb on Desktop */}
+          <div className="flex items-center gap-2 min-w-0">
+            <SidebarTrigger className="md:hidden h-8 w-8 rounded-full text-white/85 hover:bg-white/10 hover:text-white focus-visible:ring-2 focus-visible:ring-[#eaf143]" />
+            <Link href="/" className="md:hidden flex items-center shrink-0">
+              <span className="logo-text text-lg font-bold text-white tracking-tight leading-none">
                 prospect<span className="logo-plus">.plus</span>
               </span>
             </Link>
-            {/* Contextual Breadcrumb / Active Page Location on Desktop */}
-            <nav aria-label="Breadcrumb" className="hidden md:flex items-center gap-2 min-w-0 text-xs">
+            <nav
+              aria-label="Breadcrumb"
+              className="hidden md:flex items-center gap-1 min-w-0 text-[11px]"
+            >
               {(() => {
-                const activeGroupKey = getActiveGroupForPath(pathname);
-                const groupTitle = activeGroupKey ? GROUP_LABELS[activeGroupKey] : (PINNABLE_ITEMS[pathname]?.category || null);
-                const currentTitle = PINNABLE_ITEMS[pathname]?.label || pageName || getPageNameFromPath(pathname);
-                return (
-                  <>
-                    {groupTitle && (
-                      <>
-                        <span className="px-2 py-0.5 rounded-md bg-white/10 border border-white/10 text-white/75 font-medium tracking-wide truncate max-w-[160px]">
-                          {groupTitle}
+                const trail = getBreadcrumbTrail(pathname);
+                return trail.map((crumb, idx) => {
+                  const isLast = idx === trail.length - 1;
+                  return (
+                    <Fragment key={`${crumb.label}-${idx}`}>
+                      {idx > 0 && (
+                        <ChevronRight className="h-3 w-3 text-[#1A3D33]/35 shrink-0" aria-hidden="true" />
+                      )}
+                      {isLast ? (
+                        <span className="font-semibold text-xs text-[#1A3D33] truncate max-w-[240px]">
+                          {crumb.label}
                         </span>
-                        <ChevronRight className="h-3.5 w-3.5 text-white/40 shrink-0" aria-hidden="true" />
-                      </>
-                    )}
-                    <span className="font-semibold text-sm text-white truncate max-w-[260px]">
-                      {currentTitle}
-                    </span>
-                  </>
-                );
+                      ) : crumb.href ? (
+                        <Link
+                          href={crumb.href}
+                          className="text-[#2A4E43]/75 hover:text-[#095c7b] font-medium tracking-wide truncate max-w-[150px] transition-colors"
+                        >
+                          {crumb.label}
+                        </Link>
+                      ) : (
+                        <span className="text-[#2A4E43]/75 font-medium tracking-wide truncate max-w-[150px]">
+                          {crumb.label}
+                        </span>
+                      )}
+                    </Fragment>
+                  );
+                });
               })()}
             </nav>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 lg:gap-2.5 shrink-0">
+          {/* Right: Clean Utilities Directly on Sage Strip */}
+          <div className="flex items-center justify-end gap-1 shrink-0">
             {userProfile?.linkedSalesRep && (
               <Button
                 variant="outline"
                 size="sm"
                 onClick={handleCalendlyClick}
-                className="hidden md:inline-flex h-9 rounded-xl border-[#eaf143]/40 bg-[#eaf143] text-[#095c7b] font-semibold text-xs hover:bg-[#eaf143]/90 shadow-2xs transition-all"
+                className="hidden md:inline-flex h-8 rounded-full border-[#095c7b]/20 bg-white/80 text-[#095c7b] font-semibold text-xs hover:bg-white active:scale-[0.97] shadow-none px-3 transition-all duration-150"
               >
                 <Calendar className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
                 {userProfile.linkedSalesRep} Calendar
@@ -2584,51 +2716,53 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               onClick={() => startTour()}
               title="Start Walkthrough"
               aria-label="Start Interactive Walkthrough"
-              className="h-9 w-9 rounded-xl text-white/85 hover:text-white hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-[#eaf143] transition-colors"
+              className="h-8 w-8 rounded-full text-white/80 md:text-[#1A3D33]/80 hover:text-white md:hover:text-[#095c7b] hover:bg-white/10 md:hover:bg-[#1A3D33]/8 active:scale-[0.95] focus-visible:ring-2 focus-visible:ring-[#095c7b] transition-all duration-150"
             >
-              <HelpCircle className="h-[18px] w-[18px]" aria-hidden="true" />
+              <HelpCircle className="h-[17px] w-[17px]" aria-hidden="true" />
             </Button>
             <NotificationCenter />
             <FranchiseeSwitcher />
-            <div className="h-5 w-px bg-white/15 hidden sm:block mx-0.5" aria-hidden="true" />
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  id="step-settings-panel"
-                  variant="ghost"
-                  className="flex items-center gap-2 h-10 rounded-xl bg-white/5 hover:bg-white/15 data-[state=open]:bg-white/15 border border-white/10 hover:border-white/25 data-[state=open]:border-[#eaf143]/50 text-white focus-visible:ring-2 focus-visible:ring-[#eaf143] px-1.5 sm:px-2.5 transition-all"
-                >
-                  <div className="h-7 w-7 rounded-full bg-[#eaf143] text-[#095c7b] font-bold text-xs flex items-center justify-center shrink-0 shadow-2xs ring-2 ring-white/15">
-                    {getUserInitials(userProfile?.displayName || user?.displayName, userProfile?.email || user?.email)}
-                  </div>
-                  <div className="hidden md:flex flex-col items-start text-left max-w-[150px]">
-                    <span className="font-semibold text-xs leading-tight text-white truncate w-full">
-                      {userProfile?.displayName || user?.displayName || (userProfile?.email || user?.email)?.split("@")[0] || "Account"}
-                    </span>
-                    {(userProfile?.telcodePhoneNumber || userProfile?.dialpadPhoneNumber || userProfile?.phoneNumber) ? (
-                      <span className="text-[10px] leading-tight text-white/75 truncate w-full">
-                        {formatAustralianPhoneNumber(userProfile.telcodePhoneNumber || userProfile.dialpadPhoneNumber || userProfile.phoneNumber || '')}
-                      </span>
-                    ) : (
-                      <span className="text-[10px] leading-tight text-[#eaf143]/90 capitalize truncate w-full">
-                        {userProfile?.activeRole || userProfile?.role || "User"}
-                      </span>
-                    )}
-                  </div>
-                  <ChevronsUpDown className="h-3.5 w-3.5 text-white/70 hidden md:block shrink-0" aria-hidden="true" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align="end"
-                sideOffset={8}
-                className="w-72 rounded-2xl border border-slate-200/90 bg-white p-1.5 text-slate-900 shadow-xl"
-              >
-                {/* User Identity Card Header */}
-                <div className="rounded-xl bg-slate-50/90 border border-slate-200/70 p-3 mb-1">
-                  <div className="flex items-center gap-3">
-                    <div className="h-10 w-10 rounded-full bg-[#095c7b] text-[#eaf143] font-bold text-sm flex items-center justify-center shrink-0 shadow-xs ring-2 ring-[#095c7b]/15">
-                      {getUserInitials(userProfile?.displayName || user?.displayName, userProfile?.email || user?.email)}
-                    </div>
+            <div className="h-4 w-px bg-white/15 md:bg-[#1A3D33]/15 hidden sm:block mx-1" aria-hidden="true" />
+            {(() => {
+              const avatarName = userProfile?.displayName || user?.displayName;
+              const avatarEmail = userProfile?.email || user?.email;
+              const avatarColors = getUserColor(avatarName, avatarEmail, userProfile?.avatarColor);
+              const initials = getUserInitials(avatarName, avatarEmail);
+              const displayLabel = avatarName || avatarEmail?.split("@")[0] || "Account";
+
+              return (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      id="step-settings-panel"
+                      variant="ghost"
+                      size="icon"
+                      title={`${displayLabel} — Account & Settings`}
+                      aria-label={`${displayLabel} — Account & Settings`}
+                      className="group h-8 w-8 rounded-full p-0 hover:bg-white/10 md:hover:bg-[#1A3D33]/8 data-[state=open]:bg-white/15 md:data-[state=open]:bg-[#1A3D33]/12 active:scale-[0.95] focus-visible:ring-2 focus-visible:ring-[#095c7b] transition-all duration-150"
+                    >
+                      <div
+                        style={{ backgroundColor: avatarColors.bg, color: avatarColors.text }}
+                        className="h-8 w-8 rounded-full font-bold text-xs flex items-center justify-center shrink-0 shadow-2xs ring-1 ring-white/25 md:ring-[#1A3D33]/15 group-hover:ring-white/50 md:group-hover:ring-[#095c7b]/40 transition-all"
+                      >
+                        {initials}
+                      </div>
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    align="end"
+                    sideOffset={8}
+                    className="w-72 rounded-2xl border border-slate-200/90 bg-white p-1.5 text-slate-900 shadow-xl"
+                  >
+                    {/* User Identity Card Header */}
+                    <div className="rounded-xl bg-slate-50/90 border border-slate-200/70 p-3 mb-1">
+                      <div className="flex items-center gap-3">
+                        <div
+                          style={{ backgroundColor: avatarColors.bg, color: avatarColors.text }}
+                          className="h-10 w-10 rounded-full font-bold text-sm flex items-center justify-center shrink-0 shadow-xs ring-2 ring-slate-200/80"
+                        >
+                          {initials}
+                        </div>
                     <div className="flex flex-col min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
                         <span className="font-bold text-sm text-slate-900 truncate">
@@ -2659,6 +2793,42 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                       <span className="h-1.5 w-1.5 rounded-full bg-[#095c7b]" aria-hidden="true" />
                       {userProfile?.activeRole || userProfile?.role || 'User'}
                     </span>
+                  </div>
+                  <div className="mt-2.5 pt-2 border-t border-slate-200/80">
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                        Badge Color
+                      </span>
+                      <span className="text-[10px] text-slate-400">Saved to profile</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {USER_COLOR_SWATCHES.map((swatch) => {
+                        const isSelected = (userProfile?.avatarColor || avatarColors.bg).toLowerCase() === swatch.hex.toLowerCase();
+                        return (
+                          <button
+                            key={swatch.hex}
+                            type="button"
+                            title={swatch.label}
+                            aria-label={`Set badge color to ${swatch.label}`}
+                            aria-pressed={isSelected}
+                            onClick={async (e) => {
+                              e.stopPropagation();
+                              registerUserColor(avatarName, avatarEmail, swatch.hex);
+                              if (updateUserProfile) {
+                                await updateUserProfile({ avatarColor: swatch.hex });
+                              }
+                            }}
+                            style={{ backgroundColor: swatch.hex }}
+                            className={cn(
+                              "h-5 w-5 rounded-full transition-all cursor-pointer flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] focus-visible:ring-offset-1",
+                              isSelected ? "ring-2 ring-slate-900 ring-offset-1 scale-110" : "hover:scale-110 opacity-85 hover:opacity-100"
+                            )}
+                          >
+                            {isSelected && <Check className="h-3 w-3 text-white drop-shadow-2xs" aria-hidden="true" />}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
 
@@ -2851,6 +3021,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+              );
+            })()}
           </div>
         </header>
 
@@ -2898,7 +3070,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           </div>
         )}
 
-        <div ref={containerRef} className="p-3 sm:p-6 lg:p-8 pb-20 md:pb-8 flex-grow max-w-full overflow-x-hidden animate-enter-fade-up">
+        <div ref={containerRef} className="px-3 sm:px-6 lg:px-8 pt-2 sm:pt-3 lg:pt-4 pb-20 md:pb-8 flex-grow max-w-full overflow-x-hidden animate-enter-fade-up">
           {isBlockedForUserRole(pathname, userProfile?.activeRole, isSuperAdmin, userProfile, effectiveUid, canView, isExplicitUserGrant) ? (
             <AccessDenied />
           ) : (

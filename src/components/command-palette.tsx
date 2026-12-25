@@ -147,8 +147,20 @@ export function CommandPalette() {
       }
     };
 
+    const handleOpenSearch = (e: Event) => {
+      const customEvent = e as CustomEvent<{ query?: string }>;
+      if (customEvent.detail?.query !== undefined) {
+        setQuery(customEvent.detail.query);
+      }
+      setIsOpen(true);
+    };
+
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('prospectplus:open-search', handleOpenSearch);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('prospectplus:open-search', handleOpenSearch);
+    };
   }, [isOpen]);
 
   // Focus input when modal opens

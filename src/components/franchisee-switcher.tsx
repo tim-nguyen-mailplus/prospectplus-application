@@ -34,13 +34,13 @@ export function FranchiseeSwitcher() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" className="flex items-center gap-2 h-9 px-3 border-white/15 bg-white/10 hover:bg-white/15 hover:border-white/25 text-white font-medium text-xs rounded-xl shadow-2xs transition-all focus-visible:ring-2 focus-visible:ring-[#eaf143]">
-          <Store className="h-3.5 w-3.5 shrink-0 text-[#eaf143]" aria-hidden="true" />
-          <span className="truncate max-w-[130px] font-semibold text-white">{activeName}</span>
-          <Badge className={`text-[10px] py-0 px-1.5 capitalize font-semibold ${activeRole === 'owner' ? 'bg-emerald-500/90 text-white border-0' : 'bg-purple-500/90 text-white border-0'}`}>
+        <Button variant="outline" className="flex items-center gap-2 h-8 px-2.5 border-white/15 md:border-[#1A3D33]/15 bg-white/10 md:bg-white/80 hover:bg-white/15 md:hover:bg-white hover:border-white/25 md:hover:border-[#1A3D33]/25 text-white md:text-[#1A3D33] font-medium text-xs rounded-full shadow-none transition-all focus-visible:ring-2 focus-visible:ring-[#095c7b]">
+          <Store className="h-3.5 w-3.5 shrink-0 text-[#eaf143] md:text-[#095c7b]" aria-hidden="true" />
+          <span className="truncate max-w-[130px] font-semibold text-white md:text-[#1A3D33]">{activeName}</span>
+          <Badge className={`text-[10px] py-0 px-1.5 capitalize font-semibold ${activeRole === 'owner' ? 'bg-emerald-500/90 md:bg-emerald-100 text-white md:text-emerald-800 border-0' : 'bg-purple-500/90 md:bg-purple-100 text-white md:text-purple-800 border-0'}`}>
             {activeRole}
           </Badge>
-          <ChevronsUpDown className="h-3.5 w-3.5 text-white/70 shrink-0 ml-0.5" aria-hidden="true" />
+          <ChevronsUpDown className="h-3.5 w-3.5 text-white/70 md:text-[#2A4E43]/60 shrink-0 ml-0.5" aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">

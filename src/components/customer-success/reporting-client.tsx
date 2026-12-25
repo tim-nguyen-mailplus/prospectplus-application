@@ -13,6 +13,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { AnimatedMetric } from '@/components/ui/animated-number';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { UserBadge } from '@/components/ui/user-badge';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Input } from '@/components/ui/input';
 import { useStagedFilters } from '@/hooks/use-staged-filters';
@@ -728,7 +729,7 @@ export default function CustomerSuccessReportingClient() {
                   {csRepLeaderboard.length > 0 ? (
                     csRepLeaderboard.map(rep => (
                       <TableRow key={rep.name} className="hover:bg-muted/30">
-                        <TableCell className="font-semibold text-xs py-3">{rep.name}</TableCell>
+                        <TableCell className="font-semibold text-xs py-3"><UserBadge name={rep.name} /></TableCell>
                         <TableCell className="text-xs text-center font-bold text-slate-800 dark:text-slate-200">{rep.totalCalls}</TableCell>
                         <TableCell className="text-xs text-center">{rep.uniqueLeadsCount}</TableCell>
                         <TableCell className="text-xs text-center">{rep.avgCallsPerLead}</TableCell>
