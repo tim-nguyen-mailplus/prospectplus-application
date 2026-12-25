@@ -20,7 +20,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { SearchableSelect } from '@/components/ui/searchable-select';
-import { UnifiedLoaderCard } from '@/components/ui/loader';
+import { FullScreenLoader, UnifiedLoaderCard } from '@/components/ui/loader';
 import { DebtReportingCharts } from './debt-reporting-charts';
 import {
   DebtReportingFilters,
@@ -291,6 +291,12 @@ export default function DebtReportingClient() {
   };
 
   const kpis = report?.kpis;
+
+  if (loading && !report) {
+    return (
+      <FullScreenLoader message="Correlating debtor call logs with paid invoices..." />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#d0dfcd] p-4 md:p-6 space-y-5 print:bg-white print:p-0">

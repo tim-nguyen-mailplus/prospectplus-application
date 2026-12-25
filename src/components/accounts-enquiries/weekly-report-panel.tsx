@@ -5,7 +5,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { AnimatedMetric } from '@/components/ui/animated-number';
 import { Button } from '@/components/ui/button';
-import { UnifiedLoaderCard } from '@/components/ui/loader';
+import { FullScreenLoader } from '@/components/ui/loader';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
@@ -102,7 +102,7 @@ function toDateInputValue(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
 
-export function WeeklyReportPanel() {
+export function WeeklyReportPanel({ header }: { header?: React.ReactNode } = {}) {
   const { toast } = useToast();
   const exportAccess = useExportAccess('finance_invoicing_debt', 'Accounts Enquiries Weekly Report');
   const [metrics, setMetrics] = useState<WeeklyEnquiryReportMetrics | null>(null);
@@ -520,39 +520,36 @@ export function WeeklyReportPanel() {
   };
 
   if (loading && !metrics) {
-    return (
-      <UnifiedLoaderCard
-        mode="inline"
-        minHeight="min-h-[55vh]"
-        message="Loading accounts & enquiries report..."
-      />
-    );
+    return <FullScreenLoader message="Loading accounts & enquiries report..." />;
   }
 
   if (!metrics) {
     return (
-      <Card className="bg-white">
-        <CardContent className="py-12 flex flex-col items-center justify-center gap-3 text-center">
-          <AlertCircle className="h-6 w-6 text-rose-500" aria-hidden="true" />
-          <div className="space-y-1">
-            <p className="text-sm font-semibold text-slate-900">
-              Could not load enquiries report
-            </p>
-            <p className="text-xs text-slate-600">
-              {loadError || 'An unexpected error occurred while fetching report metrics.'}
-            </p>
-          </div>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => fetchReport(startDate, endDate)}
-          >
-            <RefreshCw className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
-            Retry
-          </Button>
-        </CardContent>
-      </Card>
+      <div className="space-y-5">
+        {header}
+        <Card className="bg-white">
+          <CardContent className="py-12 flex flex-col items-center justify-center gap-3 text-center">
+            <AlertCircle className="h-6 w-6 text-rose-500" aria-hidden="true" />
+            <div className="space-y-1">
+              <p className="text-sm font-semibold text-slate-900">
+                Could not load enquiries report
+              </p>
+              <p className="text-xs text-slate-600">
+                {loadError || 'An unexpected error occurred while fetching report metrics.'}
+              </p>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => fetchReport(startDate, endDate)}
+            >
+              <RefreshCw className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+              Retry
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
     );
   }
 
@@ -577,6 +574,7 @@ export function WeeklyReportPanel() {
 
   return (
     <div className="space-y-5">
+      {header}
       {/* Date Range & Action Toolbar */}
       <Card className="bg-white">
         <CardContent className="p-4 flex flex-wrap items-center justify-between gap-3">

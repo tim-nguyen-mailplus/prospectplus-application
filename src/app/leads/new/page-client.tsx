@@ -27,11 +27,14 @@ export default function NewLeadPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader
-        title="Create New Lead"
-        description="Enter the details for the new lead."
+      <NewLeadForm
+        header={
+          <PageHeader
+            title="Create New Lead"
+            description="Enter the details for the new lead."
+          />
+        }
       />
-      <NewLeadForm />
     </div>
   );
 }

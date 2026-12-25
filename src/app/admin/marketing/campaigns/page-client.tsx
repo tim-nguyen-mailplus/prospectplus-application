@@ -31,17 +31,19 @@ export default function CampaignsPage() {
   return (
     <div className="min-h-screen bg-[#d0dfcd]">
       <div className="flex flex-col gap-6 p-6 max-w-7xl mx-auto">
-        <PageHeader
-          eyebrow={
-            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#095c7b]/10 text-[#095c7b]">
-              Outbound Marketing Hub
-            </span>
+        <CampaignScheduler
+          header={
+            <PageHeader
+              eyebrow={
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#095c7b]/10 text-[#095c7b]">
+                  Outbound Marketing Hub
+                </span>
+              }
+              title="Campaigns & Queues"
+              description="Design, segment, schedule, and dispatch targeted email and SMS campaigns to leads, signed customers, franchisees, and internal staff."
+            />
           }
-          title="Campaigns & Queues"
-          description="Design, segment, schedule, and dispatch targeted email and SMS campaigns to leads, signed customers, franchisees, and internal staff."
         />
-
-        <CampaignScheduler />
       </div>
     </div>
   );

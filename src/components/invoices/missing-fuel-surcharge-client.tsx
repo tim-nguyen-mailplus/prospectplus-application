@@ -20,7 +20,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { useToast } from '@/hooks/use-toast';
 import { useStagedFilters } from '@/hooks/use-staged-filters';
 import { PageHeader } from '@/components/ui/page-header';
-import { UnifiedLoaderCard } from '@/components/ui/loader';
+import { FullScreenLoader, UnifiedLoaderCard } from '@/components/ui/loader';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -361,6 +361,12 @@ export default function MissingFuelSurchargeClient() {
   const toggleFranchisee = (id: string) => {
     setExpandedFranchisees((prev) => ({ ...prev, [id]: !prev[id] }));
   };
+
+  if (loading && franchisees.length === 0) {
+    return (
+      <FullScreenLoader message="Scanning invoices & checking live MailPlus surcharge rates..." />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#d0dfcd] p-4 sm:p-6 lg:p-8 space-y-6">

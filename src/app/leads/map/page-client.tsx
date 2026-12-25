@@ -29,11 +29,14 @@ export default function TerritoryMapPage() {
 
   return (
     <div className="flex flex-col gap-6 h-full">
-      <PageHeader
-        title="Route Planner Map"
-        description="Plan sales routes and visualize leads and signed customers on the map."
+      <LeadsMapClient
+        header={
+          <PageHeader
+            title="Route Planner Map"
+            description="Plan sales routes and visualize leads and signed customers on the map."
+          />
+        }
       />
-      <LeadsMapClient />
     </div>
   );
 }

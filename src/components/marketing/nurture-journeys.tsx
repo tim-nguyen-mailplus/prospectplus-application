@@ -212,7 +212,7 @@ function MiniFlowPreview({ nodes }: { nodes: JourneyNode[] }) {
   );
 }
 
-export function NurtureJourneys() {
+export function NurtureJourneys({ header }: { header?: React.ReactNode } = {}) {
   const router = useRouter();
   const [journeys, setJourneys] = useState<Journey[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
@@ -491,6 +491,7 @@ export function NurtureJourneys() {
 
   return (
     <div className="space-y-5">
+      {header}
       {/* Executive KPI Summary Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-sm flex items-center justify-between">

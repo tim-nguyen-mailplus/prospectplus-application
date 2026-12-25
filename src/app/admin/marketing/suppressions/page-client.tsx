@@ -29,14 +29,15 @@ export default function OptOutsSuppressionsPage() {
 
   return (
     <div className="flex flex-col gap-6 p-6 max-w-7xl mx-auto min-h-screen">
-      {/* Header Panel */}
-      <PageHeader
-        title="Opt-Outs & Suppressions"
-        description="Manage unsubscribes, opt-outs, and email suppression rules across campaigns."
-      />
-
       <div className="flex-1 min-h-0">
-        <SuppressionList />
+        <SuppressionList
+          header={
+            <PageHeader
+              title="Opt-Outs & Suppressions"
+              description="Manage unsubscribes, opt-outs, and email suppression rules across campaigns."
+            />
+          }
+        />
       </div>
     </div>
   );

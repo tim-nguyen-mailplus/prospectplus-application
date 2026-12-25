@@ -128,7 +128,7 @@ const getFranchiseeColor = (internalId: string) => {
     return `hsl(${h}, 70%, 50%)`;
 };
 
-export default function LeadsMapClient() {
+export default function LeadsMapClient({ header }: { header?: React.ReactNode } = {}) {
     const [allMapData, setAllMapData] = useState<MapLead[]>([]);
     const [loadingData, setLoadingData] = useState(true);
     const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
@@ -819,10 +819,16 @@ export default function LeadsMapClient() {
         return <FullScreenLoader message="Loading Map & Data..." />;
     }
 
-    if (loadError) return <div>Error loading maps. Please check your API key and network connection.</div>;
+    if (loadError) return (
+        <>
+            {header}
+            <div>Error loading maps. Please check your API key and network connection.</div>
+        </>
+    );
 
     return (
         <>
+            {header}
             <div className="h-full flex flex-col gap-4">
                 <Card>
                     <Collapsible>

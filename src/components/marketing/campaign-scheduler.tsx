@@ -95,7 +95,7 @@ interface Campaign {
 import { useAuth } from '@/hooks/use-auth';
 import { authFetch } from '@/lib/auth-fetch';
 
-export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: () => void }) {
+export function CampaignScheduler({ onCampaignCreated, header }: { onCampaignCreated?: () => void; header?: React.ReactNode }) {
   const exportAccess = useExportAccess('marketing_scans', 'Marketing Campaigns');
   const { userProfile, user } = useAuth();
   const isFranchisee = userProfile?.activeRole === 'Franchisee' || userProfile?.activeRole?.toLowerCase() === 'franchisee' || userProfile?.role?.toLowerCase() === 'franchisee';
@@ -1801,6 +1801,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
 
   return (
     <div className="space-y-5">
+      {header}
       {/* Executive KPI Summary Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-sm flex items-center justify-between">

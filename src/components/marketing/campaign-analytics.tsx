@@ -104,7 +104,7 @@ interface Campaign {
   };
 }
 
-export function CampaignAnalytics() {
+export function CampaignAnalytics({ header }: { header?: React.ReactNode } = {}) {
   const exportAccess = useExportAccess('marketing_scans', 'Marketing Campaign Analytics');
   const { user, userProfile } = useAuth();
   const [deliveries, setDeliveries] = useState<DeliveryLog[]>([]);
@@ -697,6 +697,7 @@ export function CampaignAnalytics() {
 
   return (
     <div className="space-y-5">
+      {header}
       {/* Campaign Filter & Validation Sandbox Control Bar */}
       <div className="bg-white rounded-xl border border-slate-200/80 p-5 shadow-sm space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100">

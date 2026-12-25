@@ -152,7 +152,7 @@ const formSchema = z.object({
   }
 });
 
-export function NewLeadForm() {
+export function NewLeadForm({ header }: { header?: React.ReactNode } = {}) {
   const { toast } = useToast();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -1281,6 +1281,7 @@ export function NewLeadForm() {
 
   return (
     <>
+      {header}
       {duplicateLeadId && (
         <AlertDialog open={true} onOpenChange={() => setDuplicateLeadId(null)}>
           <AlertDialogContent>

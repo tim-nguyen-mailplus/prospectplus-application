@@ -25,7 +25,7 @@ interface SuppressedEmail {
   leadName?: string;
 }
 
-export function SuppressionList() {
+export function SuppressionList({ header }: { header?: React.ReactNode } = {}) {
   const exportAccess = useExportAccess('marketing_scans', 'Marketing Suppressions');
   const [suppressedList, setSuppressedList] = useState<SuppressedEmail[]>([]);
   const [loading, setLoading] = useState(true);
@@ -259,6 +259,7 @@ export function SuppressionList() {
 
   return (
     <div className="space-y-6">
+      {header}
       <Card id="step-suppression-lists" className="border-slate-200 shadow-sm rounded-xl">
         <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4">
           <div>

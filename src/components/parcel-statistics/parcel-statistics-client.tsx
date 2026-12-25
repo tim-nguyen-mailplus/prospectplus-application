@@ -19,7 +19,7 @@ import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filte
 import { SearchableSelect, type SearchableSelectOption } from '@/components/ui/searchable-select';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { UnifiedLoaderCard } from '@/components/ui/loader';
+import { FullScreenLoader, UnifiedLoaderCard } from '@/components/ui/loader';
 import { cn } from '@/lib/utils';
 import type { ParcelGranularity, ParcelStatisticsResponse } from '@/lib/parcel-statistics-types';
 import { CustomerWrappedCard } from './customer-wrapped-card';
@@ -283,6 +283,10 @@ export function ParcelStatisticsClient() {
   const subtitle = data
     ? `${data.meta.periodLabel} · ${data.meta.totalParcels.toLocaleString()} parcels analysed across Top ${data.customers.length} customers`
     : 'Parcel destination, day-of-week, and weight analytics by customer';
+
+  if (isLoading && !data) {
+    return <FullScreenLoader message="Loading parcel statistics..." />;
+  }
 
   return (
     <div id="parcel-stats-top" className="min-h-screen bg-[#d0dfcd] pb-16">
