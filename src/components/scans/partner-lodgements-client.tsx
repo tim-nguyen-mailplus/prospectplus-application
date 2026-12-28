@@ -10,9 +10,13 @@ import {
   isCustomerLinkedToLoggedInFranchisee,
 } from '@/lib/lead-permissions'
 import {
+  calculateAverageSweepTime,
+  calculateDailyPartnerSweeps,
   classifyPartnerLodgementPackage,
   groupPartnerLodgementsByLocation,
+  isGhostParcel,
   sortItemsMissingExternalFirst,
+  toSydneyDateKey,
   type PartnerLocationEntry,
   type PartnerPackageInput,
   type PartnerLodgementClassification,
@@ -49,6 +53,9 @@ import {
   Filter,
   Layers,
   List,
+  Ghost,
+  ClipboardPlus,
+  Clock,
 } from 'lucide-react'
 import {
   Sheet,
@@ -57,6 +64,14 @@ import {
   SheetTitle,
   SheetDescription,
 } from '@/components/ui/sheet'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '@/components/ui/dialog'
 import Link from 'next/link'
 import { toast } from 'sonner'
 import { useStagedFilters } from '@/hooks/use-staged-filters'
@@ -79,7 +94,16 @@ interface PackageRecord extends PartnerPackageInput {
     delivered: boolean
     estimated_delivery_date?: string | null
     last_location?: string | null
+    manual?: boolean
+    manual_note?: string | null
+    marked_by?: string | null
   }
+  ghost_parcel?: {
+    is_ghost?: boolean
+    marked_at?: string
+    marked_by?: string | null
+    note?: string | null
+  } | null
   operator_ns_id?: string
 }
 
@@ -157,6 +181,15 @@ export function PartnerLodgementsClient() {
   const [activeLocationId, setActiveLocationId] = useState<string | null>(null)
   const [drawerSearch, setDrawerSearch] = useState('')
   const [drawerMissingOnly, setDrawerMissingOnly] = useState(false)
+  const [drawerLateOnly, setDrawerLateOnly] = useState(false)
+  const [drawerMissedOnly, setDrawerMissedOnly] = useState(false)
+  const [drawerSelectedDay, setDrawerSelectedDay] = useState<string | null>(null)
+  const [manualScanPkg, setManualScanPkg] = useState<EnrichedPartnerPackage | null>(null)
+  const [manualStatus, setManualStatus] = useState('In transit')
+  const [manualLocation, setManualLocation] = useState('')
+  const [manualNote, setManualNote] = useState('')
+  const [manualScanTime, setManualScanTime] = useState('')
+  const [submittingManual, setSubmittingManual] = useState(false)
   const [currentPage, setCurrentPage] = useState(1)
   const itemsPerPage = 100
 
@@ -174,8 +207,11 @@ export function PartnerLodgementsClient() {
     courier: 'all',
     franchisee: 'all',
     dateRange: 'this_month',
-    customDate: '',
+    startDate: '',
+    endDate: '',
     missingExternalOnly: false,
+    lateLodgementOnly: false,
+    missedSweepOnly: false,
     fetchLimit: 5000,
   })
 
@@ -196,8 +232,9 @@ export function PartnerLodgementsClient() {
         if (appliedFilters.searchQuery.trim()) {
           params.set('search', appliedFilters.searchQuery.trim())
         }
-        if (appliedFilters.dateRange === 'custom' && appliedFilters.customDate) {
-          params.set('customDate', appliedFilters.customDate)
+        if (appliedFilters.dateRange === 'custom') {
+          if (appliedFilters.startDate) params.set('startDate', appliedFilters.startDate)
+          if (appliedFilters.endDate) params.set('endDate', appliedFilters.endDate)
         }
         const headers: Record<string, string> = {
           Authorization: `Bearer ${token}`,
@@ -230,7 +267,8 @@ export function PartnerLodgementsClient() {
     user,
     appliedFilters.searchQuery,
     appliedFilters.dateRange,
-    appliedFilters.customDate,
+    appliedFilters.startDate,
+    appliedFilters.endDate,
     userProfile?.activeRole,
     userProfile?.activeFranchiseeId,
     userProfile?.franchisee,
@@ -317,6 +355,11 @@ export function PartnerLodgementsClient() {
     return [{ value: 'all', label: 'All Franchisees' }, ...sorted]
   }, [enrichedPackages])
 
+  const sweepAnalysis = useMemo(
+    () => calculateDailyPartnerSweeps(enrichedPackages),
+    [enrichedPackages]
+  )
+
   const filteredItems = useMemo(() => {
     return enrichedPackages
       .filter((item) => {
@@ -341,12 +384,12 @@ export function PartnerLodgementsClient() {
           return false
         }
 
-        if (appliedFilters.dateRange === 'custom' && appliedFilters.customDate) {
-          const target = new Date(`${appliedFilters.customDate}T00:00:00`).toLocaleDateString('en-AU')
-          const scanDate = classification.lodgementDate
-            ? new Date(classification.lodgementDate).toLocaleDateString('en-AU')
-            : ''
-          if (scanDate !== target) return false
+        const evalInfo = sweepAnalysis.itemEvaluationsByCode.get(pkg.code)
+        if (appliedFilters.lateLodgementOnly && !evalInfo?.isLateLodgement) {
+          return false
+        }
+        if (appliedFilters.missedSweepOnly && !evalInfo?.isMissedSweepDay) {
+          return false
         }
 
         return true
@@ -358,7 +401,7 @@ export function PartnerLodgementsClient() {
         if (tA !== tB) return tB - tA
         return Number(a.classification.hasExternalScan) - Number(b.classification.hasExternalScan)
       })
-  }, [enrichedPackages, appliedFilters])
+  }, [enrichedPackages, appliedFilters, sweepAnalysis])
 
   const summaryStats = useMemo(() => {
     const total = filteredItems.length
@@ -422,6 +465,52 @@ export function PartnerLodgementsClient() {
     }
   }, [filteredItems])
 
+  const typicalSweepByLocation = useMemo(() => {
+    const map = new Map<string, string>()
+    sweepAnalysis.summariesByLocation.forEach((summaries, locId) => {
+      const minutesOfDay = summaries
+        .filter((s) => s.sweepTime)
+        .map((s) => {
+          const d = new Date(s.sweepTime!)
+          const parts = new Intl.DateTimeFormat('en-AU', {
+            timeZone: 'Australia/Sydney',
+            hour: 'numeric',
+            minute: 'numeric',
+            hour12: false,
+          }).formatToParts(d)
+          const h = Number(parts.find((p) => p.type === 'hour')?.value || 0)
+          const m = Number(parts.find((p) => p.type === 'minute')?.value || 0)
+          return h * 60 + m
+        })
+        .sort((a, b) => a - b)
+
+      if (minutesOfDay.length > 0) {
+        const medianMin = minutesOfDay[Math.floor(minutesOfDay.length / 2)]
+        const h24 = Math.floor(medianMin / 60)
+        const min = medianMin % 60
+        const period = h24 >= 12 ? 'pm' : 'am'
+        const h12 = h24 % 12 === 0 ? 12 : h24 % 12
+        map.set(locId, `${String(h12).padStart(2, '0')}:${String(min).padStart(2, '0')} ${period}`)
+      }
+    })
+    return map
+  }, [sweepAnalysis])
+
+  const sweepTotals = useMemo(() => {
+    let missedSweepDays = 0
+    let lateLodgements = 0
+    const activeDayKeys = new Set<string>()
+    filteredItems.forEach((item) => {
+      const evalInfo = sweepAnalysis.itemEvaluationsByCode.get(item.pkg.code)
+      if (evalInfo?.isLateLodgement) lateLodgements++
+      if (evalInfo?.isMissedSweepDay && evalInfo.dayKey) {
+        activeDayKeys.add(`${item.classification.partnerLocationId}|${evalInfo.dayKey}`)
+      }
+    })
+    missedSweepDays = activeDayKeys.size
+    return { missedSweepDays, lateLodgements }
+  }, [filteredItems, sweepAnalysis])
+
   const groupedLocations = useMemo(
     () => groupPartnerLodgementsByLocation(filteredItems),
     [filteredItems]
@@ -442,6 +531,19 @@ export function PartnerLodgementsClient() {
     const q = drawerSearch.trim().toLowerCase()
     const filtered = activeLocationGroup.items.filter((item) => {
       if (drawerMissingOnly && item.classification.hasExternalScan) return false
+      const evalInfo = sweepAnalysis.itemEvaluationsByCode.get(item.pkg.code)
+      if (drawerLateOnly && !evalInfo?.isLateLodgement) {
+        return false
+      }
+      if (drawerMissedOnly && !evalInfo?.isMissedSweepDay) {
+        return false
+      }
+      if (
+        drawerSelectedDay &&
+        toSydneyDateKey(item.classification.lodgementDate) !== drawerSelectedDay
+      ) {
+        return false
+      }
       if (!q) return true
       const barcode = item.pkg.code.toLowerCase()
       const connote = (
@@ -459,7 +561,14 @@ export function PartnerLodgementsClient() {
       )
     })
     return sortItemsMissingExternalFirst(filtered)
-  }, [activeLocationGroup, drawerSearch, drawerMissingOnly])
+  }, [activeLocationGroup, drawerSearch, drawerMissingOnly, drawerLateOnly, drawerMissedOnly, drawerSelectedDay, sweepAnalysis])
+
+  const isSingleDayView =
+    appliedFilters.dateRange === 'today' ||
+    appliedFilters.dateRange === 'yesterday' ||
+    (appliedFilters.dateRange === 'custom' &&
+      Boolean(appliedFilters.startDate) &&
+      (!appliedFilters.endDate || appliedFilters.startDate === appliedFilters.endDate))
 
   const totalPages = Math.max(1, Math.ceil(filteredItems.length / itemsPerPage))
   const paginatedItems = sortItemsMissingExternalFirst(filteredItems).slice(
@@ -531,6 +640,247 @@ export function PartnerLodgementsClient() {
     await syncBatchTargets(targets)
   }
 
+  const openManualScanDialog = (item: EnrichedPartnerPackage) => {
+    const nowLocal = new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
+      .toISOString()
+      .slice(0, 16)
+    setManualScanPkg(item)
+    setManualStatus('In transit')
+    setManualLocation(item.classification.partnerLocationName || '')
+    setManualNote('')
+    setManualScanTime(nowLocal)
+  }
+
+  const handleSubmitManualScan = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!manualScanPkg || !user || !manualStatus.trim()) return
+    setSubmittingManual(true)
+    try {
+      const token = await user.getIdToken()
+      const res = await fetch('/api/scans/partner-lodgements', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          action: 'manual_scan',
+          packageCode: manualScanPkg.pkg.code,
+          status: manualStatus.trim(),
+          lastLocation: manualLocation.trim() || null,
+          scanTime: manualScanTime ? new Date(manualScanTime).toISOString() : new Date().toISOString(),
+          note: manualNote.trim() || null,
+        }),
+      })
+      if (!res.ok) throw new Error('Failed to save manual scan')
+      const data = await res.json()
+      setPackages((prev) =>
+        prev.map((p) =>
+          p.code === manualScanPkg.pkg.code
+            ? { ...p, real_time_status: data.real_time_status }
+            : p
+        )
+      )
+      toast.success(`Added manual scan event for ${manualScanPkg.pkg.code}`)
+      setManualScanPkg(null)
+    } catch {
+      toast.error('Failed to add manual scan event')
+    } finally {
+      setSubmittingManual(false)
+    }
+  }
+
+  const handleMarkGhost = async (item: EnrichedPartnerPackage) => {
+    if (!user) return
+    const code = item.pkg.code
+    setStatusLoading((prev) => ({ ...prev, [code]: true }))
+    try {
+      const token = await user.getIdToken()
+      const res = await fetch('/api/scans/partner-lodgements', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          action: 'mark_ghost',
+          packageCode: code,
+        }),
+      })
+      if (!res.ok) throw new Error('Failed to mark as Ghost')
+      const data = await res.json()
+      setPackages((prev) =>
+        prev.map((p) => (p.code === code ? { ...p, ghost_parcel: data.ghost_parcel } : p))
+      )
+      const markedParts = formatScanDateParts(data.ghost_parcel?.marked_at)
+      toast.success(`Marked ${code} as Ghost parcel (${markedParts.date} ${markedParts.time})`)
+    } catch {
+      toast.error(`Failed to mark ${code} as Ghost parcel`)
+    } finally {
+      setStatusLoading((prev) => ({ ...prev, [code]: false }))
+    }
+  }
+
+  const renderExternalStatusCell = (item: EnrichedPartnerPackage) => {
+    const { pkg, classification } = item
+    const evalInfo = sweepAnalysis.itemEvaluationsByCode.get(pkg.code)
+    const lodgementTimeText = formatScanDateParts(classification.lodgementDate).time || '-'
+    const sweepTimeText = evalInfo?.sweepTime ? formatScanDateParts(evalInfo.sweepTime).time : null
+
+    const sweepComparisonLine = evalInfo?.isLateLodgement ? (
+      <div className="flex flex-col items-start gap-0.5 mt-0.5">
+        <Badge
+          variant="outline"
+          className="bg-orange-100 text-orange-900 border-orange-300 text-[10px] font-semibold gap-1 tabular-nums"
+        >
+          <Clock className="h-2.5 w-2.5 text-orange-700" />
+          Late Lodgement (+{evalInfo.minutesAfterSweep}m)
+        </Badge>
+        <span className="text-[10px] text-slate-600 tabular-nums">
+          Lodged {lodgementTimeText} vs Sweep {sweepTimeText}
+        </span>
+      </div>
+    ) : evalInfo?.isMissedSweepDay ? (
+      <div className="flex flex-col items-start gap-0.5 mt-0.5">
+        <Badge
+          variant="outline"
+          className="bg-red-50 text-red-800 border-red-200 text-[10px] font-semibold tabular-nums"
+        >
+          Missed Sweep ({evalInfo.dayKey})
+        </Badge>
+        <span className="text-[10px] text-slate-600 tabular-nums">
+          Lodged {lodgementTimeText} · 0 external scans that day
+        </span>
+      </div>
+    ) : sweepTimeText ? (
+      <span className="text-[10px] text-slate-500 tabular-nums mt-0.5">
+        Lodged {lodgementTimeText} vs Sweep {sweepTimeText}
+      </span>
+    ) : null
+
+    if (isGhostParcel(pkg)) {
+      const ghostParts = formatScanDateParts(pkg.ghost_parcel?.marked_at)
+      return (
+        <div className="flex flex-col items-start gap-0.5">
+          <Badge
+            variant="outline"
+            className="bg-slate-100 text-slate-800 border-slate-300 text-[11px] font-medium gap-1"
+          >
+            <Ghost className="h-3 w-3 text-slate-600" />
+            Ghost Parcel
+          </Badge>
+          <span className="text-[11px] text-slate-500 tabular-nums">
+            Marked {ghostParts.date} {ghostParts.time}
+          </span>
+          {sweepComparisonLine}
+        </div>
+      )
+    }
+
+    if (!classification.hasExternalScan) {
+      return (
+        <div className="flex flex-col items-start gap-0.5">
+          <Badge
+            variant="outline"
+            className="bg-amber-100 text-amber-900 border-amber-300 text-[11px] font-semibold gap-1"
+          >
+            <AlertTriangle className="h-3 w-3 text-amber-700" />
+            No External Scan
+          </Badge>
+          <span className="text-[11px] text-amber-800">
+            {pkg.real_time_status?.status || 'Not checked'}
+          </span>
+          {sweepComparisonLine}
+        </div>
+      )
+    }
+
+    const rtStatus = pkg.real_time_status?.status
+    const rtDelivered =
+      pkg.real_time_status?.delivered || (rtStatus || '').toLowerCase().includes('delivered')
+    return (
+      <div className="flex flex-col items-start gap-0.5">
+        <Badge
+          variant="outline"
+          className={
+            rtDelivered
+              ? 'bg-emerald-50 text-emerald-700 border-emerald-200 text-[11px]'
+              : 'bg-sky-50 text-[#095c7b] border-sky-200 text-[11px]'
+          }
+        >
+          {rtStatus}
+        </Badge>
+        <span className="text-[11px] text-slate-500 truncate max-w-[180px]">
+          {pkg.real_time_status?.manual ? 'Manual · ' : ''}
+          {pkg.real_time_status?.last_location ||
+            (pkg.real_time_status?.manual && pkg.real_time_status?.updated_at
+              ? formatScanDateParts(pkg.real_time_status.updated_at).date
+              : '')}
+        </span>
+        {sweepComparisonLine}
+      </div>
+    )
+  }
+
+  const renderRowActions = (item: EnrichedPartnerPackage, includeTicket = false) => {
+    const { pkg, classification } = item
+    const isMissingExternal = !classification.hasExternalScan
+    const isBusy = Boolean(statusLoading[pkg.code])
+    return (
+      <div className="inline-flex items-center gap-1.5">
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => syncSingleTracking(item)}
+          disabled={isBusy}
+          className="h-7 px-2 text-xs bg-white border-slate-300 hover:bg-slate-50"
+          title="Sync external carrier status"
+        >
+          <RefreshCw className={`h-3 w-3 mr-1 ${isBusy ? 'animate-spin' : ''}`} />
+          Sync
+        </Button>
+        {isMissingExternal && (
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => openManualScanDialog(item)}
+              disabled={isBusy}
+              className="h-7 px-2 text-xs bg-white border-slate-300 text-[#095c7b] hover:bg-sky-50"
+              title="Add a manual scan event"
+            >
+              <ClipboardPlus className="h-3 w-3 mr-1" />
+              Add Scan
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => handleMarkGhost(item)}
+              disabled={isBusy}
+              className="h-7 px-2 text-xs bg-white border-slate-300 text-slate-700 hover:bg-slate-100"
+              title="Mark as Ghost parcel"
+            >
+              <Ghost className="h-3 w-3 mr-1" />
+              Ghost
+            </Button>
+          </>
+        )}
+        {includeTicket && (
+          <Link href={`/admin/tickets/create?identifier=${pkg.code}`}>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2 text-xs text-[#095c7b] hover:bg-sky-50"
+              title="Create Ticket"
+            >
+              <PlusCircle className="h-3.5 w-3.5" />
+            </Button>
+          </Link>
+        )}
+      </div>
+    )
+  }
+
   const handleExportCsv = () => {
     const grant = exportAccess.getApprovedGrant('Partner Location Lodgements CSV')
     if (!grant) {
@@ -555,24 +905,33 @@ export function PartnerLodgementsClient() {
       'External Updated At',
       'Customer',
       'Franchisee',
+      'Calculated Sweep Time',
+      'Late Lodgement',
+      'Sweep Status',
     ]
 
     const escapeCsv = (val: string) => `"${String(val || '').replace(/"/g, '""')}"`
-    const rows = filteredItems.map(({ pkg, classification, company, franchiseeName }) => [
-      pkg.code,
-      pkg.connote_number || classification.latestScan?.connote_number || '',
-      classification.partnerLocationName,
-      classification.partnerLocationId,
-      classification.lodgementDate || '',
-      classification.courier || '',
-      classification.lodgementScan?.scan_type || classification.latestScan?.scan_type || '',
-      classification.hasExternalScan ? 'Yes' : 'No',
-      pkg.real_time_status?.status || 'Not checked',
-      pkg.real_time_status?.last_location || '',
-      pkg.real_time_status?.updated_at || '',
-      company?.name || pkg.customer_name || '',
-      franchiseeName || '',
-    ])
+    const rows = filteredItems.map(({ pkg, classification, company, franchiseeName }) => {
+      const evalInfo = sweepAnalysis.itemEvaluationsByCode.get(pkg.code)
+      return [
+        pkg.code,
+        pkg.connote_number || classification.latestScan?.connote_number || '',
+        classification.partnerLocationName,
+        classification.partnerLocationId,
+        classification.lodgementDate || '',
+        classification.courier || '',
+        classification.lodgementScan?.scan_type || classification.latestScan?.scan_type || '',
+        classification.hasExternalScan ? 'Yes' : 'No',
+        pkg.real_time_status?.status || 'Not checked',
+        pkg.real_time_status?.last_location || '',
+        pkg.real_time_status?.updated_at || '',
+        company?.name || pkg.customer_name || '',
+        franchiseeName || '',
+        evalInfo?.sweepTime || '',
+        evalInfo?.isLateLodgement ? `Yes (+${evalInfo.minutesAfterSweep}m)` : 'No',
+        evalInfo?.sweepStatus || '',
+      ]
+    })
 
     const csv = [headers.map(escapeCsv).join(','), ...rows.map((r) => r.map(escapeCsv).join(','))].join('\n')
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
@@ -718,7 +1077,7 @@ export function PartnerLodgementsClient() {
                 )}
               </div>
 
-              <div className="grid grid-cols-4 gap-2 pt-1 text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 pt-1 text-xs">
                 <div>
                   <span className="text-slate-500 block">Lodged</span>
                   <span className="font-semibold text-slate-900 tabular-nums">
@@ -750,6 +1109,18 @@ export function PartnerLodgementsClient() {
                   </span>
                   <span className="font-semibold text-emerald-700 tabular-nums">
                     {summaryStats.deliveredCount.toLocaleString()}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-orange-800 block">Late Lodgement</span>
+                  <span className="font-semibold text-orange-900 tabular-nums">
+                    {sweepTotals.lateLodgements.toLocaleString()}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-red-800 block">Missed Sweeps</span>
+                  <span className="font-semibold text-red-900 tabular-nums">
+                    {sweepTotals.missedSweepDays.toLocaleString()} day(s)
                   </span>
                 </div>
               </div>
@@ -828,6 +1199,9 @@ export function PartnerLodgementsClient() {
                     onClick={() => {
                       setDrawerSearch('')
                       setDrawerMissingOnly(true)
+                      setDrawerLateOnly(false)
+                      setDrawerMissedOnly(false)
+                      setDrawerSelectedDay(null)
                       setActiveLocationId(loc.partnerLocationId)
                     }}
                     className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white border border-amber-200/90 hover:border-amber-400 hover:bg-amber-50/70 transition-colors text-left"
@@ -917,42 +1291,87 @@ export function PartnerLodgementsClient() {
               </div>
             )}
 
-            <div className="space-y-1.5">
+            <div className="space-y-1.5 min-w-0">
               <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                 <Calendar className="h-3.5 w-3.5 text-slate-500" />
                 Date Range
               </label>
-              <div className="flex gap-2">
-                <SearchableSelect
-                  options={DATE_RANGE_OPTIONS}
-                  value={stagedFilters.dateRange}
-                  onValueChange={(v) => setStagedField('dateRange', v || 'this_month')}
-                  placeholder="This Month"
-                  searchPlaceholder="Select range..."
-                />
-                {stagedFilters.dateRange === 'custom' && (
-                  <Input
-                    type="date"
-                    value={stagedFilters.customDate}
-                    onChange={(e) => setStagedField('customDate', e.target.value)}
-                    onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
-                    className="h-9 bg-white text-sm w-36"
-                  />
-                )}
-              </div>
+              <SearchableSelect
+                options={DATE_RANGE_OPTIONS}
+                value={stagedFilters.dateRange}
+                onValueChange={(v) => setStagedField('dateRange', v || 'this_month')}
+                placeholder="This Month"
+                searchPlaceholder="Select range..."
+              />
             </div>
           </div>
 
+          {stagedFilters.dateRange === 'custom' && (
+            <div className="rounded-lg border border-slate-200/80 bg-slate-50/70 p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+              <div className="space-y-1.5 min-w-0">
+                <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                  <Calendar className="h-3.5 w-3.5 text-slate-500" />
+                  From Date
+                </label>
+                <Input
+                  type="date"
+                  value={stagedFilters.startDate}
+                  onChange={(e) => setStagedField('startDate', e.target.value)}
+                  onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
+                  className="h-9 w-full bg-white text-sm tabular-nums"
+                  aria-label="From date"
+                />
+              </div>
+              <div className="space-y-1.5 min-w-0">
+                <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                  <Calendar className="h-3.5 w-3.5 text-slate-500" />
+                  To Date
+                </label>
+                <Input
+                  type="date"
+                  value={stagedFilters.endDate}
+                  onChange={(e) => setStagedField('endDate', e.target.value)}
+                  onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
+                  className="h-9 w-full bg-white text-sm tabular-nums"
+                  aria-label="To date"
+                />
+              </div>
+              <p className="sm:col-span-2 text-xs text-slate-500 pb-2">
+                Select the same date for single-day sweep time, or a range for average sweep time.
+              </p>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
-            <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
-              <Switch
-                checked={stagedFilters.missingExternalOnly}
-                onCheckedChange={(checked) => setStagedField('missingExternalOnly', checked)}
-              />
-              <span className="text-xs font-medium text-slate-700">
-                Show only barcodes missing TGE / StarTrack external scan events
-              </span>
-            </label>
+            <div className="flex flex-wrap items-center gap-5">
+              <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                <Switch
+                  checked={stagedFilters.missingExternalOnly}
+                  onCheckedChange={(checked) => setStagedField('missingExternalOnly', checked)}
+                />
+                <span className="text-xs font-medium text-slate-700">
+                  Missing External Scan Only
+                </span>
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                <Switch
+                  checked={stagedFilters.lateLodgementOnly}
+                  onCheckedChange={(checked) => setStagedField('lateLodgementOnly', checked)}
+                />
+                <span className="text-xs font-medium text-slate-700">
+                  Late Lodgement Only
+                </span>
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                <Switch
+                  checked={stagedFilters.missedSweepOnly}
+                  onCheckedChange={(checked) => setStagedField('missedSweepOnly', checked)}
+                />
+                <span className="text-xs font-medium text-slate-700">
+                  Missed Sweep Only
+                </span>
+              </label>
+            </div>
 
             <div className="flex items-center gap-2">
               <ApplyFiltersButton
@@ -1038,6 +1457,15 @@ export function PartnerLodgementsClient() {
                     <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">
                       External Scan Confirmed
                     </TableHead>
+                    <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">
+                      Late Lodgements
+                    </TableHead>
+                    <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      Missed Sweeps
+                    </TableHead>
+                    <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      {isSingleDayView ? 'Sweep Time' : 'Avg Sweep Time'}
+                    </TableHead>
                     <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                       Carrier Scan Coverage
                     </TableHead>
@@ -1053,14 +1481,14 @@ export function PartnerLodgementsClient() {
                   {loading ? (
                     Array.from({ length: 6 }).map((_, idx) => (
                       <TableRow key={idx}>
-                        <TableCell colSpan={8} className="py-3 px-4">
+                        <TableCell colSpan={11} className="py-3 px-4">
                           <Skeleton className="h-8 w-full" />
                         </TableCell>
                       </TableRow>
                     ))
                   ) : groupedLocations.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={8} className="py-12 text-center">
+                      <TableCell colSpan={11} className="py-12 text-center">
                         <div className="max-w-md mx-auto space-y-1.5">
                           <p className="text-sm font-semibold text-slate-800">
                             No partner location lodgements match these filters
@@ -1079,6 +1507,13 @@ export function PartnerLodgementsClient() {
                           ? Math.round((group.confirmedExternalCount / group.totalCount) * 100)
                           : 0
                       const latestParts = formatScanDateParts(group.latestLodgementDate)
+                      const locSummaries =
+                        sweepAnalysis.summariesByLocation.get(group.partnerLocationId) || []
+                      const locMissedDays = locSummaries.filter((s) => s.isMissedSweep).length
+                      const locLateCount = locSummaries.reduce(
+                        (sum, s) => sum + s.lateLodgementCount,
+                        0
+                      )
 
                       return (
                         <TableRow
@@ -1086,6 +1521,9 @@ export function PartnerLodgementsClient() {
                           onClick={() => {
                             setDrawerSearch('')
                             setDrawerMissingOnly(false)
+                            setDrawerLateOnly(false)
+                            setDrawerMissedOnly(false)
+                            setDrawerSelectedDay(null)
                             setActiveLocationId(group.partnerLocationId)
                           }}
                           className={`cursor-pointer transition-colors ${
@@ -1137,13 +1575,23 @@ export function PartnerLodgementsClient() {
                           </TableCell>
                           <TableCell className="text-right">
                             {hasMissing ? (
-                              <Badge
-                                variant="outline"
-                                className="bg-amber-100 text-amber-900 border-amber-300 font-semibold text-xs tabular-nums gap-1"
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  setDrawerSearch('')
+                                  setDrawerMissingOnly(true)
+                                  setDrawerLateOnly(false)
+                                  setDrawerMissedOnly(false)
+                                  setDrawerSelectedDay(null)
+                                  setActiveLocationId(group.partnerLocationId)
+                                }}
+                                title="View barcodes missing external scan"
+                                className="inline-flex items-center gap-1 rounded-full bg-amber-100 hover:bg-amber-200/80 text-amber-900 border border-amber-300 px-2.5 py-0.5 font-semibold text-xs tabular-nums transition-colors"
                               >
                                 <AlertTriangle className="h-3 w-3 text-amber-700" />
                                 {group.missingExternalCount.toLocaleString()}
-                              </Badge>
+                              </button>
                             ) : (
                               <span className="text-xs font-medium text-slate-500 tabular-nums">0</span>
                             )}
@@ -1153,18 +1601,134 @@ export function PartnerLodgementsClient() {
                               {group.confirmedExternalCount.toLocaleString()}
                             </span>
                           </TableCell>
-                          <TableCell className="min-w-[150px]">
-                            <div className="flex items-center gap-2.5">
-                              <div className="h-2 flex-1 rounded-full bg-slate-200 overflow-hidden">
+                          <TableCell className="text-right">
+                            {locLateCount > 0 ? (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  setDrawerSearch('')
+                                  setDrawerMissingOnly(false)
+                                  setDrawerLateOnly(true)
+                                  setDrawerMissedOnly(false)
+                                  setDrawerSelectedDay(null)
+                                  setActiveLocationId(group.partnerLocationId)
+                                }}
+                                title="View Late Lodgement barcodes"
+                                className="inline-flex items-center rounded-full bg-orange-100 hover:bg-orange-200/80 text-orange-900 border border-orange-300 px-2.5 py-0.5 font-semibold text-xs tabular-nums transition-colors"
+                              >
+                                {locLateCount.toLocaleString()}
+                              </button>
+                            ) : (
+                              <span className="text-xs text-slate-400 tabular-nums">0</span>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            {locMissedDays > 0 ? (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  setDrawerSearch('')
+                                  setDrawerMissingOnly(false)
+                                  setDrawerLateOnly(false)
+                                  setDrawerMissedOnly(true)
+                                  setDrawerSelectedDay(null)
+                                  setActiveLocationId(group.partnerLocationId)
+                                }}
+                                title="View Missed Sweep barcodes"
+                                className="inline-flex items-center rounded-full bg-red-50 hover:bg-red-100 text-red-800 border border-red-200 px-2.5 py-0.5 text-xs font-semibold tabular-nums transition-colors"
+                              >
+                                {locMissedDays} {locMissedDays === 1 ? 'Day' : 'Days'}
+                              </button>
+                            ) : (
+                              <span className="text-xs text-slate-500">None</span>
+                            )}
+                          </TableCell>
+                          <TableCell className="text-xs whitespace-nowrap tabular-nums">
+                            {(() => {
+                              const latestSwept = locSummaries.find((s) => s.sweepTime)
+                              const latestDay = locSummaries[0]
+                              const avgSweep = calculateAverageSweepTime(locSummaries)
+                              const typicalSweep = typicalSweepByLocation.get(group.partnerLocationId)
+
+                              if (!isSingleDayView) {
+                                if (avgSweep.avgTimeLabel) {
+                                  return (
+                                    <div>
+                                      <div className="font-medium text-slate-900">
+                                        Avg {avgSweep.avgTimeLabel}
+                                      </div>
+                                      <div className="text-[11px] text-slate-500">
+                                        {avgSweep.sweptDaysCount} swept {avgSweep.sweptDaysCount === 1 ? 'day' : 'days'}
+                                        {latestSwept?.sweepTime
+                                          ? ` · Latest ${formatScanDateParts(latestSwept.sweepTime).time}`
+                                          : ''}
+                                      </div>
+                                    </div>
+                                  )
+                                }
+                                if (locMissedDays > 0) {
+                                  return (
+                                    <div>
+                                      <div className="text-red-700 font-semibold">Missed Sweep</div>
+                                      <div className="text-[11px] text-slate-600">
+                                        0 external scans · Lodged {latestParts.time || '-'}
+                                      </div>
+                                    </div>
+                                  )
+                                }
+                              }
+
+                              if (latestSwept?.sweepTime) {
+                                const parts = formatScanDateParts(latestSwept.sweepTime)
+                                return (
+                                  <div>
+                                    <div className="font-medium text-slate-900">
+                                      Sweep {parts.time}
+                                    </div>
+                                    <div className="text-[11px] text-slate-500">
+                                      {latestSwept.dayKey} · Lodged {latestParts.time || '-'}
+                                    </div>
+                                  </div>
+                                )
+                              }
+                              if (latestDay?.isMissedSweep) {
+                                return (
+                                  <div>
+                                    <div className="text-red-700 font-semibold">Missed Sweep</div>
+                                    <div className="text-[11px] text-slate-600">
+                                      {typicalSweep ? `Typical ~${typicalSweep}` : '0 external scans'} · Lodged {latestParts.time || '-'}
+                                    </div>
+                                  </div>
+                                )
+                              }
+                              if (latestDay?.sweepStatus === 'awaiting') {
+                                return (
+                                  <div>
+                                    <div className="text-amber-800 font-medium">Awaiting Sweep</div>
+                                    <div className="text-[11px] text-slate-500">
+                                      Lodged {latestParts.time || '-'}
+                                    </div>
+                                  </div>
+                                )
+                              }
+                              return <span className="text-slate-400">-</span>
+                            })()}
+                          </TableCell>
+                          <TableCell className="min-w-[170px]">
+                            <div className="flex items-center gap-2">
+                              <div className="h-2.5 flex-1 rounded-full bg-amber-100 border border-amber-200/80 overflow-hidden flex">
                                 <div
-                                  className={`h-full rounded-full ${
-                                    hasMissing ? 'bg-amber-500' : 'bg-emerald-600'
-                                  }`}
+                                  className="h-full bg-emerald-600 transition-all"
                                   style={{ width: `${coveragePct}%` }}
                                 />
                               </div>
-                              <span className="text-xs font-medium text-slate-700 tabular-nums w-9 text-right">
-                                {coveragePct}%
+                              <span className="text-xs font-semibold text-slate-800 tabular-nums whitespace-nowrap">
+                                {coveragePct}%{' '}
+                                <span className="font-normal text-slate-500">
+                                  ({group.confirmedExternalCount}/{group.totalCount})
+                                </span>
                               </span>
                             </div>
                           </TableCell>
@@ -1353,38 +1917,7 @@ export function PartnerLodgementsClient() {
                             </Badge>
                           </TableCell>
                           <TableCell className="whitespace-nowrap">
-                            {isMissingExternal ? (
-                              <div className="flex flex-col items-start gap-0.5">
-                                <Badge
-                                  variant="outline"
-                                  className="bg-amber-100 text-amber-900 border-amber-300 text-[11px] font-semibold gap-1"
-                                >
-                                  <AlertTriangle className="h-3 w-3 text-amber-700" />
-                                  No External Scan
-                                </Badge>
-                                <span className="text-[11px] text-amber-800">
-                                  {rtStatus || 'Not checked'}
-                                </span>
-                              </div>
-                            ) : (
-                              <div className="flex flex-col items-start gap-0.5">
-                                <Badge
-                                  variant="outline"
-                                  className={
-                                    rtDelivered
-                                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200 text-[11px]'
-                                      : 'bg-sky-50 text-[#095c7b] border-sky-200 text-[11px]'
-                                  }
-                                >
-                                  {rtStatus}
-                                </Badge>
-                                {pkg.real_time_status?.last_location && (
-                                  <span className="text-[11px] text-slate-500 truncate max-w-[180px]">
-                                    {pkg.real_time_status.last_location}
-                                  </span>
-                                )}
-                              </div>
-                            )}
+                            {renderExternalStatusCell(item)}
                           </TableCell>
                           <TableCell className="text-xs whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                             {company ? (
@@ -1406,20 +1939,7 @@ export function PartnerLodgementsClient() {
                             {franchiseeName || '-'}
                           </TableCell>
                           <TableCell className="pr-4 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => syncSingleTracking(item)}
-                              disabled={Boolean(statusLoading[pkg.code])}
-                              className="h-7 px-2.5 text-xs bg-white border-slate-300 hover:bg-slate-50"
-                            >
-                              <RefreshCw
-                                className={`h-3 w-3 mr-1 ${
-                                  statusLoading[pkg.code] ? 'animate-spin' : ''
-                                }`}
-                              />
-                              Sync
-                            </Button>
+                            {renderRowActions(item)}
                           </TableCell>
                         </TableRow>
 
@@ -1682,16 +2202,99 @@ export function PartnerLodgementsClient() {
                       className="h-8 pl-8 bg-white text-xs"
                     />
                   </div>
-                  <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                    <Switch
-                      checked={drawerMissingOnly}
-                      onCheckedChange={setDrawerMissingOnly}
-                    />
-                    <span className="text-xs font-medium text-slate-700">
-                      Missing External Scan Only
-                    </span>
-                  </label>
+                  <div className="flex flex-wrap items-center gap-4">
+                    <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                      <Switch
+                        checked={drawerMissingOnly}
+                        onCheckedChange={setDrawerMissingOnly}
+                      />
+                      <span className="text-xs font-medium text-slate-700">
+                        Missing External Scan Only
+                      </span>
+                    </label>
+                    <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                      <Switch
+                        checked={drawerLateOnly}
+                        onCheckedChange={setDrawerLateOnly}
+                      />
+                      <span className="text-xs font-medium text-slate-700">
+                        Late Lodgement Only
+                      </span>
+                    </label>
+                    <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                      <Switch
+                        checked={drawerMissedOnly}
+                        onCheckedChange={setDrawerMissedOnly}
+                      />
+                      <span className="text-xs font-medium text-slate-700">
+                        Missed Sweep Only
+                      </span>
+                    </label>
+                  </div>
                 </div>
+
+                {/* Daily Carrier Sweep Times Strip */}
+                {(sweepAnalysis.summariesByLocation.get(activeLocationGroup.partnerLocationId) || [])
+                  .length > 0 && (
+                  <div className="pt-2 border-t border-slate-200/80">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+                      Daily Carrier Sweep Times
+                    </p>
+                    <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                      <button
+                        type="button"
+                        onClick={() => setDrawerSelectedDay(null)}
+                        className={`inline-flex items-center px-2.5 py-1 rounded-md border text-[11px] font-medium transition-colors ${
+                          drawerSelectedDay === null
+                            ? 'bg-[#095c7b] border-[#095c7b] text-white'
+                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        All Days
+                      </button>
+                      {(
+                        sweepAnalysis.summariesByLocation.get(
+                          activeLocationGroup.partnerLocationId
+                        ) || []
+                      ).map((daySummary) => {
+                        const isSelected = drawerSelectedDay === daySummary.dayKey
+                        return (
+                          <button
+                            key={daySummary.dayKey}
+                            type="button"
+                            onClick={() =>
+                              setDrawerSelectedDay(isSelected ? null : daySummary.dayKey)
+                            }
+                            className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[11px] tabular-nums transition-colors ${
+                              isSelected
+                                ? 'bg-[#095c7b] border-[#095c7b] text-white'
+                                : daySummary.isMissedSweep
+                                ? 'bg-red-50 border-red-200 text-red-800 hover:bg-red-100/70'
+                                : daySummary.sweepStatus === 'awaiting'
+                                ? 'bg-amber-50 border-amber-200 text-amber-900 hover:bg-amber-100/70'
+                                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            <span className="font-semibold">{daySummary.dayKey}:</span>
+                            {daySummary.isMissedSweep ? (
+                              <span className="font-semibold">Missed Sweep</span>
+                            ) : daySummary.sweepStatus === 'awaiting' ? (
+                              <span>Awaiting Sweep</span>
+                            ) : (
+                              <span>
+                                {daySummary.sweepTime
+                                  ? formatScanDateParts(daySummary.sweepTime).time
+                                  : '-'}
+                                {daySummary.lateLodgementCount > 0 &&
+                                  ` · ${daySummary.lateLodgementCount} late`}
+                              </span>
+                            )}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
               </SheetHeader>
 
               <div className="flex-1 overflow-y-auto">
@@ -1808,38 +2411,7 @@ export function PartnerLodgementsClient() {
                                 </Badge>
                               </TableCell>
                               <TableCell className="whitespace-nowrap">
-                                {isMissingExternal ? (
-                                  <div className="flex flex-col items-start gap-0.5">
-                                    <Badge
-                                      variant="outline"
-                                      className="bg-amber-100 text-amber-900 border-amber-300 text-[11px] font-semibold gap-1"
-                                    >
-                                      <AlertTriangle className="h-3 w-3 text-amber-700" />
-                                      No External Scan
-                                    </Badge>
-                                    <span className="text-[11px] text-amber-800">
-                                      {rtStatus || 'Not checked'}
-                                    </span>
-                                  </div>
-                                ) : (
-                                  <div className="flex flex-col items-start gap-0.5">
-                                    <Badge
-                                      variant="outline"
-                                      className={
-                                        rtDelivered
-                                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200 text-[11px]'
-                                          : 'bg-sky-50 text-[#095c7b] border-sky-200 text-[11px]'
-                                      }
-                                    >
-                                      {rtStatus}
-                                    </Badge>
-                                    {pkg.real_time_status?.last_location && (
-                                      <span className="text-[11px] text-slate-500 truncate max-w-[160px]">
-                                        {pkg.real_time_status.last_location}
-                                      </span>
-                                    )}
-                                  </div>
-                                )}
+                                {renderExternalStatusCell(item)}
                               </TableCell>
                               <TableCell
                                 className="text-xs whitespace-nowrap"
@@ -1864,32 +2436,7 @@ export function PartnerLodgementsClient() {
                                 className="pr-4 text-right whitespace-nowrap"
                                 onClick={(e) => e.stopPropagation()}
                               >
-                                <div className="inline-flex items-center gap-1.5">
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => syncSingleTracking(item)}
-                                    disabled={Boolean(statusLoading[pkg.code])}
-                                    className="h-7 px-2.5 text-xs bg-white border-slate-300 hover:bg-slate-50"
-                                  >
-                                    <RefreshCw
-                                      className={`h-3 w-3 mr-1 ${
-                                        statusLoading[pkg.code] ? 'animate-spin' : ''
-                                      }`}
-                                    />
-                                    Sync
-                                  </Button>
-                                  <Link href={`/admin/tickets/create?identifier=${pkg.code}`}>
-                                    <Button
-                                      variant="ghost"
-                                      size="sm"
-                                      className="h-7 px-2 text-xs text-[#095c7b] hover:bg-sky-50"
-                                      title="Create Ticket"
-                                    >
-                                      <PlusCircle className="h-3.5 w-3.5" />
-                                    </Button>
-                                  </Link>
-                                </div>
+                                {renderRowActions(item, true)}
                               </TableCell>
                             </TableRow>
 
@@ -1999,6 +2546,80 @@ export function PartnerLodgementsClient() {
           )}
         </SheetContent>
       </Sheet>
+
+      {/* Manual Scan Event Dialog */}
+      <Dialog
+        open={Boolean(manualScanPkg)}
+        onOpenChange={(open) => {
+          if (!open) setManualScanPkg(null)
+        }}
+      >
+        <DialogContent className="sm:max-w-md bg-white">
+          <DialogHeader>
+            <DialogTitle>Add Manual Scan Event</DialogTitle>
+            <DialogDescription className="font-mono text-xs tabular-nums">
+              Barcode: {manualScanPkg?.pkg.code}
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSubmitManualScan} className="space-y-4">
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700">Scan Status</label>
+              <Input
+                value={manualStatus}
+                onChange={(e) => setManualStatus(e.target.value)}
+                placeholder="e.g. Picked up, In transit, Delivered"
+                required
+                className="h-9 text-sm"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700">Location (Optional)</label>
+              <Input
+                value={manualLocation}
+                onChange={(e) => setManualLocation(e.target.value)}
+                placeholder="e.g. Perth Airport Depot"
+                className="h-9 text-sm"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700">Scan Date &amp; Time</label>
+              <Input
+                type="datetime-local"
+                value={manualScanTime}
+                onChange={(e) => setManualScanTime(e.target.value)}
+                required
+                className="h-9 text-sm tabular-nums"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700">Note (Optional)</label>
+              <Input
+                value={manualNote}
+                onChange={(e) => setManualNote(e.target.value)}
+                placeholder="Reason or carrier reference..."
+                className="h-9 text-sm"
+              />
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setManualScanPkg(null)}
+                disabled={submittingManual}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={submittingManual || !manualStatus.trim()}
+                className="bg-[#095c7b] hover:bg-[#07475f] text-white"
+              >
+                {submittingManual ? 'Saving...' : 'Save Manual Scan'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>

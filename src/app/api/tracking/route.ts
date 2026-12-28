@@ -49,20 +49,49 @@ export async function GET(request: Request) {
       }
     }
 
+    const isRealExternalStatus = (() => {
+      const s = status.trim().toLowerCase();
+      return Boolean(s && s !== 'unknown' && !s.includes('shipping information approved'));
+    })();
+
+    let first_external_scan_at: string | null = null;
+
+    if (packageId) {
+      const db = getFirestore(adminApp);
+      const pkgRef = db.collection('packages').doc(packageId);
+      const existingSnap = await pkgRef.get();
+      const existingFirstScan = existingSnap.exists
+        ? (existingSnap.data()?.real_time_status?.first_external_scan_at as string | null | undefined)
+        : null;
+
+      first_external_scan_at =
+        existingFirstScan || (isRealExternalStatus ? updated_at : null);
+
+      await pkgRef.set(
+        {
+          real_time_status: {
+            status,
+            delivered,
+            estimated_delivery_date,
+            last_location,
+            updated_at,
+            ...(first_external_scan_at ? { first_external_scan_at } : {}),
+          },
+        },
+        { merge: true }
+      );
+    } else if (isRealExternalStatus) {
+      first_external_scan_at = updated_at;
+    }
+
     const responsePayload = {
       status,
       delivered,
       estimated_delivery_date,
       last_location,
-      updated_at
+      updated_at,
+      ...(first_external_scan_at ? { first_external_scan_at } : {}),
     };
-
-    if (packageId) {
-      const db = getFirestore(adminApp);
-      await db.collection('packages').doc(packageId).set({
-        real_time_status: responsePayload
-      }, { merge: true });
-    }
 
     return NextResponse.json(responsePayload);
   } catch (error) {

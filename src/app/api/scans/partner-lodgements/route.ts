@@ -29,6 +29,7 @@ const PACKAGE_SELECT_FIELDS = [
   'latest_scan_at',
   'scans',
   'real_time_status',
+  'ghost_parcel',
   'operator_ns_id',
   'customer_ns_id',
   'franchisee_name',
@@ -41,6 +42,8 @@ export async function GET(request: Request) {
     const searchQuery = (searchParams.get('search') || '').trim();
     const dateRange = (searchParams.get('dateRange') || 'this_month').trim();
     const customDate = (searchParams.get('customDate') || '').trim();
+    const startDateParam = (searchParams.get('startDate') || '').trim();
+    const endDateParam = (searchParams.get('endDate') || '').trim();
 
     const db = getFirestore(adminApp);
 
@@ -125,24 +128,32 @@ export async function GET(request: Request) {
         } else {
           actualStart = new Date(now.getFullYear(), now.getMonth(), 1);
         }
-      } else if (dateRange === 'custom' && customDate) {
-        const startD = new Date(`${customDate}T00:00:00.000Z`);
-        startD.setDate(startD.getDate() - 1);
-        actualStart = startD;
-        const endD = new Date(`${customDate}T23:59:59.999Z`);
-        endD.setDate(endD.getDate() + 1);
-        actualEnd = endD;
+      } else if (dateRange === 'custom' && (startDateParam || customDate)) {
+        const effectiveStartStr = startDateParam || customDate;
+        const effectiveEndStr = endDateParam || startDateParam || customDate;
+        const [sDate, eDate] =
+          effectiveStartStr <= effectiveEndStr
+            ? [effectiveStartStr, effectiveEndStr]
+            : [effectiveEndStr, effectiveStartStr];
+        // Australia/Sydney is UTC+10/+11; pad queryStart slightly and filter strictly by Sydney dayKey below
+        actualStart = new Date(`${sDate}T00:00:00+11:00`);
+        actualEnd = new Date(`${eDate}T23:59:59.999+11:00`);
       } else {
         actualStart = new Date(now.getFullYear(), now.getMonth() - 6, 1);
       }
 
       const queryStart = new Date(actualStart);
-      if (dateRange !== 'all' && dateRange !== 'custom') {
+      if (dateRange !== 'all') {
         queryStart.setDate(queryStart.getDate() - 7);
       }
 
+      const queryEnd = actualEnd ? new Date(actualEnd) : null;
+      if (queryEnd && dateRange !== 'all') {
+        queryEnd.setDate(queryEnd.getDate() + 30);
+      }
+
       const queryStartIso = queryStart.toISOString();
-      const actualEndIso = actualEnd ? actualEnd.toISOString() : null;
+      const queryEndIso = queryEnd ? queryEnd.toISOString() : null;
 
       if (effectiveIsFranchisee && targetFranName) {
         const pkgMap = new Map<string, PartnerPackageInput>();
@@ -159,7 +170,7 @@ export async function GET(request: Request) {
                 const data = doc.data() as PartnerPackageInput & { latest_scan_at?: string };
                 const latestScanAt = data.latest_scan_at || data.sync_date || '';
                 if (latestScanAt && latestScanAt < queryStartIso) return;
-                if (actualEndIso && latestScanAt && latestScanAt > actualEndIso) return;
+                if (queryEndIso && latestScanAt && latestScanAt > queryEndIso) return;
                 pkgMap.set(doc.id, data);
               });
             })
@@ -184,8 +195,8 @@ export async function GET(request: Request) {
             .collection('packages')
             .where('customer_name', 'in', chunk)
             .where('latest_scan_at', '>=', queryStartIso);
-          if (actualEndIso) {
-            cq = cq.where('latest_scan_at', '<=', actualEndIso);
+          if (queryEndIso) {
+            cq = cq.where('latest_scan_at', '<=', queryEndIso);
           }
           queries.push(
             cq
@@ -205,8 +216,8 @@ export async function GET(request: Request) {
         let q: FirebaseFirestore.Query = db
           .collection('packages')
           .where('latest_scan_at', '>=', queryStartIso);
-        if (actualEndIso) {
-          q = q.where('latest_scan_at', '<=', actualEndIso);
+        if (queryEndIso) {
+          q = q.where('latest_scan_at', '<=', queryEndIso);
         }
         if (dateRange === 'all') {
           q = q.orderBy('latest_scan_at', 'desc').limit(15000);
@@ -222,7 +233,7 @@ export async function GET(request: Request) {
     const matchedPkgs = rawPkgs.filter((pkg) => {
       const cls = classifyPartnerLodgementPackage(pkg, partnerLocationMap);
       if (!cls.isPartnerLodged || cls.isFutile) return false;
-      if (!searchQuery && dateRange !== 'all' && dateRange !== 'custom' && startMs !== null) {
+      if (!searchQuery && dateRange !== 'all' && startMs !== null) {
         const lodgementMs = cls.lodgementDate ? new Date(cls.lodgementDate).getTime() : NaN;
         if (Number.isNaN(lodgementMs)) return false;
         if (lodgementMs < startMs) return false;
@@ -293,5 +304,77 @@ export async function GET(request: Request) {
   } catch (error) {
     console.error('Error in partner-lodgements API:', error);
     return NextResponse.json({ error: 'Failed to load partner location lodgements' }, { status: 500 });
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const db = getFirestore(adminApp);
+    const authHeader = request.headers.get('Authorization');
+    if (!authHeader?.startsWith('Bearer ')) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    let decodedUid = '';
+    let markedBy = '';
+    try {
+      const decoded = await getAuth(adminApp).verifyIdToken(authHeader.substring(7));
+      decodedUid = decoded.uid;
+      const userDoc = await db.collection('users').doc(decoded.uid).get();
+      const userData = userDoc.exists ? (userDoc.data() as any) : null;
+      markedBy = userData?.displayName || userData?.name || decoded.email || decoded.uid;
+    } catch {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    if (!decodedUid) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const body = await request.json();
+    const action = body?.action as 'manual_scan' | 'mark_ghost' | undefined;
+    const packageCode = String(body?.packageCode || '').trim();
+
+    if (!packageCode || !action) {
+      return NextResponse.json({ error: 'Missing packageCode or action' }, { status: 400 });
+    }
+
+    if (action === 'mark_ghost') {
+      const markedAt = new Date().toISOString();
+      const ghost_parcel = {
+        is_ghost: true,
+        marked_at: markedAt,
+        marked_by: markedBy,
+        note: body?.note ? String(body.note).trim() : null,
+      };
+      await db.collection('packages').doc(packageCode).set({ ghost_parcel }, { merge: true });
+      return NextResponse.json({ ok: true, packageCode, ghost_parcel });
+    }
+
+    if (action === 'manual_scan') {
+      const status = String(body?.status || '').trim();
+      if (!status) {
+        return NextResponse.json({ error: 'Missing scan status' }, { status: 400 });
+      }
+      const updatedAt = body?.scanTime ? new Date(body.scanTime).toISOString() : new Date().toISOString();
+      const delivered = Boolean(body?.delivered) || status.toLowerCase().includes('delivered');
+      const real_time_status = {
+        status,
+        delivered,
+        estimated_delivery_date: null,
+        last_location: body?.lastLocation ? String(body.lastLocation).trim() : null,
+        updated_at: updatedAt,
+        manual: true,
+        manual_note: body?.note ? String(body.note).trim() : null,
+        marked_by: markedBy,
+      };
+      await db.collection('packages').doc(packageCode).set({ real_time_status }, { merge: true });
+      return NextResponse.json({ ok: true, packageCode, real_time_status });
+    }
+
+    return NextResponse.json({ error: 'Unsupported action' }, { status: 400 });
+  } catch (error) {
+    console.error('Error in partner-lodgements POST API:', error);
+    return NextResponse.json({ error: 'Failed to update barcode status' }, { status: 500 });
   }
 }
