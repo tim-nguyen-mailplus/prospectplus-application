@@ -4,17 +4,67 @@ import { useEffect, useState, useMemo } from "react";
 import { PageHeader } from "@/components/ui/page-header";
 import { useAuth } from "@/hooks/use-auth";
 import { useExportAccess } from "@/hooks/use-export-access";
-import { ExportRestrictedBanner, ExportRequestDialog } from "@/components/shared/export-request-dialog";
+import { ExportRequestDialog } from "@/components/shared/export-request-dialog";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useRouter } from "next/navigation";
 import { FullScreenLoader } from "@/components/ui/loader";
 import { collection, query, orderBy, onSnapshot } from "firebase/firestore";
 import { firestore as db } from "@/lib/firebase";
-import { getAllUsers } from "@/services/firebase";
 import Link from "next/link";
-import { Search, RefreshCw, Download } from "lucide-react";
+import {
+  Search,
+  Download,
+  ArrowLeft,
+  Archive,
+  CheckCircle2,
+  AlertOctagon,
+  PackageX,
+  ShieldCheck,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+  Calendar,
+  Tag,
+  UserCheck,
+  MapPin,
+  ChevronLeft,
+  ChevronRight,
+} from "lucide-react";
 import { ApplyFiltersButton, onFilterKeyDown } from "@/components/ui/apply-filters-button";
 import { useStagedFilters } from "@/hooks/use-staged-filters";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { SearchableSelect, type SearchableSelectOption } from "@/components/ui/searchable-select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { OverviewKpiCard } from "@/components/overview/overview-primitives";
+import { cn } from "@/lib/utils";
+
+const PAGE_SIZE = 50;
+
+type SortField = "closedAt" | "ticket" | "customer" | "ageAtClose";
+
+function toMs(val: any): number {
+  if (!val) return 0;
+  if (typeof val?.toDate === "function") return val.toDate().getTime();
+  const ms = new Date(val).getTime();
+  return Number.isNaN(ms) ? 0 : ms;
+}
+
+function getAgeMs(createdAt: any, updatedAt: any): number {
+  const created = toMs(createdAt);
+  const updated = toMs(updatedAt);
+  if (!created || !updated) return 0;
+  return Math.max(0, updated - created);
+}
 
 export default function ArchivedTicketsListPage() {
   const { userProfile, loading } = useAuth();
@@ -24,11 +74,14 @@ export default function ArchivedTicketsListPage() {
 
   // Data states
   const [tickets, setTickets] = useState<any[]>([]);
-  const [csUsers, setCsUsers] = useState<any[]>([]);
   const [loadingTickets, setLoadingTickets] = useState(true);
 
-  // Filters and views states
-  const [activeOutcomeTab, setActiveOutcomeTab] = useState<string>("all"); // "all", "resolved", "lost", "damaged"
+  // Filters, sorting, and pagination states
+  const [activeOutcomeTab, setActiveOutcomeTab] = useState<string>("all");
+  const [sortField, setSortField] = useState<SortField>("closedAt");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const [currentPage, setCurrentPage] = useState(1);
+
   const {
     draftFilters,
     appliedFilters,
@@ -51,7 +104,17 @@ export default function ArchivedTicketsListPage() {
     selectedDepot: "all",
   });
 
-  // Fetch tickets and users
+  const toggleSort = (field: SortField) => {
+    if (sortField === field) {
+      setSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
+    } else {
+      setSortField(field);
+      setSortDir(field === "closedAt" || field === "ageAtClose" ? "desc" : "asc");
+    }
+    setCurrentPage(1);
+  };
+
+  // Fetch archived tickets
   useEffect(() => {
     if (loading) return;
 
@@ -65,7 +128,6 @@ export default function ArchivedTicketsListPage() {
       return;
     }
 
-    // Subscribe to tickets (where status is Closed or Resolved)
     const q = query(collection(db, "tickets"), orderBy("createdAt", "desc"));
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const ticketsData = snapshot.docs
@@ -73,39 +135,33 @@ export default function ArchivedTicketsListPage() {
           id: doc.id,
           ...doc.data(),
         }))
-        .filter((t: any) => t.status === "Resolved" || t.status === "Closed" || t.status === "Lost in Transit" || t.status === "Damaged");
+        .filter(
+          (t: any) =>
+            t.status === "Resolved" ||
+            t.status === "Closed" ||
+            t.status === "Lost in Transit" ||
+            t.status === "Damaged"
+        );
       setTickets(ticketsData);
       setLoadingTickets(false);
     });
 
-    // Load users
-    async function loadUsers() {
-      try {
-        const users = await getAllUsers();
-        setCsUsers(users);
-      } catch (err) {
-        console.error("Failed to load customer service users:", err);
-      }
-    }
-    loadUsers();
-
     return () => unsubscribe();
-  }, [userProfile, loading, router]);
+  }, [userProfile, loading, router, canView]);
 
   // Helpers for identifying outcomes
   const getTicketOutcomes = (t: any) => {
     const enquiryTypeStr = Array.isArray(t.enquiryType)
       ? t.enquiryType.join(" ")
       : typeof t.enquiryType === "string"
-      ? t.enquiryType
-      : "";
+        ? t.enquiryType
+        : "";
 
     const isDamaged =
       (t.status || "").toLowerCase().includes("damaged") ||
       enquiryTypeStr.toLowerCase().includes("damaged") ||
-      (t.issueCategory || []).some((c: string) =>
-        c.toLowerCase().includes("damaged")
-      );
+      (t.issueCategory || []).some((c: string) => c.toLowerCase().includes("damaged"));
+
     const isLost =
       (t.status || "").toLowerCase().includes("lost") ||
       enquiryTypeStr.toLowerCase().includes("lost") ||
@@ -137,22 +193,19 @@ export default function ArchivedTicketsListPage() {
 
   // Helper: Closed date formatting
   const formatClosedDate = (dateVal: any) => {
-    const date = dateVal?.toDate ? dateVal.toDate() : dateVal ? new Date(dateVal) : null;
-    if (!date || isNaN(date.getTime())) return "—";
-    return date.toLocaleDateString("en-GB", {
+    const ms = toMs(dateVal);
+    if (!ms) return "—";
+    return new Date(ms).toLocaleDateString("en-GB", {
       day: "numeric",
       month: "short",
       year: "numeric",
       timeZone: "Australia/Sydney",
-    }); // "28 Jun 2026"
+    });
   };
 
   // Helper: Age at Close
   const formatAgeAtClose = (createdAt: any, updatedAt: any) => {
-    const created = createdAt?.toDate ? createdAt.toDate() : createdAt ? new Date(createdAt) : null;
-    const updated = updatedAt?.toDate ? updatedAt.toDate() : updatedAt ? new Date(updatedAt) : null;
-    if (!created || !updated) return "1h";
-    const diffMs = updated.getTime() - created.getTime();
+    const diffMs = getAgeMs(createdAt, updatedAt);
     if (diffMs <= 0) return "1h";
     const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
     if (diffHours < 24) {
@@ -162,8 +215,43 @@ export default function ArchivedTicketsListPage() {
     return `${days}d`;
   };
 
-  // Dynamic filter values
-  const uniqueEnquiryTypes = useMemo(() => {
+  // Outcome counts across all archived tickets
+  const outcomeCounts = useMemo(() => {
+    let resolved = 0;
+    let lost = 0;
+    let damaged = 0;
+    let freightsafe = 0;
+
+    tickets.forEach((t) => {
+      const { isDamaged, isLost } = getTicketOutcomes(t);
+      if (isLost) lost++;
+      if (isDamaged) damaged++;
+      if (!isLost && !isDamaged) resolved++;
+      if (t.freightSafeEligible === true) freightsafe++;
+    });
+
+    return {
+      all: tickets.length,
+      resolved,
+      lost,
+      damaged,
+      freightsafe,
+    };
+  }, [tickets]);
+
+  // Dynamic filter options for SearchableSelect
+  const dateRangeOptions: SearchableSelectOption[] = useMemo(
+    () => [
+      { value: "all", label: "All Time" },
+      { value: "today", label: "Today" },
+      { value: "yesterday", label: "Yesterday" },
+      { value: "7days", label: "Last 7 Days" },
+      { value: "30days", label: "Last 30 Days" },
+    ],
+    []
+  );
+
+  const enquiryTypeOptions: SearchableSelectOption[] = useMemo(() => {
     const types = new Set<string>();
     tickets.forEach((t) => {
       if (t.enquiryType) {
@@ -174,20 +262,31 @@ export default function ArchivedTicketsListPage() {
         }
       }
     });
-    return Array.from(types).sort();
+    const sorted = Array.from(types).sort((a, b) =>
+      a.localeCompare(b, undefined, { sensitivity: "base", numeric: true })
+    );
+    return [
+      { value: "all", label: "All Enquiry Types" },
+      ...sorted.map((type) => ({ value: type, label: type })),
+    ];
   }, [tickets]);
 
-  const uniqueAssignees = useMemo(() => {
+  const assigneeOptions: SearchableSelectOption[] = useMemo(() => {
     const assignees = new Set<string>();
     tickets.forEach((t) => {
       if (t.assignedUser && t.assignedUser !== "unassigned") {
         assignees.add(t.assignedUser);
       }
     });
-    return Array.from(assignees).sort();
+    const sorted = Array.from(assignees)
+      .map((user) => ({ value: user, label: formatResolvedBy(user), sublabel: user }))
+      .sort((a, b) =>
+        a.label.localeCompare(b.label, undefined, { sensitivity: "base", numeric: true })
+      );
+    return [{ value: "all", label: "All Assignees" }, ...sorted];
   }, [tickets]);
 
-  const uniqueDepots = useMemo(() => {
+  const depotOptions: SearchableSelectOption[] = useMemo(() => {
     const depots = new Set<string>();
     tickets.forEach((t) => {
       const depotVal = t.currentDepot || t.franchisee || t.depot;
@@ -195,12 +294,18 @@ export default function ArchivedTicketsListPage() {
         depots.add(depotVal);
       }
     });
-    return Array.from(depots).sort();
+    const sorted = Array.from(depots).sort((a, b) =>
+      a.localeCompare(b, undefined, { sensitivity: "base", numeric: true })
+    );
+    return [
+      { value: "all", label: "All Depots" },
+      ...sorted.map((depot) => ({ value: depot, label: depot })),
+    ];
   }, [tickets]);
 
-  // Main Filtering Logic
+  // Main Filtering & Sorting Logic
   const filteredTickets = useMemo(() => {
-    return tickets.filter((t) => {
+    const filtered = tickets.filter((t) => {
       const { isDamaged, isLost } = getTicketOutcomes(t);
 
       // 1. Outcome Tabs
@@ -234,7 +339,7 @@ export default function ArchivedTicketsListPage() {
 
       // 3. Date Range
       if (appliedFilters.selectedDateRange !== "all") {
-        const updatedTime = t.updatedAt?.toDate ? t.updatedAt.toDate().getTime() : t.updatedAt ? new Date(t.updatedAt).getTime() : 0;
+        const updatedTime = toMs(t.updatedAt || t.createdAt);
         const now = Date.now();
         const oneDayMs = 24 * 60 * 60 * 1000;
 
@@ -246,7 +351,8 @@ export default function ArchivedTicketsListPage() {
           const startOfToday = new Date();
           startOfToday.setHours(0, 0, 0, 0);
           const startOfYesterday = new Date(startOfToday.getTime() - oneDayMs);
-          if (updatedTime < startOfYesterday.getTime() || updatedTime >= startOfToday.getTime()) return false;
+          if (updatedTime < startOfYesterday.getTime() || updatedTime >= startOfToday.getTime())
+            return false;
         } else if (appliedFilters.selectedDateRange === "7days") {
           if (now - updatedTime > 7 * oneDayMs) return false;
         } else if (appliedFilters.selectedDateRange === "30days") {
@@ -264,7 +370,10 @@ export default function ArchivedTicketsListPage() {
       }
 
       // 5. Assignee Dropdown
-      if (appliedFilters.selectedAssignee !== "all" && t.assignedUser !== appliedFilters.selectedAssignee) {
+      if (
+        appliedFilters.selectedAssignee !== "all" &&
+        t.assignedUser !== appliedFilters.selectedAssignee
+      ) {
         return false;
       }
 
@@ -275,16 +384,34 @@ export default function ArchivedTicketsListPage() {
       }
 
       return true;
-    }).sort((a, b) => {
-      const dateA = a.updatedAt?.toDate ? a.updatedAt.toDate().getTime() : a.updatedAt ? new Date(a.updatedAt).getTime() : a.createdAt?.toDate ? a.createdAt.toDate().getTime() : a.createdAt ? new Date(a.createdAt).getTime() : 0;
-      const dateB = b.updatedAt?.toDate ? b.updatedAt.toDate().getTime() : b.updatedAt ? new Date(b.updatedAt).getTime() : b.createdAt?.toDate ? b.createdAt.toDate().getTime() : b.createdAt ? new Date(b.createdAt).getTime() : 0;
-      return dateB - dateA;
     });
-  }, [
-    tickets,
-    activeOutcomeTab,
-    appliedFilters,
-  ]);
+
+    return [...filtered].sort((a, b) => {
+      let cmp = 0;
+      if (sortField === "closedAt") {
+        cmp = toMs(a.updatedAt || a.createdAt) - toMs(b.updatedAt || b.createdAt);
+      } else if (sortField === "ticket") {
+        cmp = (a.ticketNumber || a.id || "").localeCompare(b.ticketNumber || b.id || "", undefined, {
+          numeric: true,
+        });
+      } else if (sortField === "customer") {
+        cmp = (a.customerCompany || "").localeCompare(b.customerCompany || "", undefined, {
+          sensitivity: "base",
+        });
+      } else if (sortField === "ageAtClose") {
+        cmp = getAgeMs(a.createdAt, a.updatedAt) - getAgeMs(b.createdAt, b.updatedAt);
+      }
+      return sortDir === "asc" ? cmp : -cmp;
+    });
+  }, [tickets, activeOutcomeTab, appliedFilters, sortField, sortDir]);
+
+  // Reset pagination when filter results change
+  const totalPages = Math.max(1, Math.ceil(filteredTickets.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedTickets = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredTickets.slice(start, start + PAGE_SIZE);
+  }, [filteredTickets, safePage]);
 
   // CSV Export handler
   const handleExportCSV = () => {
@@ -311,11 +438,11 @@ export default function ArchivedTicketsListPage() {
       const { isDamaged, isLost } = getTicketOutcomes(t);
       const outcome = isLost ? "Lost in Transit" : isDamaged ? "Damaged" : "Resolved";
       return [
-        escapeCsvCell(t.id ? `#${t.id.toUpperCase()}` : ""),
+        escapeCsvCell(t.ticketNumber || (t.id ? `#${t.id.toUpperCase()}` : "")),
         escapeCsvCell(t.trackingIdentifier || ""),
         escapeCsvCell(t.customerContactName || ""),
         escapeCsvCell(t.customerCompany || ""),
-        escapeCsvCell(Array.isArray(t.enquiryType) ? t.enquiryType.join(", ") : (t.enquiryType || "")),
+        escapeCsvCell(Array.isArray(t.enquiryType) ? t.enquiryType.join(", ") : t.enquiryType || ""),
         escapeCsvCell(outcome),
         escapeCsvCell(formatClosedDate(t.updatedAt || t.createdAt)),
         escapeCsvCell(formatResolvedBy(t.assignedUser)),
@@ -328,251 +455,535 @@ export default function ArchivedTicketsListPage() {
     const link = document.createElement("a");
     const url = URL.createObjectURL(blob);
     link.setAttribute("href", url);
-    link.setAttribute(
-      "download",
-      `archived_tickets_${new Date().toISOString().split("T")[0]}.csv`
-    );
+    link.setAttribute("download", `archived_tickets_${new Date().toISOString().split("T")[0]}.csv`);
     link.style.visibility = "hidden";
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   if (loading || loadingTickets) return <FullScreenLoader message="Loading archived tickets..." />;
 
+  const SortIcon = ({ field }: { field: SortField }) => {
+    if (sortField !== field) return <ArrowUpDown className="h-3 w-3 opacity-45" />;
+    return sortDir === "asc" ? (
+      <ArrowUp className="h-3 w-3 text-[#095C7B]" />
+    ) : (
+      <ArrowDown className="h-3 w-3 text-[#095C7B]" />
+    );
+  };
+
+  const hasAnyFilter = hasActiveFilters || activeOutcomeTab !== "all";
+
+  const handleResetAll = () => {
+    resetFilters();
+    setActiveOutcomeTab("all");
+    setCurrentPage(1);
+  };
+
   return (
-    <div className="min-h-screen bg-[#D7E3D2] text-[#0E3D3B] font-sans p-6 md:p-8">
-      {/* HEADER */}
-      <PageHeader
-        eyebrow={
-          <span className="text-[10px] font-mono tracking-wider text-[#2A4E43] uppercase">
-            HOME / TICKETS
-          </span>
-        }
-        title="Archived tickets"
-        description="Browse closed and resolved support tickets by outcome."
-      />
+    <div className="min-h-screen bg-[#d0dfcd] text-[#1A3D33] font-sans">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+        {/* HEADER */}
+        <PageHeader
+          title="Archived Tickets"
+          description="Browse, filter, and export closed and resolved support tickets by outcome."
+          actions={
+            <>
+              <Button
+                asChild
+                variant="outline"
+                size="sm"
+                className="bg-white border-[#1A3D33]/15 text-[#1A3D33] hover:bg-white/90 shadow-sm"
+              >
+                <Link href="/admin/tickets">
+                  <ArrowLeft className="h-4 w-4 mr-1.5 text-[#2A4E43]" />
+                  Active Tickets
+                </Link>
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleExportCSV}
+                className="bg-white border-[#1A3D33]/15 text-[#1A3D33] hover:bg-white/90 shadow-sm"
+              >
+                <Download className="h-4 w-4 mr-1.5 text-[#095C7B]" />
+                Export CSV
+              </Button>
+            </>
+          }
+        />
 
-      {/* OUTCOME TAB FILTERS */}
-      <div className="flex flex-wrap gap-2 mt-6">
-        {[
-          { id: "all", label: "All closed" },
-          { id: "resolved", label: "✅ Resolved / Closed" },
-          { id: "lost", label: "🔴 Lost in Transit" },
-          { id: "damaged", label: "🟡 Damaged" },
-          { id: "freightsafe", label: "📦 FreightSafe" },
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            onClick={() => setActiveOutcomeTab(tab.id)}
-            className={`px-4 py-2 rounded-xl text-xs font-semibold border transition-all ${
-              activeOutcomeTab === tab.id
-                ? "bg-[#0E3D3B] text-white border-[#0E3D3B] shadow-sm"
-                : "bg-white text-[#5E706A] border-[#D7E2D5] hover:border-[#1A5A55]"
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
-      {/* FILTERS & SEARCH ROW */}
-      <div className="flex flex-col xl:flex-row gap-3 mt-6 items-stretch xl:items-center">
-        {/* Search */}
-        <div className="relative flex-1">
-          <Search className="absolute left-3.5 top-3.5 h-3.5 w-3.5 text-[#5E706A]" />
-          <input
-            value={draftFilters.searchQuery}
-            onChange={(e) => updateDraftFilter("searchQuery", e.target.value)}
-            onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
-            className="w-full pl-10 pr-4 py-2.5 text-xs bg-white border border-[#D7E2D5] rounded-xl focus:outline-none focus:ring-1 focus:ring-[#0E3D3B] text-[#0E3D3B] placeholder-[#93A49B] shadow-sm"
-            placeholder="Search barcode, ticket #, customer..."
+        {/* KPI STRIP */}
+        <section
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
+          aria-label="Archived Tickets Summary"
+        >
+          <OverviewKpiCard
+            label="Total Archived"
+            value={outcomeCounts.all}
+            valueTone="ink"
+            footer="All closed and resolved tickets"
           />
+          <OverviewKpiCard
+            label="Resolved / Closed"
+            value={outcomeCounts.resolved}
+            valueTone="teal"
+            footer="Standard resolutions without claim"
+          />
+          <OverviewKpiCard
+            label="Lost in Transit"
+            value={outcomeCounts.lost}
+            valueTone={outcomeCounts.lost > 0 ? "danger" : "ink"}
+            footer="Confirmed or escalated lost items"
+          />
+          <OverviewKpiCard
+            label="Damaged Items"
+            value={outcomeCounts.damaged}
+            valueTone="amber"
+            badge={
+              outcomeCounts.freightsafe > 0 ? (
+                <Badge
+                  variant="secondary"
+                  className="bg-sky-100 text-[#095C7B] text-[11px] font-semibold"
+                >
+                  {outcomeCounts.freightsafe} FreightSafe
+                </Badge>
+              ) : null
+            }
+            footer="Damaged claims & FreightSafe eligible"
+          />
+        </section>
+
+        {/* OUTCOME TABS */}
+        <div className="bg-white rounded-xl border border-[#1A3D33]/10 p-2 shadow-sm">
+          <div
+            className="flex flex-wrap items-center gap-1.5"
+            role="tablist"
+            aria-label="Ticket Outcome Filter"
+          >
+            {[
+              { id: "all", label: "All Closed", count: outcomeCounts.all, icon: Archive },
+              {
+                id: "resolved",
+                label: "Resolved / Closed",
+                count: outcomeCounts.resolved,
+                icon: CheckCircle2,
+              },
+              {
+                id: "lost",
+                label: "Lost in Transit",
+                count: outcomeCounts.lost,
+                icon: AlertOctagon,
+              },
+              {
+                id: "damaged",
+                label: "Damaged",
+                count: outcomeCounts.damaged,
+                icon: PackageX,
+              },
+              {
+                id: "freightsafe",
+                label: "FreightSafe",
+                count: outcomeCounts.freightsafe,
+                icon: ShieldCheck,
+              },
+            ].map((tab) => {
+              const Icon = tab.icon;
+              const active = activeOutcomeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => {
+                    setActiveOutcomeTab(tab.id);
+                    setCurrentPage(1);
+                  }}
+                  className={cn(
+                    "rounded-lg px-3 py-1.5 text-xs font-medium transition-colors inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095C7B]",
+                    active
+                      ? "bg-[#095C7B] text-white shadow-xs"
+                      : "text-slate-700 hover:bg-slate-100"
+                  )}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" />
+                  <span>{tab.label}</span>
+                  <span
+                    className={cn(
+                      "rounded-full px-1.5 py-0.5 text-[11px] leading-none tabular-nums",
+                      active ? "bg-white/20 text-white" : "bg-slate-200/80 text-slate-700"
+                    )}
+                  >
+                    {tab.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        {/* Filters Select row */}
-        <div className="flex flex-wrap gap-2 items-center">
-          {/* Date range dropdown */}
-          <select
-            value={draftFilters.selectedDateRange}
-            onChange={(e) => updateDraftFilter("selectedDateRange", e.target.value)}
-            className="bg-white border border-[#D7E2D5] rounded-xl px-3 py-2.5 text-xs font-semibold focus:outline-none text-[#5E706A] shadow-sm cursor-pointer"
-          >
-            <option value="all">Date range: All time</option>
-            <option value="today">Today</option>
-            <option value="yesterday">Yesterday</option>
-            <option value="7days">Last 7 days</option>
-            <option value="30days">Last 30 days</option>
-          </select>
+        {/* SEARCH & STAGED FILTERS */}
+        <Card className="bg-white border-[#1A3D33]/10 shadow-sm">
+          <CardContent className="p-4 space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
+              <div className="sm:col-span-2 lg:col-span-4 space-y-1.5">
+                <label
+                  htmlFor="archived-search"
+                  className="text-xs font-semibold text-slate-700 flex items-center gap-1.5"
+                >
+                  <Search className="h-3.5 w-3.5 text-[#095C7B]" />
+                  Search Tickets
+                </label>
+                <div className="relative">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                  <Input
+                    id="archived-search"
+                    value={draftFilters.searchQuery}
+                    onChange={(e) => updateDraftFilter("searchQuery", e.target.value)}
+                    onKeyDown={(e) =>
+                      onFilterKeyDown(e, () => {
+                        applyFilters();
+                        setCurrentPage(1);
+                      })
+                    }
+                    placeholder="Barcode, ticket #, customer…"
+                    className="pl-9 bg-white"
+                  />
+                </div>
+              </div>
 
-          {/* Enquiry type dropdown */}
-          <select
-            value={draftFilters.selectedEnquiryType}
-            onChange={(e) => updateDraftFilter("selectedEnquiryType", e.target.value)}
-            className="bg-white border border-[#D7E2D5] rounded-xl px-3 py-2.5 text-xs font-semibold focus:outline-none text-[#5E706A] shadow-sm cursor-pointer"
-          >
-            <option value="all">Enquiry type: All</option>
-            {uniqueEnquiryTypes.map((type) => (
-              <option key={type} value={type}>
-                {type}
-              </option>
-            ))}
-          </select>
+              <div className="lg:col-span-2 space-y-1.5">
+                <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                  <Calendar className="h-3.5 w-3.5 text-[#095C7B]" />
+                  Closed Date
+                </span>
+                <SearchableSelect
+                  value={draftFilters.selectedDateRange}
+                  onValueChange={(val) => updateDraftFilter("selectedDateRange", val)}
+                  options={dateRangeOptions}
+                  placeholder="All Time"
+                  searchPlaceholder="Filter date range..."
+                  sortAlphabetically={false}
+                  aria-label="Filter by closed date range"
+                />
+              </div>
 
-          {/* Assignee dropdown */}
-          <select
-            value={draftFilters.selectedAssignee}
-            onChange={(e) => updateDraftFilter("selectedAssignee", e.target.value)}
-            className="bg-white border border-[#D7E2D5] rounded-xl px-3 py-2.5 text-xs font-semibold focus:outline-none text-[#5E706A] shadow-sm cursor-pointer"
-          >
-            <option value="all">Assignee: All</option>
-            {uniqueAssignees.map((user) => (
-              <option key={user} value={user}>
-                {formatResolvedBy(user)}
-              </option>
-            ))}
-          </select>
+              <div className="lg:col-span-2 space-y-1.5">
+                <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                  <Tag className="h-3.5 w-3.5 text-[#095C7B]" />
+                  Enquiry Type
+                </span>
+                <SearchableSelect
+                  value={draftFilters.selectedEnquiryType}
+                  onValueChange={(val) => updateDraftFilter("selectedEnquiryType", val)}
+                  options={enquiryTypeOptions}
+                  placeholder="All Enquiry Types"
+                  searchPlaceholder="Search enquiry type..."
+                  sortAlphabetically={false}
+                  aria-label="Filter by enquiry type"
+                />
+              </div>
 
-          {/* Depot dropdown */}
-          <select
-            value={draftFilters.selectedDepot}
-            onChange={(e) => updateDraftFilter("selectedDepot", e.target.value)}
-            className="bg-white border border-[#D7E2D5] rounded-xl px-3 py-2.5 text-xs font-semibold focus:outline-none text-[#5E706A] shadow-sm cursor-pointer"
-          >
-            <option value="all">Depot: All</option>
-            {uniqueDepots.map((depot) => (
-              <option key={depot} value={depot}>
-                {depot}
-              </option>
-            ))}
-          </select>
+              <div className="lg:col-span-2 space-y-1.5">
+                <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                  <UserCheck className="h-3.5 w-3.5 text-[#095C7B]" />
+                  Assignee
+                </span>
+                <SearchableSelect
+                  value={draftFilters.selectedAssignee}
+                  onValueChange={(val) => updateDraftFilter("selectedAssignee", val)}
+                  options={assigneeOptions}
+                  placeholder="All Assignees"
+                  searchPlaceholder="Search assignee..."
+                  sortAlphabetically={false}
+                  aria-label="Filter by assignee"
+                />
+              </div>
 
-          <ApplyFiltersButton
-            onApply={() => applyFilters()}
-            hasUnappliedFilters={hasUnappliedFilters}
-            hasActiveFilters={hasActiveFilters}
-            onReset={() => resetFilters()}
-            resetLabel="Reset Filters"
-          />
+              <div className="lg:col-span-2 space-y-1.5">
+                <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                  <MapPin className="h-3.5 w-3.5 text-[#095C7B]" />
+                  Depot
+                </span>
+                <SearchableSelect
+                  value={draftFilters.selectedDepot}
+                  onValueChange={(val) => updateDraftFilter("selectedDepot", val)}
+                  options={depotOptions}
+                  placeholder="All Depots"
+                  searchPlaceholder="Search depot..."
+                  sortAlphabetically={true}
+                  aria-label="Filter by depot"
+                />
+              </div>
+            </div>
 
-          {/* Export CSV Button */}
-          <button
-            onClick={handleExportCSV}
-            className="inline-flex items-center gap-1.5 bg-white text-[#0E3D3B] border border-[#D7E2D5] px-4 py-2.5 rounded-xl text-xs font-bold hover:bg-[#EAF1E7] transition-all shadow-sm"
-          >
-            <Download className="h-3.5 w-3.5" /> Export CSV
-          </button>
-        </div>
-      </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              <p className="text-xs text-[#2A4E43] tabular-nums">
+                Showing <strong className="font-semibold text-[#1A3D33]">{filteredTickets.length}</strong> of{" "}
+                <strong className="font-semibold text-[#1A3D33]">{tickets.length}</strong> archived tickets
+              </p>
+              <ApplyFiltersButton
+                onApply={() => {
+                  applyFilters();
+                  setCurrentPage(1);
+                }}
+                hasUnappliedFilters={hasUnappliedFilters}
+                hasActiveFilters={hasAnyFilter}
+                onReset={handleResetAll}
+                resetLabel="Reset Filters"
+              />
+            </div>
+          </CardContent>
+        </Card>
 
-      {/* TICKETS TABLE */}
-      <div className="bg-white border border-[#D7E2D5] rounded-2xl overflow-hidden mt-4 shadow-sm">
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs text-left border-collapse">
-            <thead>
-              <tr className="bg-[#EAF1E7] border-b border-[#D7E2D5] text-[#5E706A] uppercase font-mono tracking-wider text-[10px]">
-                <th className="px-5 py-3">Ticket</th>
-                <th className="px-5 py-3">Barcode</th>
-                <th className="px-5 py-3">Customer</th>
-                <th className="px-5 py-3">Enquiry Type</th>
-                <th className="px-5 py-3">Outcome</th>
-                <th className="px-5 py-3">Closed Date</th>
-                <th className="px-5 py-3">Resolved By</th>
-                <th className="px-5 py-3">Age at Close</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredTickets.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="px-5 py-16 text-center text-[#93A49B] italic">
-                    No archived tickets found.
-                  </td>
-                </tr>
+        {/* TICKETS TABLE */}
+        <Card className="bg-white border-[#1A3D33]/10 shadow-sm overflow-hidden">
+          <Table>
+            <TableHeader>
+              <TableRow className="bg-slate-50/90 hover:bg-slate-50/90 border-b border-slate-200">
+                <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-[#2A4E43]">
+                  <button
+                    type="button"
+                    onClick={() => toggleSort("ticket")}
+                    className="inline-flex items-center gap-1 hover:text-[#1A3D33]"
+                  >
+                    Ticket <SortIcon field="ticket" />
+                  </button>
+                </TableHead>
+                <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-[#2A4E43]">
+                  Barcode
+                </TableHead>
+                <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-[#2A4E43]">
+                  <button
+                    type="button"
+                    onClick={() => toggleSort("customer")}
+                    className="inline-flex items-center gap-1 hover:text-[#1A3D33]"
+                  >
+                    Customer <SortIcon field="customer" />
+                  </button>
+                </TableHead>
+                <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-[#2A4E43]">
+                  Enquiry Type
+                </TableHead>
+                <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-[#2A4E43]">
+                  Outcome
+                </TableHead>
+                <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-[#2A4E43]">
+                  <button
+                    type="button"
+                    onClick={() => toggleSort("closedAt")}
+                    className="inline-flex items-center gap-1 hover:text-[#1A3D33]"
+                  >
+                    Closed Date <SortIcon field="closedAt" />
+                  </button>
+                </TableHead>
+                <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-[#2A4E43]">
+                  Resolved By
+                </TableHead>
+                <TableHead className="text-right text-[11px] font-semibold uppercase tracking-wider text-[#2A4E43]">
+                  <button
+                    type="button"
+                    onClick={() => toggleSort("ageAtClose")}
+                    className="inline-flex items-center gap-1 hover:text-[#1A3D33] ml-auto"
+                  >
+                    Age at Close <SortIcon field="ageAtClose" />
+                  </button>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {paginatedTickets.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={8} className="py-16 text-center">
+                    <div className="flex flex-col items-center justify-center gap-2.5 max-w-sm mx-auto">
+                      <div className="h-10 w-10 rounded-full bg-[#d0dfcd]/60 flex items-center justify-center text-[#1A3D33]">
+                        <Archive className="h-5 w-5" />
+                      </div>
+                      <p className="text-sm font-semibold text-[#1A3D33]">
+                        No archived tickets match your filters
+                      </p>
+                      <p className="text-xs text-[#2A4E43]">
+                        {hasAnyFilter
+                          ? "Try adjusting your outcome tab, search query, or date range to see more closed tickets."
+                          : "Resolved and closed tickets will appear here once archived."}
+                      </p>
+                      {hasAnyFilter && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={handleResetAll}
+                          className="mt-1 bg-white"
+                        >
+                          Reset All Filters
+                        </Button>
+                      )}
+                    </div>
+                  </TableCell>
+                </TableRow>
               ) : (
-                filteredTickets.map((t) => {
+                paginatedTickets.map((t) => {
                   const { isDamaged, isLost } = getTicketOutcomes(t);
+                  const ticketLabel =
+                    t.ticketNumber || (t.id ? `#${t.id.slice(0, 8).toUpperCase()}` : "MPS-NEW");
+
                   return (
-                    <tr
+                    <TableRow
                       key={t.id}
+                      tabIndex={0}
                       onClick={() => router.push(`/admin/tickets/${t.id}`)}
-                      className="border-b border-[#EAF1E7] hover:bg-[#E2EFF1]/50 cursor-pointer transition-colors"
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          router.push(`/admin/tickets/${t.id}`);
+                        }
+                      }}
+                      className="cursor-pointer hover:bg-[#d0dfcd]/20 focus-visible:outline-none focus-visible:bg-[#d0dfcd]/25 transition-colors"
                     >
                       {/* Ticket */}
-                      <td className="px-5 py-4 font-mono font-bold text-[#14606F] hover:underline">
-                        {t.ticketNumber || (t.id ? `#${t.id.slice(0, 8).toUpperCase()}` : "MPS-NEW")}
-                      </td>
+                      <TableCell>
+                        <span className="font-mono font-semibold text-[#095C7B] tabular-nums hover:underline">
+                          {ticketLabel}
+                        </span>
+                      </TableCell>
 
                       {/* Barcode */}
-                      <td className="px-5 py-4 font-mono text-[#5E706A]">
+                      <TableCell className="font-mono text-xs tabular-nums text-slate-600">
                         {t.trackingIdentifier || "—"}
-                      </td>
+                      </TableCell>
 
                       {/* Customer */}
-                      <td className="px-5 py-4">
-                        <span className="font-bold text-[#0E3D3B] bg-[#EAF1E7] px-2 py-1 rounded-md border border-[#C3D2C2] inline-block">
-                          {t.customerCompany || "—"}
-                        </span>
-                      </td>
+                      <TableCell className="max-w-[260px]">
+                        <div className="flex flex-col gap-0.5">
+                          <span className="font-semibold text-[#1A3D33] line-clamp-2">
+                            {t.customerCompany || "—"}
+                          </span>
+                          {t.customerContactName &&
+                            t.customerContactName !== t.customerCompany && (
+                              <span className="text-[11px] text-slate-500 truncate">
+                                {t.customerContactName}
+                              </span>
+                            )}
+                        </div>
+                      </TableCell>
 
                       {/* Enquiry Type */}
-                      <td className="px-5 py-4 font-medium">
-                        {Array.isArray(t.enquiryType) ? t.enquiryType.join(", ") : (t.enquiryType || "—")}
-                      </td>
+                      <TableCell className="text-xs text-slate-700 max-w-[200px]">
+                        <span className="line-clamp-2">
+                          {Array.isArray(t.enquiryType)
+                            ? t.enquiryType.join(", ")
+                            : t.enquiryType || "—"}
+                        </span>
+                      </TableCell>
 
                       {/* Outcome */}
-                      <td className="px-5 py-4">
-                        <div className="flex gap-1.5 flex-wrap animate-fade-in">
+                      <TableCell>
+                        <div className="flex items-center gap-1.5 flex-wrap">
                           {isLost && (
-                            <span className="bg-[#FCEAEA] text-[#B23B3B] px-2.5 py-1 rounded-md text-[10px] font-bold">
-                              Lost in transit
-                            </span>
+                            <Badge
+                              variant="outline"
+                              className="bg-rose-50 text-[#D32F2F] border-rose-200 text-[11px] font-semibold whitespace-nowrap"
+                            >
+                              Lost in Transit
+                            </Badge>
                           )}
                           {isDamaged && (
-                            <span className="bg-[#FBF3DA] text-[#8A6D00] px-2.5 py-1 rounded-md text-[10px] font-bold">
+                            <Badge
+                              variant="outline"
+                              className="bg-amber-50 text-amber-800 border-amber-200 text-[11px] font-semibold whitespace-nowrap"
+                            >
                               Damaged
-                            </span>
+                            </Badge>
                           )}
                           {!isLost && !isDamaged && (
-                            <span className="bg-[#E4F3E5] text-[#2F7A3C] px-2.5 py-1 rounded-md text-[10px] font-bold">
+                            <Badge
+                              variant="outline"
+                              className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[11px] font-semibold whitespace-nowrap"
+                            >
                               Resolved
-                            </span>
+                            </Badge>
                           )}
                           {t.freightSafeEligible && (
-                            <span className="bg-[#E2F0FB] text-[#0A6CB0] px-2.5 py-1 rounded-md text-[10px] font-bold">
+                            <Badge
+                              variant="outline"
+                              className="bg-sky-50 text-[#095C7B] border-sky-200 text-[11px] font-semibold whitespace-nowrap"
+                            >
                               FreightSafe
-                            </span>
+                            </Badge>
                           )}
                         </div>
-                      </td>
+                      </TableCell>
 
                       {/* Closed Date */}
-                      <td className="px-5 py-4 text-[#5E706A]">
+                      <TableCell className="text-xs tabular-nums text-slate-600 whitespace-nowrap">
                         {formatClosedDate(t.updatedAt || t.createdAt)}
-                      </td>
+                      </TableCell>
 
                       {/* Resolved By */}
-                      <td className="px-5 py-4 text-[#5E706A]">
+                      <TableCell className="text-xs text-slate-700 whitespace-nowrap">
                         {formatResolvedBy(t.assignedUser)}
-                      </td>
+                      </TableCell>
 
                       {/* Age at Close */}
-                      <td className="px-5 py-4 font-mono">
+                      <TableCell className="text-right font-mono text-xs tabular-nums text-slate-700 whitespace-nowrap">
                         {formatAgeAtClose(t.createdAt, t.updatedAt)}
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   );
                 })
               )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+            </TableBody>
+          </Table>
 
-      {/* Bottom Summary Text */}
-      <div className="mt-4 text-xs text-[#5E706A] font-medium">
-        Showing {filteredTickets.length} of {tickets.length} archived tickets · Use date range filter to narrow results.
+          {/* TABLE FOOTER & PAGINATION */}
+          <div className="px-4 py-3 border-t border-slate-200/80 bg-slate-50/60 flex flex-wrap items-center justify-between gap-3 text-xs text-[#2A4E43]">
+            <span className="tabular-nums">
+              Showing{" "}
+              <strong className="font-semibold text-[#1A3D33]">
+                {filteredTickets.length === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1}–
+                {Math.min(safePage * PAGE_SIZE, filteredTickets.length)}
+              </strong>{" "}
+              of <strong className="font-semibold text-[#1A3D33]">{filteredTickets.length}</strong>{" "}
+              matching tickets
+            </span>
+
+            <div className="flex items-center gap-3">
+              {totalPages > 1 && (
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    disabled={safePage <= 1}
+                    className="h-7 px-2 bg-white text-xs"
+                    aria-label="Previous page"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                  </Button>
+                  <span className="tabular-nums font-medium text-[#1A3D33] px-1">
+                    Page {safePage} of {totalPages}
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    disabled={safePage >= totalPages}
+                    className="h-7 px-2 bg-white text-xs"
+                    aria-label="Next page"
+                  >
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              )}
+              <span className="hidden sm:inline">Click any row to open the Case Viewer</span>
+            </div>
+          </div>
+        </Card>
+
+        <ExportRequestDialog {...exportAccess.dialogProps} />
       </div>
-      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

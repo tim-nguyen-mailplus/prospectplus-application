@@ -685,6 +685,7 @@ function SignInContent() {
     <>
     {showFullScreenOverlay && (
       <FullScreenLoader
+        mode="fullscreen"
         message={overlayMessage}
         sublabel={overlaySublabel}
         steps={overlaySteps}
@@ -1789,7 +1790,7 @@ function SignInContent() {
 
 export default function SignInPage() {
   return (
-    <Suspense fallback={<FullScreenLoader message="Loading sign in..." />}>
+    <Suspense fallback={<FullScreenLoader mode="fullscreen" message="Loading sign in..." />}>
       <SignInContent />
     </Suspense>
   );
