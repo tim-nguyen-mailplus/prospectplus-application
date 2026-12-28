@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Unified Workspace Shell — Customer Success Requests</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{width:1440px;height:900px;overflow:hidden;background:#d0dfcd;font-family:Inter,system-ui,-apple-system,sans-serif;color:#0f172a;padding:24px 32px}
+  .wrap{max-width:1376px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+  .hdr{display:flex;justify-content:space-between;align-items:flex-end;padding-bottom:14px;border-bottom:1px solid rgba(26,61,51,.12)}
+  .badge{display:inline-flex;align-items:center;gap:6px;background:#fef3c7;color:#78350f;border:1px solid #fcd34d;font-size:11px;font-weight:700;padding:3px 10px;border-radius:999px;margin-bottom:6px}
+  .dot{width:7px;height:7px;border-radius:50%;background:#f59e0b}
+  h1{font-size:32px;font-weight:400;letter-spacing:-.02em;color:#1A3D33;line-height:1.15}
+  .sub{font-size:13px;color:#2A4E43;margin-top:4px}
+  .actions{display:flex;gap:8px}
+  .btn{height:36px;padding:0 14px;border-radius:8px;font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:6px;border:1px solid #cbd5e1;background:#fff;color:#334155}
+  .btn.pri{background:#095c7b;border-color:#095c7b;color:#fff}
+  .strip{display:grid;grid-template-columns:repeat(5,1fr);background:#fff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden}
+  .kpi{padding:12px 16px;border-right:1px solid #f1f5f9;display:flex;justify-content:space-between;align-items:center}
+  .kpi:last-child{border-right:none}
+  .kpi.active{background:#f0f9ff;box-shadow:inset 0 -2px 0 #095c7b}
+  .kpi-lbl{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:#64748b}
+  .kpi-val{font-size:22px;font-weight:700;color:#0f172a;font-variant-numeric:tabular-nums;margin-top:2px}
+  .kpi-sub{font-size:11px;color:#64748b}
+  .shell{background:#fff;border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;box-shadow:0 1px 3px rgba(15,23,42,.05)}
+  .tabs-bar{display:flex;justify-content:space-between;align-items:center;padding:12px 20px;background:#f8fafc;border-bottom:1px solid #e2e8f0}
+  .tabs{display:flex;gap:6px;background:#e2e8f0;padding:4px;border-radius:10px}
+  .tab{padding:6px 14px;border-radius:7px;font-size:12px;font-weight:600;color:#475569}
+  .tab.on{background:#095c7b;color:#fff}
+  .filters{display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr auto;gap:12px;padding:14px 20px;border-bottom:1px solid #f1f5f9;align-items:end}
+  .fld label{display:block;font-size:11px;font-weight:600;color:#334155;margin-bottom:5px}
+  .inp{height:36px;border:1px solid #cbd5e1;border-radius:8px;padding:0 10px;font-size:12px;color:#334155;display:flex;align-items:center;background:#fff}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th{text-align:left;padding:11px 14px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#095c7b;background:#f8fafc;border-bottom:1px solid #e2e8f0}
+  td{padding:13px 14px;border-bottom:1px solid #f1f5f9;vertical-align:top}
+  tr.pend{background:#fffbeb55}
+  .co{font-weight:600;color:#0f172a;font-size:13px}
+  .meta{font-size:11px;color:#64748b;margin-top:2px}
+  .pill{display:inline-block;padding:2px 8px;border-radius:6px;font-size:11px;font-weight:600}
+  .p-amber{background:#fef3c7;color:#92400e}
+  .p-sky{background:#e0f2fe;color:#075985}
+  .p-rose{background:#ffe4e6;color:#9f1239}
+  .p-em{background:#d1fae5;color:#065f46}
+  .num{font-variant-numeric:tabular-nums;font-weight:600}
+  .act{text-align:right;white-space:nowrap}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hdr">
+    <div>
+      <div class="badge"><span class="dot"></span>14 Pending Action</div>
+      <h1>Customer Success Requests</h1>
+      <p class="sub">Triage, retain, and process incoming Service Change and Cancellation requests across client portals.</p>
+    </div>
+    <div class="actions">
+      <div class="btn">Refresh Queue</div>
+      <div class="btn pri">Export CSV (42)</div>
+    </div>
+  </div>
+  <div class="strip">
+    <div class="kpi active"><div><div class="kpi-lbl">Total Requests</div><div class="kpi-val">186</div></div><div class="kpi-sub">All time</div></div>
+    <div class="kpi"><div><div class="kpi-lbl" style="color:#b45309">Pending Action</div><div class="kpi-val" style="color:#92400e">14</div></div><div class="kpi-sub">Awaiting review</div></div>
+    <div class="kpi"><div><div class="kpi-lbl" style="color:#095c7b">Service Changes</div><div class="kpi-val" style="color:#095c7b">74</div></div><div class="kpi-sub">68 processed</div></div>
+    <div class="kpi"><div><div class="kpi-lbl" style="color:#be123c">Cancellations</div><div class="kpi-val" style="color:#9f1239">112</div></div><div class="kpi-sub">41 retained</div></div>
+    <div class="kpi"><div><div class="kpi-lbl" style="color:#047857">Resolved &amp; Saved</div><div class="kpi-val" style="color:#065f46">172</div></div><div class="kpi-sub">92% resolved</div></div>
+  </div>
+  <div class="shell">
+    <div class="tabs-bar">
+      <div class="tabs">
+        <div class="tab on">All Requests (186)</div>
+        <div class="tab">Service Changes (74)</div>
+        <div class="tab">Cancellations (112)</div>
+      </div>
+      <div class="meta">Showing <strong>42</strong> of <strong>186</strong> requests • Sticky Actions</div>
+    </div>
+    <div class="filters">
+      <div class="fld"><label>Search Requests</label><div class="inp">Company, ID, contact, reason...</div></div>
+      <div class="fld"><label>Request Status</label><div class="inp">Pending Action (14)</div></div>
+      <div class="fld"><label>Classification Type</label><div class="inp">All Classifications</div></div>
+      <div class="fld"><label>Commission Impact</label><div class="inp">All Commission Modes</div></div>
+      <div class="btn pri">Apply Filters</div>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Requested</th><th>Company &amp; Account</th><th>Request &amp; Class</th><th>Reason &amp; Schedule</th><th>MRR &amp; Unpaid</th><th>Owner &amp; Contact</th><th>Status</th><th style="text-align:right">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr class="pend">
+          <td class="num">28 Dec 2026</td>
+          <td><div class="co">Bayside Medical Supplies</div><div class="meta">Franchisee: Melbourne East • #MP-4092</div></td>
+          <td><span class="pill p-rose">Cancellation</span><div class="meta">Customer</div></td>
+          <td><div>Price too high — Competitor quote</div><div class="meta">Mon, Wed, Fri • Express Parcel</div></td>
+          <td><div class="num">$1,420/mo</div><div class="meta" style="color:#be123c">$680 overdue (2 inv)</div></td>
+          <td><div>Sarah Jenkins (AM)</div><div class="meta">M. Chen • 0412 889 201</div></td>
+          <td><span class="pill p-amber">Pending</span></td>
+          <td class="act"><span class="btn pri" style="height:30px;padding:0 12px">Process</span></td>
+        </tr>
+        <tr class="pend">
+          <td class="num">27 Dec 2026</td>
+          <td><div class="co">Harbour Legal Partners</div><div class="meta">Franchisee: Sydney CBD North • #MP-3814</div></td>
+          <td><span class="pill p-sky">Service Change</span><div class="meta">Relocation</div></td>
+          <td><div>Reduce pickup from 5d to 3d/wk</div><div class="meta">Mon, Wed, Fri • Courier Run</div></td>
+          <td><div class="num">$960/mo</div><div class="meta">All invoices paid</div></td>
+          <td><div>Liam O'Connor (AM)</div><div class="meta">E. Patel • 0408 331 944</div></td>
+          <td><span class="pill p-amber">Pending</span></td>
+          <td class="act"><span class="btn pri" style="height:30px;padding:0 12px">Process</span></td>
+        </tr>
+        <tr>
+          <td class="num">24 Dec 2026</td>
+          <td><div class="co">Apex Dental Group</div><div class="meta">Franchisee: Brisbane South • #MP-2910</div></td>
+          <td><span class="pill p-rose">Cancellation</span><div class="meta">Customer</div></td>
+          <td><div>Service quality — Missed pickups</div><div class="meta">Retained via 10% 3-mo credit</div></td>
+          <td><div class="num">$1,180/mo</div><div class="meta">3M Avg: $1,150/mo</div></td>
+          <td><div>Sarah Jenkins (AM)</div><div class="meta">D. Nguyen • 0421 550 112</div></td>
+          <td><span class="pill p-em">Saved</span></td>
+          <td class="act"><span class="btn" style="height:30px;padding:0 12px">View</span></td>
+        </tr>
+        <tr>
+          <td class="num">22 Dec 2026</td>
+          <td><div class="co">Southern Cross Optics</div><div class="meta">Franchisee: Adelaide Metro • #MP-1940</div></td>
+          <td><span class="pill p-sky">Service Change</span><div class="meta">Customer</div></td>
+          <td><div>Added Secure Cash Friday run</div><div class="meta">Mon–Fri • +$240/mo MRR</div></td>
+          <td><div class="num">$1,640/mo</div><div class="meta">3M Avg: $1,400/mo</div></td>
+          <td><div>Marcus Reid (AM)</div><div class="meta">K. Roberts • 0433 102 887</div></td>
+          <td><span class="pill p-em">Processed</span></td>
+          <td class="act"><span class="btn" style="height:30px;padding:0 12px">View</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+</body>
+</html>

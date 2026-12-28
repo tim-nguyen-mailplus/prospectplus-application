@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Master-Detail Triage Workbench — Customer Success Requests</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{width:1440px;height:900px;overflow:hidden;background:#d0dfcd;font-family:Inter,system-ui,-apple-system,sans-serif;color:#0f172a;padding:22px 32px}
+  .wrap{max-width:1376px;margin:0 auto;display:flex;flex-direction:column;gap:14px;height:856px}
+  .hdr{display:flex;justify-content:space-between;align-items:flex-end;padding-bottom:12px;border-bottom:1px solid rgba(26,61,51,.12)}
+  h1{font-size:30px;font-weight:400;letter-spacing:-.02em;color:#1A3D33;line-height:1.15}
+  .sub{font-size:13px;color:#2A4E43;margin-top:3px}
+  .actions{display:flex;gap:8px}
+  .btn{height:36px;padding:0 14px;border-radius:8px;font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:6px;border:1px solid #cbd5e1;background:#fff;color:#334155}
+  .btn.pri{background:#095c7b;border-color:#095c7b;color:#fff}
+  .exec{display:grid;grid-template-columns:1.2fr 1fr;gap:12px}
+  .ecard{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px 18px;display:flex;justify-content:space-between;align-items:center}
+  .ecard-lbl{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#64748b}
+  .ecard-val{font-size:22px;font-weight:700;color:#0f172a;font-variant-numeric:tabular-nums;margin-top:2px}
+  .presets{display:flex;gap:8px;align-items:center}
+  .preset{padding:6px 12px;border-radius:8px;font-size:12px;font-weight:600;background:#fff;border:1px solid #cbd5e1;color:#334155}
+  .preset.on{background:#095c7b;border-color:#095c7b;color:#fff}
+  .split{display:grid;grid-template-columns:1.45fr 1fr;gap:14px;flex:1;min-height:0}
+  .pane{background:#fff;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
+  .pane-hd{padding:12px 16px;background:#f8fafc;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th{text-align:left;padding:10px 14px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#095c7b;border-bottom:1px solid #e2e8f0}
+  td{padding:12px 14px;border-bottom:1px solid #f1f5f9;vertical-align:top}
+  tr.sel{background:#f0f9ff;box-shadow:inset 3px 0 0 #095c7b}
+  .co{font-weight:600;color:#0f172a}
+  .meta{font-size:11px;color:#64748b;margin-top:2px}
+  .pill{display:inline-block;padding:2px 8px;border-radius:6px;font-size:11px;font-weight:600}
+  .p-rose{background:#ffe4e6;color:#9f1239}
+  .p-sky{background:#e0f2fe;color:#075985}
+  .p-amb{background:#fef3c7;color:#92400e}
+  .p-em{background:#d1fae5;color:#065f46}
+  .num{font-variant-numeric:tabular-nums;font-weight:600}
+  .detail{padding:18px;display:flex;flex-direction:column;gap:14px}
+  .kv{display:grid;grid-template-columns:1fr 1fr;gap:10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px}
+  .kv-lbl{font-size:11px;color:#64748b;font-weight:600}
+  .kv-val{font-size:14px;font-weight:700;color:#0f172a;margin-top:2px;font-variant-numeric:tabular-nums}
+  .box{border:1px solid #e2e8f0;border-radius:10px;padding:12px}
+  .box-t{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#095c7b;margin-bottom:6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hdr">
+    <div>
+      <h1>Customer Success Requests</h1>
+      <p class="sub">Triage workbench — select a request on the left to inspect financials, schedule, and act.</p>
+    </div>
+    <div class="actions">
+      <div class="btn">Refresh Queue</div>
+      <div class="btn pri">Export CSV (42)</div>
+    </div>
+  </div>
+  <div class="exec">
+    <div class="ecard">
+      <div><div class="ecard-lbl">Queue Health</div><div class="ecard-val">14 Pending <span style="font-size:13px;font-weight:500;color:#64748b">• 92% resolved</span></div></div>
+      <div style="display:flex;gap:16px;font-size:12px"><div><strong>74</strong> Service Changes</div><div><strong>112</strong> Cancellations</div></div>
+    </div>
+    <div class="ecard">
+      <div><div class="ecard-lbl">Pending MRR Exposure</div><div class="ecard-val" style="color:#9f1239">$12,840/mo</div></div>
+      <div style="text-align:right"><div class="ecard-lbl" style="color:#047857">Retained MRR</div><div style="font-size:16px;font-weight:700;color:#065f46;font-variant-numeric:tabular-nums">$38,420/mo</div></div>
+    </div>
+  </div>
+  <div class="presets">
+    <div class="preset on">Needs Action (14)</div>
+    <div class="preset">High-Value MRR (&gt;$1k)</div>
+    <div class="preset">Overdue Invoices</div>
+    <div class="preset">Escalated to AM</div>
+    <div style="margin-left:auto" class="btn">Search &amp; Filters ▾</div>
+  </div>
+  <div class="split">
+    <div class="pane">
+      <div class="pane-hd"><strong style="font-size:13px">Request Queue (14 Pending)</strong><span class="meta">Sorted by Requested Date</span></div>
+      <table>
+        <thead><tr><th>Company</th><th>Type</th><th style="text-align:right">Est. MRR</th><th>Requested</th><th>Status</th></tr></thead>
+        <tbody>
+          <tr class="sel">
+            <td><div class="co">Bayside Medical Supplies</div><div class="meta">Melbourne East • #MP-4092</div></td>
+            <td><span class="pill p-rose">Cancellation</span></td>
+            <td style="text-align:right" class="num">$1,420</td>
+            <td class="num">28 Dec</td>
+            <td><span class="pill p-amb">Pending</span></td>
+          </tr>
+          <tr>
+            <td><div class="co">Harbour Legal Partners</div><div class="meta">Sydney CBD North • #MP-3814</div></td>
+            <td><span class="pill p-sky">Service Change</span></td>
+            <td style="text-align:right" class="num">$960</td>
+            <td class="num">27 Dec</td>
+            <td><span class="pill p-amb">Pending</span></td>
+          </tr>
+          <tr>
+            <td><div class="co">Vanguard Logistics Pty</div><div class="meta">Perth North • #MP-3501</div></td>
+            <td><span class="pill p-rose">Cancellation</span></td>
+            <td style="text-align:right" class="num">$840</td>
+            <td class="num">26 Dec</td>
+            <td><span class="pill p-amb">Pending</span></td>
+          </tr>
+          <tr>
+            <td><div class="co">Apex Dental Group</div><div class="meta">Brisbane South • #MP-2910</div></td>
+            <td><span class="pill p-rose">Cancellation</span></td>
+            <td style="text-align:right" class="num">$1,180</td>
+            <td class="num">24 Dec</td>
+            <td><span class="pill p-em">Saved</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="pane">
+      <div class="pane-hd">
+        <div><div class="co" style="font-size:15px">Bayside Medical Supplies</div><div class="meta">Requested 28 Dec 2026 • Customer Cancellation</div></div>
+        <span class="pill p-amb">Pending</span>
+      </div>
+      <div class="detail">
+        <div class="kv">
+          <div><div class="kv-lbl">Estimated MRR</div><div class="kv-val">$1,420.00/mo</div></div>
+          <div><div class="kv-lbl">3M Avg Invoice</div><div class="kv-val">$1,385.00</div></div>
+          <div><div class="kv-lbl">Unpaid Balance</div><div class="kv-val" style="color:#be123c">$680.00 (2 overdue)</div></div>
+          <div><div class="kv-lbl">Account Manager</div><div class="kv-val">Sarah Jenkins</div></div>
+        </div>
+        <div class="box">
+          <div class="box-t">Cancellation Reason &amp; Schedule</div>
+          <div style="font-size:12.5px;color:#334155;line-height:1.45">Price too high — customer received competing express freight quote. Current schedule: Mon, Wed, Fri Express Parcel.</div>
+        </div>
+        <div class="box">
+          <div class="box-t">Primary Contact</div>
+          <div style="font-size:12.5px;color:#334155">M. Chen • 0412 889 201 • m.chen@baysidemedical.com.au</div>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:auto">
+          <div class="btn pri" style="flex:1;justify-content:center">Process Request</div>
+          <div class="btn" style="flex:1;justify-content:center">Open Full Workspace</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

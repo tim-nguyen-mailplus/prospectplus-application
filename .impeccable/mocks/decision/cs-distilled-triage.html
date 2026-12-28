@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Distilled High-Density Triage — Customer Success Requests</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{width:1440px;height:900px;overflow:hidden;background:#d0dfcd;font-family:Inter,system-ui,-apple-system,sans-serif;color:#0f172a;padding:20px 32px}
+  .wrap{max-width:1376px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
+  .hdr{display:flex;justify-content:space-between;align-items:flex-end;padding-bottom:12px;border-bottom:1px solid rgba(26,61,51,.12)}
+  h1{font-size:30px;font-weight:400;letter-spacing:-.02em;color:#1A3D33;line-height:1.15}
+  .sub{font-size:13px;color:#2A4E43;margin-top:3px}
+  .actions{display:flex;gap:8px;align-items:center}
+  .btn{height:34px;padding:0 12px;border-radius:8px;font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:6px;border:1px solid #cbd5e1;background:#fff;color:#334155}
+  .btn.pri{background:#095c7b;border-color:#095c7b;color:#fff}
+  .statbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .statpill{background:#fff;border:1px solid #cbd5e1;border-radius:999px;padding:6px 14px;font-size:12px;font-weight:600;color:#334155;display:inline-flex;align-items:center;gap:8px}
+  .statpill.on{background:#095c7b;border-color:#095c7b;color:#fff}
+  .statpill strong{font-variant-numeric:tabular-nums;font-weight:700}
+  .dot{width:7px;height:7px;border-radius:50%}
+  .card{background:#fff;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden}
+  .toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid #e2e8f0;background:#f8fafc}
+  .fgroup{display:flex;gap:8px;flex:1}
+  .inp{height:34px;border:1px solid #cbd5e1;border-radius:8px;padding:0 10px;font-size:12px;color:#475569;background:#fff;display:flex;align-items:center;min-width:155px}
+  .inp.grow{flex:1;max-width:300px}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th{text-align:left;padding:10px 14px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#095c7b;border-bottom:1px solid #e2e8f0;background:#fff}
+  td{padding:11px 14px;border-bottom:1px solid #f1f5f9;vertical-align:middle}
+  .ind{border-left:3px solid transparent}
+  .ind.pend{border-left-color:#f59e0b}
+  .ind.done{border-left-color:#10b981}
+  .co{font-weight:600;color:#0f172a}
+  .meta{font-size:11px;color:#64748b}
+  .tag{display:inline-block;padding:2px 7px;border-radius:5px;font-size:11px;font-weight:600}
+  .t-rose{background:#ffe4e6;color:#9f1239}
+  .t-sky{background:#e0f2fe;color:#075985}
+  .t-amb{background:#fef3c7;color:#92400e}
+  .t-em{background:#d1fae5;color:#065f46}
+  .num{font-variant-numeric:tabular-nums;font-weight:600}
+  .act{display:flex;justify-content:flex-end;gap:6px}
+  .more{width:30px;height:30px;border:1px solid #e2e8f0;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;color:#64748b;font-weight:700}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hdr">
+    <div>
+      <h1>Customer Success Requests</h1>
+      <p class="sub">Compact triage stream — 14 pending requests requiring CS action.</p>
+    </div>
+    <div class="actions">
+      <div class="btn">Refresh</div>
+      <div class="btn pri">Export CSV (42)</div>
+    </div>
+  </div>
+  <div class="statbar">
+    <div class="statpill on">All Requests <strong>186</strong></div>
+    <div class="statpill"><span class="dot" style="background:#f59e0b"></span>Pending Action <strong>14</strong></div>
+    <div class="statpill"><span class="dot" style="background:#095c7b"></span>Service Changes <strong>74</strong></div>
+    <div class="statpill"><span class="dot" style="background:#e11d48"></span>Cancellations <strong>112</strong></div>
+    <div class="statpill"><span class="dot" style="background:#10b981"></span>Resolved <strong>92%</strong></div>
+  </div>
+  <div class="card">
+    <div class="toolbar">
+      <div class="fgroup">
+        <div class="inp grow">Search company, ID, contact...</div>
+        <div class="inp">Status: Pending (14)</div>
+        <div class="inp">Type: All</div>
+        <div class="inp">Commission: All</div>
+      </div>
+      <div class="btn pri">Apply Filters</div>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Date</th><th>Company</th><th>Type</th><th>Reason / Summary</th><th style="text-align:right">Est. MRR</th><th>Unpaid</th><th>Owner</th><th>Status</th><th style="text-align:right">Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="ind pend num">28 Dec</td>
+          <td><div class="co">Bayside Medical Supplies</div><div class="meta">Melbourne East</div></td>
+          <td><span class="tag t-rose">Cancel</span></td>
+          <td>Price too high — Competitor quote</td>
+          <td style="text-align:right" class="num">$1,420</td>
+          <td style="color:#be123c" class="num">$680 overdue</td>
+          <td>Sarah Jenkins</td>
+          <td><span class="tag t-amb">Pending</span></td>
+          <td><div class="act"><span class="btn pri" style="height:28px;padding:0 10px">Process</span><span class="more">···</span></div></td>
+        </tr>
+        <tr>
+          <td class="ind pend num">27 Dec</td>
+          <td><div class="co">Harbour Legal Partners</div><div class="meta">Sydney CBD North</div></td>
+          <td><span class="tag t-sky">Change</span></td>
+          <td>Reduce pickup from 5d to 3d/wk</td>
+          <td style="text-align:right" class="num">$960</td>
+          <td class="meta">Paid</td>
+          <td>Liam O'Connor</td>
+          <td><span class="tag t-amb">Pending</span></td>
+          <td><div class="act"><span class="btn pri" style="height:28px;padding:0 10px">Process</span><span class="more">···</span></div></td>
+        </tr>
+        <tr>
+          <td class="ind pend num">26 Dec</td>
+          <td><div class="co">Vanguard Logistics Pty</div><div class="meta">Perth North</div></td>
+          <td><span class="tag t-rose">Cancel</span></td>
+          <td>Business relocated out of territory</td>
+          <td style="text-align:right" class="num">$840</td>
+          <td class="meta">Paid</td>
+          <td>Marcus Reid</td>
+          <td><span class="tag t-amb">Pending</span></td>
+          <td><div class="act"><span class="btn pri" style="height:28px;padding:0 10px">Process</span><span class="more">···</span></div></td>
+        </tr>
+        <tr>
+          <td class="ind done num">24 Dec</td>
+          <td><div class="co">Apex Dental Group</div><div class="meta">Brisbane South</div></td>
+          <td><span class="tag t-rose">Cancel</span></td>
+          <td>Service quality — Missed pickups</td>
+          <td style="text-align:right" class="num">$1,180</td>
+          <td class="meta">Paid</td>
+          <td>Sarah Jenkins</td>
+          <td><span class="tag t-em">Saved</span></td>
+          <td><div class="act"><span class="btn" style="height:28px;padding:0 10px">View</span><span class="more">···</span></div></td>
+        </tr>
+        <tr>
+          <td class="ind done num">22 Dec</td>
+          <td><div class="co">Southern Cross Optics</div><div class="meta">Adelaide Metro</div></td>
+          <td><span class="tag t-sky">Change</span></td>
+          <td>Added Secure Cash Friday run (+$240)</td>
+          <td style="text-align:right" class="num">$1,640</td>
+          <td class="meta">Paid</td>
+          <td>Marcus Reid</td>
+          <td><span class="tag t-em">Processed</span></td>
+          <td><div class="act"><span class="btn" style="height:28px;padding:0 10px">View</span><span class="more">···</span></div></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+</body>
+</html>
