@@ -72,8 +72,9 @@ import { ScrollArea, ScrollBar } from './ui/scroll-area';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from '@/components/ui/table';
 import { ChartTooltipContent, ChartContainer } from './ui/chart';
 import { MultiSelectCombobox, type Option } from './ui/multi-select-combobox';
-import { collection, query, getDocs, where, orderBy, collectionGroup, or, and } from 'firebase/firestore';
+import { collection, query, getDocs, where, doc } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
+import { authFetch } from '@/lib/auth-fetch';
 import { LeadStatusBadge } from './lead-status-badge';
 import { StatusBreakdownBar } from './status-breakdown-bar';
 import { BucketBreakdownBar } from './bucket-breakdown-bar';
@@ -480,9 +481,10 @@ export default function InboundReportsClientPage({
         }
     }, [drillDownData]);
 
-    const fetchData = useCallback(async () => {
+    const fetchData = useCallback(async (forceRefresh = false) => {
         if (!userProfile) return;
         setLoading(true);
+        if (forceRefresh) setIsRefreshing(true);
         setFetchProgress(20);
         setError(null);
         console.time("Inbound Reporting - Load Time");
@@ -498,7 +500,7 @@ export default function InboundReportsClientPage({
             }
 
             const isDateRangeChanged = lastFetchedStartISORef.current !== startISO;
-            if (isDateRangeChanged) {
+            if (isDateRangeChanged || forceRefresh) {
                 cacheRef.current = null;
                 lastFetchedStartISORef.current = startISO;
             }
@@ -514,144 +516,182 @@ export default function InboundReportsClientPage({
                 setAllUsers(cacheRef.current.users);
                 setFetchProgress(100);
             } else {
-                const activityQuery = query(
-                    collectionGroup(firestore, 'activity'),
-                    where('date', '>=', startISO)
-                );
-
-                const apptQuery = query(
-                    collectionGroup(firestore, 'appointments')
-                );
-
-                const usersQuery = query(collection(firestore, 'users'));
-
-                let leadsQuery, companiesQuery;
-                if (appliedFilters.dateEntered?.from) {
-                    if (userProfile.activeRole === 'Franchisee' && userProfile.franchisee) {
-                        leadsQuery = query(
-                            collection(firestore, 'leads'),
-                            where('dateLeadEntered', '>=', startISO),
-                            where('franchisee', '==', userProfile.franchisee)
-                        );
-                        companiesQuery = query(
-                            collection(firestore, 'companies'),
-                            where('dateLeadEntered', '>=', startISO),
-                            where('franchisee', '==', userProfile.franchisee)
-                        );
-                    } else {
-                        leadsQuery = query(
-                            collection(firestore, 'leads'),
-                            where('dateLeadEntered', '>=', startISO)
-                        );
-                        companiesQuery = query(
-                            collection(firestore, 'companies'),
-                            where('dateLeadEntered', '>=', startISO)
-                        );
+                // 1. Attempt fast server API fetch (Admin SDK with field projections, targeted subcollection reads, and 5-min cache)
+                let loadedFromApi = false;
+                try {
+                    const queryParams = new URLSearchParams({ startDate: startISO });
+                    if (forceRefresh) {
+                        queryParams.set('refresh', 'true');
                     }
-                } else {
-                    const ninetyDaysAgo = new Date();
-                    ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90);
-                    const fallbackISO = ninetyDaysAgo.toISOString();
-
-                    if (userProfile.activeRole === 'Franchisee' && userProfile.franchisee) {
-                        leadsQuery = query(
-                            collection(firestore, 'leads'),
-                            where('dateLeadEntered', '>=', fallbackISO),
-                            where('franchisee', '==', userProfile.franchisee)
-                        );
-                        companiesQuery = query(
-                            collection(firestore, 'companies'),
-                            where('dateLeadEntered', '>=', fallbackISO),
-                            where('franchisee', '==', userProfile.franchisee)
-                        );
+                    const controller = new AbortController();
+                    const timeoutId = setTimeout(() => controller.abort(), 45000);
+                    const apiRes = await authFetch(`/api/admin/inbound-reporting?${queryParams.toString()}`, {
+                        signal: controller.signal
+                    });
+                    clearTimeout(timeoutId);
+                    if (apiRes.ok) {
+                        const json = await apiRes.json();
+                        if (json && json.success && json.data) {
+                            setFetchProgress(80);
+                            const { leads = [], companies = [], activities = [], appointments = [], users = [] } = json.data;
+                            cacheRef.current = { leads, companies, activities, appointments, users };
+                            const leadMap = new Map<string, Lead>();
+                            for (const lead of [...leads, ...companies]) {
+                                leadMap.set(lead.id, lead);
+                            }
+                            setAllLeads(Array.from(leadMap.values()));
+                            setAllActivities(activities);
+                            setAllAppointments(appointments);
+                            setAllUsers(users);
+                            setFetchProgress(100);
+                            loadedFromApi = true;
+                        }
                     } else {
-                        leadsQuery = query(
-                            collection(firestore, 'leads'),
-                            where('dateLeadEntered', '>=', fallbackISO)
-                        );
-                        companiesQuery = query(
-                            collection(firestore, 'companies'),
-                            where('dateLeadEntered', '>=', fallbackISO)
-                        );
+                        console.warn(`Inbound Reporting API returned status ${apiRes.status}`);
                     }
+                } catch (apiErr: any) {
+                    console.warn("Inbound Reporting API fetch failed, falling back to targeted client queries:", apiErr);
                 }
 
-                const [snap, actSnap, compSnap, apptSnap, usersSnap] = await Promise.all([
-                    getDocs(leadsQuery),
-                    getDocs(activityQuery),
-                    getDocs(companiesQuery),
-                    getDocs(apptQuery).catch(() => ({ docs: [] } as any)),
-                    getDocs(usersQuery).catch(() => ({ docs: [] } as any))
-                ]);
-                setFetchProgress(70);
+                if (!loadedFromApi) {
+                    // 2. Fallback: fetch leads/companies/users first, then query activity & appointments ONLY for inbound lead IDs
+                    const effectiveStartISO = appliedFilters.dateEntered?.from
+                        ? startISO
+                        : (() => {
+                            const ninetyDaysAgo = new Date();
+                            ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90);
+                            return ninetyDaysAgo.toISOString();
+                        })();
 
-                const processRawDoc = (doc: any) => {
-                    const data = doc.data();
-                    const history = (data.bucketHistory && Array.isArray(data.bucketHistory) && data.bucketHistory.length > 0)
-                        ? data.bucketHistory
-                        : [];
-                    return { id: doc.id, ...data, bucketHistory: history } as Lead;
-                };
+                    const isFranchiseeScoped = userProfile.activeRole === 'Franchisee' && userProfile.franchisee;
+                    const leadsQuery = isFranchiseeScoped
+                        ? query(
+                            collection(firestore, 'leads'),
+                            where('dateLeadEntered', '>=', effectiveStartISO),
+                            where('franchisee', '==', userProfile.franchisee)
+                        )
+                        : query(
+                            collection(firestore, 'leads'),
+                            where('dateLeadEntered', '>=', effectiveStartISO)
+                        );
+                    const companiesQuery = isFranchiseeScoped
+                        ? query(
+                            collection(firestore, 'companies'),
+                            where('dateLeadEntered', '>=', effectiveStartISO),
+                            where('franchisee', '==', userProfile.franchisee)
+                        )
+                        : query(
+                            collection(firestore, 'companies'),
+                            where('dateLeadEntered', '>=', effectiveStartISO)
+                        );
+                    const usersQuery = query(collection(firestore, 'users'));
 
-                const rawLeads = snap.docs.map(processRawDoc);
-                const rawCompanies = compSnap.docs.map(processRawDoc);
+                    const [snap, compSnap, usersSnap] = await Promise.all([
+                        getDocs(leadsQuery),
+                        getDocs(companiesQuery),
+                        getDocs(usersQuery).catch(() => ({ docs: [] } as any))
+                    ]);
+                    setFetchProgress(50);
 
-                const isInbound = (l: Lead) => {
-                    const currentBucket = (l.bucket || '').toLowerCase();
-                    if (currentBucket === 'inbound') return true;
-                    if (((l as any).originalBucket || '').toLowerCase() === 'inbound' || (l as any).wasInbound === true || (l as any).wasInboundBucket === true) return true;
-                    if (Array.isArray(l.bucketHistory) && l.bucketHistory.some((bh: any) => (bh.oldBucket || '').toLowerCase() === 'inbound' || (bh.newBucket || '').toLowerCase() === 'inbound')) return true;
-
-                    const sourceStr = (l.customerSource || (l as any).source || l.leadSource || '').toLowerCase().trim();
-                    if (
-                        sourceStr === 'website' ||
-                        !!l.inboundDetails ||
-                        !!l.inboundPageUrl ||
-                        !!(l as any).pageURL
-                    ) {
-                        return true;
-                    }
-                    return false;
-                };
-                const fetchedLeads = rawLeads.filter(isInbound);
-                const fetchedCompanies = rawCompanies.filter(isInbound);
-
-                const userList = usersSnap.docs.map((doc: any) => {
-                    const data = doc.data();
-                    return `${data.firstName || ''} ${data.lastName || ''}`.trim() || data.displayName;
-                }).filter(Boolean);
-
-                const apptsList = apptSnap.docs.map((doc: any) => ({
-                    id: doc.id,
-                    ...doc.data(),
-                    leadId: doc.data()?.leadId || doc.ref.parent?.parent?.id,
-                } as Appointment));
-
-                const activities = actSnap.docs.map((doc: any) => {
-                    const data = doc.data() as Activity;
-                    return {
-                        ...data,
-                        id: doc.id,
-                        leadId: doc.ref.parent.parent!.id
+                    const processRawDoc = (d: any) => {
+                        const data = d.data();
+                        const history = (data.bucketHistory && Array.isArray(data.bucketHistory) && data.bucketHistory.length > 0)
+                            ? data.bucketHistory
+                            : [];
+                        return { id: d.id, ...data, bucketHistory: history } as Lead;
                     };
-                });
 
-                cacheRef.current = {
-                    leads: fetchedLeads,
-                    companies: fetchedCompanies,
-                    activities,
-                    appointments: apptsList,
-                    users: userList,
-                };
+                    const isInbound = (l: Lead) => {
+                        const currentBucket = (l.bucket || '').toLowerCase();
+                        if (currentBucket === 'inbound') return true;
+                        if (((l as any).originalBucket || '').toLowerCase() === 'inbound' || (l as any).wasInbound === true || (l as any).wasInboundBucket === true) return true;
+                        if (Array.isArray(l.bucketHistory) && l.bucketHistory.some((bh: any) => (bh.oldBucket || '').toLowerCase() === 'inbound' || (bh.newBucket || '').toLowerCase() === 'inbound')) return true;
 
-                const leadMap = new Map<string, Lead>();
-                for (const lead of [...fetchedLeads, ...fetchedCompanies]) {
-                    leadMap.set(lead.id, lead);
+                        const sourceStr = (l.customerSource || (l as any).source || l.leadSource || '').toLowerCase().trim();
+                        if (
+                            sourceStr === 'website' ||
+                            !!l.inboundDetails ||
+                            !!l.inboundPageUrl ||
+                            !!(l as any).pageURL
+                        ) {
+                            return true;
+                        }
+                        return false;
+                    };
+
+                    const fetchedLeads = snap.docs.map(processRawDoc).filter(isInbound);
+                    const fetchedCompanies = compSnap.docs.map(processRawDoc).filter(isInbound);
+
+                    const userList = usersSnap.docs.map((d: any) => {
+                        const data = d.data();
+                        return `${data.firstName || ''} ${data.lastName || ''}`.trim() || data.displayName;
+                    }).filter(Boolean);
+
+                    // Query subcollections ONLY for the inbound leads/companies in batches of 30
+                    const parentTargets: Array<{ id: string; col: 'leads' | 'companies' }> = [];
+                    const seenIds = new Set<string>();
+                    for (const comp of fetchedCompanies) {
+                        if (!seenIds.has(comp.id)) {
+                            seenIds.add(comp.id);
+                            parentTargets.push({ id: comp.id, col: 'companies' });
+                        }
+                    }
+                    for (const lead of fetchedLeads) {
+                        if (!seenIds.has(lead.id)) {
+                            seenIds.add(lead.id);
+                            parentTargets.push({ id: lead.id, col: 'leads' });
+                        }
+                    }
+
+                    const activities: Activity[] = [];
+                    const apptsList: Appointment[] = [];
+                    const batchSize = 30;
+                    for (let i = 0; i < parentTargets.length; i += batchSize) {
+                        const chunk = parentTargets.slice(i, i + batchSize);
+                        const chunkResults = await Promise.all(
+                            chunk.map(async ({ id, col }) => {
+                                const parentRef = doc(firestore, col, id);
+                                const [actSnap, apptSnap] = await Promise.all([
+                                    getDocs(query(collection(parentRef, 'activity'), where('date', '>=', startISO))).catch(() => ({ docs: [] } as any)),
+                                    getDocs(collection(parentRef, 'appointments')).catch(() => ({ docs: [] } as any)),
+                                ]);
+                                const acts = actSnap.docs.map((d: any) => ({
+                                    ...(d.data() as Activity),
+                                    id: d.id,
+                                    leadId: id,
+                                }));
+                                const appts = apptSnap.docs.map((d: any) => ({
+                                    id: d.id,
+                                    ...d.data(),
+                                    leadId: d.data()?.leadId || id,
+                                } as Appointment));
+                                return { acts, appts };
+                            })
+                        );
+                        for (const res of chunkResults) {
+                            activities.push(...res.acts);
+                            apptsList.push(...res.appts);
+                        }
+                    }
+                    setFetchProgress(80);
+
+                    cacheRef.current = {
+                        leads: fetchedLeads,
+                        companies: fetchedCompanies,
+                        activities,
+                        appointments: apptsList,
+                        users: userList,
+                    };
+
+                    const leadMap = new Map<string, Lead>();
+                    for (const lead of [...fetchedLeads, ...fetchedCompanies]) {
+                        leadMap.set(lead.id, lead);
+                    }
+                    setAllLeads(Array.from(leadMap.values()));
+                    setAllActivities(activities);
+                    setAllAppointments(apptsList);
+                    setAllUsers(userList);
                 }
-                setAllLeads(Array.from(leadMap.values()));
-                setAllActivities(activities);
-                setAllAppointments(apptsList);
-                setAllUsers(userList);
             }
 
         } catch (error: any) {
@@ -668,7 +708,7 @@ export default function InboundReportsClientPage({
 
     useEffect(() => {
         if (userProfile && hasAccess) {
-            fetchData();
+            fetchData(false);
         }
     }, [userProfile, hasAccess, fetchData]);
 
@@ -2664,7 +2704,7 @@ export default function InboundReportsClientPage({
                             <p className="text-sm text-[#2A4E43] mt-1.5 max-w-2xl">Track inbound lead performance, response times, and conversion rates.</p>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
-                            <Button onClick={fetchData} variant="outline" size="sm" disabled={isRefreshing || loading} className="bg-white hover:bg-slate-50 text-[#1A3D33] border-[#1A3D33]/15 text-xs font-semibold h-9 rounded-xl transition-all cursor-pointer">
+                            <Button onClick={() => fetchData(true)} variant="outline" size="sm" disabled={isRefreshing || loading} className="bg-white hover:bg-slate-50 text-[#1A3D33] border-[#1A3D33]/15 text-xs font-semibold h-9 rounded-xl transition-all cursor-pointer">
                                 <RefreshCw className={`mr-2 h-3.5 w-3.5 text-[#095c7b] ${isRefreshing || loading ? 'animate-spin' : ''}`} />
                                 {isRefreshing ? 'Refreshing...' : 'Refresh Data'}
                             </Button>
