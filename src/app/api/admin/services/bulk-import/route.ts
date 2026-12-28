@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { requireCatalogEdit } from '@/lib/catalog-auth';
+import { buildFullDocRevertOp, buildMergeRevertOp, recordImportBatch } from '@/lib/import-revert-server';
+import type { GenericRevertOperation } from '@/lib/import-revert-types';
 import { isSurchargeOrFeeLineItem } from '@/lib/surcharges-fees-types';
 import { isNonCustomerLineItem } from '@/lib/non-customer-items-types';
 
@@ -64,8 +66,8 @@ function resolveGstApplicable(gstApplicable: any, taxCode?: any): string | null 
 }
 
 export async function POST(req: NextRequest) {
-  const { errorResponse } = await requireCatalogEdit(req);
-  if (errorResponse) return errorResponse;
+  const { user, errorResponse } = await requireCatalogEdit(req);
+  if (errorResponse || !user) return errorResponse!;
 
   try {
     const body = await req.json();
@@ -87,6 +89,9 @@ export async function POST(req: NextRequest) {
     const batchSize = 400;
     const errors: any[] = [];
     const importedIds = new Set<string>();
+    const operations: GenericRevertOperation[] = [];
+    let createdCount = 0;
+    let updatedCount = 0;
 
     const [existingAllSnap, existingSurchargesSnap, existingNonCustSnap] = await Promise.all([
       db.collection('services').get(),
@@ -111,7 +116,9 @@ export async function POST(req: NextRequest) {
 
     const existingSurchargeByNsId = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
     const existingSurchargeByName = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
+    const existingSurchargeById = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
     for (const sDoc of existingSurchargesSnap.docs) {
+      existingSurchargeById.set(sDoc.id, sDoc);
       const sd = sDoc.data();
       const nsIdKey = String(sd.netsuiteItemId || '').trim();
       const nsNameKey = String(sd.netsuiteItemName || sd.name || '').trim().toLowerCase();
@@ -188,7 +195,8 @@ export async function POST(req: NextRequest) {
           const ncId = matchedNonCust
             ? matchedNonCust.id
             : netsuiteItemName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || db.collection('non_customer_items').doc().id;
-          currentBatch.set(db.collection('non_customer_items').doc(ncId), {
+          const ncRef = db.collection('non_customer_items').doc(ncId);
+          currentBatch.set(ncRef, {
             id: ncId,
             name: netsuiteItemName,
             netsuiteItemName,
@@ -196,6 +204,18 @@ export async function POST(req: NextRequest) {
             isActive: true,
             updatedAt: FieldValue.serverTimestamp(),
           }, { merge: true });
+          if (matchedNonCust) updatedCount++;
+          else createdCount++;
+          operations.push(
+            buildMergeRevertOp(ncRef.path, matchedNonCust?.data(), [
+              'id',
+              'name',
+              'netsuiteItemName',
+              'netsuiteItemId',
+              'isActive',
+              'updatedAt',
+            ])
+          );
           importedIds.add(ncId);
           currentBatchCount++;
           if (currentBatchCount === batchSize) {
@@ -225,7 +245,8 @@ export async function POST(req: NextRequest) {
           const sfId = matchedSurcharge
             ? matchedSurcharge.id
             : netsuiteItemName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || db.collection('surcharges_and_fees').doc().id;
-          currentBatch.set(db.collection('surcharges_and_fees').doc(sfId), {
+          const sfRef = db.collection('surcharges_and_fees').doc(sfId);
+          currentBatch.set(sfRef, {
             id: sfId,
             name: netsuiteItemName,
             code,
@@ -239,6 +260,25 @@ export async function POST(req: NextRequest) {
             isActive: true,
             updatedAt: FieldValue.serverTimestamp(),
           }, { merge: true });
+          const priorSf = matchedSurcharge || existingSurchargeById.get(sfId);
+          if (priorSf) updatedCount++;
+          else createdCount++;
+          operations.push(
+            buildMergeRevertOp(sfRef.path, priorSf?.data(), [
+              'id',
+              'name',
+              'code',
+              'netsuiteItemName',
+              'netsuiteItemId',
+              'defaultRate',
+              'gstApplicable',
+              'partnerCommissionModel',
+              'partnerCommissionRate',
+              'isAutoCalculated',
+              'isActive',
+              'updatedAt',
+            ])
+          );
           importedIds.add(sfId);
           currentBatchCount++;
           if (currentBatchCount === batchSize) {
@@ -290,6 +330,30 @@ export async function POST(req: NextRequest) {
         updatedAt: FieldValue.serverTimestamp(),
       }, { merge: importMode === 'upsert_match' });
 
+      const priorService = existingById.get(idStr);
+      if (priorService) updatedCount++;
+      else createdCount++;
+      const serviceWrittenKeys = [
+        'id',
+        'code',
+        'netsuiteItemName',
+        'netsuiteItemId',
+        'category',
+        'partnerCommissionAccount',
+        'partnerCommissionModel',
+        'partnerCommissionRate',
+        'basePrice',
+        'gstApplicable',
+        'isLegacy',
+        'isActive',
+        'updatedAt',
+      ];
+      operations.push(
+        importMode === 'upsert_match'
+          ? buildMergeRevertOp(docRef.path, priorService?.data(), serviceWrittenKeys)
+          : buildFullDocRevertOp(docRef.path, priorService?.data())
+      );
+
       currentBatchCount++;
 
       if (currentBatchCount === batchSize) {
@@ -307,9 +371,25 @@ export async function POST(req: NextRequest) {
       await batch.commit();
     }
 
+    const batchId = await recordImportBatch({
+      importType: 'services',
+      fileName: String(body?.fileName || '').trim() || 'services_import.csv',
+      importedBy: user.userProfile?.displayName || user.email || user.uid,
+      importedByEmail: user.email || null,
+      importedByUid: user.uid,
+      summary: {
+        totalRows: services.length,
+        created: createdCount,
+        updated: updatedCount,
+        failed: errors.length,
+      },
+      operations,
+    });
+
     return NextResponse.json({
       success: true,
       message: `Successfully processed ${importedIds.size} services.`,
+      batchId,
       errors,
     });
   } catch (error: any) {

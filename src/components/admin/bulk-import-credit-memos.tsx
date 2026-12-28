@@ -23,6 +23,7 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import { getAuth } from 'firebase/auth';
 import { app } from '@/lib/firebase';
+import { ImportHistoryCard } from '@/components/admin/import-history-card';
 import {
   Upload,
   FileSpreadsheet,
@@ -80,6 +81,8 @@ export function BulkImportCreditMemos() {
   });
 
   const [loading, setLoading] = useState(false);
+  const [lastBatchId, setLastBatchId] = useState<string | null>(null);
+  const [historyRefresh, setHistoryRefresh] = useState(0);
   const [dryRunSummary, setDryRunSummary] = useState<any>(null);
   const [previewRows, setPreviewRows] = useState<any[]>([]);
   const [unmatchedRows, setUnmatchedRows] = useState<any[]>([]);
@@ -235,10 +238,18 @@ export function BulkImportCreditMemos() {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${token}`,
           },
-          body: JSON.stringify({ groups: slice, dryRun: false }),
+          body: JSON.stringify({
+            groups: slice,
+            dryRun: false,
+            fileName: fileName || 'credit_memos_import.csv',
+          }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Commit failed');
+        if (data.batchId) {
+          setLastBatchId(data.batchId);
+          setHistoryRefresh((k) => k + 1);
+        }
         importedCount += data.summary.importedCount;
         unmatchedCount += data.summary.unmatchedCount;
         markedCreditedCount += data.summary.markedCreditedCount;
@@ -672,6 +683,14 @@ export function BulkImportCreditMemos() {
           </Button>
         </div>
       )}
+
+      <ImportHistoryCard
+        importType="credit_memos"
+        activeBatchId={lastBatchId}
+        refreshTrigger={historyRefresh}
+        itemLabel="credit memos"
+        compact
+      />
     </div>
   );
 }

@@ -3,6 +3,8 @@ import { adminApp } from '@/lib/firebase-admin';
 import { OperatorSchema } from '@/lib/franchisee-schema';
 import { normalizeOperatorFranchiseePayload } from '@/lib/operator-server-utils';
 import type { FranchiseeRef } from '@/lib/operator-franchisee-utils';
+import { buildMergeRevertOp, recordImportBatch } from '@/lib/import-revert-server';
+import type { GenericRevertOperation } from '@/lib/import-revert-types';
 import { z } from 'zod';
 
 export async function POST(request: Request) {
@@ -12,6 +14,8 @@ export async function POST(request: Request) {
     const authHeader = request.headers.get('authorization');
 
     let isAuthorized = false;
+    let actorUid = 'api';
+    let actorEmail: string | null = null;
 
     if (validApiKey && apiKey === validApiKey) {
       isAuthorized = true;
@@ -19,8 +23,10 @@ export async function POST(request: Request) {
       const idToken = authHeader.slice(7).trim();
       if (idToken) {
         try {
-          await adminApp.auth().verifyIdToken(idToken);
+          const decoded = await adminApp.auth().verifyIdToken(idToken);
           isAuthorized = true;
+          actorUid = decoded.uid;
+          actorEmail = decoded.email || null;
         } catch (authErr) {
           console.warn('[API /operators/ingest] Invalid Bearer token:', authErr);
         }
@@ -52,10 +58,18 @@ export async function POST(request: Request) {
 
     let batch = db.batch();
     const operatorsRef = db.collection('operators');
+    const existingOperatorsSnap = await operatorsRef.get();
+    const existingOperatorsById = new Map<string, Record<string, any>>();
+    existingOperatorsSnap.forEach((d) => {
+      existingOperatorsById.set(d.id, d.data() || {});
+    });
 
     let processedCount = 0;
+    let createdCount = 0;
+    let updatedCount = 0;
     let batchCount = 0;
     const errors: { index: number; error: any }[] = [];
+    const operations: GenericRevertOperation[] = [];
 
     // Parse and prepare batch operations
     for (let i = 0; i < body.length; i++) {
@@ -67,6 +81,10 @@ export async function POST(request: Request) {
         
         // Ensure ID matches internalId 
         const docRef = operatorsRef.doc(parsedData.internalId);
+        const existingOp = existingOperatorsById.get(parsedData.internalId);
+        if (existingOp) updatedCount++;
+        else createdCount++;
+        operations.push(buildMergeRevertOp(docRef.path, existingOp, Object.keys(parsedData)));
         
         batch.set(docRef, parsedData, { merge: true }); // Merge ensures we can update existing gracefully
         processedCount++;
@@ -93,8 +111,24 @@ export async function POST(request: Request) {
       await batch.commit();
     }
 
+    const batchId = await recordImportBatch({
+      importType: 'operators',
+      fileName: request.headers.get('x-import-filename') || 'operators_import.csv',
+      importedBy: actorEmail || actorUid,
+      importedByEmail: actorEmail,
+      importedByUid: actorUid,
+      summary: {
+        totalRows: body.length,
+        created: createdCount,
+        updated: updatedCount,
+        failed: errors.length,
+      },
+      operations,
+    });
+
     return NextResponse.json({ 
       success: true, 
+      batchId,
       processed: processedCount, 
       failed: errors.length,
       errors: errors.length > 0 ? errors : undefined

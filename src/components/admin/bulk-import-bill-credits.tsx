@@ -23,6 +23,7 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import { getAuth } from 'firebase/auth';
 import { app } from '@/lib/firebase';
+import { ImportHistoryCard } from '@/components/admin/import-history-card';
 import {
   Upload,
   FileSpreadsheet,
@@ -79,6 +80,8 @@ export function BulkImportBillCredits() {
   });
 
   const [loading, setLoading] = useState(false);
+  const [lastBatchId, setLastBatchId] = useState<string | null>(null);
+  const [historyRefresh, setHistoryRefresh] = useState(0);
   const [dryRunSummary, setDryRunSummary] = useState<any>(null);
   const [previewRows, setPreviewRows] = useState<any[]>([]);
   const [unmatchedRows, setUnmatchedRows] = useState<any[]>([]);
@@ -240,10 +243,18 @@ export function BulkImportBillCredits() {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${token}`,
           },
-          body: JSON.stringify({ groups: slice, dryRun: false }),
+          body: JSON.stringify({
+            groups: slice,
+            dryRun: false,
+            fileName: fileName || 'bill_credits_import.csv',
+          }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Commit failed');
+        if (data.batchId) {
+          setLastBatchId(data.batchId);
+          setHistoryRefresh((k) => k + 1);
+        }
         importedCount += data.summary.importedCount;
         unmatchedCount += data.summary.unmatchedCount;
         billsMarkedCreditedCount += data.summary.billsMarkedCreditedCount;
@@ -716,6 +727,14 @@ export function BulkImportBillCredits() {
           </Button>
         </div>
       )}
+
+      <ImportHistoryCard
+        importType="bill_credits"
+        activeBatchId={lastBatchId}
+        refreshTrigger={historyRefresh}
+        itemLabel="bill credits"
+        compact
+      />
     </div>
   );
 }

@@ -13,6 +13,8 @@ import type {
   CustomerCreditMemo,
   InvoiceCreditMemoSummary,
 } from '@/lib/accounting-types';
+import { buildFullDocRevertOp, buildMergeRevertOp, recordImportBatch } from '@/lib/import-revert-server';
+import type { GenericRevertOperation } from '@/lib/import-revert-types';
 import {
   cleanInvoiceDocNumber,
   CreditMemoImportGroup,
@@ -347,12 +349,19 @@ export async function POST(req: NextRequest) {
       db.collection('customer_credit_memos').doc(m.group.deterministicId)
     );
     const existingCmRefs: FirebaseFirestore.DocumentReference[] = [];
+    const existingCmDataById = new Map<string, Record<string, any>>();
     for (let i = 0; i < cmRefsToCheck.length; i += 100) {
       const snaps = await db.getAll(...cmRefsToCheck.slice(i, i + 100));
       for (const snap of snaps) {
-        if (snap.exists) existingCmRefs.push(snap.ref);
+        if (snap.exists) {
+          existingCmRefs.push(snap.ref);
+          existingCmDataById.set(snap.id, snap.data() || {});
+        }
       }
     }
+    const operations: GenericRevertOperation[] = [];
+    let createdCmCount = 0;
+    let updatedCmCount = 0;
     for (let i = 0; i < existingCmRefs.length; i += 400) {
       const clearBatch = db.batch();
       for (const ref of existingCmRefs.slice(i, i + 400)) {
@@ -402,6 +411,13 @@ export async function POST(req: NextRequest) {
         if (bcSnap && !bcSnap.empty) {
           for (const bcDoc of bcSnap.docs) {
             linkedBillCreditIds.push(bcDoc.id);
+            operations.push(
+              buildMergeRevertOp(bcDoc.ref.path, bcDoc.data() || {}, [
+                'linkedCreditMemoDocId',
+                'linkedCreditMemoPath',
+                'updatedAt',
+              ])
+            );
             batch.set(
               bcDoc.ref,
               {
@@ -458,6 +474,10 @@ export async function POST(req: NextRequest) {
         const cmRef = db
           .collection('customer_credit_memos')
           .doc(group.deterministicId);
+        const priorCm = existingCmDataById.get(group.deterministicId);
+        if (priorCm) updatedCmCount++;
+        else createdCmCount++;
+        operations.push(buildFullDocRevertOp(cmRef.path, priorCm));
         batch.set(cmRef, cmDoc, { merge: true });
         importedCount++;
 
@@ -493,7 +513,9 @@ export async function POST(req: NextRequest) {
             amountIncGst: group.amountIncGst,
             lines: group.lines,
           });
-          batch.set(db.collection('gl_journal_entries').doc(je.id), je, {
+          const jeRef = db.collection('gl_journal_entries').doc(je.id);
+          operations.push(buildFullDocRevertOp(jeRef.path, null));
+          batch.set(jeRef, je, {
             merge: true,
           });
           glPostedCount++;
@@ -534,6 +556,7 @@ export async function POST(req: NextRequest) {
         updatedAt: FieldValue.serverTimestamp(),
       };
 
+      operations.push(buildMergeRevertOp(inv.ref.path, invData, Object.keys(invoicePatch)));
       batch.update(inv.ref, invoicePatch);
 
       // Mirror to leads/{companyId}/invoices/{docId} if present
@@ -544,6 +567,7 @@ export async function POST(req: NextRequest) {
         .doc(inv.docId);
       const leadSnap = await leadInvRef.get().catch(() => null);
       if (leadSnap?.exists) {
+        operations.push(buildMergeRevertOp(leadInvRef.path, leadSnap.data() || {}, Object.keys(invoicePatch)));
         batch.update(leadInvRef, invoicePatch);
       }
     }
@@ -552,9 +576,25 @@ export async function POST(req: NextRequest) {
     invalidateAccountingOverviewCache();
     invalidateCommissionCache();
 
+    const batchId = await recordImportBatch({
+      importType: 'credit_memos',
+      fileName: String(body?.fileName || '').trim() || 'credit_memos_import.csv',
+      importedBy: auth.email || auth.uid || 'admin',
+      importedByEmail: auth.email || null,
+      importedByUid: auth.uid || 'admin',
+      summary: {
+        totalRows: groups.length,
+        created: createdCmCount,
+        updated: updatedCmCount,
+        glPosted: glPostedCount,
+      },
+      operations,
+    });
+
     return NextResponse.json({
       success: true,
       dryRun: false,
+      batchId,
       summary: {
         totalCreditMemos: groups.length,
         importedCount,

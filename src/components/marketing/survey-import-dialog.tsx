@@ -17,6 +17,7 @@ import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { SearchableSelect, SearchableSelectItem } from '@/components/ui/searchable-select';
 import { useToast } from '@/hooks/use-toast';
+import { ImportHistoryCard } from '@/components/admin/import-history-card';
 import {
   Upload,
   FileSpreadsheet,
@@ -163,6 +164,27 @@ export function SurveyImportDialog({
       const data = await res.json();
       if (!res.ok || !data.success) {
         throw new Error(data.message || 'Failed to create survey.');
+      }
+      if (data.survey?.id) {
+        await fetch('/api/admin/imports/record', {
+          method: 'POST',
+          headers: { ...headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            importType: 'surveys',
+            fileName: fileName || `${data.survey.title || 'survey'}.xlsx`,
+            summary: {
+              totalRows: draft.questions.length,
+              created: 1,
+            },
+            operations: [
+              {
+                docPath: `surveys/${data.survey.id}`,
+                action: 'create',
+                previousData: null,
+              },
+            ],
+          }),
+        }).catch(() => {});
       }
       toast({
         title: 'Survey imported!',
@@ -414,6 +436,12 @@ Which format suits you? [multiple_choice] *
                   ))}
                 </div>
               </div>
+
+              <ImportHistoryCard
+                importType="surveys"
+                itemLabel="surveys"
+                compact
+              />
             </>
           ) : (
             draft && (

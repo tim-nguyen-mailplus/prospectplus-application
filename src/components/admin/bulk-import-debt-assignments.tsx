@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
 import { auth } from '@/lib/firebase';
+import { ImportHistoryCard } from '@/components/admin/import-history-card';
 import {
   AlertCircle,
   CheckCircle2,
@@ -78,6 +79,8 @@ export function BulkImportDebtAssignments() {
   const [parsedRows, setParsedRows] = useState<ParsedDebtRow[]>([]);
   const [isParsing, setIsParsing] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
+  const [lastBatchId, setLastBatchId] = useState<string | null>(null);
+  const [historyRefresh, setHistoryRefresh] = useState(0);
   const [summary, setSummary] = useState<ImportSummary | null>(null);
   const { toast } = useToast();
   const { user } = useAuth();
@@ -197,12 +200,18 @@ export function BulkImportDebtAssignments() {
         headers,
         body: JSON.stringify({
           rows: parsedRows,
+          fileName: fileName || 'debt_management_import.csv',
         }),
       });
 
       const data = await res.json();
       if (!res.ok || !data.success) {
         throw new Error(data.message || 'Import failed.');
+      }
+
+      if (data.batchId) {
+        setLastBatchId(data.batchId);
+        setHistoryRefresh((k) => k + 1);
       }
 
       setSummary({
@@ -384,6 +393,14 @@ export function BulkImportDebtAssignments() {
           )}
         </div>
       )}
+
+      <ImportHistoryCard
+        importType="debt_management"
+        activeBatchId={lastBatchId}
+        refreshTrigger={historyRefresh}
+        itemLabel="debt management assignments"
+        compact
+      />
     </div>
   );
 }

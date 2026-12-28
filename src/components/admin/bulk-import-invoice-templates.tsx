@@ -5,6 +5,7 @@ import Papa from 'papaparse';
 import { collection, getDocs } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
 import { useAuth } from '@/hooks/use-auth';
+import { ImportHistoryCard } from '@/components/admin/import-history-card';
 import { useToast } from '@/hooks/use-toast';
 import { canManageInvoiceTemplatesImport } from '@/lib/lead-permissions';
 import {
@@ -206,6 +207,8 @@ export function BulkImportInvoiceTemplates({
   const [importMode, setImportMode] = useState<'replace' | 'merge'>('replace');
   const [previewItems, setPreviewItems] = useState<ParsedCustomerTemplatePreview[]>([]);
   const [importResult, setImportResult] = useState<BulkTemplateImportResult | null>(null);
+  const [lastBatchId, setLastBatchId] = useState<string | null>(null);
+  const [historyRefresh, setHistoryRefresh] = useState(0);
   const [errorBannerMessage, setErrorBannerMessage] = useState<string | null>(null);
   const errorSummaryRef = useRef<HTMLDivElement | null>(null);
 
@@ -927,16 +930,21 @@ export function BulkImportInvoiceTemplates({
         body: JSON.stringify({
           templates: payloadTemplates,
           mode: importMode,
+          fileName: selectedFileName || 'invoice_templates_import.csv',
           requestorUid: user?.uid || userProfile?.uid,
           requestorEmail: user?.email || userProfile?.email,
         }),
       });
 
-      const data: BulkTemplateImportResult = await res.json();
+      const data: BulkTemplateImportResult & { batchId?: string | null } = await res.json();
       if (!res.ok || !data.success) {
         throw new Error(data.message || 'Failed to import customer invoice templates.');
       }
 
+      if (data.batchId) {
+        setLastBatchId(data.batchId);
+        setHistoryRefresh((k) => k + 1);
+      }
       setImportResult(data);
 
       const importedCompanyIds = validItems
@@ -1482,6 +1490,14 @@ export function BulkImportInvoiceTemplates({
           )}
         </div>
       )}
+
+      <ImportHistoryCard
+        importType="invoice_templates"
+        activeBatchId={lastBatchId}
+        refreshTrigger={historyRefresh}
+        itemLabel="invoice templates"
+        compact
+      />
     </div>
   );
 }

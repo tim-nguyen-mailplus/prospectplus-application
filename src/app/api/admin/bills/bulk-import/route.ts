@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-import { requireUser } from '@/lib/api-auth';
+import { requireUser, type AuthUser } from '@/lib/api-auth';
+import { buildFullDocRevertOp, buildMergeRevertOp, recordImportBatch } from '@/lib/import-revert-server';
+import type { GenericRevertOperation } from '@/lib/import-revert-types';
 import { EXCLUDED_ACCOUNTING_UIDS } from '@/lib/lead-permissions';
 import { GroupedBillImportPayload, cleanInvoiceNumber } from '@/lib/bill-import-helper';
 import { invalidateAccountingOverviewCache } from '@/lib/accounting-server';
@@ -29,18 +31,18 @@ const ALLOWED_BILL_IMPORT_ROLES = [
 /**
  * Validates whether the requestor has authorization to import franchisee bills.
  */
-async function isAuthorizedRequest(req: NextRequest): Promise<boolean> {
+async function getAuthorizedActor(req: NextRequest): Promise<{ authorized: boolean; user?: AuthUser }> {
   const apiKeyHeader = req.headers.get('x-api-key');
   const validKey = process.env.PROSPECTPLUS_API_KEY || process.env.NETSUITE_API_KEY;
 
   if (validKey && apiKeyHeader && apiKeyHeader === validKey) {
-    return true;
+    return { authorized: true };
   }
 
   const authResult = await requireUser(req, { allowedRoles: ALLOWED_BILL_IMPORT_ROLES });
-  if (authResult.errorResponse || !authResult.user) return false;
-  if (EXCLUDED_ACCOUNTING_UIDS.includes(authResult.user.uid)) return false;
-  return true;
+  if (authResult.errorResponse || !authResult.user) return { authorized: false };
+  if (EXCLUDED_ACCOUNTING_UIDS.includes(authResult.user.uid)) return { authorized: false };
+  return { authorized: true, user: authResult.user };
 }
 
 export async function POST(req: NextRequest) {
@@ -55,8 +57,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const authorized = await isAuthorizedRequest(req);
-    if (!authorized) {
+    const authCheck = await getAuthorizedActor(req);
+    if (!authCheck.authorized) {
       return NextResponse.json(
         { success: false, message: 'Unauthorized: Admin or Finance role required to import bills.' },
         { status: 403 }
@@ -530,6 +532,7 @@ export async function POST(req: NextRequest) {
     //    Phase B: Reimport fresh bill records & line items
     let currentBatch = db.batch();
     let currentBatchCount = 0;
+    const operations: GenericRevertOperation[] = [];
 
     for (const match of resolvedBills) {
       const { bill, cleanInvoiceId, invoiceDocRef, companyDocId, companyData, invoiceData } = match;
@@ -658,6 +661,7 @@ export async function POST(req: NextRequest) {
         totalImported++;
       }
 
+      operations.push(buildFullDocRevertOp(billDocRef.path, isExisting ? existingData : null));
       currentBatch.set(billDocRef, billRecord, { merge: true });
       currentBatchCount++;
 
@@ -673,6 +677,7 @@ export async function POST(req: NextRequest) {
         invoicePatch.franchiseeName = franchiseeName;
       }
 
+      operations.push(buildMergeRevertOp(invoiceDocRef.path, invoiceData, Object.keys(invoicePatch)));
       currentBatch.set(invoiceDocRef, invoicePatch, { merge: true });
       currentBatchCount++;
 
@@ -692,8 +697,24 @@ export async function POST(req: NextRequest) {
     // Invalidate accounting cache so newly imported CSV bills appear immediately
     invalidateAccountingOverviewCache();
 
+    const batchId = await recordImportBatch({
+      importType: 'bills',
+      fileName: String(body?.fileName || '').trim() || 'bills_import.csv',
+      importedBy: authCheck.user?.userProfile?.displayName || authCheck.user?.email || 'Admin',
+      importedByEmail: authCheck.user?.email || null,
+      importedByUid: authCheck.user?.uid || 'admin',
+      summary: {
+        totalRows: bills.length,
+        created: totalImported,
+        updated: totalUpdated,
+        linked: totalLinked,
+      },
+      operations,
+    });
+
     return NextResponse.json({
       success: true,
+      batchId,
       totalProcessed: bills.length,
       totalImported,
       totalUpdated,

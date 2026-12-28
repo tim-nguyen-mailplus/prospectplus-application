@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { requireCatalogEdit } from '@/lib/catalog-auth';
+import { buildMergeRevertOp, recordImportBatch } from '@/lib/import-revert-server';
+import type { GenericRevertOperation } from '@/lib/import-revert-types';
 import fs from 'fs';
 import path from 'path';
 import Papa from 'papaparse';
@@ -62,6 +64,35 @@ export async function POST(req: NextRequest) {
     let currentBatchCount = 0;
     const errors: any[] = [];
     const importedIds = new Set<string>();
+    const operations: GenericRevertOperation[] = [];
+    let createdCount = 0;
+    let updatedCount = 0;
+
+    const existingAllSnap = await db.collection('products').get();
+    const existingById = new Map<string, Record<string, any>>();
+    existingAllSnap.forEach((doc) => {
+      existingById.set(doc.id, doc.data() || {});
+    });
+
+    const WRITTEN_PRODUCT_KEYS = [
+      'id',
+      'internalId',
+      'name',
+      'displayName',
+      'deliverySpeed',
+      'pricePlan',
+      'carrier',
+      'productWeight',
+      'productType',
+      'salesPriceIncGst',
+      'salesPriceExcGst',
+      'purchasePriceExcGst',
+      'partnerCommissionRate',
+      'isActive',
+      'updatedAt',
+      'lastUpdatedAt',
+      'updatedBy',
+    ];
 
     for (let i = 0; i < productsToImport.length; i++) {
       const p = productsToImport[i];
@@ -107,6 +138,14 @@ export async function POST(req: NextRequest) {
         updatedBy: user.uid,
       }, { merge: true });
 
+      const existingDocData = existingById.get(rawId);
+      if (existingDocData) {
+        updatedCount++;
+      } else {
+        createdCount++;
+      }
+      operations.push(buildMergeRevertOp(docRef.path, existingDocData, WRITTEN_PRODUCT_KEYS));
+
       currentBatchCount++;
       if (currentBatchCount === batchSize) {
         batches.push(currentBatch);
@@ -138,6 +177,9 @@ export async function POST(req: NextRequest) {
             updatedAt: FieldValue.serverTimestamp(),
             lastUpdatedAt: FieldValue.serverTimestamp(),
           });
+          operations.push(
+            buildMergeRevertOp(doc.ref.path, doc.data() || {}, ['isActive', 'updatedAt', 'lastUpdatedAt'])
+          );
           deleteBatchCount++;
           softDeletedCount++;
 
@@ -160,9 +202,30 @@ export async function POST(req: NextRequest) {
       console.warn('Warning during soft-deleting missing products:', softDeleteErr);
     }
 
+    const fileName =
+      String(body?.fileName || '').trim() ||
+      (useBundledCsv ? 'MPProductNonInventoryItemNewPricingPricePlansResults771.csv' : 'products_import.csv');
+
+    const batchId = await recordImportBatch({
+      importType: 'products',
+      fileName,
+      importedBy: user.userProfile?.displayName || user.email || user.uid,
+      importedByEmail: user.email || null,
+      importedByUid: user.uid,
+      summary: {
+        totalRows: productsToImport.length,
+        created: createdCount,
+        updated: updatedCount,
+        softDeleted: softDeletedCount,
+        failed: errors.length,
+      },
+      operations,
+    });
+
     return NextResponse.json({
       success: true,
       message: `Successfully imported ${importedIds.size} products${softDeletedCount > 0 ? ` (${softDeletedCount} inactive)` : ''}.`,
+      batchId,
       processedCount: importedIds.size,
       softDeletedCount,
       errors: errors.length > 0 ? errors : undefined,

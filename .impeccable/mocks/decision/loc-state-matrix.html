@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=1440, initial-scale=1" />
+<title>Option 3: State Coverage Matrix + Directory</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { width: 1440px; height: 900px; overflow: hidden; background: #d0dfcd; font-family: Inter, -apple-system, BlinkMacSystemFont, sans-serif; color: #0f172a; padding: 28px 40px; }
+  .wrap { max-width: 1280px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+  .header { display: flex; justify-content: space-between; align-items: flex-end; padding-bottom: 16px; border-bottom: 1px solid rgba(26,61,51,0.12); }
+  h1 { font-size: 32px; font-weight: 400; letter-spacing: -0.02em; color: #1A3D33; }
+  .sub { font-size: 14px; color: #2A4E43; margin-top: 6px; }
+  .actions { display: flex; gap: 8px; }
+  .btn { height: 36px; padding: 0 14px; border-radius: 8px; font-size: 13px; font-weight: 500; border: 1px solid #cbd5e1; background: #fff; color: #334155; display: inline-flex; align-items: center; }
+  .btn-primary { background: #095c7b; border-color: #095c7b; color: #fff; font-weight: 600; }
+  .matrix { display: grid; grid-template-columns: repeat(9, 1fr); gap: 8px; }
+  .tile { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+  .tile.active { border-color: #095c7b; background: #f0f7f9; box-shadow: inset 0 0 0 1px #095c7b; }
+  .tile-st { font-size: 11px; font-weight: 700; color: #64748b; }
+  .tile.active .tile-st { color: #095c7b; }
+  .tile-cnt { font-size: 20px; font-weight: 600; color: #0f172a; font-variant-numeric: tabular-nums; }
+  .toolbar { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 18px; display: grid; grid-template-columns: 1fr 220px auto; gap: 12px; align-items: end; }
+  .field label { display: block; font-size: 12px; font-weight: 600; color: #334155; margin-bottom: 6px; }
+  .input { height: 36px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0 12px; font-size: 13px; color: #64748b; display: flex; align-items: center; justify-content: space-between; }
+  .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 12px; font-weight: 600; color: #475569; padding: 11px 20px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; }
+  td { padding: 12px 20px; font-size: 13px; border-bottom: 1px solid #f1f5f9; color: #1e293b; }
+  .code { font-family: ui-monospace, monospace; font-size: 12px; font-weight: 600; color: #095c7b; background: rgba(9,92,123,0.08); border: 1px solid rgba(9,92,123,0.18); padding: 2px 8px; border-radius: 6px; }
+  .badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 6px; border: 1px solid; }
+  .b-sky { background: #f0f9ff; color: #075985; border-color: #bae6fd; }
+  .b-em { background: #ecfdf5; color: #065f46; border-color: #a7f3d0; }
+  .b-ind { background: #eef2ff; color: #3730a3; border-color: #c7d2fe; }
+  .state { font-size: 11px; font-weight: 600; background: #f1f5f9; color: #475569; padding: 2px 6px; border-radius: 4px; margin-left: 6px; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <div>
+        <h1>Partner Locations Directory</h1>
+        <p class="sub">Manage national partner lodgement and collection points across AusPost, Banks, Depots, and Hubs.</p>
+      </div>
+      <div class="actions">
+        <span class="btn">Refresh</span>
+        <span class="btn">Export CSV</span>
+        <span class="btn">Bulk CSV Import</span>
+        <span class="btn btn-primary">+ Add Partner Location</span>
+      </div>
+    </div>
+
+    <div class="matrix">
+      <div class="tile active"><span class="tile-st">ALL</span><span class="tile-cnt">412</span></div>
+      <div class="tile"><span class="tile-st">NSW</span><span class="tile-cnt">138</span></div>
+      <div class="tile"><span class="tile-st">VIC</span><span class="tile-cnt">112</span></div>
+      <div class="tile"><span class="tile-st">QLD</span><span class="tile-cnt">74</span></div>
+      <div class="tile"><span class="tile-st">WA</span><span class="tile-cnt">39</span></div>
+      <div class="tile"><span class="tile-st">SA</span><span class="tile-cnt">24</span></div>
+      <div class="tile"><span class="tile-st">TAS</span><span class="tile-cnt">11</span></div>
+      <div class="tile"><span class="tile-st">ACT</span><span class="tile-cnt">9</span></div>
+      <div class="tile"><span class="tile-st">NT</span><span class="tile-cnt">5</span></div>
+    </div>
+
+    <div class="toolbar">
+      <div class="field">
+        <label>Search Directory</label>
+        <div class="input">ID, name, suburb, postcode, address, or phone...</div>
+      </div>
+      <div class="field">
+        <label>Location Type</label>
+        <div class="input"><span>All Location Types</span><span>▾</span></div>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <span class="btn btn-primary">Apply Filters</span>
+        <span class="btn">Reset</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <table>
+        <thead>
+          <tr>
+            <th>Internal ID</th><th>Location Name</th><th>Type</th><th>Suburb &amp; State</th><th>Street Address</th><th>Contact</th><th style="text-align:right">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><span class="code">27852</span></td><td><strong>Abbotsford DC</strong></td><td><span class="badge b-ind">Depot</span></td><td>Abbotsford <span class="state">VIC</span> 3067</td><td>45 Grosvenor St</td><td>03 9123 4567</td><td style="text-align:right">Edit · Delete</td></tr>
+          <tr><td><span class="code">10418</span></td><td><strong>Sydney GPO Lodgement</strong></td><td><span class="badge b-sky">AusPost</span></td><td>Sydney <span class="state">NSW</span> 2000</td><td>1 Martin Place</td><td>02 8200 1100</td><td style="text-align:right">Edit · Delete</td></tr>
+          <tr><td><span class="code">30912</span></td><td><strong>Brisbane Metro Hub</strong></td><td><span class="badge b-ind">Hub</span></td><td>Eagle Farm <span class="state">QLD</span> 4009</td><td>88 Links Ave N</td><td>07 3411 9020</td><td style="text-align:right">Edit · Delete</td></tr>
+          <tr><td><span class="code">44105</span></td><td><strong>Westpac Commercial Centre</strong></td><td><span class="badge b-em">Bank</span></td><td>Melbourne <span class="state">VIC</span> 3000</td><td>150 Collins St</td><td>03 9608 3200</td><td style="text-align:right">Edit · Delete</td></tr>
+          <tr><td><span class="code">51290</span></td><td><strong>Perth Airport LPO</strong></td><td><span class="badge b-sky">LPO</span></td><td>Redcliffe <span class="state">WA</span> 6104</td><td>12 Horrie Miller Dr</td><td>08 9478 2210</td><td style="text-align:right">Edit · Delete</td></tr>
+          <tr><td><span class="code">60034</span></td><td><strong>Adelaide Central Bank</strong></td><td><span class="badge b-em">Bank</span></td><td>Adelaide <span class="state">SA</span> 5000</td><td>97 King William St</td><td>08 8205 4400</td><td style="text-align:right">Edit · Delete</td></tr>
+          <tr><td><span class="code">71009</span></td><td><strong>Hobart Freight Depot</strong></td><td><span class="badge b-ind">Depot</span></td><td>Cambridge <span class="state">TAS</span> 7170</td><td>24 Kennedy Dr</td><td>03 6248 5100</td><td style="text-align:right">Edit · Delete</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</body>
+</html>

@@ -13,6 +13,8 @@ import type {
   FranchiseeBillCreditSummary,
 } from '@/lib/accounting-types';
 import { cleanInvoiceDocNumber } from '@/lib/credit-memo-import-utils';
+import { buildFullDocRevertOp, buildMergeRevertOp, recordImportBatch } from '@/lib/import-revert-server';
+import type { GenericRevertOperation } from '@/lib/import-revert-types';
 import { BillCreditImportGroup } from '@/lib/bill-credit-import-utils';
 import { resolveBillOwnershipAttribution } from '@/lib/invoice-visibility';
 import { loadFranchiseeOwnershipRecords } from '@/lib/invoice-visibility-server';
@@ -363,12 +365,19 @@ export async function POST(req: NextRequest) {
       db.collection('franchisee_bill_credits').doc(m.group.deterministicId)
     );
     const existingBcRefs: FirebaseFirestore.DocumentReference[] = [];
+    const existingBcDataById = new Map<string, Record<string, any>>();
     for (let i = 0; i < bcRefsToCheck.length; i += 100) {
       const snaps = await db.getAll(...bcRefsToCheck.slice(i, i + 100));
       for (const snap of snaps) {
-        if (snap.exists) existingBcRefs.push(snap.ref);
+        if (snap.exists) {
+          existingBcRefs.push(snap.ref);
+          existingBcDataById.set(snap.id, snap.data() || {});
+        }
       }
     }
+    const operations: GenericRevertOperation[] = [];
+    let createdBcCount = 0;
+    let updatedBcCount = 0;
     for (let i = 0; i < existingBcRefs.length; i += 400) {
       const clearBatch = db.batch();
       for (const ref of existingBcRefs.slice(i, i + 400)) {
@@ -461,16 +470,21 @@ export async function POST(req: NextRequest) {
           updatedAt: now,
         };
 
-        batch.set(
-          db.collection('franchisee_bill_credits').doc(group.deterministicId),
-          bcDoc,
-          { merge: true }
-        );
+        const bcRef = db.collection('franchisee_bill_credits').doc(group.deterministicId);
+        const priorBc = existingBcDataById.get(group.deterministicId);
+        if (priorBc) updatedBcCount++;
+        else createdBcCount++;
+        operations.push(buildFullDocRevertOp(bcRef.path, priorBc));
+        batch.set(bcRef, bcDoc, { merge: true });
         importedCount++;
 
         if (linkedCm) {
+          const cmRef = db.collection('customer_credit_memos').doc(linkedCm.docId);
+          operations.push(
+            buildMergeRevertOp(cmRef.path, linkedCm.data || {}, ['linkedBillCreditIds', 'updatedAt'])
+          );
           batch.set(
-            db.collection('customer_credit_memos').doc(linkedCm.docId),
+            cmRef,
             {
               linkedBillCreditIds: FieldValue.arrayUnion(group.deterministicId),
               updatedAt: now,
@@ -515,7 +529,9 @@ export async function POST(req: NextRequest) {
             gstAmount: group.gstAmount,
             amountIncGst: group.amountIncGst,
           });
-          batch.set(db.collection('gl_journal_entries').doc(je.id), je, {
+          const jeRef = db.collection('gl_journal_entries').doc(je.id);
+          operations.push(buildFullDocRevertOp(jeRef.path, null));
+          batch.set(jeRef, je, {
             merge: true,
           });
           glPostedCount++;
@@ -576,6 +592,7 @@ export async function POST(req: NextRequest) {
         billPatch.amountOutstandingIncGst = 0;
       }
 
+      operations.push(buildMergeRevertOp(bill.ref.path, bData, Object.keys(billPatch)));
       batch.update(bill.ref, billPatch);
     }
 
@@ -583,9 +600,25 @@ export async function POST(req: NextRequest) {
     invalidateAccountingOverviewCache();
     invalidateCommissionCache();
 
+    const batchId = await recordImportBatch({
+      importType: 'bill_credits',
+      fileName: String(body?.fileName || '').trim() || 'bill_credits_import.csv',
+      importedBy: auth.email || auth.uid || 'admin',
+      importedByEmail: auth.email || null,
+      importedByUid: auth.uid || 'admin',
+      summary: {
+        totalRows: groups.length,
+        created: createdBcCount,
+        updated: updatedBcCount,
+        glPosted: glPostedCount,
+      },
+      operations,
+    });
+
     return NextResponse.json({
       success: true,
       dryRun: false,
+      batchId,
       summary: {
         totalBillCredits: groups.length,
         importedCount,

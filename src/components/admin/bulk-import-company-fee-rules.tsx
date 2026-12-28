@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
 import { auth } from '@/lib/firebase';
+import { ImportHistoryCard } from '@/components/admin/import-history-card';
 import {
   AlertCircle,
   CheckCircle2,
@@ -116,6 +117,8 @@ export function BulkImportCompanyFeeRules() {
   const [parsedRows, setParsedRows] = useState<ParsedFeeRuleRow[]>([]);
   const [isParsing, setIsParsing] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
+  const [lastBatchId, setLastBatchId] = useState<string | null>(null);
+  const [historyRefresh, setHistoryRefresh] = useState(0);
   const [summary, setSummary] = useState<ImportSummary | null>(null);
   const { toast } = useToast();
   const { user } = useAuth();
@@ -234,12 +237,18 @@ export function BulkImportCompanyFeeRules() {
         headers,
         body: JSON.stringify({
           rows: parsedRows,
+          fileName: fileName || 'company_fee_rules_import.csv',
         }),
       });
 
       const data = await res.json();
       if (!res.ok || !data.success) {
         throw new Error(data.message || 'Import failed.');
+      }
+
+      if (data.batchId) {
+        setLastBatchId(data.batchId);
+        setHistoryRefresh((k) => k + 1);
       }
 
       setSummary({
@@ -449,6 +458,14 @@ export function BulkImportCompanyFeeRules() {
           )}
         </div>
       )}
+
+      <ImportHistoryCard
+        importType="company_fee_rules"
+        activeBatchId={lastBatchId}
+        refreshTrigger={historyRefresh}
+        itemLabel="company fee rules"
+        compact
+      />
     </div>
   );
 }

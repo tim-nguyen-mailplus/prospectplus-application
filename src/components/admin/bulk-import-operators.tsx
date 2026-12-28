@@ -8,6 +8,7 @@ import { useToast } from '@/hooks/use-toast';
 import { Loader2, Upload } from 'lucide-react';
 import { getAllFranchisees } from '@/services/firebase';
 import { auth } from '@/lib/firebase';
+import { ImportHistoryCard } from '@/components/admin/import-history-card';
 import { Franchisee } from '@/lib/types';
 import {
   Dialog,
@@ -21,6 +22,8 @@ import {
 export function BulkImportOperators({ onSuccess }: { onSuccess?: () => void }) {
   const [isOpen, setIsOpen] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
+  const [lastBatchId, setLastBatchId] = useState<string | null>(null);
+  const [historyRefresh, setHistoryRefresh] = useState(0);
   const [franchisees, setFranchisees] = useState<Franchisee[]>([]);
   const { toast } = useToast();
 
@@ -97,6 +100,7 @@ export function BulkImportOperators({ onSuccess }: { onSuccess?: () => void }) {
           const idToken = await auth.currentUser?.getIdToken();
           const headers: Record<string, string> = {
             'Content-Type': 'application/json',
+            'x-import-filename': file.name || 'operators_import.csv',
           };
           if (idToken) {
             headers['Authorization'] = `Bearer ${idToken}`;
@@ -111,6 +115,10 @@ export function BulkImportOperators({ onSuccess }: { onSuccess?: () => void }) {
           const data = await response.json();
 
           if (data.success) {
+            if (data.batchId) {
+              setLastBatchId(data.batchId);
+              setHistoryRefresh((k) => k + 1);
+            }
             toast({ title: 'Success', description: `Successfully processed ${data.processed} operators.` });
             onSuccess?.();
           } else {
@@ -182,6 +190,15 @@ export function BulkImportOperators({ onSuccess }: { onSuccess?: () => void }) {
               </div>
             )}
           </div>
+
+          <ImportHistoryCard
+            importType="operators"
+            activeBatchId={lastBatchId}
+            refreshTrigger={historyRefresh}
+            itemLabel="operators"
+            onReverted={() => onSuccess?.()}
+            compact
+          />
         </div>
       </DialogContent>
     </Dialog>

@@ -20,6 +20,7 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import { Loader2, AlertTriangle, RefreshCw, PlusCircle, Trash2 } from 'lucide-react';
 import { useAuth } from '@/hooks/use-auth';
+import { ImportHistoryCard } from '@/components/admin/import-history-card';
 
 export type ServiceImportMode = 'upsert_match' | 'create_only' | 'replace_all';
 
@@ -28,6 +29,8 @@ export function BulkImportServices() {
   const [pendingServices, setPendingServices] = useState<any[] | null>(null);
   const [pendingFileName, setPendingFileName] = useState('');
   const [importMode, setImportMode] = useState<ServiceImportMode>('upsert_match');
+  const [lastBatchId, setLastBatchId] = useState<string | null>(null);
+  const [historyRefresh, setHistoryRefresh] = useState(0);
   const { toast } = useToast();
   const { user } = useAuth();
 
@@ -169,6 +172,7 @@ export function BulkImportServices() {
           body: JSON.stringify({
             services: pendingServices,
             importMode,
+            fileName: pendingFileName || 'services_import.csv',
           }),
         });
         if (apiRes.ok) {
@@ -186,6 +190,10 @@ export function BulkImportServices() {
       }
 
       if (data && data.success) {
+        if (data.batchId) {
+          setLastBatchId(data.batchId);
+          setHistoryRefresh((k) => k + 1);
+        }
         toast({ title: 'Success', description: data.message || 'Successfully imported services.' });
         setPendingServices(null);
       } else {
@@ -238,6 +246,14 @@ export function BulkImportServices() {
       <p className="text-xs text-muted-foreground">
         Note: After selecting a CSV, you can choose whether to update matching services, create new items only, or replace all existing services. Rows without an Internal ID are imported as legacy services (auto-generated document ID, hidden from quote &amp; invoice creation dropdowns).
       </p>
+
+      <ImportHistoryCard
+        importType="services"
+        activeBatchId={lastBatchId}
+        refreshTrigger={historyRefresh}
+        itemLabel="services"
+        compact
+      />
 
       <Dialog
         open={Boolean(pendingServices)}

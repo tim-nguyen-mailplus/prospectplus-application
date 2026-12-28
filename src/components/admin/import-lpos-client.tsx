@@ -8,6 +8,8 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useToast } from '@/hooks/use-toast';
+import { useAuth } from '@/hooks/use-auth';
+import { ImportHistoryCard } from '@/components/admin/import-history-card';
 import { Upload, FileSpreadsheet, CheckCircle2, RefreshCw, ArrowRight, Link as LinkIcon } from 'lucide-react';
 
 interface ParsedLpoRow {
@@ -55,6 +57,9 @@ export function ImportLposClient() {
   const [parsedRows, setParsedRows] = useState<ParsedLpoRow[]>([]);
   const [isParsing, setIsParsing] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
+  const [lastBatchId, setLastBatchId] = useState<string | null>(null);
+  const [historyRefresh, setHistoryRefresh] = useState(0);
+  const { user } = useAuth();
   const [importResult, setImportResult] = useState<any | null>(null);
 
   // Helper functions for date and status normalization
@@ -230,10 +235,14 @@ export function ImportLposClient() {
 
     setIsImporting(true);
     try {
+      const token = await user?.getIdToken();
       const response = await fetch('/api/lpo-leads/bulk-import', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rows: parsedRows }),
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ rows: parsedRows, fileName: file?.name || 'lpo_leads_import.csv' }),
       });
 
       const data = await response.json();
@@ -242,6 +251,10 @@ export function ImportLposClient() {
         throw new Error(data.error || 'Bulk import failed.');
       }
 
+      if (data.batchId) {
+        setLastBatchId(data.batchId);
+        setHistoryRefresh((k) => k + 1);
+      }
       setImportResult(data);
       toast({
         title: 'Import Completed',
@@ -480,6 +493,13 @@ export function ImportLposClient() {
           </CardContent>
         </Card>
       )}
+
+      <ImportHistoryCard
+        importType="lpo_leads"
+        activeBatchId={lastBatchId}
+        refreshTrigger={historyRefresh}
+        itemLabel="LPO leads"
+      />
     </div>
   );
 }

@@ -727,6 +727,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     // Products & Usage
     '/scans': { label: 'Scan Events', category: 'Products & Usage', icon: Package, href: '/scans' },
     '/scans/parcel-insights': { label: 'Parcel Statistics', category: 'Products & Usage', icon: BarChart3, href: '/scans/parcel-insights' },
+    '/scans/partner-lodgements': { label: 'Partner Location Lodgements', category: 'Products & Usage', icon: MapPin, href: '/scans/partner-lodgements' },
     '/scans/top-users': { label: 'Top Users', category: 'Products & Usage', icon: Star, href: '/scans/top-users' },
     '/scans/top-users/contact-report': { label: 'Top Users Contact Report', category: 'Products & Usage', icon: Phone, href: '/scans/top-users/contact-report' },
 
@@ -1422,10 +1423,13 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         return items;
       }
       case 'products-usage': {
-        if (!canViewScans && !canView('parcelStatistics') && !isFranchiseeRole) return [];
+        if (!canViewScans && !canView('parcelStatistics') && !canView('partnerLodgements') && !isFranchiseeRole) return [];
         const items: Array<{ href: string; label: string; icon: React.ElementType }> = [];
         if (canViewScans) {
           items.push({ href: '/scans', label: 'Scan Events', icon: Package });
+        }
+        if (canView('partnerLodgements') || canViewScans || isFranchiseeRole) {
+          items.push({ href: '/scans/partner-lodgements', label: 'Partner Location Lodgements', icon: MapPin });
         }
         if (canView('parcelStatistics') || canViewScans || isFranchiseeRole) {
           items.push({ href: '/scans/parcel-insights', label: 'Parcel Statistics', icon: BarChart3 });
@@ -2439,14 +2443,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                                 <span>Data Management</span>
                               </Link>
                             </DropdownMenuItem>
-                            {canAccessLocationsImport(userProfile, isSuperAdmin, effectiveUid) && (
-                              <DropdownMenuItem asChild className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-medium text-white/85 hover:bg-white/10 hover:text-white focus:bg-white/15 focus:text-white">
-                                <Link href="/admin/locations/import" className="flex items-center gap-2.5">
-                                  <MapPin className="h-3.5 w-3.5 text-white/75" />
-                                  <span>Locations Import</span>
-                                </Link>
-                              </DropdownMenuItem>
-                            )}
                           </>
                         )}
                       </div>
@@ -2586,16 +2582,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                                 </Link>
                               </SidebarMenuSubButton>
                             </SidebarMenuSubItem>
-                            {canAccessLocationsImport(userProfile, isSuperAdmin, effectiveUid) && (
-                              <SidebarMenuSubItem>
-                                <SidebarMenuSubButton asChild isActive={isActive('/admin/locations/import')}>
-                                  <Link href="/admin/locations/import" title="Locations Import">
-                                    <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-                                    <span>Locations Import</span>
-                                  </Link>
-                                </SidebarMenuSubButton>
-                              </SidebarMenuSubItem>
-                            )}
                           </div>
                         )}
                       </SidebarMenuSub>

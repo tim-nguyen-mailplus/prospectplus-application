@@ -11,6 +11,8 @@ import {
 } from '@/lib/invoice-services-catalog';
 import { normalizeFrequencyDays } from '@/lib/australian-state-holidays';
 import type { CustomerInvoiceTemplate, InvoiceTemplateLine } from '@/lib/types';
+import { buildFullDocRevertOp, buildMergeRevertOp, recordImportBatch } from '@/lib/import-revert-server';
+import type { GenericRevertOperation } from '@/lib/import-revert-types';
 
 export const dynamic = 'force-dynamic';
 
@@ -327,6 +329,7 @@ export async function POST(req: NextRequest) {
     let currentBatch = db.batch();
     let currentBatchOps = 0;
     const batches: FirebaseFirestore.WriteBatch[] = [];
+    const operations: GenericRevertOperation[] = [];
 
     const addBatchSet = (
       ref: FirebaseFirestore.DocumentReference,
@@ -682,6 +685,10 @@ export async function POST(req: NextRequest) {
       };
 
       const compDocRef = db.collection('companies').doc(companyDocId);
+      operations.push(buildFullDocRevertOp(existingTemplateRef.path, existingSnap.exists ? existingSnap.data() : null));
+      operations.push(
+        buildMergeRevertOp(compDocRef.path, companyData, ['hasInvoiceTemplate', 'invoiceTemplateUpdatedAt'])
+      );
       addBatchSet(existingTemplateRef, templatePayload);
       addBatchSet(
         compDocRef,
@@ -697,6 +704,16 @@ export async function POST(req: NextRequest) {
       const leadSnap = await leadDocRef.get();
       if (leadSnap.exists) {
         const leadTemplateRef = leadDocRef.collection('invoice_templates').doc('default');
+        const leadTemplateSnap = await leadTemplateRef.get();
+        operations.push(
+          buildFullDocRevertOp(leadTemplateRef.path, leadTemplateSnap.exists ? leadTemplateSnap.data() : null)
+        );
+        operations.push(
+          buildMergeRevertOp(leadDocRef.path, leadSnap.data() || {}, [
+            'hasInvoiceTemplate',
+            'invoiceTemplateUpdatedAt',
+          ])
+        );
         addBatchSet(leadTemplateRef, templatePayload);
         addBatchSet(
           leadDocRef,
@@ -709,7 +726,9 @@ export async function POST(req: NextRequest) {
       }
 
       const isTemplateUpdate = Boolean(existingSnap.exists || companyData.hasInvoiceTemplate);
-      addBatchSet(compDocRef.collection('activity').doc(), {
+      const activityRef = compDocRef.collection('activity').doc();
+      operations.push(buildFullDocRevertOp(activityRef.path, null));
+      addBatchSet(activityRef, {
         type: 'Update',
         notes: `Invoice template ${isTemplateUpdate ? 'updated' : 'created'} via CSV Bulk Import (${finalLines.length} line items).`,
         author: authInfo.name || authInfo.email || 'Bulk Import',
@@ -735,8 +754,25 @@ export async function POST(req: NextRequest) {
       await b.commit();
     }
 
+    const batchId = await recordImportBatch({
+      importType: 'invoice_templates',
+      fileName: String(body?.fileName || '').trim() || 'invoice_templates_import.csv',
+      importedBy: authInfo.name || authInfo.email || 'Admin',
+      importedByEmail: authInfo.email || null,
+      importedByUid: authInfo.uid,
+      summary: {
+        totalRows: totalCustomersProcessed,
+        created: createdCount,
+        updated: updatedCount,
+        totalLinesImported,
+        failed: skipped.length,
+      },
+      operations,
+    });
+
     return NextResponse.json({
       success: true,
+      batchId,
       message: `Successfully imported ${createdCount + updatedCount} customer invoice templates (${createdCount} new, ${updatedCount} updated).`,
       totalCustomersProcessed,
       createdCount,

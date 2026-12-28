@@ -4,6 +4,7 @@ import React, { useState, useRef, useMemo } from 'react';
 import Papa from 'papaparse';
 import { useAuth } from '@/hooks/use-auth';
 import { authFetch } from '@/lib/auth-fetch';
+import { ImportHistoryCard } from '@/components/admin/import-history-card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -98,6 +99,8 @@ export function BulkImportBills() {
 
   // Upload progress state
   const [isProcessing, setIsProcessing] = useState(false);
+  const [lastBatchId, setLastBatchId] = useState<string | null>(null);
+  const [historyRefresh, setHistoryRefresh] = useState(0);
   const [uploadProgress, setUploadProgress] = useState<{
     currentBatch: number;
     totalBatches: number;
@@ -270,11 +273,16 @@ export function BulkImportBills() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               bills: fb.items,
+              fileName: selectedFile?.name || 'bills_import.csv',
             })
           });
 
           if (response.ok) {
             batchResult = await response.json();
+            if (batchResult?.batchId) {
+              setLastBatchId(batchResult.batchId);
+              setHistoryRefresh((k) => k + 1);
+            }
             success = true;
             break;
           } else {
@@ -530,11 +538,16 @@ export function BulkImportBills() {
                   },
                   body: JSON.stringify({
                     bills: currentBatchBills,
+                    fileName: selectedFile?.name || 'bills_import.csv',
                   })
                 });
 
                 if (response.ok) {
                   batchResult = await response.json();
+                  if (batchResult?.batchId) {
+                    setLastBatchId(batchResult.batchId);
+                    setHistoryRefresh((k) => k + 1);
+                  }
                   batchSuccess = true;
                   break;
                 } else {
@@ -1400,6 +1413,14 @@ export function BulkImportBills() {
           )}
         </div>
       )}
+
+      <ImportHistoryCard
+        importType="bills"
+        activeBatchId={lastBatchId}
+        refreshTrigger={historyRefresh}
+        itemLabel="bills"
+        compact
+      />
     </div>
   );
 }

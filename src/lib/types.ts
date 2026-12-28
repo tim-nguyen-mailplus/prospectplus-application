@@ -1410,6 +1410,8 @@ export interface PartnerLocation {
   phone?: string;
   siteAccessCode?: string;
   locationType: string;
+  latitude?: number | null;
+  longitude?: number | null;
   updatedAt: string;
 }
 

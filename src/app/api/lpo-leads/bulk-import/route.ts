@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { generateRandomAlphanumeric } from '@/lib/prospect-plus-id';
+import { requireUser } from '@/lib/api-auth';
+import { buildMergeRevertOp, recordImportBatch } from '@/lib/import-revert-server';
+import type { GenericRevertOperation } from '@/lib/import-revert-types';
 
 export async function POST(req: NextRequest) {
   try {
@@ -118,9 +121,11 @@ export async function POST(req: NextRequest) {
     const lpoLeadsSnap = await db.collection('lpo_leads').get();
     const existingLposByInternalId = new Map<string, { id: string; prospectPlusId: string }>();
     const existingLposByName = new Map<string, { id: string; prospectPlusId: string }>();
+    const existingLpoDataById = new Map<string, Record<string, any>>();
 
     lpoLeadsSnap.forEach((docSnap) => {
       const d = docSnap.data();
+      existingLpoDataById.set(docSnap.id, d);
       if (d.lpoInternalId) {
         existingLposByInternalId.set(String(d.lpoInternalId).trim(), { id: docSnap.id, prospectPlusId: d.prospectPlusId });
       }
@@ -128,6 +133,26 @@ export async function POST(req: NextRequest) {
         existingLposByName.set(String(d.lpoName).trim().toLowerCase(), { id: docSnap.id, prospectPlusId: d.prospectPlusId });
       }
     });
+
+    // Pre-fetch matched customer docs for clean revert snapshots
+    const existingCustomerDataByKey = new Map<string, Record<string, any>>();
+    const uniqueTargets = Array.from(
+      new Map(
+        Array.from(matchedCustomerMap.values()).map((m) => [`${m.collectionName}/${m.docId}`, m])
+      ).values()
+    );
+    for (let i = 0; i < uniqueTargets.length; i += 100) {
+      const slice = uniqueTargets.slice(i, i + 100);
+      const refs = slice.map((m) => db.collection(m.collectionName).doc(m.docId));
+      const snaps = await db.getAll(...refs);
+      snaps.forEach((snap, idx) => {
+        if (snap.exists) {
+          existingCustomerDataByKey.set(`${slice[idx].collectionName}/${slice[idx].docId}`, snap.data() || {});
+        }
+      });
+    }
+
+    const operations: GenericRevertOperation[] = [];
 
     let createdCount = 0;
     let updatedCount = 0;
@@ -258,9 +283,24 @@ export async function POST(req: NextRequest) {
 
       batch.set(docRef, lpoDocData, { merge: true });
       opCount++;
+      operations.push(
+        buildMergeRevertOp(
+          docRef.path,
+          existing ? existingLpoDataById.get(docRef.id) : null,
+          Object.keys(lpoDocData)
+        )
+      );
 
       if (customerMatch) {
         const targetRef = db.collection(customerMatch.collectionName).doc(customerMatch.docId);
+        const custKey = `${customerMatch.collectionName}/${customerMatch.docId}`;
+        operations.push(
+          buildMergeRevertOp(targetRef.path, existingCustomerDataByKey.get(custKey), [
+            'parent_lpo_id',
+            'linkedLpoName',
+            'updatedAt',
+          ])
+        );
         batch.set(
           targetRef,
           {
@@ -290,8 +330,27 @@ export async function POST(req: NextRequest) {
       await batch.commit();
     }
 
+    const authRes = await requireUser(req).catch(() => null);
+    const authUser = authRes?.user;
+    const batchId = await recordImportBatch({
+      importType: 'lpo_leads',
+      fileName: String(body?.fileName || '').trim() || 'lpo_leads_import.csv',
+      importedBy: authUser?.userProfile?.displayName || authUser?.email || 'Admin',
+      importedByEmail: authUser?.email || null,
+      importedByUid: authUser?.uid || 'admin',
+      summary: {
+        totalRows: rows.length,
+        created: createdCount,
+        updated: updatedCount,
+        linked: linkedCount,
+        unlinked: unlinkedCount,
+      },
+      operations,
+    });
+
     return NextResponse.json({
       success: true,
+      batchId,
       message: `Processed ${rows.length} LPOs. Created: ${createdCount}, Updated: ${updatedCount}, Linked: ${linkedCount}, Unlinked: ${unlinkedCount}.`,
       summary: {
         total: rows.length,

@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-import { requireUser } from '@/lib/api-auth';
+import { requireUser, type AuthUser } from '@/lib/api-auth';
+import { buildFullDocRevertOp, recordImportBatch } from '@/lib/import-revert-server';
+import type { GenericRevertOperation } from '@/lib/import-revert-types';
 import { EXCLUDED_ACCOUNTING_UIDS } from '@/lib/lead-permissions';
 import {
   GroupedInvoiceImportPayload,
@@ -37,18 +39,18 @@ const ALLOWED_INVOICE_IMPORT_ROLES = [
  * 1. API key header ('x-api-key').
  * 2. Verified Firebase ID token checking admin, superadmin, or finance roles.
  */
-async function isAuthorizedRequest(req: NextRequest): Promise<boolean> {
+async function getAuthorizedActor(req: NextRequest): Promise<{ authorized: boolean; user?: AuthUser }> {
   const apiKeyHeader = req.headers.get('x-api-key');
   const validKey = process.env.PROSPECTPLUS_API_KEY || process.env.NETSUITE_API_KEY;
 
   if (validKey && apiKeyHeader && apiKeyHeader === validKey) {
-    return true;
+    return { authorized: true };
   }
 
   const authResult = await requireUser(req, { allowedRoles: ALLOWED_INVOICE_IMPORT_ROLES });
-  if (authResult.errorResponse || !authResult.user) return false;
-  if (EXCLUDED_ACCOUNTING_UIDS.includes(authResult.user.uid)) return false;
-  return true;
+  if (authResult.errorResponse || !authResult.user) return { authorized: false };
+  if (EXCLUDED_ACCOUNTING_UIDS.includes(authResult.user.uid)) return { authorized: false };
+  return { authorized: true, user: authResult.user };
 }
 
 export async function POST(req: NextRequest) {
@@ -63,8 +65,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const authorized = await isAuthorizedRequest(req);
-    if (!authorized) {
+    const authCheck = await getAuthorizedActor(req);
+    if (!authCheck.authorized) {
       return NextResponse.json(
         { success: false, message: 'Unauthorized: Admin or Finance role required to import invoices.' },
         { status: 403 }
@@ -380,9 +382,11 @@ export async function POST(req: NextRequest) {
 
     let clearBatch = db.batch();
     let clearBatchCount = 0;
+    const operations: GenericRevertOperation[] = [];
 
     for (const entry of resolvedItems) {
       if (entry.hasAltDocNum && entry.altDocNumSnap) {
+        operations.push(buildFullDocRevertOp(entry.altDocNumSnap.ref.path, entry.altDocNumSnap.data()));
         clearBatch.delete(entry.altDocNumSnap.ref);
         clearBatchCount++;
         if (clearBatchCount >= CHUNK_SIZE) {
@@ -393,6 +397,7 @@ export async function POST(req: NextRequest) {
       }
 
       if (entry.hasAltInternal && entry.altInternalSnap) {
+        operations.push(buildFullDocRevertOp(entry.altInternalSnap.ref.path, entry.altInternalSnap.data()));
         clearBatch.delete(entry.altInternalSnap.ref);
         clearBatchCount++;
         if (clearBatchCount >= CHUNK_SIZE) {
@@ -439,6 +444,8 @@ export async function POST(req: NextRequest) {
         totalOpen++;
       }
 
+      operations.push(buildFullDocRevertOp(docRef.path, isUpdate ? existingData : null));
+
       if (isUpdate) {
         payload.lastUpdatedAt = FieldValue.serverTimestamp();
         currentBatch.set(docRef, payload, { merge: true });
@@ -481,8 +488,26 @@ export async function POST(req: NextRequest) {
       await currentBatch.commit();
     }
 
+    const batchId = await recordImportBatch({
+      importType: 'invoices',
+      fileName: String(body?.fileName || '').trim() || 'invoices_import.csv',
+      importedBy: authCheck.user?.userProfile?.displayName || authCheck.user?.email || 'Admin',
+      importedByEmail: authCheck.user?.email || null,
+      importedByUid: authCheck.user?.uid || 'admin',
+      summary: {
+        totalRows: invoices.length,
+        created: totalImported,
+        updated: totalUpdated,
+        paid: totalPaid,
+        voided: totalVoided,
+        open: totalOpen,
+      },
+      operations,
+    });
+
     return NextResponse.json({
       success: true,
+      batchId,
       totalProcessed: invoices.length,
       totalImported,
       totalUpdated,

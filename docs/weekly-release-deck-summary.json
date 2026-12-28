@@ -1,21 +1,21 @@
 {
-  "periodLabel": "15 Dec – 22 Dec 2026",
-  "windowLongLabel": "15 December – 22 December 2026",
-  "attachmentName": "mailplus-weekly-release-deck-15-dec-22-dec-2026.html",
-  "totalCount": 46,
-  "generatedAt": "2026-12-21T21:15:06.439Z",
+  "periodLabel": "22 Dec – 29 Dec 2026",
+  "windowLongLabel": "22 December – 29 December 2026",
+  "attachmentName": "mailplus-weekly-release-deck-22-dec-29-dec-2026.html",
+  "totalCount": 32,
+  "generatedAt": "2026-12-28T21:15:05.809Z",
   "repos": {
     "prospectplus": {
-      "count": 42,
-      "summary": "Refactor unified calls client and update 8x8 provider & LocalMile proxy; Update NetSuite status guard & email integration, 8x8 transcription/sync, and transcripts UI; Update 8x8 provider, unified calls reporting/UI, and service selection dialog; plus 39 additional updates."
+      "count": 32,
+      "summary": "Update archived tickets UI and signin page client; Add admin inbound reporting API and update inbound reports client; Standardize page headers, loaders, and layout across marketing, leads, and reporting pages; plus 29 additional updates."
     },
     "localmile": {
-      "count": 1,
-      "summary": "Switch activation codes to 6-digit OTP with inline validation and auto-fill links."
+      "count": 0,
+      "summary": "No new releases in this 7-day window."
     },
     "lpo": {
-      "count": 3,
-      "summary": "Treat stopped recurring schedules as finished in subcustomer and LPO deletion checks; Proxy NetSuite Suitelet calls via callNetSuite Cloud Function to avoid CORS; Move public job request acceptance to acceptPublicJobRequest Cloud Function."
+      "count": 0,
+      "summary": "No new releases in this 7-day window."
     },
     "website": {
       "count": 0,

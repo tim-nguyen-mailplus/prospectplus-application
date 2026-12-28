@@ -5,6 +5,8 @@ import { EXCLUDED_ACCOUNTING_UIDS, isFranchiseeRole } from '@/lib/lead-permissio
 import type { ManualJournalEntry } from '@/lib/accounting-types';
 import type { JournalImportGroup } from '@/lib/journal-import-utils';
 import { invalidateManualJournalCache } from '@/lib/financial-reporting-server';
+import { buildFullDocRevertOp, recordImportBatch } from '@/lib/import-revert-server';
+import type { GenericRevertOperation } from '@/lib/import-revert-types';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -84,14 +86,26 @@ export async function POST(req: NextRequest) {
     let totalLines = 0;
     let totalDebit = 0;
     let totalCredit = 0;
+    let createdCount = 0;
+    let updatedCount = 0;
+    const operations: GenericRevertOperation[] = [];
 
     const BATCH_LIMIT = 400;
     for (let i = 0; i < groups.length; i += BATCH_LIMIT) {
       const chunk = groups.slice(i, i + BATCH_LIMIT);
+      const validGroups = chunk.filter((g) => g.deterministicId && g.entryDate);
+      const refs = validGroups.map((g) => db.collection('manual_journal_entries').doc(g.deterministicId));
+      const existingSnaps = refs.length > 0 ? await db.getAll(...refs) : [];
+      const existingByPath = new Map<string, Record<string, any>>();
+      existingSnaps.forEach((snap) => {
+        if (snap.exists) {
+          existingByPath.set(snap.ref.path, snap.data() || {});
+        }
+      });
+
       const batch = db.batch();
 
-      for (const g of chunk) {
-        if (!g.deterministicId || !g.entryDate) continue;
+      for (const g of validGroups) {
         const lines = Array.isArray(g.lines) ? g.lines : [];
         const docDebit = round2(lines.reduce((s, l) => s + Number(l.debit || 0), 0));
         const docCredit = round2(lines.reduce((s, l) => s + Number(l.credit || 0), 0));
@@ -125,6 +139,10 @@ export async function POST(req: NextRequest) {
         };
 
         const ref = db.collection('manual_journal_entries').doc(g.deterministicId);
+        const existingDoc = existingByPath.get(ref.path);
+        if (existingDoc) updatedCount++;
+        else createdCount++;
+        operations.push(buildFullDocRevertOp(ref.path, existingDoc));
         batch.set(ref, docData, { merge: true });
 
         totalLines += lines.length;
@@ -137,8 +155,24 @@ export async function POST(req: NextRequest) {
 
     invalidateManualJournalCache(Array.from(touchedMonths));
 
+    const batchId = await recordImportBatch({
+      importType: 'journals',
+      fileName: String(body?.fileName || '').trim() || 'journals_import.csv',
+      importedBy: auth.email || auth.uid || 'system',
+      importedByEmail: auth.email || null,
+      importedByUid: auth.uid || 'system',
+      summary: {
+        totalRows: groups.length,
+        created: createdCount,
+        updated: updatedCount,
+        totalLines,
+      },
+      operations,
+    });
+
     return NextResponse.json({
       success: true,
+      batchId,
       importedCount: groups.length,
       totalLines,
       totalDebit,

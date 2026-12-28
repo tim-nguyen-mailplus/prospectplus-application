@@ -23,6 +23,7 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import { getAuth } from 'firebase/auth';
 import { app } from '@/lib/firebase';
+import { ImportHistoryCard } from '@/components/admin/import-history-card';
 import {
   Upload,
   FileSpreadsheet,
@@ -76,6 +77,8 @@ export function BulkImportJournals() {
   });
 
   const [loading, setLoading] = useState(false);
+  const [lastBatchId, setLastBatchId] = useState<string | null>(null);
+  const [historyRefresh, setHistoryRefresh] = useState(0);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const [commitSummary, setCommitSummary] = useState<{
     importedCount: number;
@@ -230,11 +233,15 @@ export function BulkImportJournals() {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${token}`,
           },
-          body: JSON.stringify({ groups: chunk }),
+          body: JSON.stringify({ groups: chunk, fileName: fileName || 'journals_import.csv' }),
         });
         const json = await res.json();
         if (!res.ok || !json.success) {
           throw new Error(json.error || 'Failed to import journals');
+        }
+        if (json.batchId) {
+          setLastBatchId(json.batchId);
+          setHistoryRefresh((k) => k + 1);
         }
         importedCount += Number(json.importedCount || 0);
         totalLines += Number(json.totalLines || 0);
@@ -647,6 +654,14 @@ export function BulkImportJournals() {
           </div>
         </div>
       )}
+
+      <ImportHistoryCard
+        importType="journals"
+        activeBatchId={lastBatchId}
+        refreshTrigger={historyRefresh}
+        itemLabel="journal entries"
+        compact
+      />
     </div>
   );
 }

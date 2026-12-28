@@ -2,27 +2,14 @@
 
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { useAuth } from '@/hooks/use-auth';
-import { Loader, FullScreenLoader } from '@/components/ui/loader';
-import { ImportLocationsClient } from '@/components/admin/import-locations-client';
-import { canAccessLocationsImport } from '@/lib/lead-permissions';
+import { FullScreenLoader } from '@/components/ui/loader';
 
-export default function ImportLocationsPage() {
-  const { user, userProfile, loading, isSuperAdmin } = useAuth();
+export default function ImportLocationsRedirectPage() {
   const router = useRouter();
 
-  // Based on user request, this is only visible to authorized admins/super admins
-  const isAllowed = canAccessLocationsImport(userProfile, isSuperAdmin, user?.uid);
-
   useEffect(() => {
-    if (!loading && !isAllowed) {
-      router.replace('/leads');
-    }
-  }, [userProfile, loading, router, isAllowed]);
+    router.replace('/admin/data?category=import-export&tool=bulk-import-partner-locations');
+  }, [router]);
 
-  if (loading || !isAllowed) {
-    return <FullScreenLoader />;
-  }
-
-  return <ImportLocationsClient />;
+  return <FullScreenLoader message="Redirecting to Data Management..." />;
 }

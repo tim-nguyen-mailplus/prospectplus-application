@@ -13,6 +13,8 @@ export const PartnerLocationSchema = z.object({
   siteAccessCode: z.string().optional().default(''),
   lat: z.number().optional(),
   lng: z.number().optional(),
+  latitude: z.number().nullable().optional(),
+  longitude: z.number().nullable().optional(),
   isActive: z.boolean().optional().default(true),
   notes: z.string().optional().default(''),
 });

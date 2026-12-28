@@ -5,6 +5,8 @@ import { adminApp } from '@/lib/firebase-admin';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
 import { EXCLUDED_ACCOUNTING_UIDS } from '@/lib/lead-permissions';
 import { invalidateDebtAccountsCache } from '@/lib/debt-management-server';
+import { buildMergeRevertOp, recordImportBatch } from '@/lib/import-revert-server';
+import type { GenericRevertOperation } from '@/lib/import-revert-types';
 
 interface ImportRowInput {
   rowNumber?: number;
@@ -322,10 +324,39 @@ export async function POST(req: NextRequest) {
       pendingUpdates.set(key, { target: resolvedTarget, user: matchedUser });
     });
 
-    // 4. Commit updates in batches (2 writes per target: company/lead doc + debt_metadata)
+    // 4. Snapshot existing docs & commit updates in batches (2 writes per target: company/lead doc + debt_metadata)
     const nowIso = new Date().toISOString();
     let updatedCompaniesCount = 0;
     let updatedLeadsCount = 0;
+    const operations: GenericRevertOperation[] = [];
+
+    const pendingList = Array.from(pendingUpdates.values());
+    const SNAP_CHUNK = 100;
+    for (let i = 0; i < pendingList.length; i += SNAP_CHUNK) {
+      const slice = pendingList.slice(i, i + SNAP_CHUNK);
+      const targetRefs = slice.map(({ target }) => db.collection(target.collectionName).doc(target.docId));
+      const metaRefs = slice.map(({ target }) => db.collection('debt_metadata').doc(target.docId));
+      const [targetSnaps, metaSnaps] = await Promise.all([
+        db.getAll(...targetRefs),
+        db.getAll(...metaRefs),
+      ]);
+      for (let j = 0; j < slice.length; j++) {
+        operations.push(
+          buildMergeRevertOp(targetRefs[j].path, targetSnaps[j].exists ? targetSnaps[j].data() : null, [
+            'debtManagementAssigned',
+            'debtAssignedTo',
+            'updatedAt',
+          ])
+        );
+        operations.push(
+          buildMergeRevertOp(metaRefs[j].path, metaSnaps[j].exists ? metaSnaps[j].data() : null, [
+            'companyId',
+            'assignedTo',
+            'updatedAt',
+          ])
+        );
+      }
+    }
 
     let batch = db.batch();
     let opCount = 0;
@@ -388,8 +419,25 @@ export async function POST(req: NextRequest) {
     invalidateDebtAccountsCache();
 
     const updatedCount = pendingUpdates.size;
+    const batchId = await recordImportBatch({
+      importType: 'debt_management',
+      fileName: String(body?.fileName || '').trim() || 'debt_management_import.csv',
+      importedBy: caller.name || 'Admin',
+      importedByEmail: (caller as any).email || null,
+      importedByUid: (caller as any).uid || 'admin',
+      summary: {
+        totalRows: rows.length,
+        updated: updatedCount,
+        updatedCompanies: updatedCompaniesCount,
+        updatedLeads: updatedLeadsCount,
+        failed: errors.length,
+      },
+      operations,
+    });
+
     return NextResponse.json({
       success: true,
+      batchId,
       totalRows: rows.length,
       updatedCount,
       updatedCompaniesCount,

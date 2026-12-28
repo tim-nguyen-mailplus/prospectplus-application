@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
 import { authFetch } from '@/lib/auth-fetch';
+import { ImportHistoryCard } from '@/components/admin/import-history-card';
 import { Loader2, Sparkles, Download } from 'lucide-react';
 
 interface BulkImportProductsProps {
@@ -17,6 +18,8 @@ interface BulkImportProductsProps {
 
 export function BulkImportProducts({ onSuccess }: BulkImportProductsProps = {}) {
   const [isImporting, setIsImporting] = useState(false);
+  const [lastBatchId, setLastBatchId] = useState<string | null>(null);
+  const [historyRefresh, setHistoryRefresh] = useState(0);
   const { toast } = useToast();
   const { user } = useAuth();
 
@@ -64,10 +67,14 @@ export function BulkImportProducts({ onSuccess }: BulkImportProductsProps = {}) 
       const apiRes = await authFetch('/api/admin/products/bulk-import', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ useBundledCsv: true }),
+        body: JSON.stringify({ useBundledCsv: true, fileName: 'MPProductNonInventoryItemNewPricingPricePlansResults771.csv' }),
       });
       const data = await apiRes.json();
       if (apiRes.ok && data.success) {
+        if (data.batchId) {
+          setLastBatchId(data.batchId);
+          setHistoryRefresh((k) => k + 1);
+        }
         toast({ title: 'Success', description: data.message || 'Successfully synced default product catalog.' });
         onSuccess?.();
       } else {
@@ -113,7 +120,7 @@ export function BulkImportProducts({ onSuccess }: BulkImportProductsProps = {}) 
             const apiRes = await authFetch('/api/admin/products/bulk-import', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ products }),
+              body: JSON.stringify({ products, fileName: file.name }),
             });
             if (apiRes.ok) {
               data = await apiRes.json();
@@ -130,6 +137,10 @@ export function BulkImportProducts({ onSuccess }: BulkImportProductsProps = {}) 
           }
 
           if (data && data.success) {
+            if (data.batchId) {
+              setLastBatchId(data.batchId);
+              setHistoryRefresh((k) => k + 1);
+            }
             toast({ title: 'Success', description: data.message || 'Successfully imported products.' });
             onSuccess?.();
           } else {
@@ -197,6 +208,14 @@ export function BulkImportProducts({ onSuccess }: BulkImportProductsProps = {}) 
       <p className="text-xs text-slate-500">
         Supports NetSuite Price Plans CSV columns: <code className="text-[11px] bg-slate-100 px-1 py-0.5 rounded">Internal ID</code>, <code className="text-[11px] bg-slate-100 px-1 py-0.5 rounded">Name</code>, <code className="text-[11px] bg-slate-100 px-1 py-0.5 rounded">Delivery Speeds</code>, <code className="text-[11px] bg-slate-100 px-1 py-0.5 rounded">Price Plans</code>, <code className="text-[11px] bg-slate-100 px-1 py-0.5 rounded">Carrier</code>, <code className="text-[11px] bg-slate-100 px-1 py-0.5 rounded">Product Weight</code>, <code className="text-[11px] bg-slate-100 px-1 py-0.5 rounded">Product Type</code>, <code className="text-[11px] bg-slate-100 px-1 py-0.5 rounded">Sales Price (inc GST)</code>, <code className="text-[11px] bg-slate-100 px-1 py-0.5 rounded">Sales Price (exc GST)</code>, <code className="text-[11px] bg-slate-100 px-1 py-0.5 rounded">Purchase Price (exc GST)</code>, and <code className="text-[11px] bg-slate-100 px-1 py-0.5 rounded">Partner Commission Rate</code> (Franchisee Commission).
       </p>
+      <ImportHistoryCard
+        importType="products"
+        activeBatchId={lastBatchId}
+        refreshTrigger={historyRefresh}
+        itemLabel="products"
+        onReverted={() => onSuccess?.()}
+        compact
+      />
     </div>
   );
 }

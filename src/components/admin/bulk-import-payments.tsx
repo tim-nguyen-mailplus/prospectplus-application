@@ -23,6 +23,7 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import { getAuth } from 'firebase/auth';
 import { app } from '@/lib/firebase';
+import { ImportHistoryCard } from '@/components/admin/import-history-card';
 import {
   Upload,
   FileSpreadsheet,
@@ -146,6 +147,8 @@ export function BulkImportPayments() {
     rowsChecked: 0,
   });
   const [isProcessing, setIsProcessing] = useState(false);
+  const [lastBatchId, setLastBatchId] = useState<string | null>(null);
+  const [historyRefresh, setHistoryRefresh] = useState(0);
   const [dryRunSummary, setDryRunSummary] = useState<DryRunSummary | null>(
     null
   );
@@ -263,6 +266,7 @@ export function BulkImportPayments() {
       body: JSON.stringify({
         rows: batchRows,
         dryRun,
+        fileName: fileName || 'payments_import.csv',
       }),
     });
 
@@ -454,7 +458,11 @@ export function BulkImportPayments() {
         );
 
         try {
-          const json = await postPaymentImportBatch(token, slice, false);
+      const json = await postPaymentImportBatch(token, slice, false);
+      if (json?.batchId) {
+        setLastBatchId(json.batchId);
+        setHistoryRefresh((k) => k + 1);
+      }
           const s = json.summary || {};
           aggSummary.totalRows += Number(s.totalRows || 0);
           aggSummary.matchedRows += Number(s.matchedRows || 0);
@@ -1210,6 +1218,14 @@ export function BulkImportPayments() {
           </div>
         </div>
       )}
+
+      <ImportHistoryCard
+        importType="payments"
+        activeBatchId={lastBatchId}
+        refreshTrigger={historyRefresh}
+        itemLabel="payments"
+        compact
+      />
     </div>
   );
 }

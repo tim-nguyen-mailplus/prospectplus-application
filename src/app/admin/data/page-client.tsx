@@ -51,6 +51,7 @@ import { cn } from '@/lib/utils';
 import {
   canAccessAccountingAndFinance,
   canAccessDataManagementTool,
+  canAccessLocationsImport,
   canManageInvoiceTemplatesImport,
   isMarketingSpecialistRole,
 } from '@/lib/lead-permissions';
@@ -75,6 +76,7 @@ const BulkImportJournals = dynamic(() => import('@/components/admin/bulk-import-
 const BulkImportInvoiceTemplates = dynamic(() => import('@/components/admin/bulk-import-invoice-templates').then(m => m.BulkImportInvoiceTemplates));
 const BulkImportDebtAssignments = dynamic(() => import('@/components/admin/bulk-import-debt-assignments').then(m => m.BulkImportDebtAssignments));
 const BulkImportCompanyFeeRules = dynamic(() => import('@/components/admin/bulk-import-company-fee-rules').then(m => m.BulkImportCompanyFeeRules));
+const ImportLocationsClient = dynamic(() => import('@/components/admin/import-locations-client').then(m => m.ImportLocationsClient));
 const LeadTagManager = dynamic(() => import('@/components/admin/lead-tag-manager').then(m => m.LeadTagManager));
 const LeadStatusUpdater = dynamic(() => import('@/components/admin/lead-status-updater').then(m => m.LeadStatusUpdater));
 const BulkBucketUpdater = dynamic(() => import('@/components/admin/bulk-bucket-updater').then(m => m.BulkBucketUpdater));
@@ -316,6 +318,19 @@ export default function AdminDataPage() {
         userProfile.assignedRoles.includes('Outbound Admin')));
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const cat = params.get('category') as ToolCategory | null;
+    const toolId = params.get('tool');
+    if (cat && ['lead-ops', 'automation-audit', 'import-export', 'danger-zone'].includes(cat)) {
+      setActiveCategory(cat);
+    }
+    if (toolId) {
+      setOpenToolIds((prev) => ({ ...prev, [toolId]: true }));
+    }
+  }, []);
+
+  useEffect(() => {
     if (!authLoading && !hasAdminAccess) {
       router.replace('/leads');
     }
@@ -450,6 +465,20 @@ export default function AdminDataPage() {
         render: () => <BulkImportDebtAssignments />,
       },
     ];
+
+    if (canAccessLocationsImport(userProfile, isSuperAdmin, user?.uid)) {
+      list.push({
+        id: 'bulk-import-partner-locations',
+        title: 'Bulk Import Partner Locations (CSV)',
+        description:
+          'Upload a CSV to create new partner locations (AusPost, Toll, Banks, etc.) or update changed ones, with dry-run preview and one-click import revert.',
+        category: 'import-export',
+        badge: 'CSV Import',
+        keywords: ['import', 'partner', 'locations', 'lpo', 'auspost', 'toll', 'csv', 'revert'],
+        icon: MapPin,
+        render: () => <ImportLocationsClient embedded />,
+      });
+    }
 
     if (canAccessFinanceDataTools) {
       list.push(

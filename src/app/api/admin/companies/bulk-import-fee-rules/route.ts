@@ -5,6 +5,8 @@ import { adminApp } from '@/lib/firebase-admin';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
 import { EXCLUDED_ACCOUNTING_UIDS } from '@/lib/lead-permissions';
 import { recordCustomerFuelSurchargeChange } from '@/lib/fuel-surcharge-history-server';
+import { buildMergeRevertOp, recordImportBatch } from '@/lib/import-revert-server';
+import type { GenericRevertOperation } from '@/lib/import-revert-types';
 
 export const dynamic = 'force-dynamic';
 
@@ -313,6 +315,7 @@ export async function POST(req: NextRequest) {
       serviceFuelSurchargeValue?: number | null;
       fixedFuelSurcharge?: boolean;
     }> = [];
+    const operations: GenericRevertOperation[] = [];
 
     const nowIso = new Date().toISOString();
     const LOOKUP_CHUNK = 100;
@@ -374,11 +377,13 @@ export async function POST(req: NextRequest) {
         };
 
         batch.update(companyRefs[j], payload);
+        operations.push(buildMergeRevertOp(companyRefs[j].path, compData, Object.keys(payload)));
         batchOps++;
         updatedCompaniesCount++;
 
         if (leadSnap.exists) {
           batch.update(leadRefs[j], payload);
+          operations.push(buildMergeRevertOp(leadRefs[j].path, leadSnap.data() || {}, Object.keys(payload)));
           batchOps++;
           updatedLeadsCount++;
         }
@@ -429,8 +434,24 @@ export async function POST(req: NextRequest) {
     }
 
     const skippedCount = errors.length;
+    const batchId = await recordImportBatch({
+      importType: 'company_fee_rules',
+      fileName: String(body?.fileName || '').trim() || 'company_fee_rules_import.csv',
+      importedBy: caller.name || 'Admin',
+      importedByEmail: (caller as any).email || null,
+      importedByUid: (caller as any).uid || 'admin',
+      summary: {
+        totalRows: rows.length,
+        updated: updatedCompaniesCount,
+        updatedLeads: updatedLeadsCount,
+        failed: skippedCount,
+      },
+      operations,
+    });
+
     return NextResponse.json({
       success: true,
+      batchId,
       totalRows: rows.length,
       updatedCompaniesCount,
       updatedLeadsCount,

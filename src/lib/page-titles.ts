@@ -158,6 +158,7 @@ const EXACT_PAGE_TITLES: Record<string, string> = {
   '/saved-routes': 'Saved Routes',
   '/scans': 'Parcel Scans',
   '/scans/parcel-insights': 'Parcel Scan Insights',
+  '/scans/partner-lodgements': 'Partner Location Lodgements',
   '/scans/report': 'Parcel Scans Report',
   '/scans/top-users': 'Top Parcel Scan Users',
   '/scans/top-users/contact-report': 'Top Scan Users Contact Report',

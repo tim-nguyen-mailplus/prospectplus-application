@@ -11,6 +11,8 @@ import {
   PaymentImportRow,
 } from '@/lib/payment-import-utils';
 import { computeInvoiceDiff, logInvoiceActivity } from '@/lib/invoice-activity-server';
+import { buildFullDocRevertOp, buildMergeRevertOp, recordImportBatch } from '@/lib/import-revert-server';
+import type { GenericRevertOperation } from '@/lib/import-revert-types';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -587,6 +589,7 @@ export async function POST(req: NextRequest) {
 
     // Live commit: check matching leads/{companyId}/invoices/{invoiceDocId} mirrors
     const leadMirrorExists = new Map<string, FirebaseFirestore.DocumentReference>();
+    const leadMirrorData = new Map<string, Record<string, any>>();
     await Promise.all(
       invoiceComputations.map(async ({ invoice }) => {
         if (!invoice.companyId || invoice.path.startsWith('leads/')) return;
@@ -598,9 +601,31 @@ export async function POST(req: NextRequest) {
         const snap = await leadInvRef.get();
         if (snap.exists) {
           leadMirrorExists.set(invoice.path, leadInvRef);
+          leadMirrorData.set(invoice.path, snap.data() || {});
         }
       })
     );
+
+    // Pre-fetch existing customer_payments for accurate revert snapshots
+    const existingPaymentSnaps = new Map<string, Record<string, any>>();
+    const allPayIds = Array.from(
+      new Set(
+        invoiceComputations.flatMap((c) => c.items.map((it) => it.row.deterministicPaymentId))
+      )
+    );
+    for (let i = 0; i < allPayIds.length; i += 100) {
+      const refs = allPayIds.slice(i, i + 100).map((id) => db.collection('customer_payments').doc(id));
+      const snaps = await db.getAll(...refs);
+      snaps.forEach((snap) => {
+        if (snap.exists) {
+          existingPaymentSnaps.set(snap.id, snap.data() || {});
+        }
+      });
+    }
+
+    const operations: GenericRevertOperation[] = [];
+    let createdPaymentsCount = 0;
+    let updatedPaymentsCount = 0;
 
     const CHUNK_SIZE = 380;
     let batch = db.batch();
@@ -630,6 +655,10 @@ export async function POST(req: NextRequest) {
         const payRef = db
           .collection('customer_payments')
           .doc(row.deterministicPaymentId);
+        const priorPay = existingPaymentSnaps.get(row.deterministicPaymentId);
+        if (priorPay) updatedPaymentsCount++;
+        else createdPaymentsCount++;
+        operations.push(buildFullDocRevertOp(payRef.path, priorPay));
         batch.set(
           payRef,
           {
@@ -681,12 +710,22 @@ export async function POST(req: NextRequest) {
         updatedAt: nowIso,
       };
 
+      operations.push(
+        buildMergeRevertOp(invoice.ref.path, invoice.data, Object.keys(invoiceUpdatePayload))
+      );
       batch.update(invoice.ref, invoiceUpdatePayload);
       opCount += 1;
       await commitIfFull();
 
       const leadRef = leadMirrorExists.get(invoice.path);
       if (leadRef) {
+        operations.push(
+          buildMergeRevertOp(
+            leadRef.path,
+            leadMirrorData.get(invoice.path) || invoice.data,
+            Object.keys(invoiceUpdatePayload)
+          )
+        );
         batch.update(leadRef, invoiceUpdatePayload);
         opCount += 1;
         await commitIfFull();
@@ -772,8 +811,24 @@ export async function POST(req: NextRequest) {
 
     invalidateAccountingOverviewCache();
 
+    const batchId = await recordImportBatch({
+      importType: 'payments',
+      fileName: String(body?.fileName || '').trim() || 'payments_import.csv',
+      importedBy: auth.email || auth.uid || 'system',
+      importedByEmail: auth.email || null,
+      importedByUid: auth.uid || 'system',
+      summary: {
+        totalRows: rows.length,
+        created: createdPaymentsCount,
+        updated: updatedPaymentsCount,
+        uniqueInvoices: invoiceComputations.length,
+      },
+      operations,
+    });
+
     return NextResponse.json({
       dryRun: false,
+      batchId,
       summary: {
         totalRows: rows.length,
         matchedRows,

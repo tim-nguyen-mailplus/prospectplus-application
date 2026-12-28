@@ -30,6 +30,8 @@ import { getLeadCampaigns, LeadCampaign } from '@/services/lead-campaigns';
 import { MULTISITE_ACCOUNT_MANAGER_UID, MULTISITE_ACCOUNT_MANAGER_EMAIL, MULTISITE_ACCOUNT_MANAGER_FALLBACK_NAME, isMultisiteCampaign, isMultiSiteBucket } from '@/lib/constants';
 import { rekeyLeadToNetSuite } from '@/services/rekey-lead';
 import { cn } from '@/lib/utils';
+import { ImportHistoryCard } from '@/components/admin/import-history-card';
+import type { GenericRevertOperation } from '@/lib/import-revert-types';
 
 export const AVAILABLE_LEAD_STATUSES: LeadStatus[] = [
   'New',
@@ -161,7 +163,9 @@ const standardFields = [
 ];
 
 export function ImportLeadsClient() {
-  const { userProfile } = useAuth();
+  const { user, userProfile } = useAuth();
+  const [lastBatchId, setLastBatchId] = useState<string | null>(null);
+  const [historyRefresh, setHistoryRefresh] = useState(0);
   const { toast } = useToast();
 
   // Navigation / Step state
@@ -1100,6 +1104,7 @@ export function ImportLeadsClient() {
     let skippedCount = 0;
     let failedCount = 0;
     const newCreatedLeadIds: string[] = [];
+    const revertOperations: GenericRevertOperation[] = [];
 
     const importLogs: Array<{
       rowNum: number;
@@ -1513,6 +1518,7 @@ export function ImportLeadsClient() {
               ...(cConfig.isAccountsPayable ? { isAccountsPayable: true } : {})
             };
             batch.set(contactRef, contactData, { merge: true });
+            revertOperations.push({ docPath: contactRef.path, action: 'create', previousData: null });
           }
         }
 
@@ -1535,6 +1541,28 @@ export function ImportLeadsClient() {
             createdAt: serverTimestamp(),
             source: 'csv_import'
           });
+          revertOperations.push({ docPath: noteRef.path, action: 'create', previousData: null });
+        }
+
+        if (isUpdatingExistingLead && isDuplicateMatch) {
+          const prevData: Record<string, any> = {};
+          const delFields: string[] = [];
+          for (const key of Object.keys(leadData)) {
+            const existingVal = (isDuplicateMatch as Record<string, any>)[key];
+            if (existingVal === undefined) {
+              delFields.push(key);
+            } else {
+              prevData[key] = existingVal;
+            }
+          }
+          revertOperations.push({
+            docPath: leadRef.path,
+            action: 'update',
+            previousData: prevData,
+            ...(delFields.length > 0 ? { deleteFields: delFields } : {}),
+          });
+        } else {
+          revertOperations.push({ docPath: leadRef.path, action: 'create', previousData: null });
         }
 
         batch.set(leadRef, leadData, { merge: true });
@@ -1556,6 +1584,7 @@ export function ImportLeadsClient() {
           isCsvUpload: true,
           isAutomated: true
         });
+        revertOperations.push({ docPath: activityRef.path, action: 'create', previousData: null });
 
         // 4. Create Bucket History entry for new leads
         if (!isUpdatingExistingLead) {
@@ -1566,6 +1595,7 @@ export function ImportLeadsClient() {
             date: nowStr,
             author: authorName
           });
+          revertOperations.push({ docPath: historyRef.path, action: 'create', previousData: null });
         }
 
         // Nurture Journey enrollment setup
@@ -1635,6 +1665,39 @@ export function ImportLeadsClient() {
     setImportLogRecords(importLogs);
     setIsImporting(false);
     setStep(5);
+
+    if (revertOperations.length > 0 && user) {
+      try {
+        const token = await user.getIdToken();
+        const recRes = await fetch('/api/admin/imports/record', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({
+            importType: 'marketing_leads',
+            fileName: csvFile?.name || `${campaignName || 'leads'}_import.csv`,
+            summary: {
+              totalRows: total,
+              created: successCount,
+              updated: updatedCount,
+              skipped: skippedCount,
+              failed: failedCount,
+            },
+            operations: revertOperations,
+          }),
+        });
+        const recJson = await recRes.json().catch(() => null);
+        if (recJson?.batchId) {
+          setLastBatchId(recJson.batchId);
+          setHistoryRefresh((k) => k + 1);
+        }
+      } catch (recErr) {
+        console.warn('[import-leads] Failed to record revert batch:', recErr);
+      }
+    }
+
     toast({
       title: 'Import Complete',
       description: `Processed ${total} rows (${successCount} created, ${updatedCount} updated, ${skippedCount} skipped).`
@@ -2840,6 +2903,12 @@ export function ImportLeadsClient() {
         </Card>
       )}
 
+      <ImportHistoryCard
+        importType="marketing_leads"
+        activeBatchId={lastBatchId}
+        refreshTrigger={historyRefresh}
+        itemLabel="leads"
+      />
     </div>
   );
 }

@@ -281,6 +281,7 @@ export const APP_FEATURES: FeatureDefinition[] = [
   { id: 'scans', label: 'Scan Events', category: 'Products & Usage', route: '/scans' },
   { id: 'scanReporting', label: 'Scan Reporting', category: 'Products & Usage', route: '/scans/report', parentFeatureId: 'scans' },
   { id: 'parcelStatistics', label: 'Parcel Statistics', category: 'Products & Usage', route: '/scans/parcel-insights', parentFeatureId: 'scans' },
+  { id: 'partnerLodgements', label: 'Partner Location Lodgements', category: 'Products & Usage', route: '/scans/partner-lodgements', parentFeatureId: 'scans' },
   { id: 'topBarcodesUsers', label: 'Top Users', category: 'Products & Usage', route: '/scans/top-users' },
   { id: 'topBarcodesContactReport', label: 'Top Users Contact Report', category: 'Products & Usage', route: '/scans/top-users/contact-report', parentFeatureId: 'topBarcodesUsers' },
 
@@ -436,6 +437,7 @@ export const DEFAULT_MENU_CATALOG: DefaultMenuCatalogItem[] = [
   // Products & Usage
   { id: '/scans', defaultLabel: 'Scan Events', defaultHref: '/scans', defaultGroup: 'products-usage', iconName: 'Package', featureId: 'scans' },
   { id: '/scans/parcel-insights', defaultLabel: 'Parcel Statistics', defaultHref: '/scans/parcel-insights', defaultGroup: 'products-usage', iconName: 'BarChart3', featureId: 'parcelStatistics' },
+  { id: '/scans/partner-lodgements', defaultLabel: 'Partner Location Lodgements', defaultHref: '/scans/partner-lodgements', defaultGroup: 'products-usage', iconName: 'MapPin', featureId: 'partnerLodgements' },
   { id: '/scans/top-users', defaultLabel: 'Top Users', defaultHref: '/scans/top-users', defaultGroup: 'products-usage', iconName: 'Star', featureId: 'topBarcodesUsers' },
   { id: '/scans/top-users/contact-report', defaultLabel: 'Top Users Contact Report', defaultHref: '/scans/top-users/contact-report', defaultGroup: 'products-usage', iconName: 'Phone', featureId: 'topBarcodesContactReport' },
 
@@ -575,6 +577,7 @@ const ROUTE_FEATURE_PREFIXES: Array<{ prefix: string; featureId: string; exact?:
   { prefix: '/lpo-reporting', featureId: 'lpoReporting' },
   { prefix: '/scans/top-users/contact-report', featureId: 'topBarcodesContactReport' },
   { prefix: '/scans/top-users', featureId: 'topBarcodesUsers' },
+  { prefix: '/scans/partner-lodgements', featureId: 'partnerLodgements' },
   { prefix: '/scans/report', featureId: 'scanReporting' },
   { prefix: '/scans', featureId: 'scans' },
   { prefix: '/admin/tickets/overview', featureId: 'serviceDeskOverview' },

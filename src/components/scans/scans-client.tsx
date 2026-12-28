@@ -1,14 +1,14 @@
 'use client'
 
-import React, { useEffect, useState, useMemo } from 'react'
+import React, { useEffect, useState, useMemo, useCallback } from 'react'
 import { firestore } from '@/lib/firebase'
 import { Operator } from '@/lib/types'
-import { collection, getDocs, addDoc, serverTimestamp, query, where, documentId, orderBy, limit } from 'firebase/firestore'
+import { collection, addDoc, serverTimestamp } from 'firebase/firestore'
 import { getQuickDateRange } from '@/lib/utils'
 import { useAuth } from '@/hooks/use-auth'
 import { useExportAccess } from '@/hooks/use-export-access'
 import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog'
-import { isFranchiseeRole, getActiveFranchiseeForUser, isCustomerLinkedToLoggedInFranchisee } from '@/lib/lead-permissions'
+import { isFranchiseeRole, isCustomerLinkedToLoggedInFranchisee } from '@/lib/lead-permissions'
 import {
   Table,
   TableBody,
@@ -26,7 +26,7 @@ import { Loader, FullScreenLoader } from '@/components/ui/loader'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Switch } from '@/components/ui/switch'
-import { ChevronDown, ChevronRight, Package, Truck, ExternalLink, RefreshCw, Download, Copy, PlusCircle, Clock, CheckCircle2, RotateCcw } from 'lucide-react'
+import { ChevronDown, ChevronRight, Package, Truck, ExternalLink, RefreshCw, Download, Copy, PlusCircle, Clock, CheckCircle2, RotateCcw, SlidersHorizontal, X, Search, Info, Calendar, Filter } from 'lucide-react'
 import Link from 'next/link'
 import { toast } from 'sonner'
 import { useStagedFilters } from '@/hooks/use-staged-filters'
@@ -101,6 +101,16 @@ const getBadgeColor = (type: string) => {
   return 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100';
 }
 
+const formatScanDateParts = (dateStr?: string | null) => {
+  if (!dateStr) return { date: '-', time: '' };
+  const d = new Date(dateStr);
+  if (isNaN(d.getTime())) return { date: '-', time: '' };
+  return {
+    date: d.toLocaleDateString('en-AU', { day: '2-digit', month: 'short', year: 'numeric' }),
+    time: d.toLocaleTimeString('en-AU', { hour: '2-digit', minute: '2-digit', hour12: true }),
+  };
+};
+
 export const isMissingRealTimeStatus = (pkg: PackageRecord) => {
   if (!pkg.real_time_status || !pkg.real_time_status.status) return true;
   const statusLower = pkg.real_time_status.status.toLowerCase();
@@ -109,9 +119,16 @@ export const isMissingRealTimeStatus = (pkg: PackageRecord) => {
 
 export function ScansClient() {
   const exportAccess = useExportAccess('marketing_scans', 'Scans')
-  const { userProfile } = useAuth()
+  const { user, userProfile } = useAuth()
   const isFranchisee = isFranchiseeRole(userProfile)
   const [packages, setPackages] = useState<PackageRecord[]>([])
+  const [summaryCounts, setSummaryCounts] = useState<{ allTimeTotal: number | null; currentMonthTotal: number | null }>({
+    allTimeTotal: null,
+    currentMonthTotal: null,
+  })
+  const [nextCursorDocId, setNextCursorDocId] = useState<string | null>(null)
+  const [hasMore, setHasMore] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [companyMap, setCompanyMap] = useState<Record<string, {
     id: string;
     name: string;
@@ -143,7 +160,7 @@ export function ScansClient() {
     filterMissingStatus: false,
     filterNotDelivered: false,
     filterDate: '',
-    filterDateRange: 'all',
+    filterDateRange: 'this_month',
     filterRecipient: '',
     filterConnoteNumber: '',
     selectedSpeed: [] as string[],
@@ -151,10 +168,11 @@ export function ScansClient() {
     selectedCourier: [] as string[],
     selectedFranchise: [] as string[],
     selectedProductType: [] as string[],
-    fetchLimit: 5000,
+    fetchLimit: 1000,
   })
   const [selectedBarcodes, setSelectedBarcodes] = useState<Set<string>>(new Set())
   const [currentPage, setCurrentPage] = useState(1)
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false)
   const itemsPerPage = 100
 
   useEffect(() => {
@@ -173,325 +191,114 @@ export function ScansClient() {
     setCurrentPage(1)
   }, [appliedFilters])
 
-  useEffect(() => {
-    async function fetchData() {
-      setLoading(true)
-      try {
-        let pkgs: PackageRecord[] = [];
-        
-        if (appliedFilters.filterBarcode.trim()) {
-          // Query by barcode
-          const q = query(
-            collection(firestore, 'packages'),
-            where('code', '==', appliedFilters.filterBarcode.trim())
-          )
-          const snap = await getDocs(q)
-          pkgs = snap.docs.map(doc => doc.data() as PackageRecord)
-        } else if (appliedFilters.filterConnoteNumber.trim()) {
-          // Query by connote number
-          const q = query(
-            collection(firestore, 'packages'),
-            where('connote_numbers', 'array-contains', appliedFilters.filterConnoteNumber.trim())
-          )
-          const snap = await getDocs(q)
-          pkgs = snap.docs.map(doc => doc.data() as PackageRecord)
-        } else {
-          // Date range filters
-          const rangeNameMap: Record<string, string> = {
-            today: 'Today',
-            yesterday: 'Yesterday',
-            this_week: 'This Week',
-            last_week: 'Last Week',
-            this_month: 'This Month',
-            last_month: 'Last Month',
-          };
-          
-          let actualStart: Date;
-          let actualEnd: Date | null = null;
-          const now = new Date();
-
-          if (appliedFilters.filterDateRange !== 'all' && appliedFilters.filterDateRange !== 'custom') {
-            const mappedName = rangeNameMap[appliedFilters.filterDateRange];
-            if (mappedName) {
-              const range = getQuickDateRange(mappedName);
-              actualStart = range.from;
-            } else {
-              actualStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-            }
-          } else if (appliedFilters.filterDateRange === 'custom' && appliedFilters.filterDate) {
-            const startD = new Date(`${appliedFilters.filterDate}T00:00:00.000Z`);
-            startD.setDate(startD.getDate() - 1); // 1-day margin before for AEST/UTC offset
-            actualStart = startD;
-            const endD = new Date(`${appliedFilters.filterDate}T23:59:59.999Z`);
-            endD.setDate(endD.getDate() + 1); // 1-day margin after for AEST/UTC offset
-            actualEnd = endD;
-          } else {
-            // Default/All: Fetch last 6 months to prevent crashing while showing historical data
-            actualStart = new Date(now.getFullYear(), now.getMonth() - 6, 1);
-          }
-
-          // Shifting start date back by 30 days buffer ONLY for preset date ranges
-          const queryStart = new Date(actualStart);
-          if (appliedFilters.filterDateRange !== 'all' && appliedFilters.filterDateRange !== 'custom') {
-            queryStart.setDate(queryStart.getDate() - 30);
-          }
-
-          if (isFranchisee && userProfile) {
-            const activeFranchisee = getActiveFranchiseeForUser(userProfile);
-            const targetFranName = (activeFranchisee.name || '').trim();
-            const queryStartIso = queryStart.toISOString();
-            const actualEndIso = actualEnd ? actualEnd.toISOString() : null;
-
-            const pkgMap = new Map<string, PackageRecord>();
-            const pkgQueryPromises: Promise<void>[] = [];
-
-            if (targetFranName) {
-              pkgQueryPromises.push(
-                getDocs(
-                  query(
-                    collection(firestore, 'packages'),
-                    where('franchisee_name', '==', targetFranName),
-                    limit(appliedFilters.fetchLimit)
-                  )
-                ).then(snap => {
-                  snap.docs.forEach(doc => {
-                    const data = doc.data() as PackageRecord;
-                    const latestScan = (data as any).latest_scan_at || data.sync_date || '';
-                    if (latestScan && latestScan < queryStartIso) return;
-                    if (actualEndIso && latestScan && latestScan > actualEndIso) return;
-                    pkgMap.set(doc.id, data);
-                  });
-                }).catch(() => {})
-              );
-
-              pkgQueryPromises.push(
-                getDocs(
-                  query(
-                    collection(firestore, 'companies'),
-                    where('franchisee', '==', targetFranName)
-                  )
-                ).then(async compSnap => {
-                  const customerNames: string[] = [];
-                  compSnap.docs.forEach(doc => {
-                    const d = doc.data();
-                    if (d.companyName && isCustomerLinkedToLoggedInFranchisee(d, userProfile)) {
-                      customerNames.push(d.companyName);
-                    }
-                  });
-                  const chunkPromises: Promise<void>[] = [];
-                  for (let i = 0; i < customerNames.length; i += 30) {
-                    const chunk = customerNames.slice(i, i + 30);
-                    if (chunk.length === 0) continue;
-                    let cq = query(
-                      collection(firestore, 'packages'),
-                      where('customer_name', 'in', chunk),
-                      where('latest_scan_at', '>=', queryStartIso)
-                    );
-                    if (actualEndIso) {
-                      cq = query(cq, where('latest_scan_at', '<=', actualEndIso));
-                    }
-                    cq = query(cq, orderBy('latest_scan_at', 'desc'), limit(appliedFilters.fetchLimit));
-                    chunkPromises.push(
-                      getDocs(cq).then(snap => {
-                        snap.docs.forEach(doc => {
-                          pkgMap.set(doc.id, doc.data() as PackageRecord);
-                        });
-                      }).catch(() => {})
-                    );
-                  }
-                  await Promise.all(chunkPromises);
-                }).catch(() => {})
-              );
-            }
-
-            await Promise.all(pkgQueryPromises);
-            pkgs = Array.from(pkgMap.values())
-              .sort((a, b) => {
-                const aTime = (a as any).latest_scan_at || a.sync_date || '';
-                const bTime = (b as any).latest_scan_at || b.sync_date || '';
-                return bTime.localeCompare(aTime);
-              })
-              .slice(0, appliedFilters.fetchLimit);
-          } else {
-            let q = query(
-              collection(firestore, 'packages'),
-              where('latest_scan_at', '>=', queryStart.toISOString())
-            );
-
-            if (actualEnd) {
-              q = query(q, where('latest_scan_at', '<=', actualEnd.toISOString()));
-            }
-            
-            // Order by latest_scan_at and limit
-            q = query(q, orderBy('latest_scan_at', 'desc'), limit(appliedFilters.fetchLimit));
-            
-            const snap = await getDocs(q)
-            pkgs = snap.docs.map(doc => doc.data() as PackageRecord)
-          }
-        }
-        
-        // Direct Barcode Query Fallback (from URL search param if outside date range)
-        let searchBarcode: string | null = null;
-        if (typeof window !== 'undefined') {
-          const params = new URLSearchParams(window.location.search);
-          searchBarcode = params.get('barcode');
-        }
-        if (searchBarcode) {
-          const hasBarcode = pkgs.some(p => p.code?.toLowerCase() === searchBarcode?.toLowerCase())
-          if (!hasBarcode) {
-            const barcodeQ = query(
-              collection(firestore, 'packages'),
-              where('code', '==', searchBarcode)
-            )
-            const barcodeSnap = await getDocs(barcodeQ)
-            if (!barcodeSnap.empty) {
-              const extraPkgs = barcodeSnap.docs.map(doc => doc.data() as PackageRecord)
-              pkgs = [...extraPkgs, ...pkgs]
-            }
-          }
-        }
-
-        const pLocMap: Record<string, { id: string, name: string }> = {}
-        const pLocSnap = await getDocs(collection(firestore, 'partner_locations'))
-        pLocSnap.docs.forEach((doc: any) => {
-          const data = doc.data()
-          if (data.internalId || doc.id) {
-             const key = String(data.internalId || doc.id)
-             pLocMap[key] = { id: doc.id, name: data.name || 'Unknown Location' }
-          }
-        })
-
-        // Resolve companies, leads, and operators before finishing loading so franchisee scoping is immediate
-        const uniqueNsIds = new Set<string>();
-        const uniqueOpIds = new Set<string>();
-
-        pkgs.forEach(pkg => {
-          let customerNsId = (pkg as any).customer_ns_id;
-          if (!customerNsId && pkg.scans && pkg.scans.length > 0) {
-            const scanWithNsId = pkg.scans.find(s => s.customer_ns_id);
-            if (scanWithNsId) customerNsId = scanWithNsId.customer_ns_id;
-          }
-          if (customerNsId) {
-            uniqueNsIds.add(String(customerNsId));
-          }
-
-          let operatorNsId = pkg.operator_ns_id;
-          if (!operatorNsId && pkg.scans && pkg.scans.length > 0) {
-            const scanWithOpNsId = pkg.scans.find(s => s.operator_ns_id);
-            if (scanWithOpNsId) operatorNsId = scanWithOpNsId.operator_ns_id;
-          }
-          if (operatorNsId) {
-            uniqueOpIds.add(operatorNsId);
-          }
-        });
-
-        const nsIdArray = Array.from(uniqueNsIds);
-        const opIdArray = Array.from(uniqueOpIds);
-
-        if (nsIdArray.length > 0 || opIdArray.length > 0) {
-          try {
-            const companyPromises = [];
-            const leadPromises = [];
-            const operatorPromises = [];
-
-            const queryTerms: (string | number)[] = [];
-            nsIdArray.forEach(id => {
-              queryTerms.push(id);
-              const num = Number(id);
-              if (!isNaN(num) && String(num) === id) {
-                queryTerms.push(num);
-              }
-            });
-
-            for (let i = 0; i < queryTerms.length; i += 30) {
-              const chunk = queryTerms.slice(i, i + 30);
-              companyPromises.push(getDocs(query(collection(firestore, 'companies'), where('internalid', 'in', chunk))));
-              leadPromises.push(getDocs(query(collection(firestore, 'leads'), where('internalid', 'in', chunk))));
-            }
-
-            for (let i = 0; i < opIdArray.length; i += 30) {
-              const chunk = opIdArray.slice(i, i + 30);
-              operatorPromises.push(getDocs(query(collection(firestore, 'operators'), where(documentId(), 'in', chunk))));
-            }
-
-            const [companySnaps, leadSnaps, operatorSnaps] = await Promise.all([
-              Promise.all(companyPromises),
-              Promise.all(leadPromises),
-              Promise.all(operatorPromises)
-            ]);
-
-            const newCMap: Record<string, {
-              id: string;
-              name: string;
-              franchisee?: string;
-              franchisee_id?: string | number;
-              franchiseeId?: string | number;
-              franchiseeInternalId?: string | number;
-              linkedFranchisees?: any[];
-              prospectPlusId?: string;
-              entityId?: string;
-            }> = {};
-
-            const processDocs = (snap: any) => {
-              snap.docs.forEach((doc: any) => {
-                const data = doc.data();
-                const keys = [
-                  data.internalid !== undefined && data.internalid !== null ? String(data.internalid) : null,
-                  data.internalId !== undefined && data.internalId !== null ? String(data.internalId) : null,
-                  doc.id
-                ].filter(Boolean) as string[];
-
-                keys.forEach(key => {
-                  newCMap[key] = {
-                    id: doc.id,
-                    name: data.companyName || data.company_name || data.name || 'Unknown Company',
-                    franchisee: data.franchisee || data.franchiseeName || data.franchisee_name || '',
-                    franchisee_id: data.franchisee_id || data.franchiseeId || data.franchiseeInternalId || '',
-                    franchiseeId: data.franchiseeId || data.franchisee_id || '',
-                    franchiseeInternalId: data.franchiseeInternalId || '',
-                    linkedFranchisees: data.linkedFranchisees,
-                    prospectPlusId: data.prospectPlusId,
-                    entityId: data.entityId,
-                  };
-                });
-              });
-            };
-
-            companySnaps.forEach(processDocs);
-            leadSnaps.forEach(processDocs);
-
-            const newOMap: Record<string, Operator> = {};
-            operatorSnaps.forEach(snap => {
-              snap.docs.forEach((doc: any) => {
-                const data = doc.data() as Operator;
-                if (doc.id) {
-                  newOMap[doc.id] = { ...data, internalId: doc.id };
-                }
-              });
-            });
-
-            if (Object.keys(newCMap).length > 0) {
-              setCompanyMap(prev => ({ ...prev, ...newCMap }));
-            }
-            if (Object.keys(newOMap).length > 0) {
-              setOperatorMap(prev => ({ ...prev, ...newOMap }));
-            }
-          } catch (metaErr) {
-            console.error("Error loading package metadata:", metaErr);
-          }
-        }
-
-        setPackages(pkgs)
-        setPartnerLocationMap(pLocMap)
-      } catch (error) {
-        console.error("Error fetching scans data:", error)
-      } finally {
-        setLoading(false)
-      }
+  const fetchPackagesBatch = useCallback(async (cursor?: string | null) => {
+    if (!user) return;
+    if (cursor) {
+      setLoadingMore(true);
+    } else {
+      setLoading(true);
     }
 
-    fetchData()
-  }, [appliedFilters.filterBarcode, appliedFilters.filterConnoteNumber, appliedFilters.filterDateRange, appliedFilters.filterDate, appliedFilters.fetchLimit, isFranchisee, userProfile?.activeFranchiseeId, userProfile?.franchisee])
+    try {
+      const idToken = await user.getIdToken();
+      const headers: Record<string, string> = {
+        Authorization: `Bearer ${idToken}`,
+      };
+      if (userProfile?.activeRole) {
+        headers['X-Active-Role'] = userProfile.activeRole;
+      }
+
+      const params = new URLSearchParams();
+      if (appliedFilters.filterBarcode.trim()) {
+        params.set('barcode', appliedFilters.filterBarcode.trim());
+      } else if (appliedFilters.filterConnoteNumber.trim()) {
+        params.set('connote', appliedFilters.filterConnoteNumber.trim());
+      }
+      params.set('dateRange', appliedFilters.filterDateRange);
+      if (appliedFilters.filterDate) {
+        params.set('customDate', appliedFilters.filterDate);
+      }
+      params.set('pageSize', String(appliedFilters.fetchLimit));
+      if (cursor) {
+        params.set('cursor', cursor);
+      }
+
+      const res = await fetch(`/api/scans/list?${params.toString()}`, { headers });
+      if (!res.ok) {
+        throw new Error('Failed to load scans');
+      }
+      const data = await res.json();
+      const newItems: PackageRecord[] = Array.isArray(data.items) ? data.items : [];
+
+      setPackages((prev) => {
+        if (!cursor) return newItems;
+        const existingCodes = new Set(prev.map((p) => p.code));
+        const merged = [...prev];
+        newItems.forEach((item) => {
+          if (!existingCodes.has(item.code)) {
+            merged.push(item);
+          }
+        });
+        return merged;
+      });
+
+      if (data.companyMap) {
+        setCompanyMap((prev) => ({ ...prev, ...data.companyMap }));
+      }
+      if (data.operatorMap) {
+        setOperatorMap((prev) => ({ ...prev, ...data.operatorMap }));
+      }
+      if (data.partnerLocationMap) {
+        setPartnerLocationMap(data.partnerLocationMap);
+      }
+
+      setNextCursorDocId(data.nextCursorDocId || null);
+      setHasMore(Boolean(data.hasMore));
+    } catch (error) {
+      console.error('Error fetching scans data:', error);
+      toast.error('Failed to load scan events');
+    } finally {
+      setLoading(false);
+      setLoadingMore(false);
+    }
+  }, [
+    user,
+    userProfile?.activeRole,
+    appliedFilters.filterBarcode,
+    appliedFilters.filterConnoteNumber,
+    appliedFilters.filterDateRange,
+    appliedFilters.filterDate,
+    appliedFilters.fetchLimit,
+  ]);
+
+  useEffect(() => {
+    fetchPackagesBatch(null);
+  }, [fetchPackagesBatch, isFranchisee, userProfile?.activeFranchiseeId, userProfile?.franchisee]);
+
+  useEffect(() => {
+    async function fetchSummary() {
+      if (!user) return;
+      try {
+        const idToken = await user.getIdToken();
+        const headers: Record<string, string> = {
+          Authorization: `Bearer ${idToken}`,
+        };
+        if (userProfile?.activeRole) {
+          headers['X-Active-Role'] = userProfile.activeRole;
+        }
+        const res = await fetch('/api/scans/summary', { headers });
+        if (!res.ok) return;
+        const data = await res.json();
+        setSummaryCounts({
+          allTimeTotal: typeof data.allTimeTotal === 'number' ? data.allTimeTotal : null,
+          currentMonthTotal: typeof data.currentMonthTotal === 'number' ? data.currentMonthTotal : null,
+        });
+      } catch {
+        // Non-blocking summary counts
+      }
+    }
+    fetchSummary();
+  }, [user, userProfile?.activeRole, isFranchisee, userProfile?.activeFranchiseeId, userProfile?.franchisee]);
 
 
 
@@ -744,7 +551,11 @@ export function ScansClient() {
       return true;
     };
 
-    if (appliedFilters.filterDateRange !== 'all') {
+    const hasExactIdentifierFilter = Boolean(
+      appliedFilters.filterBarcode.trim() || appliedFilters.filterConnoteNumber.trim()
+    );
+
+    if (!hasExactIdentifierFilter && appliedFilters.filterDateRange !== 'all') {
       if (appliedFilters.filterDateRange === 'custom' && appliedFilters.filterDate) {
         const hasMatchingScan = pkg.scans?.some(scan => matchesCustomDate(scan.updated_at, appliedFilters.filterDate));
         const hasMatchingSync = matchesCustomDate(pkg.sync_date, appliedFilters.filterDate);
@@ -806,122 +617,6 @@ export function ScansClient() {
 
   const totalPages = Math.ceil(sortedFilteredPackages.length / itemsPerPage)
   const paginatedPackages = sortedFilteredPackages.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage)
-
-  // Load companies, leads, and operators for all fetched packages
-  useEffect(() => {
-    if (packages.length === 0) return;
-
-    async function loadVisibleMetadata() {
-      const uniqueNsIds = new Set<string>();
-      const uniqueOpIds = new Set<string>();
-
-      packages.forEach(pkg => {
-        // Extract customer NS ID
-        let customerNsId = null;
-        if (pkg.scans && pkg.scans.length > 0) {
-          const scanWithNsId = pkg.scans.find(s => s.customer_ns_id);
-          if (scanWithNsId) customerNsId = scanWithNsId.customer_ns_id;
-        }
-        if (customerNsId && !companyMap[String(customerNsId)]) {
-          uniqueNsIds.add(String(customerNsId));
-        }
-
-        // Extract operator ID
-        let operatorNsId = pkg.operator_ns_id;
-        if (!operatorNsId && pkg.scans && pkg.scans.length > 0) {
-          const scanWithOpNsId = pkg.scans.find(s => s.operator_ns_id);
-          if (scanWithOpNsId) operatorNsId = scanWithOpNsId.operator_ns_id;
-        }
-        if (operatorNsId && !operatorMap[operatorNsId]) {
-          uniqueOpIds.add(operatorNsId);
-        }
-      });
-
-      const nsIdArray = Array.from(uniqueNsIds);
-      const opIdArray = Array.from(uniqueOpIds);
-
-      if (nsIdArray.length === 0 && opIdArray.length === 0) return;
-
-      try {
-        const companyPromises = [];
-        const leadPromises = [];
-        const operatorPromises = [];
-
-        // Expand nsIdArray to include both string AND numeric types (since Firestore internalid can be string or number)
-        const queryTerms: (string | number)[] = [];
-        nsIdArray.forEach(id => {
-          queryTerms.push(id);
-          const num = Number(id);
-          if (!isNaN(num) && String(num) === id) {
-            queryTerms.push(num);
-          }
-        });
-
-        // Batch fetch companies and leads in chunks of 30
-        for (let i = 0; i < queryTerms.length; i += 30) {
-          const chunk = queryTerms.slice(i, i + 30);
-          companyPromises.push(getDocs(query(collection(firestore, 'companies'), where('internalid', 'in', chunk))));
-          leadPromises.push(getDocs(query(collection(firestore, 'leads'), where('internalid', 'in', chunk))));
-        }
-
-        // Batch fetch operators
-        for (let i = 0; i < opIdArray.length; i += 30) {
-          const chunk = opIdArray.slice(i, i + 30);
-          operatorPromises.push(getDocs(query(collection(firestore, 'operators'), where(documentId(), 'in', chunk))));
-        }
-
-        const [companySnaps, leadSnaps, operatorSnaps] = await Promise.all([
-          Promise.all(companyPromises),
-          Promise.all(leadPromises),
-          Promise.all(operatorPromises)
-        ]);
-
-        const newCMap: Record<string, { id: string, name: string, franchisee?: string }> = {};
-        const processDocs = (snap: any) => {
-          snap.docs.forEach((doc: any) => {
-            const data = doc.data();
-            const keys = [
-              data.internalid !== undefined && data.internalid !== null ? String(data.internalid) : null,
-              data.internalId !== undefined && data.internalId !== null ? String(data.internalId) : null,
-              doc.id
-            ].filter(Boolean) as string[];
-
-            keys.forEach(key => {
-              newCMap[key] = {
-                id: doc.id,
-                name: data.companyName || data.company_name || data.name || 'Unknown Company',
-                franchisee: data.franchisee || data.franchiseeName || ''
-              };
-            });
-          });
-        };
-
-        companySnaps.forEach(processDocs);
-        leadSnaps.forEach(processDocs);
-
-        const newOMap: Record<string, Operator> = {};
-        operatorSnaps.forEach(snap => {
-          snap.docs.forEach((doc: any) => {
-            const data = doc.data() as Operator;
-            if (doc.id) {
-              newOMap[doc.id] = { ...data, internalId: doc.id };
-            }
-          });
-        });
-
-        if (Object.keys(newCMap).length > 0) {
-          setCompanyMap(prev => ({ ...prev, ...newCMap }));
-        }
-        if (Object.keys(newOMap).length > 0) {
-          setOperatorMap(prev => ({ ...prev, ...newOMap }));
-        }
-      } catch (error) {
-        console.error("Error lazy loading metadata:", error);
-      }
-    }
-
-    loadVisibleMetadata();
-  }, [packages]);
 
   const kpiCounts = useMemo(() => {
     let missingStatus = 0;
@@ -992,10 +687,20 @@ export function ScansClient() {
 
       <div id="step-scan-kpis" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card
-          className={`bg-white border-slate-200/90 shadow-xs transition-all duration-150 ${
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              if (appliedFilters.filterMissingStatus || appliedFilters.filterNotDelivered) {
+                applyFilters((prev) => ({ ...prev, filterMissingStatus: false, filterNotDelivered: false }));
+              }
+            }
+          }}
+          className={`bg-white border-slate-200/90 shadow-xs transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${
             !appliedFilters.filterMissingStatus && !appliedFilters.filterNotDelivered
               ? 'ring-1 ring-[#095c7b]/25 border-[#095c7b]/40'
-              : 'cursor-pointer hover:border-[#095c7b]/40 hover:shadow-sm'
+              : 'cursor-pointer hover:border-[#095c7b]/40 hover:shadow-md hover:-translate-y-0.5'
           }`}
           onClick={() => {
             if (appliedFilters.filterMissingStatus || appliedFilters.filterNotDelivered) {
@@ -1005,20 +710,34 @@ export function ScansClient() {
         >
           <CardHeader className="pb-2 flex flex-row items-center justify-between space-y-0">
             <CardTitle className="text-xs font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-2">
-              <Package className="h-4 w-4 text-[#095c7b]" />
-              Total Packages
+              <span className="h-7 w-7 rounded-lg bg-[#095c7b]/10 flex items-center justify-center shrink-0">
+                <Package className="h-3.5 w-3.5 text-[#095c7b]" />
+              </span>
+              {appliedFilters.filterDateRange === 'this_month' ? 'Current Month' : 'Loaded Packages'}
             </CardTitle>
-            {(appliedFilters.filterMissingStatus || appliedFilters.filterNotDelivered) && (
+            {(appliedFilters.filterMissingStatus || appliedFilters.filterNotDelivered) ? (
               <span className="text-[11px] font-medium text-[#095c7b] hover:underline">Show all</span>
-            )}
+            ) : summaryCounts.allTimeTotal !== null ? (
+              <Badge variant="outline" className="bg-slate-50 text-slate-700 border-slate-200 text-[10px] font-semibold tabular-nums">
+                All Time: {summaryCounts.allTimeTotal.toLocaleString()}
+              </Badge>
+            ) : null}
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
-              <AnimatedMetric value={kpiCounts.total} />
+              <AnimatedMetric
+                value={
+                  appliedFilters.filterDateRange === 'this_month' && summaryCounts.currentMonthTotal !== null
+                    ? summaryCounts.currentMonthTotal
+                    : kpiCounts.total
+                }
+              />
             </div>
             <p className="text-xs text-slate-500 mt-1 tabular-nums">
               {filteredPackages.length === kpiCounts.total
-                ? 'All loaded packages'
+                ? hasMore
+                  ? `${kpiCounts.total.toLocaleString()} loaded so far`
+                  : 'All packages in current window'
                 : `${filteredPackages.length.toLocaleString()} matching current filters`}
             </p>
           </CardContent>
@@ -1036,14 +755,16 @@ export function ScansClient() {
           className={`bg-white cursor-pointer transition-all duration-150 shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${
             appliedFilters.filterMissingStatus
               ? 'border-[#095c7b] ring-2 ring-[#095c7b]/20 bg-[#095c7b]/[0.02]'
-              : 'border-slate-200/90 hover:border-[#095c7b]/40 hover:shadow-sm'
+              : 'border-slate-200/90 hover:border-[#095c7b]/40 hover:shadow-md hover:-translate-y-0.5'
           }`}
           onClick={() => applyFilters((prev) => ({ ...prev, filterMissingStatus: !prev.filterMissingStatus }))}
         >
           <CardHeader className="pb-2 flex flex-row items-center justify-between space-y-0">
             <CardTitle className="text-xs font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-2">
-              <RefreshCw className="h-4 w-4 text-amber-500" />
-              Missing Real-time Status
+              <span className="h-7 w-7 rounded-lg bg-amber-50 flex items-center justify-center shrink-0">
+                <RefreshCw className="h-3.5 w-3.5 text-amber-600" />
+              </span>
+              Missing Live Status
             </CardTitle>
             {appliedFilters.filterMissingStatus && (
               <Badge variant="secondary" className="bg-[#095c7b]/10 text-[#095c7b] border-0 text-[10px] font-semibold">
@@ -1073,14 +794,16 @@ export function ScansClient() {
           className={`bg-white cursor-pointer transition-all duration-150 shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${
             appliedFilters.filterNotDelivered
               ? 'border-[#095c7b] ring-2 ring-[#095c7b]/20 bg-[#095c7b]/[0.02]'
-              : 'border-slate-200/90 hover:border-[#095c7b]/40 hover:shadow-sm'
+              : 'border-slate-200/90 hover:border-[#095c7b]/40 hover:shadow-md hover:-translate-y-0.5'
           }`}
           onClick={() => applyFilters((prev) => ({ ...prev, filterNotDelivered: !prev.filterNotDelivered }))}
         >
           <CardHeader className="pb-2 flex flex-row items-center justify-between space-y-0">
             <CardTitle className="text-xs font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-2">
-              <Clock className="h-4 w-4 text-rose-500" />
-              Status: Not Delivered
+              <span className="h-7 w-7 rounded-lg bg-rose-50 flex items-center justify-center shrink-0">
+                <Clock className="h-3.5 w-3.5 text-rose-600" />
+              </span>
+              In Transit / Pending
             </CardTitle>
             {appliedFilters.filterNotDelivered && (
               <Badge variant="secondary" className="bg-[#095c7b]/10 text-[#095c7b] border-0 text-[10px] font-semibold">
@@ -1099,220 +822,305 @@ export function ScansClient() {
         </Card>
 
         <Card className="bg-white border-slate-200/90 shadow-xs">
-          <CardHeader className="pb-2">
+          <CardHeader className="pb-2 flex flex-row items-center justify-between space-y-0">
             <CardTitle className="text-xs font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+              <span className="h-7 w-7 rounded-lg bg-emerald-50 flex items-center justify-center shrink-0">
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+              </span>
               Delivered
             </CardTitle>
+            {kpiCounts.total > 0 && (
+              <span className="text-xs font-semibold text-emerald-700 tabular-nums">
+                {Math.round((kpiCounts.delivered / kpiCounts.total) * 100)}%
+              </span>
+            )}
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
               <AnimatedMetric value={kpiCounts.delivered} />
             </div>
-            <p className="text-xs text-slate-500 mt-1 tabular-nums">
-              {kpiCounts.total > 0
-                ? `${Math.round((kpiCounts.delivered / kpiCounts.total) * 100)}% of loaded packages`
-                : 'No packages loaded'}
-            </p>
+            <div className="mt-2 h-1.5 w-full rounded-full bg-emerald-50 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-emerald-500 transition-all duration-300"
+                style={{ width: `${kpiCounts.total > 0 ? Math.min(100, Math.round((kpiCounts.delivered / kpiCounts.total) * 100)) : 0}%` }}
+              />
+            </div>
           </CardContent>
         </Card>
       </div>
 
       <Card className="bg-white border-slate-200/90 shadow-sm">
         <CardHeader className="pb-4 border-b border-slate-100">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <CardTitle className="text-base font-semibold text-slate-900 flex items-center gap-2">
+                <Filter className="h-4 w-4 text-[#095c7b]" />
+                Filters &amp; Search Controls
+              </CardTitle>
+              <CardDescription className="text-xs text-slate-500 mt-0.5">
+                Configure your filters below and click <strong className="font-semibold text-[#095c7b]">Apply Filters</strong> to update results.
+              </CardDescription>
+            </div>
+            <ApplyFiltersButton
+              onApply={() => applyFilters()}
+              onReset={() => resetFilters()}
+              hasUnappliedFilters={hasUnappliedFilters}
+              hasActiveFilters={hasActiveFilters}
+              isLoading={loading}
+              showPendingHint
+            />
+          </div>
+        </CardHeader>
+        <CardContent className="pt-5">
+          {(() => {
+            const advancedFilterCount =
+              draftFilters.selectedFranchise.length +
+              draftFilters.selectedProductType.length +
+              draftFilters.selectedSpeed.length +
+              draftFilters.selectedScanType.length +
+              draftFilters.selectedCourier.length +
+              (draftFilters.filterRecipient.trim() ? 1 : 0);
+
+            const isAdvancedExpanded = showAdvancedFilters || advancedFilterCount > 0;
+
+            return (
+              <div className="space-y-4">
+                <div id="step-scan-filters" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5 mb-1.5">
+                      <Search className="h-3.5 w-3.5 text-slate-400" />
+                      Barcode
+                    </label>
+                    <Input
+                      placeholder="E.g. MP123456"
+                      value={draftFilters.filterBarcode}
+                      onChange={e => updateDraftFilter('filterBarcode', e.target.value)}
+                      onKeyDown={e => onFilterKeyDown(e, () => applyFilters())}
+                      className="bg-white h-9"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5 mb-1.5">
+                      Connote Number
+                    </label>
+                    <Input
+                      placeholder="E.g. CON-123"
+                      value={draftFilters.filterConnoteNumber}
+                      onChange={e => updateDraftFilter('filterConnoteNumber', e.target.value)}
+                      onKeyDown={e => onFilterKeyDown(e, () => applyFilters())}
+                      className="bg-white h-9"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between items-center mb-1.5">
+                      <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                        Signed Customer
+                      </label>
+                      {!isFranchisee && (
+                        <div className="flex items-center gap-1">
+                          <Switch
+                            id="unlinked-filter-events"
+                            checked={draftFilters.filterUnlinked}
+                            onCheckedChange={(val) => updateDraftFilter('filterUnlinked', val)}
+                            className="scale-75 data-[state=checked]:bg-[#095c7b]"
+                          />
+                          <label htmlFor="unlinked-filter-events" className="text-[11px] font-medium text-slate-600 cursor-pointer">
+                            Unlinked
+                          </label>
+                        </div>
+                      )}
+                    </div>
+                    <Input
+                      placeholder="E.g. Acme Corp"
+                      value={draftFilters.filterCustomer}
+                      onChange={e => updateDraftFilter('filterCustomer', e.target.value)}
+                      onKeyDown={e => onFilterKeyDown(e, () => applyFilters())}
+                      disabled={!isFranchisee && draftFilters.filterUnlinked}
+                      className={!isFranchisee && draftFilters.filterUnlinked ? "opacity-50 bg-slate-100 h-9" : "bg-white h-9"}
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5 mb-1.5">
+                      <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                      Scan / Sync Date
+                    </label>
+                    <SearchableSelect
+                      value={draftFilters.filterDateRange}
+                      onValueChange={(val) => {
+                        updateDraftFilter('filterDateRange', val);
+                        if (val !== 'custom') {
+                          updateDraftFilter('filterDate', '');
+                        }
+                      }}
+                      options={[
+                        { value: 'this_month', label: 'This Month' },
+                        { value: 'all', label: 'All Time (From Beginning)' },
+                        { value: 'today', label: 'Today' },
+                        { value: 'yesterday', label: 'Yesterday' },
+                        { value: 'this_week', label: 'This Week' },
+                        { value: 'last_week', label: 'Last Week' },
+                        { value: 'last_month', label: 'Last Month' },
+                        { value: 'custom', label: 'Custom Date' },
+                      ]}
+                      placeholder="This Month"
+                      searchPlaceholder="Search date range..."
+                      triggerClassName="bg-white h-9"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5 mb-1.5">
+                      Batch Size
+                    </label>
+                    <SearchableSelect
+                      value={String(draftFilters.fetchLimit)}
+                      onValueChange={(val) => updateDraftFilter('fetchLimit', Number(val))}
+                      options={[
+                        { value: '500', label: '500 per batch' },
+                        { value: '1000', label: '1,000 per batch' },
+                        { value: '2500', label: '2,500 per batch' },
+                      ]}
+                      placeholder="1,000 per batch"
+                      searchPlaceholder="Search batch size..."
+                      triggerClassName="bg-white h-9"
+                    />
+                  </div>
+                </div>
+
+                {draftFilters.filterDateRange === 'custom' && (
+                  <div className="max-w-xs">
+                    <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5 mb-1.5">Custom Date</label>
+                    <Input
+                      type="date"
+                      value={draftFilters.filterDate}
+                      onChange={e => updateDraftFilter('filterDate', e.target.value)}
+                      className="bg-white h-9"
+                    />
+                  </div>
+                )}
+
+                {isAdvancedExpanded && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 pt-3.5 border-t border-slate-200/70">
+                    {!isFranchisee && (
+                      <div>
+                        <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5 mb-1.5">Franchise</label>
+                        <MultiSelectCombobox
+                          options={uniqueFranchisees}
+                          selected={draftFilters.selectedFranchise}
+                          onSelectedChange={(val) => updateDraftFilter('selectedFranchise', val)}
+                          placeholder="Select Franchise..."
+                        />
+                      </div>
+                    )}
+                    <div>
+                      <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5 mb-1.5">Recipient (Suburb, State, Postcode)</label>
+                      <Input
+                        placeholder="E.g. Sydney"
+                        value={draftFilters.filterRecipient}
+                        onChange={e => updateDraftFilter('filterRecipient', e.target.value)}
+                        onKeyDown={e => onFilterKeyDown(e, () => applyFilters())}
+                        className="bg-white h-9"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5 mb-1.5">Product Type</label>
+                      <MultiSelectCombobox
+                        options={uniqueProductTypes}
+                        selected={draftFilters.selectedProductType}
+                        onSelectedChange={(val) => updateDraftFilter('selectedProductType', val)}
+                        placeholder="Select Product..."
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5 mb-1.5">Speed</label>
+                      <MultiSelectCombobox
+                        options={uniqueSpeeds}
+                        selected={draftFilters.selectedSpeed}
+                        onSelectedChange={(val) => updateDraftFilter('selectedSpeed', val)}
+                        placeholder="Select Speed..."
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5 mb-1.5">Scan Type</label>
+                      <MultiSelectCombobox
+                        options={uniqueScanTypes}
+                        selected={draftFilters.selectedScanType}
+                        onSelectedChange={(val) => updateDraftFilter('selectedScanType', val)}
+                        placeholder="Select Type..."
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5 mb-1.5">Courier</label>
+                      <MultiSelectCombobox
+                        options={uniqueCouriers}
+                        selected={draftFilters.selectedCourier}
+                        onSelectedChange={(val) => updateDraftFilter('selectedCourier', val)}
+                        placeholder="Select Courier..."
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-200/70">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setShowAdvancedFilters(prev => !prev)}
+                    className="h-8 text-xs font-medium bg-white border-slate-200 text-slate-700 hover:bg-slate-50 gap-1.5"
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5 text-[#095c7b]" />
+                    {isAdvancedExpanded ? 'Hide More Filters' : 'More Filters'}
+                    {advancedFilterCount > 0 && (
+                      <Badge variant="secondary" className="ml-0.5 h-4 px-1.5 text-[10px] bg-[#095c7b]/10 text-[#095c7b] border-0 tabular-nums">
+                        {advancedFilterCount}
+                      </Badge>
+                    )}
+                  </Button>
+                  <span className="text-xs text-slate-500">
+                    Press Enter in any text field or click Apply Filters to update results
+                  </span>
+                </div>
+              </div>
+            );
+          })()}
+        </CardContent>
+      </Card>
+
+      <Card className="bg-white border-slate-200/90 shadow-sm">
+        <CardHeader className="pb-4 border-b border-slate-100">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <CardTitle className="text-lg font-semibold text-slate-900 flex items-center gap-2">
                 <Package className="h-5 w-5 text-[#095c7b]" />
                 Packages Directory
               </CardTitle>
               <CardDescription className="mt-1">
-                All scanned packages synced from MailPlus API. Showing{' '}
-                <span className="font-medium text-slate-700 tabular-nums">{filteredPackages.length.toLocaleString()}</span>{' '}
-                package{filteredPackages.length === 1 ? '' : 's'}.
+                Scanned packages synced from MailPlus API. Showing{' '}
+                <span className="font-semibold text-slate-800 tabular-nums">{filteredPackages.length.toLocaleString()}</span>{' '}
+                of <span className="font-medium text-slate-700 tabular-nums">{scopedPackages.length.toLocaleString()}</span> loaded package{scopedPackages.length === 1 ? '' : 's'}
+                {selectedBarcodes.size > 0 && (
+                  <span className="ml-2 font-medium text-[#095c7b] tabular-nums">
+                    • {selectedBarcodes.size} selected for sync
+                  </span>
+                )}
               </CardDescription>
             </div>
+            {hasMore && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => fetchPackagesBatch(nextCursorDocId)}
+                disabled={loadingMore}
+                className="h-8 text-xs font-medium bg-white border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/5 gap-1.5 shrink-0"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${loadingMore ? 'animate-spin' : ''}`} />
+                {loadingMore ? 'Loading older packages...' : 'Load Older Packages'}
+              </Button>
+            )}
           </div>
         </CardHeader>
         <CardContent className="pt-5">
-          <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 mb-5">
-            <div id="step-scan-filters" className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-3.5">
-              <div>
-                <label className="text-xs font-medium text-slate-700 mb-1.5 block">Search Barcode</label>
-                <Input
-                  placeholder="E.g. MP123456"
-                  value={draftFilters.filterBarcode}
-                  onChange={e => updateDraftFilter('filterBarcode', e.target.value)}
-                  onKeyDown={e => onFilterKeyDown(e, () => applyFilters())}
-                  className="bg-white"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-medium text-slate-700 mb-1.5 block">Connote Number</label>
-                <Input
-                  placeholder="E.g. CON-123"
-                  value={draftFilters.filterConnoteNumber}
-                  onChange={e => updateDraftFilter('filterConnoteNumber', e.target.value)}
-                  onKeyDown={e => onFilterKeyDown(e, () => applyFilters())}
-                  className="bg-white"
-                />
-              </div>
-              <div>
-                <div className="flex justify-between items-center mb-1.5">
-                  <label className="text-xs font-medium text-slate-700 block">Signed Customer</label>
-                  {!isFranchisee && (
-                    <div className="flex items-center gap-1.5">
-                      <Switch
-                        id="unlinked-filter-events"
-                        checked={draftFilters.filterUnlinked}
-                        onCheckedChange={(val) => updateDraftFilter('filterUnlinked', val)}
-                        className="scale-75 data-[state=checked]:bg-[#095c7b]"
-                      />
-                      <label htmlFor="unlinked-filter-events" className="text-[11px] font-medium text-slate-600 cursor-pointer">
-                        Unlinked Only
-                      </label>
-                    </div>
-                  )}
-                </div>
-                <Input
-                  placeholder="E.g. Acme Corp"
-                  value={draftFilters.filterCustomer}
-                  onChange={e => updateDraftFilter('filterCustomer', e.target.value)}
-                  onKeyDown={e => onFilterKeyDown(e, () => applyFilters())}
-                  disabled={!isFranchisee && draftFilters.filterUnlinked}
-                  className={!isFranchisee && draftFilters.filterUnlinked ? "opacity-50 bg-slate-100" : "bg-white"}
-                />
-              </div>
-              {!isFranchisee && (
-                <div>
-                  <label className="text-xs font-medium text-slate-700 mb-1.5 block">Franchise</label>
-                  <MultiSelectCombobox
-                    options={uniqueFranchisees}
-                    selected={draftFilters.selectedFranchise}
-                    onSelectedChange={(val) => updateDraftFilter('selectedFranchise', val)}
-                    placeholder="Select Franchise..."
-                  />
-                </div>
-              )}
-              <div>
-                <label className="text-xs font-medium text-slate-700 mb-1.5 block">Scan / Sync Date</label>
-                <SearchableSelect
-                  value={draftFilters.filterDateRange}
-                  onValueChange={(val) => {
-                    updateDraftFilter('filterDateRange', val);
-                    if (val !== 'custom') {
-                      updateDraftFilter('filterDate', '');
-                    }
-                  }}
-                  options={[
-                    { value: 'all', label: 'All Time' },
-                    { value: 'today', label: 'Today' },
-                    { value: 'yesterday', label: 'Yesterday' },
-                    { value: 'this_week', label: 'This Week' },
-                    { value: 'last_week', label: 'Last Week' },
-                    { value: 'this_month', label: 'This Month' },
-                    { value: 'last_month', label: 'Last Month' },
-                    { value: 'custom', label: 'Custom Date' },
-                  ]}
-                  placeholder="All Time"
-                  searchPlaceholder="Search date range..."
-                  triggerClassName="bg-white"
-                />
-              </div>
-              {draftFilters.filterDateRange === 'custom' && (
-                <div>
-                  <label className="text-xs font-medium text-slate-700 mb-1.5 block">Custom Date</label>
-                  <Input
-                    type="date"
-                    value={draftFilters.filterDate}
-                    onChange={e => updateDraftFilter('filterDate', e.target.value)}
-                    className="bg-white"
-                  />
-                </div>
-              )}
-              <div>
-                <label className="text-xs font-medium text-slate-700 mb-1.5 block">Max Records</label>
-                <SearchableSelect
-                  value={String(draftFilters.fetchLimit)}
-                  onValueChange={(val) => updateDraftFilter('fetchLimit', Number(val))}
-                  options={[
-                    { value: '1000', label: '1,000 Records' },
-                    { value: '2500', label: '2,500 Records' },
-                    { value: '5000', label: '5,000 Records' },
-                    { value: '10000', label: '10,000 Records' },
-                  ]}
-                  placeholder="5,000 Records"
-                  searchPlaceholder="Search limit..."
-                  triggerClassName="bg-white"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-medium text-slate-700 mb-1.5 block">Recipient (Suburb, State, Postcode)</label>
-                <Input
-                  placeholder="E.g. Sydney"
-                  value={draftFilters.filterRecipient}
-                  onChange={e => updateDraftFilter('filterRecipient', e.target.value)}
-                  onKeyDown={e => onFilterKeyDown(e, () => applyFilters())}
-                  className="bg-white"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-medium text-slate-700 mb-1.5 block">Product Type</label>
-                <MultiSelectCombobox
-                  options={uniqueProductTypes}
-                  selected={draftFilters.selectedProductType}
-                  onSelectedChange={(val) => updateDraftFilter('selectedProductType', val)}
-                  placeholder="Select Product..."
-                />
-              </div>
-              <div>
-                <label className="text-xs font-medium text-slate-700 mb-1.5 block">Speed</label>
-                <MultiSelectCombobox
-                  options={uniqueSpeeds}
-                  selected={draftFilters.selectedSpeed}
-                  onSelectedChange={(val) => updateDraftFilter('selectedSpeed', val)}
-                  placeholder="Select Speed..."
-                />
-              </div>
-              <div>
-                <label className="text-xs font-medium text-slate-700 mb-1.5 block">Scan Type</label>
-                <MultiSelectCombobox
-                  options={uniqueScanTypes}
-                  selected={draftFilters.selectedScanType}
-                  onSelectedChange={(val) => updateDraftFilter('selectedScanType', val)}
-                  placeholder="Select Type..."
-                />
-              </div>
-              <div>
-                <label className="text-xs font-medium text-slate-700 mb-1.5 block">Courier</label>
-                <MultiSelectCombobox
-                  options={uniqueCouriers}
-                  selected={draftFilters.selectedCourier}
-                  onSelectedChange={(val) => updateDraftFilter('selectedCourier', val)}
-                  placeholder="Select Courier..."
-                />
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-3 mt-4 pt-3.5 border-t border-slate-200/70">
-              <div className="text-xs text-slate-500">
-                {selectedBarcodes.size > 0 ? (
-                  <span className="font-medium text-[#095c7b] tabular-nums">
-                    {selectedBarcodes.size} package{selectedBarcodes.size === 1 ? '' : 's'} selected for sync
-                  </span>
-                ) : (
-                  <span>Press Enter in any text field or click Apply to update results</span>
-                )}
-              </div>
-              <ApplyFiltersButton
-                onApply={() => applyFilters()}
-                onReset={() => resetFilters()}
-                hasUnappliedFilters={hasUnappliedFilters}
-                hasActiveFilters={hasActiveFilters}
-                isLoading={loading}
-                showPendingHint
-              />
-            </div>
-          </div>
 
           <div id="step-scan-table" className="rounded-xl border border-slate-200 bg-white overflow-x-auto">
             <Table>
@@ -1399,12 +1207,14 @@ export function ScansClient() {
                       pkg.connote_number ||
                       (pkg.scans && pkg.scans.length > 0 ? pkg.scans[pkg.scans.length - 1].connote_number : null) ||
                       null;
+                    const scanDateParts = formatScanDateParts(latestScan?.updated_at);
 
                     return (
                       <React.Fragment key={pkg.code}>
                         <TableRow
+                          aria-expanded={isExpanded}
                           className={`group transition-colors cursor-pointer ${
-                            isExpanded ? 'bg-slate-50/90 hover:bg-slate-50' : 'hover:bg-slate-50/70'
+                            isExpanded ? 'bg-[#095c7b]/[0.04] hover:bg-[#095c7b]/[0.06]' : 'hover:bg-slate-50/80'
                           }`}
                           onClick={() => toggleRow(pkg.code)}
                         >
@@ -1430,8 +1240,15 @@ export function ScansClient() {
                               <ChevronRight className="h-4 w-4 text-slate-400 group-hover:text-slate-600 transition-colors" />
                             )}
                           </TableCell>
-                          <TableCell className="text-slate-600 text-xs tabular-nums whitespace-nowrap">
-                            {latestScan ? new Date(latestScan.updated_at).toLocaleString() : '-'}
+                          <TableCell className="text-xs tabular-nums whitespace-nowrap">
+                            {latestScan ? (
+                              <div className="flex flex-col">
+                                <span className="font-medium text-slate-800">{scanDateParts.date}</span>
+                                <span className="text-[11px] text-slate-500">{scanDateParts.time}</span>
+                              </div>
+                            ) : (
+                              <span className="text-slate-400">-</span>
+                            )}
                           </TableCell>
                           <TableCell className="font-medium text-slate-900 whitespace-nowrap">
                             <div className="flex items-center gap-1.5">
@@ -1696,35 +1513,51 @@ export function ScansClient() {
             </Table>
           </div>
 
-          {totalPages > 1 && (
+          {(totalPages > 1 || hasMore) && (
             <div className="flex flex-col sm:flex-row items-center justify-between mt-4 pt-3 border-t border-slate-100 gap-4">
               <div className="text-xs text-slate-500 tabular-nums">
-                Showing <span className="font-medium text-slate-700">{(currentPage - 1) * itemsPerPage + 1}</span> to{' '}
+                Showing <span className="font-medium text-slate-700">{filteredPackages.length === 0 ? 0 : (currentPage - 1) * itemsPerPage + 1}</span> to{' '}
                 <span className="font-medium text-slate-700">{Math.min(currentPage * itemsPerPage, filteredPackages.length)}</span> of{' '}
-                <span className="font-medium text-slate-700">{filteredPackages.length.toLocaleString()}</span> packages
+                <span className="font-medium text-slate-700">{filteredPackages.length.toLocaleString()}</span> loaded packages
               </div>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                  disabled={currentPage === 1}
-                  className="h-8 text-xs bg-white"
-                >
-                  Previous
-                </Button>
-                <span className="text-xs font-medium text-slate-600 px-2 tabular-nums">
-                  Page {currentPage} of {totalPages}
-                </span>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
-                  disabled={currentPage === totalPages}
-                  className="h-8 text-xs bg-white"
-                >
-                  Next
-                </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                {totalPages > 1 && (
+                  <>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                      disabled={currentPage === 1}
+                      className="h-8 text-xs bg-white"
+                    >
+                      Previous
+                    </Button>
+                    <span className="text-xs font-medium text-slate-600 px-2 tabular-nums">
+                      Page {currentPage} of {totalPages}
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
+                      disabled={currentPage === totalPages}
+                      className="h-8 text-xs bg-white"
+                    >
+                      Next
+                    </Button>
+                  </>
+                )}
+                {hasMore && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => fetchPackagesBatch(nextCursorDocId)}
+                    disabled={loadingMore}
+                    className="h-8 text-xs bg-white border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/5 gap-1.5"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${loadingMore ? 'animate-spin' : ''}`} />
+                    {loadingMore ? 'Loading...' : 'Load Older Packages'}
+                  </Button>
+                )}
               </div>
             </div>
           )}
