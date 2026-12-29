@@ -7,10 +7,10 @@ import { OutlookSettings } from '@/components/marketing/outlook-settings';
 import { SnippetBuilder } from '@/components/marketing/snippet-builder';
 import { AssetLibrary } from '@/components/marketing/asset-library';
 import { SmsTemplateBuilder } from '@/components/marketing/sms-template-builder';
-import { FileText, Settings, AlignLeft, Image as ImageIcon, MessageSquare, Sparkles, Layers } from 'lucide-react';
+import { FileText, Settings, AlignLeft, Image as ImageIcon, MessageSquare } from 'lucide-react';
 import { useAuth } from '@/hooks/use-auth';
 import { PageHeader } from '@/components/ui/page-header';
-import { Loader, FullScreenLoader } from '@/components/ui/loader';
+import { FullScreenLoader } from '@/components/ui/loader';
 import { useRouter } from 'next/navigation';
 
 export default function MarketingCampaignsPage() {
@@ -50,38 +50,25 @@ export default function MarketingCampaignsPage() {
 
   return (
     <div className="min-h-screen bg-[#d0dfcd]">
-      <div className="flex flex-col gap-5 p-4 sm:p-6 max-w-7xl mx-auto">
-        {/* Header Card */}
+      <div className="flex flex-col gap-5 p-4 sm:p-6 max-w-[1520px] mx-auto">
         <PageHeader
-          eyebrow={
-            <>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#095c7b]/10 text-[#095c7b]">
-                <Layers className="h-3 w-3" aria-hidden="true" />
-                Outbound Marketing Studio
-              </span>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/60">
-                <Sparkles className="h-3 w-3 text-emerald-600" aria-hidden="true" />
-                Brand Bot Ready
-              </span>
-            </>
-          }
           title="Templates & Library Manager"
           description="Design, preview, and manage HTML email templates, SMS copy, reusable banners & footers, and Microsoft Outlook brand settings."
         />
 
         {/* Tabs Layout */}
-        <Tabs value={activeTab} onValueChange={setActiveTab} defaultValue="templates" className="flex-1 flex flex-col gap-5">
+        <Tabs value={activeTab} onValueChange={setActiveTab} defaultValue="templates" className="flex-1 flex flex-col gap-4">
           <div className="bg-white rounded-xl border border-slate-200/80 p-1.5 shadow-sm w-full md:w-auto self-start shrink-0">
             <TabsList className="bg-slate-100/80 p-1 rounded-lg w-full md:w-auto flex flex-wrap gap-1 h-auto">
               <TabsTrigger
                 value="templates"
-                className="flex items-center gap-2 text-xs font-semibold px-3.5 py-2 rounded-md cursor-pointer transition-all data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900"
+                className="flex items-center gap-2 text-xs font-semibold px-3.5 py-2 rounded-md cursor-pointer transition-all data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] focus-visible:ring-offset-1"
               >
                 <FileText className="h-3.5 w-3.5" aria-hidden="true" /> Email Templates
               </TabsTrigger>
               <TabsTrigger
                 value="sms-templates"
-                className="flex items-center gap-2 text-xs font-semibold px-3.5 py-2 rounded-md cursor-pointer transition-all data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900"
+                className="flex items-center gap-2 text-xs font-semibold px-3.5 py-2 rounded-md cursor-pointer transition-all data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] focus-visible:ring-offset-1"
               >
                 <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" /> SMS Templates
               </TabsTrigger>
@@ -89,13 +76,13 @@ export default function MarketingCampaignsPage() {
                 <>
                   <TabsTrigger
                     value="snippets"
-                    className="flex items-center gap-2 text-xs font-semibold px-3.5 py-2 rounded-md cursor-pointer transition-all data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900"
+                    className="flex items-center gap-2 text-xs font-semibold px-3.5 py-2 rounded-md cursor-pointer transition-all data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] focus-visible:ring-offset-1"
                   >
                     <AlignLeft className="h-3.5 w-3.5" aria-hidden="true" /> Banners &amp; Footers
                   </TabsTrigger>
                   <TabsTrigger
                     value="assets"
-                    className="flex items-center gap-2 text-xs font-semibold px-3.5 py-2 rounded-md cursor-pointer transition-all data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900"
+                    className="flex items-center gap-2 text-xs font-semibold px-3.5 py-2 rounded-md cursor-pointer transition-all data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] focus-visible:ring-offset-1"
                   >
                     <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" /> Asset Library
                   </TabsTrigger>
@@ -104,7 +91,7 @@ export default function MarketingCampaignsPage() {
               {isSettingsAllowed && (
                 <TabsTrigger
                   value="settings"
-                  className="flex items-center gap-2 text-xs font-semibold px-3.5 py-2 rounded-md cursor-pointer transition-all data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900"
+                  className="flex items-center gap-2 text-xs font-semibold px-3.5 py-2 rounded-md cursor-pointer transition-all data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] focus-visible:ring-offset-1"
                 >
                   <Settings className="h-3.5 w-3.5" aria-hidden="true" /> Settings &amp; Branding
                 </TabsTrigger>

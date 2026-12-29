@@ -188,13 +188,13 @@ export function SnippetBuilder() {
   };
 
   if (loading) {
-    return <FullScreenLoader message="Loading banners & footers..." />;
+    return <FullScreenLoader mode="fullscreen" message="Loading banners & footers..." />;
   }
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:h-[calc(100vh-220px)] min-h-[680px]">
+    <div className="grid grid-cols-1 lg:grid-cols-[330px_minmax(0,1fr)] xl:grid-cols-[360px_minmax(0,1fr)] gap-5 lg:h-[calc(100vh-210px)] min-h-[680px]">
       {/* Sidebar */}
-      <Card className="lg:col-span-4 xl:col-span-3 flex flex-col h-full bg-white rounded-xl border border-slate-200/80 shadow-sm overflow-hidden">
+      <Card className="flex flex-col h-full bg-white rounded-xl border border-slate-200/80 shadow-sm overflow-hidden">
         <CardHeader className="border-b border-slate-100 px-4 py-3.5 flex flex-row items-center justify-between bg-white shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="h-8 w-8 rounded-lg bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center shrink-0">
@@ -235,10 +235,10 @@ export function SnippetBuilder() {
                   <div
                     key={s.id}
                     onClick={() => handleSelectSnippet(s)}
-                    className={`p-3.5 cursor-pointer transition-all flex items-center justify-between gap-2 ${
+                    className={`group p-3.5 cursor-pointer transition-all flex items-center justify-between gap-2 ${
                       isSelected
-                        ? 'bg-[#095c7b]/5 border-l-4 border-l-[#095c7b]'
-                        : 'hover:bg-slate-50/80 border-l-4 border-l-transparent'
+                        ? 'bg-[#095c7b]/[0.07] ring-1 ring-inset ring-[#095c7b]/20'
+                        : 'hover:bg-slate-50/80'
                     }`}
                   >
                     <div className="flex flex-col gap-1 min-w-0 pr-2">
@@ -282,15 +282,15 @@ export function SnippetBuilder() {
       </Card>
 
       {/* Editor */}
-      <Card className="lg:col-span-8 xl:col-span-9 flex flex-col h-full bg-white rounded-xl border border-slate-200/80 shadow-sm overflow-hidden">
+      <Card className="flex flex-col h-full bg-white rounded-xl border border-slate-200/80 shadow-sm overflow-hidden min-w-0">
         <CardHeader className="border-b border-slate-100 px-5 py-3.5 flex flex-row items-center justify-between shrink-0 bg-white">
-          <div>
-            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#095c7b]/10 text-[#095c7b] uppercase tracking-wider">
-              {type === 'banner' ? 'Header Banner Block' : 'Legal / Brand Footer Block'}
-            </span>
-            <CardTitle className="text-base font-semibold text-slate-900 mt-1">
+          <div className="flex items-center gap-2.5 flex-wrap min-w-0">
+            <CardTitle className="text-base font-semibold text-slate-900 truncate">
               {selectedSnippet?.id ? `Edit ${type === 'banner' ? 'Banner' : 'Footer'}: ${name}` : 'New Reusable Snippet'}
             </CardTitle>
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#095c7b]/10 text-[#095c7b] shrink-0">
+              {type === 'banner' ? 'Header Banner' : 'Brand Footer'}
+            </span>
           </div>
           <div className="flex gap-2 items-center">
             <Button onClick={handleSave} disabled={saving} className="bg-[#095c7b] hover:bg-[#074b64] text-white gap-1.5 h-8 text-xs font-semibold shadow-xs cursor-pointer">

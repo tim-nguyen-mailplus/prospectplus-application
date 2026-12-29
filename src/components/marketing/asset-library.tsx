@@ -190,7 +190,7 @@ export function AssetLibrary() {
   };
 
   if (loading) {
-    return <FullScreenLoader message="Loading image asset library..." />;
+    return <FullScreenLoader mode="fullscreen" message="Loading image asset library..." />;
   }
 
   return (
@@ -264,8 +264,8 @@ export function AssetLibrary() {
                     className="max-w-full max-h-full object-contain transition-transform duration-200 group-hover:scale-105"
                   />
                   
-                  {/* Hover Overlay */}
-                  <div className="absolute inset-0 bg-slate-900/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
+                  {/* Hover & Keyboard Focus Overlay */}
+                  <div className="absolute inset-0 bg-slate-900/60 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity flex items-center justify-center gap-2">
                     <Button 
                       size="sm" 
                       variant="secondary" 

@@ -272,7 +272,7 @@ export function OutlookSettings() {
   };
 
   if (loading) {
-    return <FullScreenLoader message="Loading integration & brand settings..." />;
+    return <FullScreenLoader mode="fullscreen" message="Loading integration & brand settings..." />;
   }
 
   return (
@@ -324,7 +324,7 @@ export function OutlookSettings() {
               {type === 'graph' ? (
                 <div className="space-y-4 border-t pt-4 animate-in fade-in duration-200">
                   <span className="text-xs font-bold text-slate-800 uppercase block flex items-center gap-1.5">
-                    <Key className="h-4 w-4 text-blue-500" /> Microsoft Entra / Azure AD App Details
+                    <Key className="h-4 w-4 text-[#095c7b]" /> Microsoft Entra / Azure AD App Details
                   </span>
 
                   <div className="space-y-1">
@@ -358,7 +358,7 @@ export function OutlookSettings() {
               ) : (
                 <div className="space-y-4 border-t pt-4 animate-in fade-in duration-200">
                   <span className="text-xs font-bold text-slate-800 uppercase block flex items-center gap-1.5">
-                    <HardDrive className="h-4 w-4 text-blue-500" /> SMTP Mail Server Credentials
+                    <HardDrive className="h-4 w-4 text-[#095c7b]" /> SMTP Mail Server Credentials
                   </span>
 
                   <div className="grid grid-cols-3 gap-3">
@@ -418,7 +418,7 @@ export function OutlookSettings() {
 
               <div className="space-y-4 border-t pt-4 animate-in fade-in duration-200">
                 <span className="text-xs font-bold text-slate-800 uppercase block flex items-center gap-1.5">
-                  <ImageIcon className="h-4 w-4 text-blue-500" /> Global Brand Assets
+                  <ImageIcon className="h-4 w-4 text-[#095c7b]" /> Global Brand Assets
                 </span>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-600">MailPlus Logo Image URL</label>

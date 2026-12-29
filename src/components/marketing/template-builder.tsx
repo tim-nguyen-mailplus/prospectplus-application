@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { useToast } from '@/hooks/use-toast';
 import { firestore } from '@/lib/firebase';
@@ -113,6 +114,7 @@ export function TemplateBuilder() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCampaignId, setSelectedCampaignId] = useState('all');
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  const [trackingOpen, setTrackingOpen] = useState(false);
 
   // Editor states
   const [name, setName] = useState('');
@@ -732,35 +734,41 @@ export function TemplateBuilder() {
   });
 
   if (loading) {
-    return <FullScreenLoader message="Loading email templates..." />;
+    return <FullScreenLoader mode="fullscreen" message="Loading email templates..." />;
   }
 
+  const totalJourneyActionNodes = journeys.reduce(
+    (sum, j) => sum + (j.nodes?.filter((n: any) => n.type === 'action_button')?.length || 0),
+    0
+  );
+
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:h-[calc(100vh-220px)] min-h-[720px]">
+    <div className="grid grid-cols-1 lg:grid-cols-[330px_minmax(0,1fr)] xl:grid-cols-[360px_minmax(0,1fr)] gap-5 lg:h-[calc(100vh-210px)] min-h-[720px]">
       {/* Templates Sidebar */}
-      <Card className="lg:col-span-4 xl:col-span-3 flex flex-col h-full bg-white rounded-xl border border-slate-200/80 shadow-sm overflow-hidden">
-        <CardHeader className="border-b border-slate-100 px-4 py-3.5 flex flex-row items-center justify-between bg-white shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="h-8 w-8 rounded-lg bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center shrink-0">
-              <FileText className="h-4 w-4" aria-hidden="true" />
-            </div>
-            <div>
-              <div className="flex items-center gap-1.5">
-                <CardTitle className="text-sm font-semibold text-slate-900">Email Templates</CardTitle>
-                <span className="text-[10px] font-bold bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded-full">
-                  {templates.length}
-                </span>
+      <Card className="flex flex-col h-full bg-white rounded-xl border border-slate-200/80 shadow-sm overflow-hidden">
+        <CardHeader className="border-b border-slate-100 px-4 py-3.5 bg-white shrink-0 space-y-0">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="h-8 w-8 rounded-lg bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center shrink-0">
+                <FileText className="h-4 w-4" aria-hidden="true" />
               </div>
-              <CardDescription className="text-[11px] text-slate-500">Select or create layout drafts</CardDescription>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <CardTitle className="text-sm font-semibold text-slate-900 whitespace-nowrap">Email Templates</CardTitle>
+                  <span className="text-[10px] font-bold tabular-nums bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded-full shrink-0">
+                    {templates.length}
+                  </span>
+                </div>
+                <CardDescription className="text-[11px] text-slate-500 truncate">Select or create layout drafts</CardDescription>
+              </div>
             </div>
-          </div>
-          <div className="flex gap-1.5 shrink-0">
-            <Dialog open={aiDialogOpen} onOpenChange={setAiDialogOpen}>
-              <DialogTrigger asChild>
-                <Button size="sm" variant="outline" className="h-8 border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/5 gap-1 px-2.5 text-xs font-semibold cursor-pointer">
-                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> AI
-                </Button>
-              </DialogTrigger>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <Dialog open={aiDialogOpen} onOpenChange={setAiDialogOpen}>
+                <DialogTrigger asChild>
+                  <Button size="sm" variant="outline" className="h-8 border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/5 gap-1 px-2.5 text-xs font-semibold cursor-pointer whitespace-nowrap">
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> AI
+                  </Button>
+                </DialogTrigger>
               <DialogContent className="sm:max-w-[460px] p-0 overflow-hidden bg-white border border-slate-200 shadow-2xl sm:rounded-2xl">
                 <DialogHeader className="px-6 py-4 bg-slate-900 text-white border-b border-slate-800">
                   <div className="flex items-center gap-2.5">
@@ -819,8 +827,8 @@ export function TemplateBuilder() {
 
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button size="sm" className="h-8 bg-[#095c7b] hover:bg-[#074b64] text-white gap-1 text-xs font-semibold cursor-pointer shadow-xs">
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" /> New <ChevronDown className="h-3 w-3 ml-0.5" aria-hidden="true" />
+                <Button size="sm" className="h-8 bg-[#095c7b] hover:bg-[#074b64] text-white gap-1 px-2.5 text-xs font-semibold cursor-pointer shadow-xs whitespace-nowrap">
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" /> New <ChevronDown className="h-3 w-3" aria-hidden="true" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56">
@@ -835,6 +843,7 @@ export function TemplateBuilder() {
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+            </div>
           </div>
         </CardHeader>
 
@@ -859,17 +868,17 @@ export function TemplateBuilder() {
               </button>
             )}
           </div>
-          <Select value={selectedCampaignId} onValueChange={setSelectedCampaignId}>
-            <SelectTrigger className="h-8 text-xs bg-white border-slate-200/90 cursor-pointer">
-              <SelectValue placeholder="Filter by Campaign..." />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Campaigns</SelectItem>
-              {campaigns.map(c => (
-                <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <SearchableSelect
+            value={selectedCampaignId}
+            onValueChange={setSelectedCampaignId}
+            placeholder="All Campaigns"
+            searchPlaceholder="Search campaigns..."
+            triggerClassName="h-8 text-xs bg-white border-slate-200/90"
+            options={[
+              { value: 'all', label: 'All Campaigns' },
+              ...campaigns.map(c => ({ value: c.id, label: c.name || 'Unnamed Campaign' })),
+            ]}
+          />
         </div>
 
         <CardContent className="flex-1 p-0 overflow-y-auto">
@@ -973,15 +982,18 @@ export function TemplateBuilder() {
                                 <div
                                   key={t.id}
                                   onClick={() => handleSelectTemplate(t)}
-                                  className={`p-3.5 cursor-pointer transition-all flex items-start justify-between gap-2 ${isSelected
-                                    ? 'bg-[#095c7b]/5 border-l-4 border-l-[#095c7b]'
-                                    : 'hover:bg-slate-50/80 border-l-4 border-l-transparent'
+                                  className={`group px-3.5 py-3 cursor-pointer transition-all flex items-start justify-between gap-2 ${isSelected
+                                    ? 'bg-[#095c7b]/[0.07] ring-1 ring-inset ring-[#095c7b]/20'
+                                    : 'hover:bg-slate-50/80'
                                     }`}
                                 >
                                   <div className="flex flex-col gap-0.5 min-w-0 flex-1">
-                                    <span className={`text-xs break-words whitespace-normal leading-snug ${isSelected ? 'font-bold text-[#095c7b]' : 'font-semibold text-slate-800'}`}>
-                                      {t.name}
-                                    </span>
+                                    <div className="flex items-center gap-1.5">
+                                      {isSelected && <span className="h-1.5 w-1.5 rounded-full bg-[#095c7b] shrink-0" aria-hidden="true" />}
+                                      <span className={`text-xs break-words whitespace-normal leading-snug ${isSelected ? 'font-bold text-[#095c7b]' : 'font-semibold text-slate-800'}`}>
+                                        {t.name}
+                                      </span>
+                                    </div>
                                     <span className="text-[11px] text-slate-500 break-words whitespace-normal line-clamp-1">
                                       {t.subject || '(No subject)'}
                                     </span>
@@ -989,7 +1001,7 @@ export function TemplateBuilder() {
                                       Updated {new Date(t.updatedAt).toLocaleDateString()}
                                     </span>
                                   </div>
-                                  <div className="flex items-center gap-0.5 shrink-0">
+                                  <div className={`flex items-center gap-0.5 shrink-0 transition-opacity ${isSelected ? 'opacity-100' : 'opacity-60 group-hover:opacity-100 group-focus-within:opacity-100'}`}>
                                     <Button
                                       size="icon"
                                       variant="ghost"
@@ -1027,87 +1039,105 @@ export function TemplateBuilder() {
           )}
         </CardContent>
 
-        <CardHeader className="border-t border-b border-slate-100 px-3.5 py-2.5 bg-slate-50/90 shrink-0">
-          <CardTitle className="text-[11px] font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-            <HelpCircle className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" /> Action Buttons &amp; Live Tracking
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="p-3 text-[11px] space-y-2 overflow-y-auto max-h-[190px] shrink-0 bg-slate-50/40">
-          <div className="bg-emerald-50/90 border border-emerald-200/80 text-emerald-900 p-2.5 rounded-lg text-[10px] flex items-start gap-1.5 leading-relaxed">
-            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" aria-hidden="true" />
-            <span>
-              <strong>Real-Time Tracking Enabled:</strong> Buttons inserted into templates automatically record email opens and recipient clicks in <strong>Real-Time Analytics</strong>.
-            </span>
-          </div>
-          <p className="text-slate-500 leading-normal text-[10px]">
-            To stop nurture sequences upon click, insert these dynamic action links:
-          </p>
-          {journeys.length === 0 ? (
-            <span className="text-muted-foreground italic block text-[10px]">No nurture campaigns built yet.</span>
-          ) : (
-            <div className="space-y-1.5">
-              {journeys.map(j => {
-                const actionNodes = j.nodes?.filter((n: any) => n.type === 'action_button') || [];
-                if (actionNodes.length === 0) return null;
-                return (
-                  <div key={j.id} className="border-b border-slate-100 pb-1.5 last:border-0 last:pb-0">
-                    <span className="font-semibold text-slate-700 block truncate text-[10px]" title={j.name}>{j.name}</span>
-                    {actionNodes.map((node: any) => {
-                      const tag = `{{Journey.${node.id}}}`;
-                      const rules: string[] = [];
-                      if (node.config?.targetBucket) rules.push(`Move to ${node.config.targetBucket}`);
-                      if (node.config?.targetUser) rules.push(`Assign to ${node.config.targetUser}`);
-                      return (
-                        <div key={node.id} className="mt-1 flex items-center justify-between gap-1.5 bg-white p-1.5 rounded-md border border-slate-200/80 shadow-2xs">
-                          <div className="min-w-0 flex-1">
-                            <span className="font-mono text-[9px] text-[#095c7b] font-bold block truncate" title={tag}>{tag}</span>
-                            <span className="text-[9px] text-slate-500 block truncate" title={rules.join(', ')}>{rules.join(', ') || 'Stop Campaign'}</span>
-                          </div>
-                          <Button
-                            type="button"
-                            size="icon"
-                            variant="ghost"
-                            className="h-6 w-6 shrink-0 text-slate-400 hover:text-[#095c7b] hover:bg-[#095c7b]/10 cursor-pointer"
-                            onClick={() => {
-                              insertContent(tag);
-                              toast({ title: 'Tag inserted into editor.' });
-                            }}
-                            title="Insert tag"
-                            aria-label={`Insert ${tag}`}
-                          >
-                            <Plus className="h-3.5 w-3.5" />
-                          </Button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Editor & Previewer Combined */}
-      <Card className="lg:col-span-8 xl:col-span-9 flex flex-col h-full bg-white rounded-xl border border-slate-200/80 shadow-sm overflow-hidden">
-        <CardHeader className="border-b border-slate-100 px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0 bg-white">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${selectedTemplate?.id
-                ? 'bg-[#095c7b]/10 text-[#095c7b]'
-                : 'bg-emerald-50 text-emerald-700 border border-emerald-200/60'
-                }`}>
-                {selectedTemplate?.id ? 'Editing Saved Template' : 'New Template Draft'}
+        {/* Collapsible Live Tracking & Journey Tags Footer */}
+        <div className="border-t border-slate-200/80 bg-slate-50/80 shrink-0">
+          <button
+            type="button"
+            onClick={() => setTrackingOpen(prev => !prev)}
+            aria-expanded={trackingOpen}
+            className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-slate-100/70 transition-colors cursor-pointer"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" aria-hidden="true" />
+              <span className="text-[11px] font-semibold text-slate-700 truncate">
+                Live Tracking &amp; Journey Tags
               </span>
-              {!isEditable && (
-                <span className="text-[10px] font-semibold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">
-                  Read-Only
+              {totalJourneyActionNodes > 0 && (
+                <span className="text-[10px] font-bold tabular-nums bg-white border border-slate-200 text-slate-600 px-1.5 py-0.2 rounded-full shrink-0">
+                  {totalJourneyActionNodes}
                 </span>
               )}
             </div>
-            <CardTitle className="text-base font-semibold text-slate-900 truncate mt-1">
+            <ChevronDown className={`h-3.5 w-3.5 text-slate-500 shrink-0 transition-transform duration-150 ${trackingOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+          </button>
+
+          {trackingOpen && (
+            <div className="px-3.5 pb-3 pt-1 text-[11px] space-y-2 overflow-y-auto max-h-[200px] border-t border-slate-200/60 bg-slate-50/40">
+              <div className="bg-emerald-50/90 border border-emerald-200/80 text-emerald-900 p-2.5 rounded-lg text-[10px] flex items-start gap-1.5 leading-relaxed">
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>
+                  <strong>Real-Time Tracking Enabled:</strong> Buttons inserted into templates automatically record opens and clicks in <strong>Real-Time Analytics</strong>.
+                </span>
+              </div>
+              <p className="text-slate-500 leading-normal text-[10px]">
+                To stop nurture sequences upon click, insert these dynamic action links:
+              </p>
+              {journeys.length === 0 ? (
+                <span className="text-muted-foreground italic block text-[10px]">No nurture campaigns built yet.</span>
+              ) : (
+                <div className="space-y-1.5">
+                  {journeys.map(j => {
+                    const actionNodes = j.nodes?.filter((n: any) => n.type === 'action_button') || [];
+                    if (actionNodes.length === 0) return null;
+                    return (
+                      <div key={j.id} className="border-b border-slate-100 pb-1.5 last:border-0 last:pb-0">
+                        <span className="font-semibold text-slate-700 block truncate text-[10px]" title={j.name}>{j.name}</span>
+                        {actionNodes.map((node: any) => {
+                          const tag = `{{Journey.${node.id}}}`;
+                          const rules: string[] = [];
+                          if (node.config?.targetBucket) rules.push(`Move to ${node.config.targetBucket}`);
+                          if (node.config?.targetUser) rules.push(`Assign to ${node.config.targetUser}`);
+                          return (
+                            <div key={node.id} className="mt-1 flex items-center justify-between gap-1.5 bg-white p-1.5 rounded-md border border-slate-200/80 shadow-2xs">
+                              <div className="min-w-0 flex-1">
+                                <span className="font-mono text-[9px] text-[#095c7b] font-bold block truncate" title={tag}>{tag}</span>
+                                <span className="text-[9px] text-slate-500 block truncate" title={rules.join(', ')}>{rules.join(', ') || 'Stop Campaign'}</span>
+                              </div>
+                              <Button
+                                type="button"
+                                size="icon"
+                                variant="ghost"
+                                className="h-6 w-6 shrink-0 text-slate-400 hover:text-[#095c7b] hover:bg-[#095c7b]/10 cursor-pointer"
+                                onClick={() => {
+                                  insertContent(tag);
+                                  toast({ title: 'Tag inserted into editor.' });
+                                }}
+                                title="Insert tag"
+                                aria-label={`Insert ${tag}`}
+                              >
+                                <Plus className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </Card>
+
+      {/* Editor & Previewer Combined */}
+      <Card className="flex flex-col h-full bg-white rounded-xl border border-slate-200/80 shadow-sm overflow-hidden min-w-0">
+        <CardHeader className="border-b border-slate-100 px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0 bg-white">
+          <div className="min-w-0 flex items-center gap-2.5 flex-wrap">
+            <CardTitle className="text-base font-semibold text-slate-900 truncate">
               {selectedTemplate?.id ? (name || 'Untitled Template') : (name || 'New Custom Email Template')}
             </CardTitle>
+            <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${selectedTemplate?.id
+              ? 'bg-[#095c7b]/10 text-[#095c7b]'
+              : 'bg-emerald-50 text-emerald-700 border border-emerald-200/60'
+              }`}>
+              {selectedTemplate?.id ? 'Saved' : 'New Draft'}
+            </span>
+            {!isEditable && (
+              <span className="text-[10px] font-semibold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full shrink-0">
+                Read-Only
+              </span>
+            )}
           </div>
           <div className="flex flex-wrap gap-2 items-center shrink-0">
             <div className="flex border border-slate-200/80 rounded-lg overflow-hidden bg-slate-100/80 p-0.5 gap-0.5">
@@ -1137,9 +1167,9 @@ export function TemplateBuilder() {
               type="button"
               variant="outline"
               onClick={() => setIsTestModalOpen(true)}
-              className="h-8 text-xs border-purple-200 text-purple-700 hover:bg-purple-50 gap-1.5 cursor-pointer"
+              className="h-8 text-xs border-slate-200 text-slate-700 hover:bg-slate-50 gap-1.5 cursor-pointer"
             >
-              <TestTube className="h-3.5 w-3.5 text-purple-600" aria-hidden="true" />
+              <TestTube className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
               Send Test Email
             </Button>
             <Button
@@ -1155,9 +1185,11 @@ export function TemplateBuilder() {
 
         <div className="flex-1 flex flex-col overflow-hidden bg-slate-50/70">
           {/* Metadata Section */}
-          <div className="p-4 border-b border-slate-200/80 bg-white shrink-0 grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="px-4 py-3.5 border-b border-slate-200/80 bg-white shrink-0 grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="space-y-1.5">
-              <label className="text-[11px] font-semibold text-slate-600 uppercase tracking-wider">Template Name</label>
+              <div className="h-5 flex items-center">
+                <label className="text-[11px] font-semibold text-slate-600 uppercase tracking-wider">Template Name</label>
+              </div>
               <Input
                 placeholder="e.g. Outbound Lead Warm Blast"
                 value={name}
@@ -1168,13 +1200,13 @@ export function TemplateBuilder() {
             </div>
 
             <div className="space-y-1.5">
-              <div className="flex justify-between items-center">
+              <div className="h-5 flex justify-between items-center gap-2">
                 <label className="text-[11px] font-semibold text-slate-600 uppercase tracking-wider">Subject Line</label>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <button
                       type="button"
-                      className="text-[10px] font-semibold text-[#095c7b] hover:underline cursor-pointer disabled:opacity-50"
+                      className="text-[11px] font-semibold text-[#095c7b] hover:underline cursor-pointer disabled:opacity-50 whitespace-nowrap"
                       disabled={!isEditable}
                     >
                       + Add Placeholder
@@ -1223,7 +1255,9 @@ export function TemplateBuilder() {
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-[11px] font-semibold text-slate-600 uppercase tracking-wider">Who Can Edit</label>
+              <div className="h-5 flex items-center">
+                <label className="text-[11px] font-semibold text-slate-600 uppercase tracking-wider">Who Can Edit</label>
+              </div>
               <div className="flex gap-2">
                 <Select
                   value={permissionType}
@@ -1299,7 +1333,7 @@ export function TemplateBuilder() {
 
           {/* Editor Toolbar */}
           <div className="px-4 py-2.5 border-b border-slate-200/80 bg-slate-50/90 shrink-0 flex justify-between items-center gap-2 flex-wrap">
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2">
               <div className="flex border border-slate-200/80 rounded-lg overflow-hidden bg-white p-0.5 gap-0.5 shadow-2xs">
                 <Button
                   size="sm"
@@ -1322,58 +1356,52 @@ export function TemplateBuilder() {
               </div>
             </div>
 
-            <div className="flex gap-2 flex-wrap">
-              {/* Insert Franchisee Leave Register Button Quick Action */}
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={handleInsertLeaveRegisterButton}
-                className="h-8 text-xs px-3 border-[#095c7b]/30 text-[#095c7b] bg-white hover:bg-[#095c7b]/5 gap-1.5 font-semibold cursor-pointer shadow-2xs"
-                disabled={!isEditable}
-                title="Insert personalized button linking to Franchisee Leave Register Page"
-              >
-                <CalendarRange className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
-                + Leave Register Button (Yes)
-              </Button>
-
-              {/* Insert Franchisee No Leave Button Quick Action */}
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={handleInsertNoLeaveButton}
-                className="h-8 text-xs px-3 border-slate-300 text-slate-700 bg-white hover:bg-slate-50 gap-1.5 font-semibold cursor-pointer shadow-2xs"
-                disabled={!isEditable}
-                title="Insert button for franchisee to confirm they are not taking leave"
-              >
-                <Check className="h-3.5 w-3.5 text-slate-600" aria-hidden="true" />
-                + No Leave Button (No)
-              </Button>
-
-              {/* Insert Franchisee Button Quick Action */}
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={handleInsertFranchiseeButton}
-                className="h-8 text-xs px-3 border-[#095c7b]/30 text-[#095c7b] bg-white hover:bg-[#095c7b]/5 gap-1.5 font-semibold cursor-pointer shadow-2xs"
-                disabled={!isEditable}
-                title="Insert styled button linking to Franchisee Contact Update Page"
-              >
-                <ShieldCheck className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
-                + Contact Update Button
-              </Button>
-
+            <div className="flex items-center gap-1.5 flex-wrap">
               {/* Insert Tracked CTA Action Button */}
               <Button
                 size="sm"
                 variant="outline"
                 onClick={() => setIsButtonModalOpen(true)}
-                className="h-8 text-xs px-3 border-teal-300 text-teal-800 bg-teal-50/70 hover:bg-teal-100/80 gap-1.5 font-semibold cursor-pointer shadow-2xs"
+                className="h-8 text-xs px-3 border-[#095c7b]/30 text-[#095c7b] bg-white hover:bg-[#095c7b]/5 gap-1.5 font-semibold cursor-pointer shadow-2xs"
                 disabled={!isEditable}
                 title="Insert customizable tracked CTA action button with real-time click tracking"
               >
-                <MousePointerClick className="h-3.5 w-3.5 text-teal-700" aria-hidden="true" />
-                + Action Button (CTA)
+                <MousePointerClick className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
+                Action Button
               </Button>
+
+              {/* Franchisee Quick Action Buttons */}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-8 text-xs px-2.5 bg-white border-slate-200/90 text-slate-700 hover:bg-slate-50 gap-1 cursor-pointer"
+                    disabled={!isEditable}
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
+                    Franchisee CTAs
+                    <ChevronDown className="h-3 w-3 text-slate-400" aria-hidden="true" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-64">
+                  <DropdownMenuLabel className="text-[10px] text-slate-500 uppercase font-bold tracking-wider">
+                    Franchisee Portal Buttons
+                  </DropdownMenuLabel>
+                  <DropdownMenuItem onClick={handleInsertLeaveRegisterButton} className="text-xs cursor-pointer">
+                    <CalendarRange className="h-3.5 w-3.5 mr-2 text-[#095c7b]" aria-hidden="true" />
+                    + Leave Register Button (Yes)
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={handleInsertNoLeaveButton} className="text-xs cursor-pointer">
+                    <Check className="h-3.5 w-3.5 mr-2 text-slate-600" aria-hidden="true" />
+                    + No Leave Button (No)
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={handleInsertFranchiseeButton} className="text-xs cursor-pointer">
+                    <ShieldCheck className="h-3.5 w-3.5 mr-2 text-[#095c7b]" aria-hidden="true" />
+                    + Contact Update Button
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
 
               {/* Placeholders */}
               <DropdownMenu>
@@ -1492,18 +1520,16 @@ export function TemplateBuilder() {
               {/* Simulated Email Client Header */}
               <div className="border-b border-slate-200/80 bg-slate-50/90 px-5 py-3 text-xs text-slate-600 shrink-0 space-y-1.5">
                 <div className="flex items-center justify-between border-b border-slate-200/60 pb-2 mb-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className="h-2.5 w-2.5 rounded-full bg-rose-400/80" />
-                    <span className="h-2.5 w-2.5 rounded-full bg-amber-400/80" />
-                    <span className="h-2.5 w-2.5 rounded-full bg-emerald-400/80" />
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 ml-2">
-                      Outlook / Webmail Preview ({previewSize === 'desktop' ? '600px Desktop' : '375px Mobile'})
-                    </span>
-                  </div>
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    Outlook / Webmail Preview
+                  </span>
+                  <span className="text-[10px] font-medium tabular-nums text-slate-500 bg-white px-2 py-0.5 rounded border border-slate-200/80">
+                    {previewSize === 'desktop' ? '600px Desktop' : '375px Mobile'}
+                  </span>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="font-semibold text-slate-500 w-14 shrink-0 text-[11px]">From:</span>
-                  <span className="font-mono text-[11px] text-slate-800 bg-white px-2 py-0.5 rounded border border-slate-200/80">outbound@mailplus.com.au</span>
+                  <span className="text-xs text-slate-800 font-medium">outbound@mailplus.com.au</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="font-semibold text-slate-500 w-14 shrink-0 text-[11px]">Subject:</span>
@@ -1545,7 +1571,7 @@ export function TemplateBuilder() {
         <DialogContent className="sm:max-w-[460px] p-0 overflow-hidden bg-white border border-slate-200 shadow-2xl sm:rounded-2xl">
           <DialogHeader className="px-6 py-4 bg-slate-900 text-white border-b border-slate-800">
             <div className="flex items-center gap-2.5">
-              <div className="h-8 w-8 rounded-lg bg-purple-600 flex items-center justify-center text-white shrink-0">
+              <div className="h-8 w-8 rounded-lg bg-[#095c7b] flex items-center justify-center text-white shrink-0">
                 <TestTube className="h-4 w-4" aria-hidden="true" />
               </div>
               <div>
@@ -1587,7 +1613,7 @@ export function TemplateBuilder() {
               size="sm"
               disabled={sendingTest}
               onClick={handleSendTestEmail}
-              className="h-8 text-xs bg-purple-600 hover:bg-purple-700 text-white gap-1.5 cursor-pointer"
+              className="h-8 text-xs bg-[#095c7b] hover:bg-[#074b64] text-white gap-1.5 cursor-pointer"
             >
               {sendingTest ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" aria-hidden="true" />}
               Send Test Email

@@ -16,6 +16,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import {
   Dialog,
   DialogContent,
@@ -408,13 +409,13 @@ export function SmsTemplateBuilder() {
   });
 
   if (loading) {
-    return <FullScreenLoader message="Loading SMS templates..." />;
+    return <FullScreenLoader mode="fullscreen" message="Loading SMS templates..." />;
   }
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:h-[calc(100vh-220px)] min-h-[700px]">
+    <div className="grid grid-cols-1 lg:grid-cols-[330px_minmax(0,1fr)] xl:grid-cols-[360px_minmax(0,1fr)] gap-5 lg:h-[calc(100vh-210px)] min-h-[700px]">
       {/* Templates Sidebar */}
-      <Card className="lg:col-span-4 xl:col-span-3 flex flex-col h-full bg-white rounded-xl border border-slate-200/80 shadow-sm overflow-hidden">
+      <Card className="flex flex-col h-full bg-white rounded-xl border border-slate-200/80 shadow-sm overflow-hidden">
         <CardHeader className="border-b border-slate-100 px-4 py-3.5 flex flex-row items-center justify-between bg-white shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="h-8 w-8 rounded-lg bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center shrink-0">
@@ -458,17 +459,17 @@ export function SmsTemplateBuilder() {
               </button>
             )}
           </div>
-          <Select value={selectedCampaignId} onValueChange={setSelectedCampaignId}>
-            <SelectTrigger className="h-8 text-xs bg-white border-slate-200/90 cursor-pointer">
-              <SelectValue placeholder="Filter by Campaign..." />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Campaigns</SelectItem>
-              {campaigns.map(c => (
-                <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <SearchableSelect
+            value={selectedCampaignId}
+            onValueChange={setSelectedCampaignId}
+            placeholder="All Campaigns"
+            searchPlaceholder="Search campaigns..."
+            triggerClassName="h-8 text-xs bg-white border-slate-200/90"
+            options={[
+              { value: 'all', label: 'All Campaigns' },
+              ...campaigns.map(c => ({ value: c.id, label: c.name || 'Unnamed Campaign' })),
+            ]}
+          />
         </div>
 
         <CardContent className="flex-1 p-0 overflow-y-auto">
@@ -559,9 +560,9 @@ export function SmsTemplateBuilder() {
                                 <div
                                   key={t.id}
                                   onClick={() => handleSelectTemplate(t)}
-                                  className={`p-3.5 cursor-pointer transition-all flex items-start justify-between gap-2 ${isSelected
-                                      ? 'bg-[#095c7b]/5 border-l-4 border-l-[#095c7b]'
-                                      : 'hover:bg-slate-50/80 border-l-4 border-l-transparent'
+                                  className={`group p-3.5 cursor-pointer transition-all flex items-start justify-between gap-2 ${isSelected
+                                      ? 'bg-[#095c7b]/[0.07] ring-1 ring-inset ring-[#095c7b]/20'
+                                      : 'hover:bg-slate-50/80'
                                     }`}
                                 >
                                   <div className="flex flex-col gap-0.5 min-w-0 flex-1">
@@ -615,34 +616,32 @@ export function SmsTemplateBuilder() {
       </Card>
 
       {/* Editor Combined */}
-      <Card className="lg:col-span-8 xl:col-span-9 flex flex-col h-full bg-white rounded-xl border border-slate-200/80 shadow-sm overflow-hidden">
+      <Card className="flex flex-col h-full bg-white rounded-xl border border-slate-200/80 shadow-sm overflow-hidden min-w-0">
         <CardHeader className="border-b border-slate-100 px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0 bg-white">
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${selectedTemplate?.id
-                  ? 'bg-[#095c7b]/10 text-[#095c7b]'
-                  : 'bg-emerald-50 text-emerald-700 border border-emerald-200/60'
-                }`}>
-                {selectedTemplate?.id ? 'Editing SMS Template' : 'New SMS Draft'}
-              </span>
-              {!isEditable && (
-                <span className="text-[10px] font-semibold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">
-                  Read-Only
-                </span>
-              )}
-            </div>
-            <CardTitle className="text-base font-semibold text-slate-900 mt-1">
+          <div className="min-w-0 flex items-center gap-2.5 flex-wrap">
+            <CardTitle className="text-base font-semibold text-slate-900 truncate">
               {selectedTemplate?.id ? (name || 'Untitled SMS Template') : (name || 'New SMS Template')}
             </CardTitle>
+            <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${selectedTemplate?.id
+                ? 'bg-[#095c7b]/10 text-[#095c7b]'
+                : 'bg-emerald-50 text-emerald-700 border border-emerald-200/60'
+              }`}>
+              {selectedTemplate?.id ? 'Saved' : 'New Draft'}
+            </span>
+            {!isEditable && (
+              <span className="text-[10px] font-semibold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full shrink-0">
+                Read-Only
+              </span>
+            )}
           </div>
           <div className="flex gap-2 items-center shrink-0">
             <Button
               type="button"
               variant="outline"
               onClick={() => setIsTestModalOpen(true)}
-              className="h-8 text-xs border-purple-200 text-purple-700 hover:bg-purple-50 gap-1.5 cursor-pointer"
+              className="h-8 text-xs border-slate-200 text-slate-700 hover:bg-slate-50 gap-1.5 cursor-pointer"
             >
-              <TestTube className="h-3.5 w-3.5 text-purple-600" aria-hidden="true" />
+              <TestTube className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
               Send Test SMS
             </Button>
             <Button
@@ -846,7 +845,7 @@ export function SmsTemplateBuilder() {
         <DialogContent className="sm:max-w-[460px] p-0 overflow-hidden bg-white border border-slate-200 shadow-2xl sm:rounded-2xl">
           <DialogHeader className="px-6 py-4 bg-slate-900 text-white border-b border-slate-800">
             <div className="flex items-center gap-2.5">
-              <div className="h-8 w-8 rounded-lg bg-purple-600 flex items-center justify-center text-white shrink-0">
+              <div className="h-8 w-8 rounded-lg bg-[#095c7b] flex items-center justify-center text-white shrink-0">
                 <TestTube className="h-4 w-4" aria-hidden="true" />
               </div>
               <div>
@@ -888,7 +887,7 @@ export function SmsTemplateBuilder() {
               size="sm"
               disabled={sendingTest}
               onClick={handleSendTestSms}
-              className="h-8 text-xs bg-purple-600 hover:bg-purple-700 text-white gap-1.5 cursor-pointer"
+              className="h-8 text-xs bg-[#095c7b] hover:bg-[#074b64] text-white gap-1.5 cursor-pointer"
             >
               {sendingTest ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" aria-hidden="true" />}
               Send Test SMS
