@@ -21,20 +21,93 @@ export const maxDuration = 60;
 const PACKAGE_SELECT_FIELDS = [
   'code',
   'connote_number',
-  'connote_numbers',
   'manifested_at',
   'weight',
-  'order_number',
   'sync_date',
   'latest_scan_at',
   'scans',
   'real_time_status',
   'ghost_parcel',
-  'operator_ns_id',
   'customer_ns_id',
   'franchisee_name',
   'customer_name',
 ];
+
+function compactObject<T extends Record<string, unknown>>(obj: T): Partial<T> {
+  const out: Partial<T> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v !== undefined && v !== null && v !== '') {
+      (out as Record<string, unknown>)[k] = v;
+    }
+  }
+  return out;
+}
+
+/**
+ * Projects a Firestore package document down to only the fields used by the
+ * Partner Locations Lodgements UI, stripping heavy nested payloads (e.g.
+ * tracking event histories inside `real_time_status` or unused `scans` fields)
+ * so responses stay well below Cloud Run's 32 MiB limit.
+ */
+function projectPartnerPackage(raw: PartnerPackageInput): PartnerPackageInput {
+  const scans = Array.isArray(raw.scans)
+    ? raw.scans.map((s) =>
+        compactObject({
+          scan_type: s.scan_type,
+          courier: s.courier,
+          updated_at: s.updated_at,
+          depot_id: s.depot_id,
+          delivery_speed: s.delivery_speed,
+          delivery_zone: s.delivery_zone,
+          receiver_name: s.receiver_name,
+          receiver_suburb: s.receiver_suburb,
+          post_code: s.post_code,
+          address1: s.address1,
+          customer_ns_id: s.customer_ns_id,
+          connote_number: s.connote_number,
+          futile_reason: s.futile_reason,
+        })
+      )
+    : undefined;
+
+  const real_time_status = raw.real_time_status
+    ? compactObject({
+        status: raw.real_time_status.status,
+        updated_at: raw.real_time_status.updated_at,
+        first_external_scan_at: raw.real_time_status.first_external_scan_at,
+        delivered: raw.real_time_status.delivered,
+        last_location: raw.real_time_status.last_location,
+        manual: raw.real_time_status.manual,
+        manual_note: raw.real_time_status.manual_note,
+        marked_by: raw.real_time_status.marked_by,
+      })
+    : undefined;
+
+  const ghost_parcel = raw.ghost_parcel
+    ? compactObject({
+        is_ghost: raw.ghost_parcel.is_ghost,
+        marked_at: raw.ghost_parcel.marked_at,
+        marked_by: raw.ghost_parcel.marked_by,
+        note: raw.ghost_parcel.note,
+      })
+    : undefined;
+
+  return {
+    code: raw.code,
+    ...compactObject({
+      connote_number: raw.connote_number,
+      manifested_at: raw.manifested_at,
+      weight: raw.weight,
+      sync_date: raw.sync_date,
+      customer_ns_id: raw.customer_ns_id,
+      franchisee_name: raw.franchisee_name,
+      customer_name: raw.customer_name,
+    }),
+    ...(scans && scans.length > 0 ? { scans } : {}),
+    ...(real_time_status && Object.keys(real_time_status).length > 0 ? { real_time_status } : {}),
+    ...(ghost_parcel && Object.keys(ghost_parcel).length > 0 ? { ghost_parcel } : {}),
+  } as PartnerPackageInput;
+}
 
 export async function GET(request: Request) {
   try {
@@ -296,7 +369,7 @@ export async function GET(request: Request) {
     }
 
     return NextResponse.json({
-      packages: matchedPkgs,
+      packages: matchedPkgs.map(projectPartnerPackage),
       partnerLocationMap,
       companyMap,
       totalScannedInPeriod: rawPkgs.length,
